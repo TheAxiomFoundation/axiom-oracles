@@ -242,10 +242,10 @@ PDF p.18). Demonstration-state components
   archive directory lacks it. You can also point `AXIOM_SNAP_QC_DATA_DIR` at a
   directory that holds the CSV extracted from the pinned zip, from `fetch-puf`
   or your own unzip, or delete a stale file from the default cache so the next
-  load downloads the pinned posting. The loader neither reads nor downloads a
-  CSV for a year whose pin has no `csv_sha256` (FY2023); `fetch-puf
-  --fiscal-year 2023 --archive-dir <dir> --data-dir <dir>` checks that year's
-  zip and prints its CSV's sha256 for the pin.
+  `load_qc_units` call downloads the pinned posting. The loader neither reads
+  nor downloads a CSV for a year whose pin has no `csv_sha256` (FY2023);
+  `fetch-puf --fiscal-year 2023 --archive-dir <dir> --data-dir <dir>` checks
+  that year's zip and prints its CSV's sha256 for the pin.
 - The host 403s non-browser user agents. The loader's lazily imported `requests`
   call sends a Chrome UA string and `Referer: https://snapqcdata.net/datafiles`;
   the host rejects a plain `curl`/`urllib` fetch. When the `data_dir` argument or
