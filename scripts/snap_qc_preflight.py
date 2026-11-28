@@ -18,15 +18,22 @@ Usage:
     uv run --with pandas scripts/snap_qc_preflight.py --state-fips 48 \
         --sua heating_cooling=xxx --sua limited=yyy --sua telephone=zz
 
-The QC CSV resolves exactly like the loader: an explicit --data-dir, then
-AXIOM_SNAP_QC_DATA_DIR, then the ~/.cache/axiom-oracles/snap-qc cache.
+The script reads qc_pub_fy2024.csv from the path the loader reads: the
+--data-dir directory when given, else the AXIOM_SNAP_QC_DATA_DIR directory,
+else the ~/.cache/axiom-oracles/snap-qc cache. It checks the file against the
+FY2024 pin's csv_sha256 before pandas reads a row, and it never downloads.
 """
 
 from __future__ import annotations
 
 import argparse
-import os
+import contextlib
+import sys
 from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 FY2024_MAX = {1: 291, 2: 535, 3: 766, 4: 973, 5: 1155, 6: 1386, 7: 1532, 8: 1751}
 FY2024_ADDITIONAL_MEMBER = 219
@@ -49,20 +56,6 @@ def _max_allotment(size: int) -> int:
     if size in FY2024_MAX:
         return FY2024_MAX[size]
     return FY2024_MAX[8] + (size - 8) * FY2024_ADDITIONAL_MEMBER
-
-
-def _resolve_csv(data_dir: str | None) -> Path:
-    name = "qc_pub_fy2024.csv"
-    for candidate in (data_dir, os.environ.get("AXIOM_SNAP_QC_DATA_DIR")):
-        if candidate and (Path(candidate) / name).exists():
-            return Path(candidate) / name
-    cached = Path.home() / ".cache/axiom-oracles/snap-qc" / name
-    if cached.exists():
-        return cached
-    raise SystemExit(
-        f"{name} not found; pass --data-dir, set AXIOM_SNAP_QC_DATA_DIR, or "
-        "let the oracle loader download it once"
-    )
 
 
 def _sua_amounts(args: argparse.Namespace) -> dict[str, list[float]]:
@@ -102,15 +95,29 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    import numpy as np
-    import pandas as pd
-
-    frame = pd.read_csv(
-        _resolve_csv(args.data_dir),
-        usecols=lambda c: c in set(COLUMNS),
-        na_values=["."],
-        low_memory=False,
+    from axiom_oracles.populations.snap_qc import (
+        QcCsvVerificationError,
+        open_verified_qc_csv,
     )
+
+    with contextlib.ExitStack() as stack:
+        try:
+            handle, source = stack.enter_context(
+                open_verified_qc_csv(2024, args.data_dir, download=False)
+            )
+        except (FileNotFoundError, QcCsvVerificationError) as exc:
+            raise SystemExit(str(exc)) from exc
+        print(f"{source.file}: sha256 {source.sha256} matches the FY2024 pin")
+
+        import numpy as np
+        import pandas as pd
+
+        frame = pd.read_csv(
+            handle,
+            usecols=lambda c: c in set(COLUMNS),
+            na_values=["."],
+            low_memory=False,
+        )
     state = frame[frame.STATE == args.state_fips]
     print(f"state FIPS {args.state_fips}: {len(state)} rows")
     if not len(state):

@@ -1580,12 +1580,16 @@ def _build_run_provenance(config: dict, runner_type: str, output: Path) -> dict:
                 "gettsim_policy_date": "2025-06-30",
             }
     elif runner_type == "snap-qc-compare":
-        # The USDA SNAP QC public-use file is the oracle; its identity is the
-        # pinned posting for the fiscal year (immutable, sha256-verified by the
-        # loader). The bridge's own summary.provenance carries the overlay
-        # identity (file sha256s, patches, module-id rewrites) and the local
-        # paths of the engine binary and rulespec root; it records no engine
-        # commit or binary hash (TheAxiomFoundation/axiom-oracles#584).
+        # The USDA SNAP QC public-use file is the oracle. url and sha256 name
+        # the pinned posting's zip for the fiscal year. The loader checks the
+        # CSV against the pin's csv_sha256 before it reads a row, and a real
+        # run copies the hash the bridge recorded in summary.provenance.qc_csv
+        # into csv_sha256. A re-emit read no CSV in this run, so it records no
+        # csv_sha256 beside the current pin. The bridge's own
+        # summary.provenance carries the overlay identity (file sha256s,
+        # patches, module-id rewrites) and the local paths of the engine binary
+        # and rulespec root; it records no engine commit or binary hash
+        # (TheAxiomFoundation/axiom-oracles#584).
         oracle = {"name": "snap-qc", "fiscal_year": params.get("fiscal_year")}
         try:
             from axiom_oracles.populations.snap_qc import SNAP_QC_PINS
@@ -1594,6 +1598,14 @@ def _build_run_provenance(config: dict, runner_type: str, output: Path) -> dict:
             if pin is not None:
                 oracle["url"] = pin.url
                 oracle["sha256"] = pin.sha256
+            if not runner.get("_reemitted_report"):
+                written = json.loads(output.read_text())
+                qc_csv = written.get("summary", {}).get("provenance", {}).get("qc_csv")
+                csv_sha256 = qc_csv.get("sha256") if isinstance(qc_csv, dict) else None
+                if isinstance(csv_sha256, str) and re.fullmatch(
+                    r"[0-9a-f]{64}", csv_sha256
+                ):
+                    oracle["csv_sha256"] = csv_sha256
         except Exception:  # provenance must annotate, never fail a run
             pass
 
@@ -4984,17 +4996,16 @@ def _snap_qc_skip_reason(runner: dict, params: dict, fiscal_year: int) -> str | 
         from axiom_oracles.bridges.snap_qc_compare import (  # noqa: F401
             run_snap_qc_comparison,
         )
+        from axiom_oracles.populations.snap_qc import qc_csv_path
     except ImportError as exc:
         return f"snap_qc_compare bridge unavailable ({exc})"
 
-    # QC public-use file. Resolution mirrors populations/snap_qc.load_qc_units:
-    # explicit data_dir, then AXIOM_SNAP_QC_DATA_DIR, then the default cache dir.
-    data_dir = _expand_path(
-        params.get("data_dir")
-        or os.environ.get("AXIOM_SNAP_QC_DATA_DIR")
-        or (Path.home() / ".cache" / "axiom-oracles" / "snap-qc")
-    )
-    qc_file = data_dir / f"qc_pub_fy{fiscal_year}.csv"
+    # QC public-use file. qc_csv_path returns the path the loader reads, given
+    # the same data_dir value _run_snap_qc_compare passes to the bridge. The
+    # probe checks that the file exists and leaves the hash to the loader, so a
+    # stale CSV fails the run with the loader's error instead of turning into
+    # a re-emit.
+    qc_file = qc_csv_path(fiscal_year, _snap_qc_optional_path(params.get("data_dir")))
     if not qc_file.exists():
         return f"QC public-use file not found at {qc_file}"
 

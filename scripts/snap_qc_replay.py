@@ -24,7 +24,9 @@ Subcommands:
   ``snap-qc-compare`` suite must appear in exactly one of the two, so a new
   suite cannot silently stay out of the lane.
 * ``fetch-puf``: materialize the pinned PUF for each fiscal year the suites
-  replay, re-verifying the kept zip against ``SNAP_QC_PINS`` on every call.
+  replay, re-verifying the kept zip against ``SNAP_QC_PINS`` on every call and
+  checking the extracted CSV against the pin's ``csv_sha256`` when it records
+  one. It prints both hashes.
 * ``check``: assert that one suite's report was really computed and is
   exact. That means no re-emission; given the replay log, the log records
   writing this report and no failure; at least one case, every one
@@ -505,12 +507,17 @@ def cmd_suites(args: argparse.Namespace) -> int:
 
 
 def cmd_fetch_puf(args: argparse.Namespace) -> int:
-    from axiom_oracles.populations.snap_qc import SNAP_QC_PINS, fetch_pinned_puf
+    from axiom_oracles.populations.snap_qc import (
+        SNAP_QC_PINS,
+        fetch_pinned_puf,
+        qc_csv_sha256,
+    )
 
     for year in args.fiscal_year or fiscal_years(registered_suites()):
         path = fetch_pinned_puf(year, args.data_dir, archive_dir=args.archive_dir)
         pin = SNAP_QC_PINS[year]
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        # The extraction recorded this digest, so the lookup reads no bytes.
+        digest = qc_csv_sha256(path)
         print(
             f"FY{year}: {pin.url} (zip sha256 {pin.sha256}, verified) -> "
             f"{path} ({path.stat().st_size} bytes, csv sha256 {digest})"
