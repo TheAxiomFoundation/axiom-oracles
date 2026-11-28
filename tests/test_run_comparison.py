@@ -564,8 +564,8 @@ def test_snap_qc_probe_and_loader_agree_on_the_csv_path(
     monkeypatch, tmp_path, data_dir_set, env_set
 ):
     """The skip probe looks for the CSV at the path the loader reads, from the
-    same data_dir value the runner passes to the bridge, so a CSV the probe
-    finds is the CSV the loader checks and parses."""
+    same data_dir value the runner passes to the bridge, so the loader checks
+    and parses the CSV the probe finds."""
     import sys
     import types
 

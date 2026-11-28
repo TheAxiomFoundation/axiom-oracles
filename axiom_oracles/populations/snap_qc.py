@@ -15,9 +15,10 @@ inputs through an Axiom SNAP composition and comparing allotments (and stage
 intermediates) against the QC-constructed values therefore tests whether Axiom
 reproduces Mathematica's calculation from the edited inputs.
 
-This module is the loader: it pins each fiscal year's PUF (URL, zip sha256,
-archive member and CSV sha256), downloads and verifies it on demand, checks
-the CSV against its pin before each read, streams the CSV with the
+This module holds the loader, which pins each fiscal year's PUF (URL, zip
+sha256, archive member and, once a maintainer records it, CSV sha256),
+downloads and verifies it on demand, checks the CSV against its pin before
+each read, streams the CSV with the
 standard-library :mod:`csv` reader (the file is ~92 MB; it is never read whole
 into memory), and projects each row into a :class:`QcUnit` — participating and
 non-participating person records with per-source monthly income, the
@@ -34,9 +35,11 @@ Fiscal-year gap
 The loader refuses any fiscal year without a pin and offers no override. USDA
 can replace a posting, as it replaced FY 2024 on 2026-08-18, and an unpinned
 or moved file would then change the ground truth under a comparison without
-notice. Each pin also records the sha256 of the CSV its zip extracts to, and
-the loader checks every CSV against that hash before it reads a row, so a CSV
-left on disk from an earlier posting stops the load.
+notice. A pin can also record ``csv_sha256``, the sha256 of the CSV its zip
+extracts to; the FY 2024 pin records one and the FY 2023 pin records none.
+:func:`load_qc_units` refuses any year whose pin records no ``csv_sha256``.
+For other years it checks the CSV against that hash before it reads a row, so
+a CSV left on disk from an earlier posting stops the load.
 
 Codebook citations
 -------------------
@@ -930,8 +933,8 @@ def open_verified_qc_csv(
 
     The context manager yields the open binary handle, positioned at the start,
     and a :class:`QcCsvSource` for the file. It hashes the file through that
-    handle before the caller reads a row, so the bytes the caller parses are
-    the bytes it checked. It raises :class:`QcCsvVerificationError` for a year
+    handle before the caller reads a row, so the caller parses the bytes the
+    loader hashed. It raises :class:`QcCsvVerificationError` for a year
     whose pin records no ``csv_sha256`` (before any lookup or download), for a
     CSV whose hash differs from the pin (with no download to replace it), and
     for a file whose size, modification time or change time moved during the

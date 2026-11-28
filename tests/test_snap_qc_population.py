@@ -1033,6 +1033,22 @@ def test_stale_csv_in_the_env_directory_is_refused(
     assert "delete" not in message
 
 
+def test_stale_csv_stops_the_load_before_the_reader_starts(
+    tmp_path, monkeypatch
+) -> None:
+    stale_dir = tmp_path / "stale"
+    stale_dir.mkdir()
+    (stale_dir / "qc_pub_fy2024.csv").write_text(_stale_text(), encoding="utf-8")
+    _install_fake_requests(monkeypatch, on_get=_exploding_get)
+
+    def exploding_reader(*args, **kwargs):  # pragma: no cover - must not run
+        raise AssertionError("the loader parsed rows before the hash check")
+
+    monkeypatch.setattr(snap_qc.csv, "DictReader", exploding_reader)
+    with pytest.raises(QcCsvVerificationError, match="does not match the FY2024 pin"):
+        load_qc_units(2024, data_dir=stale_dir)
+
+
 def test_data_dir_without_the_csv_never_falls_through(
     tmp_path, monkeypatch, trust_csv
 ) -> None:
@@ -1074,6 +1090,12 @@ def test_env_directory_without_the_csv_never_falls_through(
     message = str(excinfo.value)
     assert message.startswith(f"{empty}, the directory AXIOM_SNAP_QC_DATA_DIR names")
     assert "unset AXIOM_SNAP_QC_DATA_DIR" in message
+
+
+def test_empty_env_variable_reads_the_default_cache(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(snap_qc, "_cache_dir", lambda: tmp_path / "cache")
+    monkeypatch.setenv(DATA_DIR_ENV_VAR, "")
+    assert qc_csv_path(2024) == tmp_path / "cache" / "qc_pub_fy2024.csv"
 
 
 def test_verified_csv_loads_and_records_its_source(tmp_path, trust_csv) -> None:
