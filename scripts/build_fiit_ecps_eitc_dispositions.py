@@ -488,7 +488,7 @@ def build_dispositions(evidence: dict, assignment: dict[str, str]) -> str:
     inv_sub = collections.Counter(
         rows[key]["stage3"] for key, entry in assignment.items() if entry == "pe_investment"
     )
-    # Rows the stage-3 re-run clears by giving Axiom the stored dividend total alone.
+    # Rows for which the stored dividend total alone is a minimal clearing set.
     inv_dividend_ties = sum(
         count
         for mechanism, count in inv_sub.items()
