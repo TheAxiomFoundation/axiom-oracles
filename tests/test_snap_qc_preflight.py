@@ -85,3 +85,43 @@ def test_preflight_names_a_data_dir_without_the_csv(isolated, monkeypatch):
     assert str(excinfo.value.code).startswith(
         f"{empty}, the directory the data_dir argument names, holds no qc_pub_fy2024.csv"
     )
+
+
+def test_preflight_never_downloads_into_an_empty_default_cache(isolated, monkeypatch):
+    preflight = _load_preflight()
+    cache = isolated / "cache"
+    monkeypatch.setattr(sys, "argv", ["snap_qc_preflight.py", "--state-fips", "8"])
+
+    with pytest.raises(SystemExit) as excinfo:
+        preflight.main()
+
+    message = str(excinfo.value.code)
+    assert message.startswith(f"{cache}, the default cache, holds no qc_pub_fy2024.csv")
+    assert "does not download" in message
+    assert not cache.exists()
+
+
+def test_preflight_names_the_call_that_downloads_into_the_default_cache(
+    isolated, monkeypatch
+):
+    preflight = _load_preflight()
+    cache = isolated / "cache"
+    cache.mkdir()
+    stale = cache / "qc_pub_fy2024.csv"
+    stale.write_bytes(b"STATE,YRMONTH\r\n8,202401\r\n")
+    monkeypatch.setitem(
+        snap_qc.SNAP_QC_PINS,
+        2024,
+        dataclasses.replace(snap_qc.SNAP_QC_PINS[2024], csv_sha256="d" * 64),
+    )
+    monkeypatch.setattr(sys, "argv", ["snap_qc_preflight.py", "--state-fips", "8"])
+
+    with pytest.raises(SystemExit) as excinfo:
+        preflight.main()
+
+    message = str(excinfo.value.code)
+    assert message.startswith(f"{stale} does not match the FY2024 pin")
+    assert (
+        f"Or delete {stale}, and the next load_qc_units call downloads the "
+        "pinned posting into this cache." in message
+    )

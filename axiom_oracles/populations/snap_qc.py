@@ -259,7 +259,8 @@ class QcCsvVerificationError(RuntimeError):
     sha256 the loader computed (``None`` when it computed none). The loader
     raises it for a CSV whose hash differs from the pin, a year whose pin
     records no CSV hash, an extraction whose member disagrees with the pin,
-    and a file that changed while the loader read it.
+    and a file whose size, modification time or change time moved while the
+    loader read it.
     """
 
     def __init__(
@@ -643,10 +644,14 @@ def _stat_key(st: os.stat_result) -> tuple[int, int, int, int, int]:
     return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
 
 
-def _file_state(handle: BinaryIO) -> tuple[int, int]:
-    """Return an open file's size and modification time in nanoseconds."""
-    st = os.fstat(handle.fileno())
-    return st.st_size, st.st_mtime_ns
+def _file_state(handle: BinaryIO) -> tuple[int, int, int, int, int]:
+    """Return :func:`_stat_key` for an open file, with the size at index 2.
+
+    A writer that rewrites the bytes in place and then resets the
+    modification time still moves the change time, so the state after the
+    read differs from the state before it.
+    """
+    return _stat_key(os.fstat(handle.fileno()))
 
 
 def _digest_open_file(handle: BinaryIO) -> str:
@@ -909,8 +914,8 @@ def _mismatch_message(
         )
     return (
         f"{message} Or point {DATA_DIR_ENV_VAR} at a directory that holds the CSV "
-        f"extracted from the pinned zip. Or delete {path}, and the next load "
-        "downloads the pinned posting into this cache."
+        f"extracted from the pinned zip. Or delete {path}, and the next "
+        "load_qc_units call downloads the pinned posting into this cache."
     )
 
 
@@ -929,7 +934,8 @@ def open_verified_qc_csv(
     the bytes it checked. It raises :class:`QcCsvVerificationError` for a year
     whose pin records no ``csv_sha256`` (before any lookup or download), for a
     CSV whose hash differs from the pin (with no download to replace it), and
-    for a file whose size or modification time moved during the read.
+    for a file whose size, modification time or change time moved during the
+    read.
     """
     pin = _pin_for(fiscal_year)
     if pin.csv_sha256 is None:
@@ -956,7 +962,7 @@ def open_verified_qc_csv(
                 actual=actual,
             )
         handle.seek(0)
-        yield handle, QcCsvSource(file=path.name, sha256=actual, size_bytes=before[0])
+        yield handle, QcCsvSource(file=path.name, sha256=actual, size_bytes=before[2])
         if _file_state(handle) != before:
             raise QcCsvVerificationError(
                 f"{path} changed while the loader read it. Run the load again "

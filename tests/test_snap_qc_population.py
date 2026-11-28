@@ -13,6 +13,7 @@ import hashlib
 import io
 import os
 import sys
+import time
 import types
 import zipfile
 from pathlib import Path
@@ -1221,14 +1222,15 @@ def test_csv_that_changes_during_the_read_is_refused(
 ) -> None:
     trust_csv(_write_fixture(tmp_path))
     real_file_state = snap_qc._file_state
-    states: list[tuple[int, int]] = []
+    states: list[tuple[int, ...]] = []
 
     def moving_file_state(handle):
-        size, mtime_ns = real_file_state(handle)
+        state = real_file_state(handle)
         if states:
-            mtime_ns += 1
-        states.append((size, mtime_ns))
-        return size, mtime_ns
+            # Move the change time, the last element, and nothing else.
+            state = (*state[:-1], state[-1] + 1)
+        states.append(state)
+        return state
 
     monkeypatch.setattr(snap_qc, "_file_state", moving_file_state)
     with pytest.raises(
@@ -1236,3 +1238,51 @@ def test_csv_that_changes_during_the_read_is_refused(
     ):
         load_qc_units(2024, data_dir=tmp_path)
     assert len(states) == 2
+
+
+def _rewrite_in_place(path: Path, data: bytes) -> None:
+    """Write ``data`` over ``path`` through its inode, then reset its times.
+
+    The rewrite keeps the inode, the size and the modification time, so only
+    the change time records it. Some kernels stamp file times from a clock
+    that ticks every few milliseconds, so the helper waits 50 ms before it
+    writes and then checks that the change time moved.
+    """
+    before = path.stat()
+    assert len(data) == before.st_size
+    time.sleep(0.05)
+    with path.open("r+b") as handle:
+        handle.write(data)
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    after = path.stat()
+    assert (after.st_ino, after.st_size, after.st_mtime_ns) == (
+        before.st_ino,
+        before.st_size,
+        before.st_mtime_ns,
+    )
+    assert after.st_ctime_ns != before.st_ctime_ns
+
+
+def test_same_size_rewrite_in_place_is_hashed_again(tmp_path, trust_csv) -> None:
+    path = trust_csv(_write_fixture(tmp_path))
+    load_qc_units(2024, data_dir=tmp_path)
+    data = bytearray(path.read_bytes())
+    header_end = data.index(b"\n") + 1
+    i = next(k for k in range(header_end, len(data)) if data[k : k + 1].isdigit())
+    data[i] = ord("9") if data[i] != ord("9") else ord("8")
+    _rewrite_in_place(path, bytes(data))
+
+    with pytest.raises(QcCsvVerificationError, match="does not match the FY2024 pin"):
+        load_qc_units(2024, data_dir=tmp_path)
+
+
+def test_csv_rewritten_in_place_during_the_read_is_refused(tmp_path, trust_csv) -> None:
+    path = trust_csv(_write_fixture(tmp_path))
+    refused = pytest.raises(
+        QcCsvVerificationError, match="changed while the loader read it"
+    )
+    opened = snap_qc.open_verified_qc_csv(2024, data_dir=tmp_path)
+
+    with refused, opened as (handle, _):
+        handle.read()
+        _rewrite_in_place(path, path.read_bytes())
