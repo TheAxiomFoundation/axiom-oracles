@@ -1065,6 +1065,61 @@ def test_snap_qc_skip_reemit_never_resolves_recorded_root(tmp_path, monkeypatch)
     assert block.get("rulespecs"), "real runs still record the root they used"
 
 
+def test_snap_qc_oracle_block_copies_the_report_csv_sha256_on_real_runs(tmp_path):
+    """A real run's oracle block repeats the sha256 of the CSV the loader read;
+    a re-emit read no CSV, so its oracle block carries no csv_sha256."""
+    from axiom_oracles.populations.snap_qc import SNAP_QC_PINS
+
+    run_comparison = _load_run_comparison()
+    pin = SNAP_QC_PINS[2024]
+    output = tmp_path / "r.json"
+
+    def write(qc_csv):
+        output.write_text(
+            json.dumps(
+                {"suite": "co-snap-qc", "summary": {"provenance": {"qc_csv": qc_csv}}}
+            )
+        )
+
+    def oracle(*, reemitted: bool) -> dict:
+        runner = {
+            "type": "snap-qc-compare",
+            "parameters": {"jurisdiction": "us-co", "fiscal_year": 2024},
+        }
+        if reemitted:
+            runner["_reemitted_report"] = True
+        config = {"name": "co-snap-qc", "runner": runner}
+        provenance = run_comparison._build_run_provenance(
+            config, "snap-qc-compare", output
+        )
+        return provenance["oracle"]
+
+    write({"file": "qc_pub_fy2024.csv", "sha256": "a" * 64, "size_bytes": 10})
+    assert oracle(reemitted=False) == {
+        "name": "snap-qc",
+        "fiscal_year": 2024,
+        "url": pin.url,
+        "sha256": pin.sha256,
+        "csv_sha256": "a" * 64,
+    }
+    assert oracle(reemitted=True) == {
+        "name": "snap-qc",
+        "fiscal_year": 2024,
+        "url": pin.url,
+        "sha256": pin.sha256,
+    }
+
+    for qc_csv in (
+        None,
+        "a" * 64,
+        {"file": "x"},
+        {"sha256": "A" * 64},
+        {"sha256": "a" * 63},
+    ):
+        write(qc_csv)
+        assert "csv_sha256" not in oracle(reemitted=False), qc_csv
+
+
 def test_reemit_strips_shas_from_explicitly_configured_roots(tmp_path):
     """NEGATIVE (cross-family review round 2): a suite that CONFIGURES
     rulespec_root(s) bypasses the recorded-root special case — the general

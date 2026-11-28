@@ -190,6 +190,77 @@ def test_puf_cache_key_changes_with_the_pin(monkeypatch):
     assert replay.puf_cache_key([2024]) != before
 
 
+def test_puf_cache_key_holds_for_the_fy2024_pin(monkeypatch):
+    import dataclasses
+
+    from axiom_oracles.populations import snap_qc
+
+    # The GitHub Actions cache key of the FY2024 PUF zip. A different key would
+    # make the next replay miss the cache and download the zip again.
+    key = "snap-qc-puf-b85155d262ffab0106299aa415b8b144"
+    assert replay.puf_cache_key([2024]) == key
+    # The key reads the url and zip sha256 alone, so csv_sha256 leaves it alone.
+    pin = snap_qc.SNAP_QC_PINS[2024]
+    monkeypatch.setitem(
+        snap_qc.SNAP_QC_PINS, 2024, dataclasses.replace(pin, csv_sha256="d" * 64)
+    )
+    assert replay.puf_cache_key([2024]) == key
+
+
+def test_fetch_puf_prints_the_csv_hash_without_rereading(tmp_path, monkeypatch, capsys):
+    import dataclasses
+    import hashlib
+    import io
+    import types
+    import zipfile
+
+    from axiom_oracles.populations import snap_qc
+
+    csv_bytes = b"STATE,YRMONTH\r\n8,202401\r\n"
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("qc_pub_fy2024.csv", csv_bytes)
+    payload = buffer.getvalue()
+    pin = dataclasses.replace(
+        snap_qc.SNAP_QC_PINS[2024],
+        sha256=hashlib.sha256(payload).hexdigest(),
+        csv_sha256=hashlib.sha256(csv_bytes).hexdigest(),
+    )
+    monkeypatch.setitem(snap_qc.SNAP_QC_PINS, 2024, pin)
+    monkeypatch.setattr(snap_qc, "_CSV_DIGESTS", {})
+    archive_dir = tmp_path / "archive"
+    archive_dir.mkdir()
+    (archive_dir / f"{pin.sha256}.zip").write_bytes(payload)
+
+    def exploding_get(*args, **kwargs):  # pragma: no cover - must not run
+        raise AssertionError("fetch-puf must reuse the kept zip")
+
+    requests_stub = types.ModuleType("requests")
+    requests_stub.get = exploding_get
+    monkeypatch.setitem(sys.modules, "requests", requests_stub)
+    calls: list[str] = []
+    real_file_digest = hashlib.file_digest
+
+    def counting_file_digest(handle, digest):
+        calls.append(digest)
+        return real_file_digest(handle, digest)
+
+    monkeypatch.setattr(hashlib, "file_digest", counting_file_digest)
+    data_dir = tmp_path / "data"
+
+    argv = ["fetch-puf", "--archive-dir", str(archive_dir), "--data-dir"]
+    argv += [str(data_dir), "--fiscal-year", "2024"]
+    assert replay.main(argv) == 0
+
+    out = capsys.readouterr().out
+    assert f"zip sha256 {pin.sha256}, verified" in out
+    assert f"{len(csv_bytes)} bytes, csv sha256 {pin.csv_sha256}" in out
+    assert (data_dir / "qc_pub_fy2024.csv").read_bytes() == csv_bytes
+    # The extraction hashed the bytes as it wrote them, so the printed hash
+    # needed no second read of the file.
+    assert calls == []
+
+
 # --------------------------------------------------------------------------- #
 # check_report: every way a report can fail the gate
 # --------------------------------------------------------------------------- #

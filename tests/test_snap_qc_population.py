@@ -8,6 +8,7 @@ pattern. One env-gated live test exercises the real FY2024 file.
 """
 
 import csv
+import dataclasses
 import hashlib
 import io
 import os
@@ -18,6 +19,7 @@ from pathlib import Path
 
 import pytest
 
+from axiom_oracles.populations import snap_qc
 from axiom_oracles.populations.snap_qc import (
     DATA_DIR_ENV_VAR,
     EARNED_INCOME_SOURCES,
@@ -26,6 +28,8 @@ from axiom_oracles.populations.snap_qc import (
     EXCLUSION_MISSING_SIZE,
     EXCLUSION_SSI_CAP,
     UNEARNED_INCOME_SOURCES,
+    QcCsvSource,
+    QcCsvVerificationError,
     QcExclusionLog,
     SNAP_QC_PINS,
     QcMember,
@@ -36,7 +40,40 @@ from axiom_oracles.populations.snap_qc import (
     _utility_tier_from_sua1,
     fetch_pinned_puf,
     load_qc_units,
+    qc_csv_path,
+    qc_csv_sha256,
 )
+
+
+@pytest.fixture(autouse=True)
+def _fresh_digest_cache(monkeypatch):
+    # Each test starts with no remembered CSV digests.
+    monkeypatch.setattr(snap_qc, "_CSV_DIGESTS", {})
+
+
+@pytest.fixture
+def trust_csv(monkeypatch):
+    """Return a function that points the FY2024 pin's csv_sha256 at a file's bytes.
+
+    The synthetic fixture CSVs differ from the real posting, so a test that
+    loads one first records its hash as the pin's csv_sha256. The url, zip
+    sha256 and archive member stay as the real pin has them.
+    """
+    real = SNAP_QC_PINS[2024]
+
+    def pin(path: Path) -> Path:
+        digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+        monkeypatch.setitem(
+            SNAP_QC_PINS, 2024, dataclasses.replace(real, csv_sha256=digest)
+        )
+        return path
+
+    return pin
+
+
+def _exploding_get(*args, **kwargs):  # pragma: no cover - must not run
+    raise AssertionError("the loader must not download in this test")
+
 
 # Real QC column names the fixture populates; every other column defaults to
 # "." (missing) via the DictWriter restval below.
@@ -355,8 +392,8 @@ def _zip_bytes(csv_text: str, *, member: str = "qc_pub_fy2024.csv") -> bytes:
 # ---------------------------------------------------------------------------
 
 
-def test_elderly_max_allotment_unit_maps_every_field(tmp_path) -> None:
-    _write_fixture(tmp_path)
+def test_elderly_max_allotment_unit_maps_every_field(tmp_path, trust_csv) -> None:
+    trust_csv(_write_fixture(tmp_path))
     units, _ = load_qc_units(2024, data_dir=tmp_path)
 
     unit = next(u for u in units if u.certified_size == 1)
@@ -406,8 +443,8 @@ def test_elderly_max_allotment_unit_maps_every_field(tmp_path) -> None:
     assert unit.raw["SUA1"] == "4"
 
 
-def test_earner_shelter_unit_splits_income_across_members(tmp_path) -> None:
-    _write_fixture(tmp_path)
+def test_earner_shelter_unit_splits_income_across_members(tmp_path, trust_csv) -> None:
+    trust_csv(_write_fixture(tmp_path))
     units, _ = load_qc_units(2024, data_dir=tmp_path)
 
     unit = next(u for u in units if u.certified_size == 2)
@@ -447,8 +484,8 @@ def test_earner_shelter_unit_splits_income_across_members(tmp_path) -> None:
     assert expected.error_amount == 25.0
 
 
-def test_missing_income_cells_parse_to_zero_not_none(tmp_path) -> None:
-    _write_fixture(tmp_path)
+def test_missing_income_cells_parse_to_zero_not_none(tmp_path, trust_csv) -> None:
+    trust_csv(_write_fixture(tmp_path))
     units, _ = load_qc_units(2024, data_dir=tmp_path)
     member = next(u for u in units if u.certified_size == 1).members[0]
     # Wages were "." for this member; a missing per-source cell means $0.
@@ -456,8 +493,8 @@ def test_missing_income_cells_parse_to_zero_not_none(tmp_path) -> None:
     assert member.tanf == 0.0
 
 
-def test_mfip_units_are_excluded_and_counted(tmp_path) -> None:
-    _write_fixture(tmp_path)
+def test_mfip_units_are_excluded_and_counted(tmp_path, trust_csv) -> None:
+    trust_csv(_write_fixture(tmp_path))
     units, log = load_qc_units(2024, data_dir=tmp_path)
 
     assert {u.certified_size for u in units} == {1, 2}
@@ -468,8 +505,8 @@ def test_mfip_units_are_excluded_and_counted(tmp_path) -> None:
     assert log.total_loaded + log.total_excluded == len(_FIXTURE_ROWS)
 
 
-def test_include_special_programs_keeps_mfip_units(tmp_path) -> None:
-    _write_fixture(tmp_path)
+def test_include_special_programs_keeps_mfip_units(tmp_path, trust_csv) -> None:
+    trust_csv(_write_fixture(tmp_path))
     units, log = load_qc_units(
         2024, data_dir=tmp_path, include_special_programs=True
     )
@@ -478,7 +515,9 @@ def test_include_special_programs_keeps_mfip_units(tmp_path) -> None:
     assert 3 in {u.certified_size for u in units}
 
 
-def test_nyscap_units_are_kept_and_other_ssi_cap_codes_excluded(tmp_path) -> None:
+def test_nyscap_units_are_kept_and_other_ssi_cap_codes_excluded(
+    tmp_path, trust_csv
+) -> None:
     # NYSCAP (SSI_CAP = 4) follows the regular SNAP benefit determination
     # ("went through the standard editing process that non-SSI-CAP households
     # undergo" — FY2024 tech doc), so it is replayable; every other nonzero
@@ -498,6 +537,7 @@ def test_nyscap_units_are_kept_and_other_ssi_cap_codes_excluded(tmp_path) -> Non
     for row in rows:
         writer.writerow(row)
     (tmp_path / "qc_pub_fy2024.csv").write_text(buffer.getvalue(), encoding="utf-8")
+    trust_csv(tmp_path / "qc_pub_fy2024.csv")
 
     units, log = load_qc_units(2024, data_dir=tmp_path)
     assert log.total_loaded == 2  # SSI_CAP 0 and 4
@@ -506,8 +546,10 @@ def test_nyscap_units_are_kept_and_other_ssi_cap_codes_excluded(tmp_path) -> Non
     assert raw_codes == {"0", "4"}
 
 
-def test_state_filter_scopes_without_counting_out_of_scope_rows(tmp_path) -> None:
-    _write_fixture(tmp_path)
+def test_state_filter_scopes_without_counting_out_of_scope_rows(
+    tmp_path, trust_csv
+) -> None:
+    trust_csv(_write_fixture(tmp_path))
     co_units, co_log = load_qc_units(2024, data_dir=tmp_path, state_fips=8)
     # Only the two Colorado rows are in scope; the Minnesota MFIP row is neither
     # loaded nor counted as an exclusion (it is out of scope).
@@ -516,8 +558,8 @@ def test_state_filter_scopes_without_counting_out_of_scope_rows(tmp_path) -> Non
     assert co_log.total_excluded == 0
 
 
-def test_month_filter_selects_a_single_sample_month(tmp_path) -> None:
-    _write_fixture(tmp_path)
+def test_month_filter_selects_a_single_sample_month(tmp_path, trust_csv) -> None:
+    trust_csv(_write_fixture(tmp_path))
     units, _ = load_qc_units(2024, data_dir=tmp_path, months=202402)
     assert [u.yrmonth for u in units] == [202402]
 
@@ -592,7 +634,9 @@ def test_download_uses_browser_headers_and_verifies_hash(tmp_path, monkeypatch) 
         url="https://snapqcdata.net/sites/default/files/2026-05/qcfy2024_csv.zip",
         sha256=hashlib.sha256(payload).hexdigest(),
         archive_member="qc_pub_fy2024.csv",
+        csv_sha256=hashlib.sha256(csv_text.encode("utf-8")).hexdigest(),
     )
+    monkeypatch.setitem(SNAP_QC_PINS, 2024, pin)
     captured: dict[str, object] = {}
 
     def fake_get(url, *, headers, timeout):
@@ -718,6 +762,7 @@ def test_fetch_pinned_puf_refuses_a_download_that_fails_its_pin(
     # Nothing unverified is kept or extracted.
     assert not archive_dir.exists()
     assert not (tmp_path / "data" / "qc_pub_fy2024.csv").exists()
+    assert list((tmp_path / "data").glob("*.partial")) == []
 
 
 def test_fetch_pinned_puf_refuses_an_unpinned_year(tmp_path) -> None:
@@ -725,8 +770,8 @@ def test_fetch_pinned_puf_refuses_an_unpinned_year(tmp_path) -> None:
         fetch_pinned_puf(2099, tmp_path)
 
 
-def test_data_dir_short_circuits_the_download(tmp_path, monkeypatch) -> None:
-    _write_fixture(tmp_path)
+def test_data_dir_short_circuits_the_download(tmp_path, monkeypatch, trust_csv) -> None:
+    trust_csv(_write_fixture(tmp_path))
 
     def exploding_get(*args, **kwargs):  # pragma: no cover - must not run
         raise AssertionError("download must not be attempted when data is local")
@@ -736,8 +781,10 @@ def test_data_dir_short_circuits_the_download(tmp_path, monkeypatch) -> None:
     assert log.total_loaded == 4
 
 
-def test_env_var_directory_short_circuits_the_download(tmp_path, monkeypatch) -> None:
-    _write_fixture(tmp_path)
+def test_env_var_directory_short_circuits_the_download(
+    tmp_path, monkeypatch, trust_csv
+) -> None:
+    trust_csv(_write_fixture(tmp_path))
     monkeypatch.setenv(DATA_DIR_ENV_VAR, str(tmp_path))
 
     def exploding_get(*args, **kwargs):  # pragma: no cover - must not run
@@ -781,6 +828,9 @@ def test_live_fy2024_row_counts() -> None:
     assert log.counts[EXCLUSION_SSI_CAP] == 767
     assert log.total_loaded == 44_026
     assert len(units) == log.total_loaded
+    # The loader read the CSV the pinned zip extracts to.
+    assert log.source.sha256 == SNAP_QC_PINS[2024].csv_sha256
+    assert log.source.size_bytes == 92_163_623
 
     co_units, co_log = load_qc_units(2024, state_fips=8)
     assert len(co_units) == 856
@@ -804,8 +854,8 @@ def test_live_fy2024_row_counts() -> None:
         assert abs(unit.unearned_income() - fsunearn) < 0.5
 
 
-def test_deduction_columns_map_to_distinct_fields(tmp_path) -> None:
-    directory = _write_fixture(tmp_path).parent
+def test_deduction_columns_map_to_distinct_fields(tmp_path, trust_csv) -> None:
+    directory = trust_csv(_write_fixture(tmp_path)).parent
     units, _ = load_qc_units(2024, data_dir=directory)
     unit = next(u for u in units if u.yrmonth == 202403)
     # Distinct nonzero values pin each column: a swapped mapping cannot pass.
@@ -819,8 +869,8 @@ def test_deduction_columns_map_to_distinct_fields(tmp_path) -> None:
     assert unit.utility_tier is UtilityTier.TELEPHONE
 
 
-def test_homeless_deduction_claim_and_utility_amount(tmp_path) -> None:
-    directory = _write_fixture(tmp_path).parent
+def test_homeless_deduction_claim_and_utility_amount(tmp_path, trust_csv) -> None:
+    directory = trust_csv(_write_fixture(tmp_path)).parent
     units, _ = load_qc_units(2024, data_dir=directory)
     claimed = next(u for u in units if u.yrmonth == 202404)
     assert claimed.homeless is True
@@ -833,7 +883,9 @@ def test_homeless_deduction_claim_and_utility_amount(tmp_path) -> None:
     assert hcsua.utility_amount == 560.0
 
 
-def test_missing_benefit_and_size_rows_are_counted_exclusions(tmp_path) -> None:
+def test_missing_benefit_and_size_rows_are_counted_exclusions(
+    tmp_path, trust_csv
+) -> None:
     rows = [dict(_ROW_ELDERLY_MAX_ALLOTMENT), dict(_ROW_ELDERLY_MAX_ALLOTMENT)]
     rows[0]["FSBEN"] = "."
     rows[1]["FSBEN"] = "291"
@@ -842,20 +894,21 @@ def test_missing_benefit_and_size_rows_are_counted_exclusions(tmp_path) -> None:
     directory = tmp_path / "qc"
     directory.mkdir()
     (directory / "qc_pub_fy2024.csv").write_text(text)
+    trust_csv(directory / "qc_pub_fy2024.csv")
     units, log = load_qc_units(2024, data_dir=directory)
     assert units == []
     assert log.counts[EXCLUSION_MISSING_BENEFIT] == 1
     assert log.counts[EXCLUSION_MISSING_SIZE] == 1
 
 
-def test_raw_row_is_read_only(tmp_path) -> None:
-    directory = _write_fixture(tmp_path).parent
+def test_raw_row_is_read_only(tmp_path, trust_csv) -> None:
+    directory = trust_csv(_write_fixture(tmp_path)).parent
     units, _ = load_qc_units(2024, data_dir=directory)
     with pytest.raises(TypeError):
         units[0].raw["FSBEN"] = "999"
 
 
-def test_unit_elderly_or_disabled_uses_file_counts(tmp_path) -> None:
+def test_unit_elderly_or_disabled_uses_file_counts(tmp_path, trust_csv) -> None:
     rows = [dict(_ROW_ELDERLY_MAX_ALLOTMENT), dict(_ROW_EARNER_SHELTER)]
     rows[0]["FSNELDER"] = "1"
     rows[0]["FSNDIS"] = "0"
@@ -865,7 +918,321 @@ def test_unit_elderly_or_disabled_uses_file_counts(tmp_path) -> None:
     directory = tmp_path / "qc"
     directory.mkdir()
     (directory / "qc_pub_fy2024.csv").write_text(text)
+    trust_csv(directory / "qc_pub_fy2024.csv")
     units, _ = load_qc_units(2024, data_dir=directory)
     by_month = {u.yrmonth: u for u in units}
     assert by_month[202401].unit_has_elderly_or_disabled is True
     assert by_month[202402].unit_has_elderly_or_disabled is False
+
+
+# ---------------------------------------------------------------------------
+# CSV verification against the pin's csv_sha256
+# ---------------------------------------------------------------------------
+
+
+def _stale_text() -> str:
+    """A CSV that differs from the fixture the tests trust (one row only)."""
+    return _fixture_csv_text_for_rows([_ROW_ELDERLY_MAX_ALLOTMENT])
+
+
+def test_fy2024_pin_names_the_zip_and_the_csv_it_extracts_to() -> None:
+    pin = SNAP_QC_PINS[2024]
+    assert (
+        pin.url == "https://snapqcdata.net/sites/default/files/2026-08/qcfy2024_csv.zip"
+    )
+    assert (
+        pin.sha256 == "b8b29b8593f78aa51c48332c47d2d92fa5bbecf5346570acb45e26f2d9ebd2b5"
+    )
+    assert pin.archive_member == "qc_pub_fy2024.csv"
+    # The sha256 of qc_pub_fy2024.csv inside that zip. A wrong value would make
+    # every lazy download fail its extraction and download again on each try.
+    assert (
+        pin.csv_sha256
+        == "e871a8e9caca0be72e2003b09bdf71e1d020984b52289d2b74c4c6b88c4f793b"
+    )
+    assert SNAP_QC_PINS[2023].csv_sha256 is None
+
+
+def test_stale_csv_in_data_dir_is_refused_without_a_download(
+    tmp_path, monkeypatch, trust_csv
+) -> None:
+    trusted = tmp_path / "trusted"
+    trusted.mkdir()
+    trust_csv(_write_fixture(trusted))
+    stale_dir = tmp_path / "stale"
+    stale_dir.mkdir()
+    stale = stale_dir / "qc_pub_fy2024.csv"
+    stale.write_text(_stale_text(), encoding="utf-8")
+    before = stale.read_bytes()
+    _install_fake_requests(monkeypatch, on_get=_exploding_get)
+
+    with pytest.raises(QcCsvVerificationError) as excinfo:
+        load_qc_units(2024, data_dir=stale_dir)
+
+    message = str(excinfo.value)
+    assert str(stale) in message
+    assert hashlib.sha256(before).hexdigest() in message
+    assert SNAP_QC_PINS[2024].csv_sha256 in message
+    assert SNAP_QC_PINS[2024].sha256 in message
+    assert "fetch-puf --archive-dir ARCHIVE" in message
+    assert f"--data-dir {stale_dir}" in message
+    assert "pass a data_dir" in message
+    # The data_dir argument overrides the variable, so the message never
+    # offers it as a remedy here.
+    assert "AXIOM_SNAP_QC_DATA_DIR at" not in message
+    assert excinfo.value.path == stale
+    assert excinfo.value.actual == hashlib.sha256(before).hexdigest()
+    assert excinfo.value.expected == SNAP_QC_PINS[2024].csv_sha256
+    assert stale.read_bytes() == before
+
+
+def test_stale_csv_in_the_default_cache_is_refused_without_a_download(
+    tmp_path, monkeypatch, trust_csv
+) -> None:
+    trust_csv(_write_fixture(tmp_path))
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    stale = cache / "qc_pub_fy2024.csv"
+    stale.write_text(_stale_text(), encoding="utf-8")
+    before = stale.read_bytes()
+    monkeypatch.setattr(snap_qc, "_cache_dir", lambda: cache)
+    monkeypatch.delenv(DATA_DIR_ENV_VAR, raising=False)
+    _install_fake_requests(monkeypatch, on_get=_exploding_get)
+
+    with pytest.raises(QcCsvVerificationError) as excinfo:
+        load_qc_units(2024)
+
+    message = str(excinfo.value)
+    assert str(stale) in message
+    assert f"--data-dir {cache}" in message
+    assert f"delete {stale}" in message
+    assert "AXIOM_SNAP_QC_DATA_DIR at" in message
+    assert stale.read_bytes() == before
+
+
+def test_stale_csv_in_the_env_directory_is_refused(
+    tmp_path, monkeypatch, trust_csv
+) -> None:
+    trust_csv(_write_fixture(tmp_path))
+    env_dir = tmp_path / "env"
+    env_dir.mkdir()
+    stale = env_dir / "qc_pub_fy2024.csv"
+    stale.write_text(_stale_text(), encoding="utf-8")
+    monkeypatch.setattr(snap_qc, "_cache_dir", lambda: tmp_path / "cache")
+    monkeypatch.setenv(DATA_DIR_ENV_VAR, str(env_dir))
+    _install_fake_requests(monkeypatch, on_get=_exploding_get)
+
+    with pytest.raises(QcCsvVerificationError) as excinfo:
+        load_qc_units(2024)
+
+    message = str(excinfo.value)
+    assert str(stale) in message
+    assert "point AXIOM_SNAP_QC_DATA_DIR at" in message
+    assert "pass a data_dir" not in message
+    assert "delete" not in message
+
+
+def test_data_dir_without_the_csv_never_falls_through(
+    tmp_path, monkeypatch, trust_csv
+) -> None:
+    env_dir = tmp_path / "env"
+    cache = tmp_path / "cache"
+    for directory in (env_dir, cache):
+        directory.mkdir()
+        trust_csv(_write_fixture(directory))
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    monkeypatch.setenv(DATA_DIR_ENV_VAR, str(env_dir))
+    monkeypatch.setattr(snap_qc, "_cache_dir", lambda: cache)
+    _install_fake_requests(monkeypatch, on_get=_exploding_get)
+
+    with pytest.raises(FileNotFoundError) as excinfo:
+        load_qc_units(2024, data_dir=empty)
+
+    message = str(excinfo.value)
+    assert message.startswith(f"{empty}, the directory the data_dir argument names")
+    assert f"--data-dir {empty}" in message
+    assert "pass a different data_dir" in message
+
+
+def test_env_directory_without_the_csv_never_falls_through(
+    tmp_path, monkeypatch, trust_csv
+) -> None:
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    trust_csv(_write_fixture(cache))
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    monkeypatch.setenv(DATA_DIR_ENV_VAR, str(empty))
+    monkeypatch.setattr(snap_qc, "_cache_dir", lambda: cache)
+    _install_fake_requests(monkeypatch, on_get=_exploding_get)
+
+    with pytest.raises(FileNotFoundError) as excinfo:
+        load_qc_units(2024)
+
+    message = str(excinfo.value)
+    assert message.startswith(f"{empty}, the directory AXIOM_SNAP_QC_DATA_DIR names")
+    assert "unset AXIOM_SNAP_QC_DATA_DIR" in message
+
+
+def test_verified_csv_loads_and_records_its_source(tmp_path, trust_csv) -> None:
+    path = trust_csv(_write_fixture(tmp_path))
+    units, log = load_qc_units(2024, data_dir=tmp_path)
+
+    assert [unit.case_id for unit in units] == [
+        "2024-202401-0",
+        "2024-202402-1",
+        "2024-202403-3",
+        "2024-202404-4",
+    ]
+    assert log.total_loaded == 4
+    assert log.counts[EXCLUSION_MFIP] == 1
+    assert log.source == QcCsvSource(
+        file="qc_pub_fy2024.csv",
+        sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+        size_bytes=path.stat().st_size,
+    )
+    assert qc_csv_path(2024, tmp_path) == path
+
+
+def test_fetch_pinned_puf_output_passes_the_loader(tmp_path, monkeypatch) -> None:
+    csv_text = _fixture_csv_text()
+    payload = _zip_bytes(csv_text)
+    pin = dataclasses.replace(
+        _pin_for_payload(payload),
+        csv_sha256=hashlib.sha256(csv_text.encode("utf-8")).hexdigest(),
+    )
+    monkeypatch.setitem(SNAP_QC_PINS, 2024, pin)
+    archive_dir = tmp_path / "archive"
+    archive_dir.mkdir()
+    (archive_dir / f"{pin.sha256}.zip").write_bytes(payload)
+    _install_fake_requests(monkeypatch, on_get=_exploding_get)
+
+    path = fetch_pinned_puf(2024, tmp_path / "data", archive_dir=archive_dir)
+    units, log = load_qc_units(2024, data_dir=tmp_path / "data")
+
+    assert path == tmp_path / "data" / "qc_pub_fy2024.csv"
+    assert len(units) == 4
+    assert log.source.sha256 == pin.csv_sha256
+    assert list((tmp_path / "data").glob("*.partial")) == []
+
+
+def test_hand_extracted_csv_passes_the_loader(tmp_path, monkeypatch) -> None:
+    payload = _zip_bytes(_fixture_csv_text())
+    hand = tmp_path / "hand"
+    with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+        extracted = Path(archive.extract("qc_pub_fy2024.csv", path=hand))
+    pin = dataclasses.replace(
+        _pin_for_payload(payload),
+        csv_sha256=hashlib.sha256(extracted.read_bytes()).hexdigest(),
+    )
+    monkeypatch.setitem(SNAP_QC_PINS, 2024, pin)
+    _install_fake_requests(monkeypatch, on_get=_exploding_get)
+
+    units, log = load_qc_units(2024, data_dir=hand)
+
+    assert len(units) == 4
+    assert log.source.sha256 == pin.csv_sha256
+
+
+def test_extraction_refuses_a_csv_that_disagrees_with_the_pin(
+    tmp_path, monkeypatch
+) -> None:
+    payload = _zip_bytes(_fixture_csv_text())
+    pin = dataclasses.replace(_pin_for_payload(payload), csv_sha256="d" * 64)
+
+    def fake_get(url, *, headers, timeout):
+        return _FakeResponse(payload)
+
+    _install_fake_requests(monkeypatch, on_get=fake_get)
+    with pytest.raises(QcCsvVerificationError, match="Correct csv_sha256") as excinfo:
+        _download_qc_csv(pin, tmp_path)
+
+    assert excinfo.value.expected == "d" * 64
+    assert (
+        excinfo.value.actual
+        == hashlib.sha256(_fixture_csv_text().encode("utf-8")).hexdigest()
+    )
+    assert not (tmp_path / "qc_pub_fy2024.csv").exists()
+    assert sorted(path.name for path in tmp_path.iterdir()) == []
+
+
+def test_year_without_a_csv_hash_refuses_before_any_lookup(
+    tmp_path, monkeypatch
+) -> None:
+    assert SNAP_QC_PINS[2023].csv_sha256 is None
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    monkeypatch.setattr(snap_qc, "_cache_dir", lambda: cache)
+    monkeypatch.delenv(DATA_DIR_ENV_VAR, raising=False)
+    _install_fake_requests(monkeypatch, on_get=_exploding_get)
+
+    def exploding_resolve(*args, **kwargs):  # pragma: no cover - must not run
+        raise AssertionError("a year without a CSV hash must not look for a file")
+
+    monkeypatch.setattr(snap_qc, "_resolve_csv_path", exploding_resolve)
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    with_csv = tmp_path / "with-csv"
+    with_csv.mkdir()
+    _write_fixture(with_csv, fiscal_year=2023)
+
+    for data_dir in (None, empty, with_csv):
+        with pytest.raises(
+            QcCsvVerificationError, match="no csv_sha256 for FY2023"
+        ) as excinfo:
+            load_qc_units(2023, data_dir=data_dir)
+        message = str(excinfo.value)
+        assert "fetch-puf --fiscal-year 2023 --archive-dir ARCHIVE" in message
+        assert excinfo.value.path is None
+    assert list(cache.iterdir()) == []
+
+
+def test_csv_hash_runs_once_per_file_per_process(
+    tmp_path, monkeypatch, trust_csv
+) -> None:
+    path = trust_csv(_write_fixture(tmp_path))
+    calls: list[str] = []
+    real_file_digest = hashlib.file_digest
+
+    def counting_file_digest(handle, digest):
+        calls.append(digest)
+        return real_file_digest(handle, digest)
+
+    monkeypatch.setattr(hashlib, "file_digest", counting_file_digest)
+    load_qc_units(2024, data_dir=tmp_path)
+    load_qc_units(2024, data_dir=tmp_path)
+    assert qc_csv_sha256(path) == hashlib.sha256(path.read_bytes()).hexdigest()
+    assert len(calls) == 1
+
+    # Appending a row changes the size, so the next load hashes the new bytes
+    # and refuses them.
+    with path.open("a", encoding="utf-8", newline="") as handle:
+        csv.DictWriter(handle, fieldnames=_FIXTURE_COLUMNS, restval=".").writerow(
+            _ROW_ELDERLY_MAX_ALLOTMENT
+        )
+    with pytest.raises(QcCsvVerificationError, match="does not match the FY2024 pin"):
+        load_qc_units(2024, data_dir=tmp_path)
+    assert len(calls) == 2
+
+
+def test_csv_that_changes_during_the_read_is_refused(
+    tmp_path, monkeypatch, trust_csv
+) -> None:
+    trust_csv(_write_fixture(tmp_path))
+    real_file_state = snap_qc._file_state
+    states: list[tuple[int, int]] = []
+
+    def moving_file_state(handle):
+        size, mtime_ns = real_file_state(handle)
+        if states:
+            mtime_ns += 1
+        states.append((size, mtime_ns))
+        return size, mtime_ns
+
+    monkeypatch.setattr(snap_qc, "_file_state", moving_file_state)
+    with pytest.raises(
+        QcCsvVerificationError, match="changed while the loader read it"
+    ):
+        load_qc_units(2024, data_dir=tmp_path)
+    assert len(states) == 2

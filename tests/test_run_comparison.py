@@ -558,6 +558,65 @@ def test_snap_qc_runner_registered_and_reemits_committed_report(monkeypatch, tmp
     assert output.read_text() == committed.read_text()
 
 
+@pytest.mark.parametrize("data_dir_set", [False, True])
+@pytest.mark.parametrize("env_set", [False, True])
+def test_snap_qc_probe_and_loader_agree_on_the_csv_path(
+    monkeypatch, tmp_path, data_dir_set, env_set
+):
+    """The skip probe looks for the CSV at the path the loader reads, from the
+    same data_dir value the runner passes to the bridge, so a CSV the probe
+    finds is the CSV the loader checks and parses."""
+    import sys
+    import types
+
+    from axiom_oracles.populations import snap_qc
+
+    run_comparison = load_run_comparison_module()
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    monkeypatch.setattr(snap_qc, "_cache_dir", lambda: cache)
+
+    def exploding_get(*args, **kwargs):  # pragma: no cover - must not run
+        raise AssertionError("the probe and the lookup must not download")
+
+    requests_stub = types.ModuleType("requests")
+    requests_stub.get = exploding_get
+    monkeypatch.setitem(sys.modules, "requests", requests_stub)
+
+    params = {"jurisdiction": "us-co", "fiscal_year": 2024}
+    if data_dir_set:
+        (tmp_path / "data").mkdir()
+        params["data_dir"] = str(tmp_path / "data")
+    if env_set:
+        env_dir = tmp_path / "env"
+        env_dir.mkdir()
+        monkeypatch.setenv("AXIOM_SNAP_QC_DATA_DIR", str(env_dir))
+        if data_dir_set:
+            # A CSV in the variable's directory never stands in for one the
+            # data_dir parameter lacks.
+            (env_dir / "qc_pub_fy2024.csv").write_text("STATE\r\n8\r\n")
+    else:
+        monkeypatch.delenv("AXIOM_SNAP_QC_DATA_DIR", raising=False)
+
+    data_dir = run_comparison._snap_qc_optional_path(params.get("data_dir"))
+    expected = snap_qc.qc_csv_path(2024, data_dir)
+    if data_dir_set:
+        assert expected == (tmp_path / "data").resolve() / "qc_pub_fy2024.csv"
+    elif env_set:
+        assert expected == tmp_path / "env" / "qc_pub_fy2024.csv"
+    else:
+        assert expected == cache / "qc_pub_fy2024.csv"
+
+    reason = run_comparison._snap_qc_skip_reason({}, params, 2024)
+    assert reason == f"QC public-use file not found at {expected}"
+
+    # The loader looks in the same directory and reports the same missing file.
+    with pytest.raises(FileNotFoundError) as excinfo:
+        snap_qc._resolve_csv_path(snap_qc.SNAP_QC_PINS[2024], data_dir, download=False)
+    assert str(excinfo.value).startswith(f"{expected.parent}, ")
+    assert "holds no qc_pub_fy2024.csv" in str(excinfo.value)
+
+
 def test_require_live_refuses_a_reemit_and_publishes_nothing(monkeypatch, tmp_path):
     """--require-live turns a skip-capable runner's graceful re-emit into a hard
     failure before anything is published: no reports/ file, no dashboard
