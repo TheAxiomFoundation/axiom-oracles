@@ -356,9 +356,10 @@ playbook and TheAxiomFoundation/rulespec-us#759). Suites: `co-snap-qc`,
 — re-emitting the committed dashboard report, exactly like
 `euromod-synthetic-compare` — when the `axiom-rules-engine` binary, a rulespec-us
 checkout carrying the `fy-2024-cola` modules, or the downloaded QC public-use file
-is absent, or while the bridge is still mid-build. When the QC file's sha256
-differs from the pin's `csv_sha256`, the loader stops the run with an error, and
-the runner re-emits nothing. Where all three exist it runs
+is absent, or while the bridge is still mid-build. When the `axiom-rules-engine`
+binary and the rulespec-us checkout exist but the QC file's sha256 differs from
+the pin's `csv_sha256`, the loader stops the run with an error, and the runner
+re-emits nothing. Where all three exist it runs
 for real; the checked-in numbers are regenerated there. Neither bare matrix
 has all three, so neither runs these suites. The **SNAP QC live replay**
 workflow (`.github/workflows/snap-qc-replay.yml`, weekly, on demand, and

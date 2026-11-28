@@ -932,8 +932,9 @@ def open_verified_qc_csv(
     """Open a fiscal year's PUF CSV once it matches the pin's ``csv_sha256``.
 
     The context manager yields the open binary handle, positioned at the start,
-    and a :class:`QcCsvSource` for the file. It hashes the file through that
-    handle before the caller reads a row, so the caller parses the bytes the
+    and a :class:`QcCsvSource` for the file. Before the caller reads a row, it
+    hashes the file through that handle, or reuses the digest it recorded for
+    the same device, inode, size and times, so the caller parses the bytes the
     loader hashed. It raises :class:`QcCsvVerificationError` for a year
     whose pin records no ``csv_sha256`` (before any lookup or download), for a
     CSV whose hash differs from the pin (with no download to replace it), and
