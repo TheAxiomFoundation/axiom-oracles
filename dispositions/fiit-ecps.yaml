@@ -7679,12 +7679,12 @@ entries:
       wages (1402(b)(1)). It applies the regular Medicare rate to all the net earnings. The
       stage-2 counterfactual re-run uses PolicyEngine's age test and investment income for
       Axiom and sets partnership self-employment earnings to zero. On that base, the re-run
-      clears all 7627 rows over 5719 tax units when it makes both changes. It clears 3556
-      of them when it uses PolicyEngine's deduction alone but not when it drops the bridge's
-      per-filer floor alone. It clears 971 when it drops the floor alone but not when it uses
-      the deduction alone, and it needs both changes to clear 3100. The axiom-oracles maintainers
-      track replacing the flat deduction and settling the treatment of self-employment losses
-      in TheAxiomFoundation/axiom-oracles#640.
+      clears all 7627 rows over 5719 tax units when it both uses PolicyEngine's deduction
+      and drops the bridge's per-filer floor. It clears 3556 of them when it uses the deduction
+      alone but not when it drops the floor alone. It clears 971 when it drops the floor alone
+      but not when it uses the deduction alone, and it needs both changes to clear 3100. The
+      axiom-oracles maintainers track replacing the flat deduction and settling the treatment
+      of self-employment losses in TheAxiomFoundation/axiom-oracles#640.
     sources:
     - reports/fiit-ecps-eitc-attribution-2026-10-14.json#se_projection
     upstream_url: https://github.com/TheAxiomFoundation/axiom-oracles/issues/640

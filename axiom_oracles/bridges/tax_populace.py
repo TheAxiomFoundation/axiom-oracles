@@ -2436,10 +2436,10 @@ def project_section_32_c_2_tax_unit_inputs(
     # deduction as 0.5 x 15.3% x 92.35% of the floored amount. It applies
     # that flat share without the $400 net earnings threshold in section
     # 1402(b)(2) or the Social Security contribution base in section
-    # 1402(b)(1). When it computes EITC earned income, PolicyEngine-US
-    # 1.729.0 subtracts one-half of each non-dependent's computed
-    # self-employment tax (self_employment_tax_ald_person). The axiom-oracles
-    # maintainers track replacing the flat share in axiom-oracles#640.
+    # 1402(b)(1). PolicyEngine-US 1.729.0 subtracts one-half of each
+    # non-dependent's computed self-employment tax (self_employment_tax_ald_person)
+    # when it computes EITC earned income. The axiom-oracles maintainers track
+    # replacing the flat share in axiom-oracles#640.
     seca_deduction_fraction = 0.5 * (0.124 + 0.029) * (1 - 0.5 * (0.124 + 0.029))
     net_earnings_after_deduction = sum(
         max(

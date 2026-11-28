@@ -488,7 +488,7 @@ def build_dispositions(evidence: dict, assignment: dict[str, str]) -> str:
     inv_sub = collections.Counter(
         rows[key]["stage3"] for key, entry in assignment.items() if entry == "pe_investment"
     )
-    # Rows for which the stored dividend total alone is a minimal clearing set.
+    # Rows the stage-3 re-run clears by giving Axiom the stored dividend total alone.
     inv_dividend_ties = sum(
         count
         for mechanism, count in inv_sub.items()
@@ -550,10 +550,10 @@ def build_dispositions(evidence: dict, assignment: dict[str, str]) -> str:
                     "re-run uses PolicyEngine's age test and investment income for "
                     "Axiom and sets partnership self-employment earnings to zero. "
                     f"On that base, the re-run clears all {counts['se_projection']} "
-                    f"rows over {units['se_projection']} tax units when it makes "
-                    f"both changes. It clears {se_sub['seca']} of them when it uses "
-                    "PolicyEngine's deduction alone but not when it drops the "
-                    "bridge's per-filer floor alone. It clears "
+                    f"rows over {units['se_projection']} tax units when it both "
+                    "uses PolicyEngine's deduction and drops the bridge's per-filer "
+                    f"floor. It clears {se_sub['seca']} of them when it uses the "
+                    "deduction alone but not when it drops the floor alone. It clears "
                     f"{se_sub['se_loss']} when it drops the floor alone but not when "
                     "it uses the deduction alone, and it needs both changes to "
                     f"clear {se_sub['se_loss+seca']}. The axiom-oracles maintainers "
