@@ -1679,6 +1679,85 @@ def test_the_source_size_is_the_byte_count_the_loader_hashed(
     assert source.sha256 == real_sha256(csv_bytes).hexdigest()
 
 
+def _cold_cache(tmp_path: Path, monkeypatch) -> tuple[SnapQcPin, Path, list[str]]:
+    """Pin a small zip, point the default cache at an empty directory, and
+    replace the archive fetch with one that records each call.
+
+    Returns the pin, the cache directory and the list of fetched URLs.
+    """
+    csv_bytes = _fixture_csv_text().encode("utf-8")
+    payload = _zip_bytes(_fixture_csv_text())
+    pin = dataclasses.replace(
+        _pin_for_payload(payload), csv_sha256=hashlib.sha256(csv_bytes).hexdigest()
+    )
+    monkeypatch.setitem(SNAP_QC_PINS, 2024, pin)
+    cache = tmp_path / "cache"
+    monkeypatch.setattr(snap_qc, "_cache_dir", lambda: cache)
+    monkeypatch.delenv(DATA_DIR_ENV_VAR, raising=False)
+    _install_fake_requests(monkeypatch, on_get=_exploding_get)
+    fetches: list[str] = []
+
+    def fetch(fetched_pin: SnapQcPin) -> bytes:
+        fetches.append(fetched_pin.url)
+        return payload
+
+    monkeypatch.setattr(snap_qc, "_fetch_verified_archive", fetch)
+    return pin, cache, fetches
+
+
+def test_a_cold_cache_load_without_fcntl_downloads_without_a_lock(
+    tmp_path, monkeypatch
+) -> None:
+    pin, cache, fetches = _cold_cache(tmp_path, monkeypatch)
+    # With None in sys.modules, `import fcntl` raises ImportError, as it does
+    # on native Windows.
+    monkeypatch.setitem(sys.modules, "fcntl", None)
+
+    units, log = load_qc_units(2024)
+
+    assert [unit.case_id for unit in units] == _FIXTURE_CASE_IDS
+    assert log.source.sha256 == pin.csv_sha256
+    assert fetches == [pin.url]
+    assert sorted(path.name for path in cache.iterdir()) == ["qc_pub_fy2024.csv"]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="needs POSIX symlinks and fcntl")
+def test_a_symlink_at_the_lock_file_name_stops_a_cold_cache_load(
+    tmp_path, monkeypatch
+) -> None:
+    _, cache, fetches = _cold_cache(tmp_path, monkeypatch)
+    cache.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    lock = cache / ".qc_pub_fy2024.csv.lock"
+    lock.symlink_to(outside / "planted.lock")
+
+    with pytest.raises(OSError, match="is a symlink or another file") as excinfo:
+        load_qc_units(2024)
+
+    assert str(lock) in str(excinfo.value)
+    assert list(outside.iterdir()) == []
+    assert fetches == []
+    assert sorted(path.name for path in cache.iterdir()) == [lock.name]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="needs POSIX FIFOs and fcntl")
+def test_a_fifo_at_the_lock_file_name_stops_a_cold_cache_load(
+    tmp_path, monkeypatch
+) -> None:
+    _, cache, fetches = _cold_cache(tmp_path, monkeypatch)
+    cache.mkdir()
+    lock = cache / ".qc_pub_fy2024.csv.lock"
+    os.mkfifo(lock)
+
+    with pytest.raises(OSError, match="not a regular file") as excinfo:
+        load_qc_units(2024)
+
+    assert str(lock) in str(excinfo.value)
+    assert fetches == []
+    assert sorted(path.name for path in cache.iterdir()) == [lock.name]
+
+
 @pytest.mark.skipif(os.name != "posix", reason="checks POSIX file modes")
 def test_an_extraction_and_a_kept_zip_take_the_umask_mode(
     tmp_path, monkeypatch

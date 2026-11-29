@@ -167,6 +167,7 @@ import hashlib
 import io
 import os
 import secrets
+import stat
 import zipfile
 from collections import Counter
 from collections.abc import Iterator
@@ -839,17 +840,53 @@ def _cache_lock(destination: Path) -> Iterator[None]:
     The lock file, ``.qc_pub_fy{YYYY}.csv.lock``, stays in the directory.
     :func:`fcntl.flock` ties the lock to this call's open file, so a loader in
     another process, or in another thread of this one, waits until this call
-    releases it.
+    releases it. The call opens the lock file without following a symlink and
+    raises an error that names the lock file when that name holds a symlink or
+    anything else that is not a regular file, so a symlink at that name cannot
+    make the call create or open a file elsewhere. On a platform without
+    :mod:`fcntl`, such as native Windows, the call takes no lock and creates
+    no lock file, so loaders that start together on an empty cache there can
+    each download the posting; the caller still checks for the CSV again
+    inside the block.
     """
-    import fcntl  # POSIX; imported here so the rest of the module imports anywhere
+    try:
+        import fcntl  # POSIX; imported here so the rest of the module imports anywhere
+    except ImportError:
+        fcntl = None
 
     destination.parent.mkdir(parents=True, exist_ok=True)
-    with open(destination.with_name(f".{destination.name}.lock"), "ab") as lock:
-        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+    if fcntl is None:
+        yield
+        return
+    lock_path = destination.with_name(f".{destination.name}.lock")
+    refusal = (
+        f"{lock_path} is a symlink or another file that is not a regular file, "
+        "so the loader neither locks on it nor downloads beside it. Remove it "
+        "and load again."
+    )
+    try:
+        fd = os.open(
+            lock_path,
+            os.O_RDWR
+            | os.O_CREAT
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_CLOEXEC", 0),
+            0o666,
+        )
+    except OSError as exc:
+        if lock_path.is_symlink():
+            raise OSError(refusal) from exc
+        raise
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(refusal)
+        fcntl.flock(fd, fcntl.LOCK_EX)
         try:
             yield
         finally:
-            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+            fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
 
 
 def _pin_for(fiscal_year: int) -> SnapQcPin:
@@ -978,7 +1015,9 @@ def _resolve_csv_path(
     it holds the lock, so loaders that start together on an empty cache
     download the posting once when that download succeeds, and then read the
     file the first one wrote. When the first loader's download or extraction
-    fails, the next loader to take the lock downloads again.
+    fails, the next loader to take the lock downloads again. On a platform
+    without :mod:`fcntl` the lock does nothing (see :func:`_cache_lock`), so
+    loaders that start together there can each download the posting.
     """
     path, setting = _csv_location(pin.fiscal_year, data_dir)
     if path.exists():
