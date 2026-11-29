@@ -26,7 +26,14 @@ Subcommands:
 * ``fetch-puf``: materialize the pinned PUF for each fiscal year the suites
   replay, re-verifying the kept zip against ``SNAP_QC_PINS`` on every call and
   checking the extracted CSV against the pin's ``csv_sha256`` when it records
-  one. It prints both hashes.
+  one. It prints both hashes. With ``--fiscal-year`` it fetches the years
+  named, including a year whose pin records no ``csv_sha256`` yet, so a
+  maintainer can read the hash to record.
+
+``suites`` and ``fetch-puf`` without ``--fiscal-year`` take the fiscal years
+from the registered suites and pass each to the loader's ``require_csv_pin``
+first, so a suite set to a year the loader refuses stops both commands with
+the loader's error before they compute a cache key or touch an archive.
 * ``check``: assert that one suite's report was really computed and is
   exact. That means no re-emission; given the replay log, the log records
   writing this report and no failure; at least one case, every one
@@ -160,6 +167,23 @@ def fiscal_year(config: dict) -> int:
 def fiscal_years(registered: dict[str, dict]) -> list[int]:
     """Every fiscal year a registered suite replays (what ``fetch-puf`` fetches)."""
     return sorted({fiscal_year(config) for config in registered.values()})
+
+
+def suite_fiscal_years(registered: dict[str, dict]) -> list[int]:
+    """Every fiscal year a registered suite replays, once the loader accepts each.
+
+    It calls the loader's ``require_csv_pin`` for every year before it returns
+    any, so a year without a pin raises :class:`ValueError` and a pin without
+    ``csv_sha256`` (FY2023) raises ``QcCsvVerificationError``, with the
+    loader's message, before a caller computes a cache key or touches an
+    archive.
+    """
+    from axiom_oracles.populations.snap_qc import require_csv_pin
+
+    years = fiscal_years(registered)
+    for year in years:
+        require_csv_pin(year)
+    return years
 
 
 def puf_cache_key(years: Iterable[int]) -> str:
@@ -476,7 +500,7 @@ def cmd_suites(args: argparse.Namespace) -> int:
         print(note)
     if not selected:
         raise SystemExit("no SNAP QC suites selected")
-    years = fiscal_years(registered)
+    years = suite_fiscal_years(registered)
 
     print(f"Replaying {len(selected)} suite(s): {', '.join(selected)}")
     for name in landed:
@@ -517,7 +541,9 @@ def cmd_fetch_puf(args: argparse.Namespace) -> int:
         fetch_pinned_puf_extraction,
     )
 
-    for year in args.fiscal_year or fiscal_years(registered_suites()):
+    # A --fiscal-year names a ZIP-pinned year whose CSV hash a maintainer may
+    # still need to record; the suite-derived years pass the loader's check.
+    for year in args.fiscal_year or suite_fiscal_years(registered_suites()):
         extraction = fetch_pinned_puf_extraction(
             year, args.data_dir, archive_dir=args.archive_dir
         )
