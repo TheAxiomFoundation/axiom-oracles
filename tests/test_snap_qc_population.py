@@ -2204,7 +2204,19 @@ def test_a_refresh_that_writes_other_bytes_than_it_verified_raises(
 
 
 @pytest.mark.skipif(os.name != "posix", reason="needs POSIX hard links and symlinks")
-@pytest.mark.parametrize("swap", ["file", "symlink"])
+@pytest.mark.parametrize(
+    "swap",
+    [
+        "file",
+        "symlink",
+        pytest.param(
+            "fifo",
+            marks=pytest.mark.skipif(
+                not hasattr(os, "mkfifo"), reason="needs os.mkfifo"
+            ),
+        ),
+    ],
+)
 def test_a_csv_name_swapped_during_a_refresh_stops_it_before_it_writes(
     tmp_path, monkeypatch, swap
 ) -> None:
@@ -2227,20 +2239,47 @@ def test_a_csv_name_swapped_during_a_refresh_stops_it_before_it_writes(
         if handle is None and not swaps:
             if swap == "file":
                 os.replace(other, earlier)
-            else:
+            elif swap == "symlink":
                 earlier.unlink()
                 earlier.symlink_to(other)
+            else:
+                earlier.unlink()
+                os.mkfifo(earlier)
             swaps.append(swap)
         return real_stream(member, digest, handle)
 
     monkeypatch.setattr(snap_qc, "_stream_member", swap_then_stream)
-    with pytest.raises(OSError, match="changed during the refresh") as excinfo:
-        snap_qc._extract_qc_csv(pin, payload, directory)
+    errors: list[BaseException] = []
 
-    assert str(earlier) in str(excinfo.value)
+    def refresh() -> None:
+        try:
+            snap_qc._extract_qc_csv(pin, payload, directory)
+        except BaseException as exc:  # noqa: BLE001 - the test reports it
+            errors.append(exc)
+
+    # A write-only open of a FIFO without O_NONBLOCK waits for a reader, so
+    # the refresh runs in a thread, and 30 seconds stand guard against a hang.
+    refresher = threading.Thread(target=refresh, daemon=True)
+    refresher.start()
+    refresher.join(30)
+    if refresher.is_alive():
+        reader = os.open(earlier, os.O_RDONLY | os.O_NONBLOCK)
+        try:
+            refresher.join(30)
+        finally:
+            os.close(reader)
+        pytest.fail("the refresh's open waited for a reader at the FIFO")
+
+    assert len(errors) == 1
+    assert isinstance(errors[0], OSError)
+    assert "changed during the refresh" in str(errors[0])
+    assert str(earlier) in str(errors[0])
     assert swaps == [swap]
     assert checked.read_bytes() == b"an earlier extraction\n"
-    assert earlier.read_bytes() == b"a file another process put at the name\n"
+    if swap == "fifo":
+        assert stat.S_ISFIFO(os.lstat(earlier).st_mode)
+    else:
+        assert earlier.read_bytes() == b"a file another process put at the name\n"
     assert sorted(path.name for path in directory.iterdir()) == [earlier.name]
 
 

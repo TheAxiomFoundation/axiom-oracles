@@ -787,6 +787,14 @@ def _close_descriptor(fd: int) -> None:
     os.close(fd)
 
 
+def _names_checked_file(found: os.stat_result, checked: os.stat_result) -> bool:
+    """Whether ``found`` is a regular file with the device and inode of ``checked``."""
+    return stat.S_ISREG(found.st_mode) and (found.st_dev, found.st_ino) == (
+        checked.st_dev,
+        checked.st_ino,
+    )
+
+
 def _refresh_qc_csv(
     pin: SnapQcPin, payload: bytes, destination: Path, existing: os.stat_result
 ) -> QcCsvExtraction:
@@ -797,11 +805,16 @@ def _refresh_qc_csv(
     and writes nothing. When the pin records ``csv_sha256`` and the member
     hashes to another value, the call raises :class:`QcCsvVerificationError`
     and the file keeps its bytes. Pass 2 opens the existing file for writing,
-    with no create and no truncate, and with ``O_NOFOLLOW`` where the
-    platform defines it. It then checks that the descriptor names a regular
-    file with the device and inode number that ``existing`` records; when it
-    names another file, the call raises :class:`OSError` before it writes.
-    Otherwise it truncates the file and streams the member into it again
+    with no create and no truncate, with ``O_NOFOLLOW`` where the platform
+    defines it, and with ``O_NONBLOCK`` where it defines that, so a FIFO put
+    at the name after the lstat cannot hold the open until a reader arrives.
+    When the open fails and the name no longer holds the file ``existing``
+    records, the call raises :class:`OSError` saying the name changed. It
+    then checks that the descriptor names a regular file with the device and
+    inode number that ``existing`` records; when it names another file, the
+    call raises :class:`OSError` before it writes. Otherwise it clears
+    ``O_NONBLOCK`` on the descriptor, so the writes block as they would
+    without it, truncates the file and streams the member into it again
     through one file object, hashing and counting the bytes as it writes them.
     The file keeps its inode, so its owner, group, permission bits, ACLs and
     hard links stay as they were. The refresh needs write permission on the
@@ -817,6 +830,13 @@ def _refresh_qc_csv(
     nofollow = getattr(os, "O_NOFOLLOW", None)
     if nofollow is not None:
         flags |= nofollow
+    nonblock = getattr(os, "O_NONBLOCK", 0)
+    flags |= nonblock
+    changed = (
+        f"The CSV name {destination} changed during the refresh: it no longer "
+        "names the regular file the refresh checked, so the extraction wrote "
+        "nothing. Run fetch-puf again."
+    )
     with zipfile.ZipFile(io.BytesIO(payload)) as archive:
         digest = hashlib.sha256()
         with archive.open(pin.archive_member) as member:
@@ -833,20 +853,29 @@ def _refresh_qc_csv(
                 actual=actual,
             )
         # O_NOFOLLOW, where the platform defines it, makes the open refuse a
-        # symlink at the name; the fstat check below is the guard on all
-        # platforms.
-        fd = os.open(destination, flags)
+        # symlink at the name, and O_NONBLOCK makes an open of a FIFO with no
+        # reader fail at once instead of waiting; the fstat check below is
+        # the guard on all platforms.
+        try:
+            fd = os.open(destination, flags)
+        except OSError as exc:
+            try:
+                swapped = not _names_checked_file(os.lstat(destination), existing)
+            except FileNotFoundError:
+                swapped = True
+            except OSError:
+                swapped = False
+            if swapped:
+                raise OSError(changed) from exc
+            raise
         try:
             opened = os.fstat(fd)
-            if not stat.S_ISREG(opened.st_mode) or (
-                opened.st_dev,
-                opened.st_ino,
-            ) != (existing.st_dev, existing.st_ino):
-                raise OSError(
-                    f"The CSV name {destination} changed during the refresh: it "
-                    "no longer names the regular file the refresh checked, so "
-                    "the extraction wrote nothing. Run fetch-puf again."
-                )
+            if not _names_checked_file(opened, existing):
+                raise OSError(changed)
+            if nonblock:
+                # The descriptor names the checked regular file, so the
+                # writes below block as they would without the flag.
+                os.set_blocking(fd, True)
             os.ftruncate(fd, 0)
             rewritten = hashlib.sha256()
             with (
