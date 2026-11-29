@@ -49,3 +49,28 @@ def test_every_probed_country_is_currently_runnable() -> None:
         "scripts/probe_euromod_readiness.py and update the matrix + "
         "playbook: " + json.dumps(not_runnable)
     )
+
+
+def _listed(codes: list[str]) -> str:
+    if len(codes) == 1:
+        return codes[0]
+    return ", ".join(codes[:-1]) + " and " + codes[-1]
+
+
+def test_header_notes_match_the_entries() -> None:
+    payload = json.loads(MATRIX.read_text())
+    countries = payload["countries"]
+    note = payload["note_counts"]
+    statuses = [entry["status"] for entry in countries.values()]
+    workaround = statuses.count("ok_real_config_workaround")
+    training = sorted(
+        code
+        for code, entry in countries.items()
+        if entry["status"] == "ok_training_name"
+    )
+    assert f"{len(countries)} country models" in note
+    assert f"{workaround} entries are ok_real_config_workaround" in note
+    assert f"{len(training)} are ok_training_name: {_listed(training)}." in note
+    assert f"{workaround} of {len(countries)} country models" in note
+    if "SL" in countries:
+        assert "Simpleland" in payload["note_sl"]
