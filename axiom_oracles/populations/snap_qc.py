@@ -948,41 +948,61 @@ def _cache_lock(destination: Path) -> Iterator[None]:
     The lock file, ``.qc_pub_fy{YYYY}.csv.lock``, stays in the directory.
     :func:`fcntl.flock` ties the lock to this call's open file, so a loader in
     another process, or in another thread of this one, waits until this call
-    releases it. The call opens the lock file without following a symlink and
-    raises an error that names the lock file when that name holds a symlink or
-    anything else that is not a regular file, so a symlink at that name cannot
-    make the call create or open a file elsewhere. On a platform without
-    :mod:`fcntl`, such as native Windows, the call takes no lock and creates
-    no lock file, so loaders that start together on an empty cache there can
-    each download the posting; the caller still checks for the CSV again
-    inside the block.
+    releases it. The call opens the lock file write-only, so an existing lock
+    file that grants write access alone still works. It opens the file with
+    ``O_NOFOLLOW`` and ``O_NONBLOCK`` and raises an error that names the lock
+    file when that name holds a symlink or anything else that is not a
+    regular file, so a symlink at that name cannot make the call create or
+    open a file elsewhere, and a FIFO there cannot hold the open until a
+    reader arrives. On a platform that provides :mod:`fcntl` but no
+    ``os.O_NOFOLLOW``, the call raises an error that names the lock file
+    before it creates the directory or any file, so the loader downloads
+    nothing there. On a platform without :mod:`fcntl`, such as native Windows,
+    the call takes no lock and creates no lock file, so loaders that start
+    together on an empty cache there can each download the posting; the
+    caller still checks for the CSV again inside the block.
     """
     try:
         import fcntl  # POSIX; imported here so the rest of the module imports anywhere
     except ImportError:
         fcntl = None
 
+    lock_path = destination.with_name(f".{destination.name}.lock")
+    nofollow = getattr(os, "O_NOFOLLOW", None)
+    if fcntl is not None and nofollow is None:
+        raise OSError(
+            f"This platform provides fcntl but no os.O_NOFOLLOW, so the loader "
+            f"cannot open the lock file {lock_path} without following a symlink, "
+            "and it neither locks nor downloads. Write a verified extraction "
+            "with fetch-puf and pass its directory as data_dir or set "
+            f"{DATA_DIR_ENV_VAR} to it."
+        )
     destination.parent.mkdir(parents=True, exist_ok=True)
     if fcntl is None:
         yield
         return
-    lock_path = destination.with_name(f".{destination.name}.lock")
     refusal = (
         f"{lock_path} is a symlink or another file that is not a regular file, "
         "so the loader neither locks on it nor downloads beside it. Remove it "
         "and load again."
     )
+    # O_NONBLOCK keeps a FIFO at the name from holding the open until a reader
+    # arrives; flock still waits, since only LOCK_NB makes it return early.
+    flags = (
+        os.O_WRONLY
+        | os.O_CREAT
+        | nofollow
+        | os.O_NONBLOCK
+        | getattr(os, "O_CLOEXEC", 0)
+    )
     try:
-        fd = os.open(
-            lock_path,
-            os.O_RDWR
-            | os.O_CREAT
-            | getattr(os, "O_NOFOLLOW", 0)
-            | getattr(os, "O_CLOEXEC", 0),
-            0o666,
-        )
+        fd = os.open(lock_path, flags, 0o666)
     except OSError as exc:
-        if lock_path.is_symlink():
+        try:
+            nonregular = not stat.S_ISREG(os.lstat(lock_path).st_mode)
+        except OSError:
+            nonregular = False
+        if nonregular:
             raise OSError(refusal) from exc
         raise
     try:

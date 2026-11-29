@@ -262,9 +262,12 @@ PDF p.18). Demonstration-state components
   file beside the CSV, `.qc_pub_fy{YYYY}.csv.lock`: the first downloads the
   posting, and the others wait and then read the file it wrote. When that
   download fails, the next loader to take the lock tries again. The loader
-  refuses a lock file that is a symlink or anything else but a regular file.
-  On a platform without `fcntl`, such as native Windows, the loader takes no
-  lock, so loaders that start together there can each download the posting.
+  opens the lock file write-only with `O_NOFOLLOW` and refuses a lock file
+  that is a symlink or anything else but a regular file. On a platform that
+  has `fcntl` but no `O_NOFOLLOW`, it stops with an error before it creates
+  the cache directory or downloads. On a platform without `fcntl`, such as
+  native Windows, the loader takes no lock, so loaders that start together
+  there can each download the posting.
   When the CSV name already holds a regular file, an extraction checks the
   member against `csv_sha256` first and writes nothing when the check fails.
   It then rewrites the file in place, so the file keeps its inode, owner,

@@ -52,6 +52,13 @@ from axiom_oracles.populations.snap_qc import (
     require_csv_pin,
 )
 
+try:
+    import fcntl
+except ImportError:  # native Windows
+    fcntl = None
+
+_needs_flock = pytest.mark.skipif(fcntl is None, reason="needs fcntl.flock")
+
 
 @pytest.fixture
 def trust_csv(monkeypatch):
@@ -1790,13 +1797,68 @@ def test_a_fifo_at_the_lock_file_name_stops_a_cold_cache_load(
     cache.mkdir()
     lock = cache / ".qc_pub_fy2024.csv.lock"
     os.mkfifo(lock)
+    errors: list[BaseException] = []
 
-    with pytest.raises(OSError, match="not a regular file") as excinfo:
-        load_qc_units(2024)
+    def load() -> None:
+        try:
+            load_qc_units(2024)
+        except BaseException as exc:  # noqa: BLE001 - the test reports it
+            errors.append(exc)
 
-    assert str(lock) in str(excinfo.value)
+    # A write-only open of a FIFO without O_NONBLOCK waits for a reader, so
+    # the load runs in a thread, and 30 seconds stand guard against a hang.
+    loader = threading.Thread(target=load, daemon=True)
+    loader.start()
+    loader.join(30)
+    if loader.is_alive():
+        reader = os.open(lock, os.O_RDONLY | os.O_NONBLOCK)
+        try:
+            loader.join(30)
+        finally:
+            os.close(reader)
+        pytest.fail("the lock-file open waited for a reader at the FIFO")
+
+    assert len(errors) == 1
+    assert isinstance(errors[0], OSError)
+    assert "not a regular file" in str(errors[0])
+    assert str(lock) in str(errors[0])
     assert fetches == []
     assert sorted(path.name for path in cache.iterdir()) == [lock.name]
+
+
+@_needs_flock
+def test_a_cold_cache_load_without_o_nofollow_stops_before_any_fetch(
+    tmp_path, monkeypatch
+) -> None:
+    _, cache, fetches = _cold_cache(tmp_path, monkeypatch)
+    monkeypatch.delattr(os, "O_NOFOLLOW", raising=False)
+
+    with pytest.raises(OSError, match="without following a symlink") as excinfo:
+        load_qc_units(2024)
+
+    assert str(cache / ".qc_pub_fy2024.csv.lock") in str(excinfo.value)
+    assert fetches == []
+    assert not cache.exists()
+
+
+@_needs_flock
+@pytest.mark.skipif(
+    hasattr(os, "geteuid") and os.geteuid() == 0,
+    reason="root opens a file whatever its mode",
+)
+def test_a_write_only_lock_file_still_locks(tmp_path, monkeypatch) -> None:
+    pin, cache, fetches = _cold_cache(tmp_path, monkeypatch)
+    cache.mkdir()
+    lock = cache / ".qc_pub_fy2024.csv.lock"
+    lock.write_bytes(b"")
+    os.chmod(lock, 0o200)
+
+    units, log = load_qc_units(2024)
+
+    assert [unit.case_id for unit in units] == _FIXTURE_CASE_IDS
+    assert log.source.sha256 == pin.csv_sha256
+    assert fetches == [pin.url]
+    assert stat.S_IMODE(lock.stat().st_mode) == 0o200
 
 
 def _stub_verified_fetch(monkeypatch) -> tuple[SnapQcPin, bytes, bytes]:
