@@ -4987,7 +4987,9 @@ def _snap_qc_skip_reason(runner: dict, params: dict, fiscal_year: int) -> str | 
     base), and the downloaded QC public-use file. Any probe failure — including
     the bridge module still being mid-build — counts as "not runnable" so the
     runner degrades to the committed-report re-emit rather than raising, exactly
-    like the EUROMOD runner on a bare CI machine.
+    like the EUROMOD runner on a bare CI machine. A fiscal year the loader
+    refuses (no pin, or a pin without ``csv_sha256``) raises the loader's error
+    before the probe looks for any file.
     """
     # The bridge and its snap_populace dependency may lack optional deps or still
     # be mid-build; a failed import means "skip", never a hard error.
@@ -4996,9 +4998,15 @@ def _snap_qc_skip_reason(runner: dict, params: dict, fiscal_year: int) -> str | 
         from axiom_oracles.bridges.snap_qc_compare import (  # noqa: F401
             run_snap_qc_comparison,
         )
-        from axiom_oracles.populations.snap_qc import qc_csv_path
+        from axiom_oracles.populations.snap_qc import qc_csv_path, require_csv_pin
     except ImportError as exc:
         return f"snap_qc_compare bridge unavailable ({exc})"
+
+    # The loader refuses a year without a pin (ValueError) or without a CSV
+    # hash (QcCsvVerificationError) before it looks for a file. The probe
+    # raises the same error here, before it looks for the CSV, so such a year
+    # stops the run with the loader's message and never re-emits.
+    require_csv_pin(fiscal_year)
 
     # QC public-use file. qc_csv_path returns the path the loader reads, given
     # the same data_dir value _run_snap_qc_compare passes to the bridge. The
