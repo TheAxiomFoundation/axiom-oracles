@@ -167,6 +167,7 @@ import hashlib
 import io
 import os
 import secrets
+import shlex
 import stat
 import zipfile
 from collections import Counter
@@ -889,13 +890,25 @@ def _cache_lock(destination: Path) -> Iterator[None]:
         os.close(fd)
 
 
+def _fetch_puf_command(fiscal_year: int, data_dir: str) -> str:
+    """Return the ``fetch-puf`` command that writes a verified CSV to ``data_dir``.
+
+    The caller passes ``data_dir`` already quoted for a shell, or a
+    placeholder such as ``DIR``.
+    """
+    return (
+        f"scripts/snap_qc_replay.py fetch-puf --fiscal-year {fiscal_year} "
+        f"--archive-dir ARCHIVE --data-dir {data_dir}"
+    )
+
+
 def _pin_for(fiscal_year: int) -> SnapQcPin:
     """Return the fiscal year's pin, refusing unpinned years outright."""
     pin = SNAP_QC_PINS.get(fiscal_year)
     if pin is None:
         raise ValueError(
-            f"No SNAP QC pin for fiscal year {fiscal_year}. Loadable fiscal "
-            f"years are {sorted(SNAP_QC_PINS)}. Add a verified SnapQcPin "
+            f"No SNAP QC pin for fiscal year {fiscal_year}. Years with ZIP "
+            f"pins: {sorted(SNAP_QC_PINS)}. Add a verified SnapQcPin "
             "(url, zip sha256, archive member and csv_sha256) to SNAP_QC_PINS "
             "to load another year. The loader has no unpinned-load override, "
             "because USDA can replace a posting and an unpinned file could "
@@ -918,10 +931,9 @@ def require_csv_pin(fiscal_year: int) -> SnapQcPin:
         raise QcCsvVerificationError(
             f"SNAP_QC_PINS records no csv_sha256 for FY{fiscal_year}, so the "
             "loader will neither read nor download its CSV. Run "
-            f"scripts/snap_qc_replay.py fetch-puf --fiscal-year {fiscal_year} "
-            "--archive-dir ARCHIVE --data-dir DIR, which checks the zip against "
-            "its pin and prints the extracted CSV's sha256, and record that hash "
-            "as the pin's csv_sha256.",
+            f"{_fetch_puf_command(fiscal_year, 'DIR')}, which checks the zip "
+            "against its pin and prints the extracted CSV's sha256, and record "
+            "that hash as the pin's csv_sha256.",
             path=None,
             expected=None,
             actual=None,
@@ -1033,16 +1045,15 @@ def _resolve_csv_path(
             f"{directory}, the directory {setting} names, holds no {path.name}. "
             "The loader reads that directory and never falls back to the "
             "default cache or downloads. Write a verified extraction there with "
-            "scripts/snap_qc_replay.py fetch-puf --archive-dir ARCHIVE "
-            f"--data-dir {directory}, or {remedy}"
+            f"{_fetch_puf_command(pin.fiscal_year, shlex.quote(str(directory)))}, "
+            f"or {remedy}"
         )
     if not download:
         raise FileNotFoundError(
             f"{directory}, the default cache, holds no {path.name}, and this "
             "caller does not download. Write a verified extraction with "
-            "scripts/snap_qc_replay.py fetch-puf --archive-dir ARCHIVE "
-            f"--data-dir DIR and pass DIR as data_dir or set {DATA_DIR_ENV_VAR} "
-            "to it."
+            f"{_fetch_puf_command(pin.fiscal_year, 'DIR')} and pass DIR as "
+            f"data_dir or set {DATA_DIR_ENV_VAR} to it."
         )
     with _cache_lock(path):
         # Another loader may have written the file while this one waited.
@@ -1058,11 +1069,11 @@ def _mismatch_message(
         f"{path} does not match the FY{pin.fiscal_year} pin: the file hashes to "
         f"sha256 {actual}, and the pinned posting {pin.url} (zip sha256 "
         f"{pin.sha256}) extracts to sha256 {pin.csv_sha256}. The loader read no "
-        "rows and downloaded nothing. To replace the file with a verified "
-        "extraction, run scripts/snap_qc_replay.py fetch-puf --archive-dir "
-        f"ARCHIVE --data-dir {path.parent}; fetch-puf reuses a zip in ARCHIVE "
-        f"named {pin.sha256}.zip and downloads the posting when ARCHIVE lacks "
-        "that zip."
+        "rows, and verification downloaded no replacement. To replace the "
+        "file with a verified extraction, run "
+        f"{_fetch_puf_command(pin.fiscal_year, shlex.quote(str(path.parent)))}; "
+        f"fetch-puf reuses a zip in ARCHIVE named {pin.sha256}.zip and downloads "
+        "the posting when ARCHIVE lacks that zip."
     )
     if setting == _DATA_DIR_ARGUMENT:
         return (

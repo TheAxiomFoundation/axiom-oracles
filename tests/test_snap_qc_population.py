@@ -12,6 +12,7 @@ import dataclasses
 import hashlib
 import io
 import os
+import shlex
 import stat
 import subprocess
 import sys
@@ -622,8 +623,11 @@ def test_earned_and_unearned_helpers_sum_the_right_subsets() -> None:
 def test_unpinned_fiscal_year_is_refused_with_no_escape_hatch(tmp_path) -> None:
     _write_fixture(tmp_path, fiscal_year=2099)
     # Even with a readable file on disk, an unpinned year must not load.
-    with pytest.raises(ValueError, match="No SNAP QC pin for fiscal year 2099"):
+    with pytest.raises(ValueError, match="No SNAP QC pin for fiscal year 2099") as excinfo:
         load_qc_units(2099, data_dir=tmp_path)
+    # FY2023 has a ZIP pin and no CSV hash, so the message calls no year loadable.
+    assert "Years with ZIP pins: [2023, 2024]" in str(excinfo.value)
+    assert "Loadable" not in str(excinfo.value)
 
 
 def test_download_uses_browser_headers_and_verifies_hash(tmp_path, monkeypatch) -> None:
@@ -974,7 +978,7 @@ def test_stale_csv_in_data_dir_is_refused_without_a_download(
     assert hashlib.sha256(before).hexdigest() in message
     assert SNAP_QC_PINS[2024].csv_sha256 in message
     assert SNAP_QC_PINS[2024].sha256 in message
-    assert "fetch-puf --archive-dir ARCHIVE" in message
+    assert "fetch-puf --fiscal-year 2024 --archive-dir ARCHIVE" in message
     assert f"--data-dir {stale_dir}" in message
     assert "pass a data_dir" in message
     # The data_dir argument overrides the variable, so the message never
@@ -1874,3 +1878,35 @@ def test_a_failed_digest_leaves_no_partial_file(tmp_path, monkeypatch) -> None:
     monkeypatch.undo()
 
     assert list(directory.iterdir()) == []
+
+
+def test_messages_quote_the_directory_and_name_the_year(
+    tmp_path, monkeypatch, trust_csv
+) -> None:
+    trusted = tmp_path / "trusted"
+    trusted.mkdir()
+    trust_csv(_write_fixture(trusted))
+    stale_dir = tmp_path / "QC data"
+    stale_dir.mkdir()
+    (stale_dir / "qc_pub_fy2024.csv").write_text(_stale_text(), encoding="utf-8")
+    empty = tmp_path / "empty QC data"
+    empty.mkdir()
+    _install_fake_requests(monkeypatch, on_get=_exploding_get)
+    assert shlex.quote(str(stale_dir)) != str(stale_dir)
+
+    with pytest.raises(QcCsvVerificationError) as excinfo:
+        load_qc_units(2024, data_dir=stale_dir)
+    message = str(excinfo.value)
+    assert (
+        "fetch-puf --fiscal-year 2024 --archive-dir ARCHIVE --data-dir "
+        f"{shlex.quote(str(stale_dir))};"
+    ) in message
+    assert "verification downloaded no replacement" in message
+    assert "downloaded nothing" not in message
+
+    with pytest.raises(FileNotFoundError) as excinfo:
+        load_qc_units(2024, data_dir=empty)
+    assert (
+        "fetch-puf --fiscal-year 2024 --archive-dir ARCHIVE --data-dir "
+        f"{shlex.quote(str(empty))},"
+    ) in str(excinfo.value)
