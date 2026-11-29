@@ -1666,6 +1666,51 @@ def test_disposition_rewrite_of_a_withheld_report_is_idempotent(tmp_path, monkey
     assert check_problems == [] and check_changed is False
 
 
+def test_disposition_check_finds_a_zero_row_withheld_report_stale_after_an_edit(
+    tmp_path, monkeypatch
+):
+    """Verifier probe u2: a withheld report that never held rows is not frozen.
+
+    Only a report whose rows a rewrite emptied keeps its committed result; a
+    zero-row report is merged again, so a dispositions edit fails --check.
+    """
+    module = _load("apply_dispositions")
+    data = tmp_path / "data"
+    data.mkdir()
+    report = {
+        **_efrs_report(),
+        "suite": "probe-efrs",
+        **{key: [] for key in RECORD_LEVEL_KEYS},
+        "summary": {"comparison_count": 1, "error_count": 0, "match_count": 1, "mismatch_count": 0},
+    }
+    path = data / "probe-efrs.json"
+    path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+    monkeypatch.setattr(module, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(module, "DASHBOARD_DATA_DIR", data)
+    first = {"probe-efrs": {"entries": [_matching_entry()]}}
+
+    problems, _, changed = module._merge_reports(first, check=False)
+    merged = json.loads(path.read_text())
+
+    assert problems == [] and changed is True
+    assert isinstance(merged["summary"]["dispositioned"], dict)
+    assert "record_level_rows_withheld" not in merged
+    # Merging the same dispositions again is clean.
+    assert module._merge_reports(first, check=True)[0] == []
+    edited = {
+        "probe-efrs": {
+            "entries": [_matching_entry(), {**_matching_entry(), "id": "probe-entry-2"}]
+        }
+    }
+    check_problems, _, check_changed = module._merge_reports(edited, check=True)
+    assert check_changed is False
+    assert check_problems == [
+        "data/probe-efrs.json is stale: rerun `uv run scripts/apply_dispositions.py`"
+    ]
+    # --check writes nothing.
+    assert json.loads(path.read_text()) == merged
+
+
 def test_disposition_check_fails_while_a_withheld_report_holds_rows(
     tmp_path, monkeypatch
 ):

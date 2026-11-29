@@ -154,18 +154,16 @@ def _already_withheld(path: Path, report: dict) -> bool:
     The rule (``axiom_oracles/comparison/record_level.py``) withholds it by
     its payload, suite or file name, it holds no row under any
     ``RECORD_LEVEL_KEYS`` key, and a rewrite emptied them
-    (``record_level_rows_withheld``) or it already carries a merged
-    ``summary.dispositioned`` result.
+    (``record_level_rows_withheld``). A withheld report that never held
+    rows is merged as usual (a zero-row merge is idempotent already), so a
+    later dispositions edit still makes ``--check`` report it stale.
     """
 
     if not named_report_withholds_records(report, path.name):
         return False
     if any(report.get(key) for key in RECORD_LEVEL_KEYS):
         return False
-    summary = report.get("summary")
-    return report.get("record_level_rows_withheld") is True or (
-        isinstance(summary, dict) and isinstance(summary.get("dispositioned"), dict)
-    )
+    return report.get("record_level_rows_withheld") is True
 
 
 def _merge_reports(
