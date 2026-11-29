@@ -166,4 +166,3 @@ def test_preflight_hands_pandas_the_bytes_it_checked(isolated, monkeypatch, caps
     out = capsys.readouterr().out
     assert "qc_pub_fy2024.csv: sha256 " in out
     assert "state FIPS 12: 0 rows" in out
-
