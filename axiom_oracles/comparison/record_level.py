@@ -25,9 +25,10 @@ from collections.abc import Mapping
 #: Population names whose individual records stay out of public content.
 WITHHELD_POPULATIONS = frozenset({"enhanced-frs"})
 
-#: Report keys that hold one row per record: case rows, mismatch rows and
-#: returned values.
-RECORD_LEVEL_KEYS = ("cases", "mismatches", "observed_outputs")
+#: Report keys that hold one row per record: case rows, mismatch rows,
+#: returned values, and per-record errors (the enhanced-FRS bridge records
+#: each failed record with its case id).
+RECORD_LEVEL_KEYS = ("cases", "mismatches", "observed_outputs", "errors")
 
 #: Case-id prefix the enhanced-FRS adapter gives every survey record.
 WITHHELD_CASE_ID_PREFIX = "uk-efrs-"

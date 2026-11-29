@@ -82,7 +82,16 @@ def _efrs_report() -> dict:
         "observed_outputs": [
             {"case_id": case_id, "engine": "policyengine", "variable": "probe", "value": 100.0}
         ],
-        "summary": {"comparison_count": 1, "match_count": 0, "mismatch_count": 1},
+        # The bridge records each failed record with its case id.
+        "errors": [
+            {"engine": "axiom", "case_id": case_id, "surface": "probe", "error": "probe failure"}
+        ],
+        "summary": {
+            "comparison_count": 1,
+            "error_count": 1,
+            "match_count": 0,
+            "mismatch_count": 1,
+        },
     }
 
 
@@ -620,6 +629,97 @@ def test_overview_bundle_strips_efrs_rows_and_keeps_ecps_rows(monkeypatch, tmp_p
     assert [row["case_id"] for row in ecps["mismatches"]] == ["ecps-1"]
     assert "record_level_rows_withheld" not in ecps
     assert WITHHELD_CASE_ID_PREFIX not in json.dumps(bundle)
+    # Per-record errors are rows too: emptied, with their aggregate count kept.
+    assert efrs["errors"] == []
+    assert efrs["error_count"] == 1
+    assert efrs["summary"]["error_count"] == 1
+
+
+def test_overview_entry_for_a_withheld_report_keeps_only_listed_fields():
+    module = _load("generate_dashboard_overview")
+    case_id = f"{WITHHELD_CASE_ID_PREFIX}person_1"
+    report = _efrs_report()
+    # Fields no allowlist names, each carrying a case id.
+    report["error"] = f"{case_id} failed"
+    report["output_bindings"] = [{"case_id": case_id}]
+    report["new_writer_field"] = {"case_id": case_id}
+    report["summary"]["unlisted_examples"] = [case_id]
+    report["summary"]["dispositioned"] = {
+        "counts": {"explained": 1},
+        "explained_rate": 1.0,
+        "expired_entries": [f"{case_id}*"],
+        "orphaned_entries": [f"{case_id}*"],
+        "source_report": {"path": "reports/probe.json", "sha256": "0" * 64},
+    }
+
+    entry = module.withheld_entry(report)
+
+    row_keys = {"mismatches", "observed_outputs", "errors"}
+    extra = {"record_level_rows_withheld", "error_count"}
+    assert set(entry) <= module.WITHHELD_ENTRY_FIELDS | row_keys | extra
+    assert set(entry["summary"]) <= module.WITHHELD_SUMMARY_FIELDS
+    assert set(entry["summary"]["dispositioned"]) == {"counts", "explained_rate"}
+    assert "cases" not in entry
+    assert all(entry[key] == [] for key in row_keys)
+    assert entry["record_level_rows_withheld"] is True
+    assert entry["error_count"] == 1
+    assert entry["aggregates"] == report["aggregates"]
+    assert entry["population"] == "enhanced-frs"
+    assert WITHHELD_CASE_ID_PREFIX not in json.dumps(entry)
+
+
+def test_overview_entry_for_a_row_free_withheld_report_adds_nothing():
+    module = _load("generate_dashboard_overview")
+    report = {
+        "suite": "probe-efrs",
+        "population": "enhanced-frs",
+        "cases": [],
+        "mismatches": [],
+        "errors": [],
+        "summary": {"error_count": 0, "mismatch_count": 0},
+    }
+
+    entry = module.withheld_entry(report)
+
+    assert entry == {
+        "suite": "probe-efrs",
+        "population": "enhanced-frs",
+        "mismatches": [],
+        "errors": [],
+        "summary": {"error_count": 0, "mismatch_count": 0},
+    }
+
+
+def test_overview_entry_for_a_published_report_is_unchanged(monkeypatch, tmp_path):
+    module = _load("generate_dashboard_overview")
+    data = tmp_path / "data"
+    data.mkdir()
+    report = _ecps_report()
+    report["cases"] = [{"case_id": "ecps-1"}]
+    report["errors"] = [{"case_id": "ecps-2", "error": "probe"}]
+    report["unlisted_field"] = {"kept": True}
+    (data / "manifest.json").write_text(json.dumps({"reports": ["ecps.json"]}))
+    (data / "ecps.json").write_text(json.dumps(report))
+    monkeypatch.setattr(module, "DATA", data)
+
+    [entry] = module.build()["reports"]
+
+    expected = {key: value for key, value in report.items() if key != "cases"}
+    assert entry == {**expected, "file": "ecps.json"}
+
+
+def test_committed_overview_bundles_withheld_reports_from_the_allowlist():
+    """The committed bundle's withheld entries are exactly what the build gives."""
+    module = _load("generate_dashboard_overview")
+    data = REPO / "dashboard" / "public" / "data"
+    overview = json.loads((data / "overview.json").read_text())
+    checked = 0
+    for entry in overview["reports"]:
+        report = json.loads((data / entry["file"]).read_text())
+        if report_withholds_records(report):
+            assert entry == {**module.withheld_entry(report), "file": entry["file"]}
+            checked += 1
+    assert checked == 1
 
 
 # --- generate_affected_map.py and the weekly CI matrix -----------------------------
