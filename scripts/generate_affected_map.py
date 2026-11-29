@@ -70,6 +70,9 @@ OUTPUT_PATH = COMPARISONS_DIR / "affected_map.json"
 # affected-rerun selector would silently fail to match a suite to its repo.
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+from axiom_oracles.comparison.record_level import (  # noqa: E402
+    config_withholds_records,
+)
 from axiom_oracles.provenance import (  # noqa: E402
     RULESPEC_OWNER,
     canonical_rulespec_slug as _slug,
@@ -236,8 +239,20 @@ def ci_routing(config: dict) -> tuple[str | None, str | None]:
     ``ci: manual``: not CI-runnable, ``name`` null. ``ci: <lane>``: dispatched
     by that lane's workflow, keeping its registry name. Anything else, or a
     lane naming another runner type, fails loudly rather than guessing.
+
+    A suite over a population whose individual records stay out of public
+    data (``axiom_oracles.comparison.record_level``) is never dispatched:
+    CI uploads each run's reports as workflow artifacts. It must declare
+    ``ci: manual``; any other routing fails loudly.
     """
     ci = config.get("ci")
+    if config_withholds_records(config) and ci != "manual":
+        raise SystemExit(
+            f"suite {config.get('name')!r} runs over a population whose "
+            "individual records stay out of public data; it must declare "
+            "ci: manual, not "
+            + ("no ci routing" if ci is None else f"ci: {ci!r}")
+        )
     if ci is None:
         return config["name"], None
     if ci == "manual":

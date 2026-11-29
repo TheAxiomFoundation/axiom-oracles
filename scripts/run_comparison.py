@@ -52,6 +52,10 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from axiom_oracles import pinned_artifacts  # noqa: E402
+from axiom_oracles.comparison.record_level import (  # noqa: E402
+    config_withholds_records,
+    report_withholds_records,
+)
 from axiom_oracles.provenance import (  # noqa: E402
     _git_env,
     _git_sha,
@@ -607,6 +611,14 @@ def main() -> int:
                     f"comparison config {path.name!r} declares name "
                     f"{config['name']!r}; expected {path.stem!r} to match its "
                     "registry selector"
+                )
+            if config_withholds_records(config) and config.get("ci") != "manual":
+                # CI uploads every run's reports/ JSON as a workflow artifact,
+                # which a public repository serves to anyone.
+                raise SystemExit(
+                    f"comparison config {path.name!r} runs over a population "
+                    "whose individual records stay out of public data; it must "
+                    "declare `ci: manual` so no CI run uploads its records"
                 )
             print(f"{config['name']:24s}  {config.get('title', '')}")
         return 0
@@ -7143,8 +7155,19 @@ def _write_dashboard_report(
     report byte-for-byte unchanged, whether it came from a real run or was
     itself a re-emission. It publishes only the first copy, when none is
     committed.
+
+    A report over a population whose individual records stay out of public
+    data (``axiom_oracles.comparison.record_level``) publishes nothing here:
+    no dashboard copy and no case chunks. Its full report stays under the
+    ignored ``reports/`` directory.
     """
 
+    if report_withholds_records(report):
+        print(
+            f"Withheld dashboard copy {filename} for {report.get('suite')}: "
+            "its population's individual records stay out of public data"
+        )
+        return
     DASHBOARD_DATA_DIR.mkdir(parents=True, exist_ok=True)
     from axiom_oracles.comparison.report import strip_heavy_case_metadata
 

@@ -18,6 +18,10 @@ population exceeds the cap (SSI) fall back to mismatch-only artifacts:
 one row per disagreeing case, flagged ``partial`` so the UI says matched
 cases aren't listed.
 
+A suite over a population whose individual records stay out of public data
+(``axiom_oracles.comparison.record_level``, e.g. the enhanced FRS) emits no
+artifacts at all, and ``--check`` fails if any are committed.
+
 Row shape (kept deliberately small):
     {"id": case_id, "r": match_rate,
      "h": {"n": household_size, "e": earned_income, "a": ages},
@@ -39,10 +43,16 @@ import re
 import sys
 from pathlib import Path
 
+import yaml
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from axiom_oracles.comparison.record_level import (  # noqa: E402
+    config_withholds_records,
+    report_withholds_records,
+)
 from axiom_oracles.evidence import (  # noqa: E402
     dashboard_delta,
     dashboard_match_rate,
@@ -456,11 +466,23 @@ def write_artifacts(
     return f"wrote {suite}: {len(rows)} {mode} in {len(chunks)} chunks"
 
 
+def withholds_records(dashboard_config: dict, *reports: dict | None) -> bool:
+    """Whether the suite's population keeps its individual records unpublished."""
+    return bool(dashboard_config.get("withheld")) or any(
+        report_withholds_records(report) for report in reports
+    )
+
+
 def emit_suite(suite: str, dashboard_config: dict) -> str:
     basename = dashboard_config["basename"]
     src = latest_full_report(basename)
     full = json.loads(src.read_text()) if src else None
     dash = dashboard_report(basename)
+    if withholds_records(dashboard_config, full, dash):
+        return (
+            f"withhold {suite}: its population's individual records stay "
+            "out of public data"
+        )
     if full is None and dash is None:
         return f"skip {suite}: no full report under reports/"
 
@@ -559,7 +581,10 @@ def dashboard_suites() -> dict[str, dict]:
         suite = re.search(r'^\s*suite:\s*([\w-]+)', text, re.M)
         base = re.search(r'^\s*report_basename:\s*([\w-]+)', text, re.M)
         if suite and base:
-            out[suite.group(1)] = {"basename": base.group(1)}
+            out[suite.group(1)] = {
+                "basename": base.group(1),
+                "withheld": config_withholds_records(yaml.safe_load(text)),
+            }
     manifest = DASHBOARD_DATA / "manifest.json"
     if manifest.exists():
         for name in json.loads(manifest.read_text()).get("reports", []):
@@ -572,7 +597,10 @@ def dashboard_suites() -> dict[str, dict]:
                 continue
             suite = report.get("suite")
             if suite and suite not in out:
-                out[suite] = {"basename": name[: -len(".json")]}
+                out[suite] = {
+                    "basename": name[: -len(".json")],
+                    "withheld": report_withholds_records(report),
+                }
     return out
 
 
@@ -744,6 +772,13 @@ def check_suite_artifacts(
     problems: list[str] = []
     basename = dashboard_config["basename"]
     report = dashboard_report(basename)
+    if withholds_records(dashboard_config, report):
+        if not (OUT_ROOT / suite).exists():
+            return [], {}
+        return [
+            f"{suite}: case artifacts are committed for a population whose "
+            "individual records stay out of public data"
+        ], {}
     if report is None:
         return [f"{suite}: canonical dashboard report is missing"], {}
     if not mismatches_complete(report):

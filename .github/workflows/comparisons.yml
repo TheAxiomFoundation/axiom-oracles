@@ -49,13 +49,22 @@ jobs:
         # CI-runnable; the affected-rerun selector leaves those to the manual
         # lane for the same reason) or `ci: <lane>` (run by that lane's own
         # workflow, e.g. snap-qc-replay.yml, which provisions what these bare
-        # runners lack).
+        # runners lack). A suite over a population whose individual records
+        # stay out of public data (axiom_oracles/comparison/record_level.py)
+        # never runs here: each leg uploads its reports as an artifact.
         run: |
           python3 - <<'PY'
+          import importlib.util
           import json
           import os
           from pathlib import Path
           import yaml
+          # Load the shared rule by path: this job does not install the package.
+          spec = importlib.util.spec_from_file_location(
+              "record_level", "axiom_oracles/comparison/record_level.py"
+          )
+          record_level = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(record_level)
           only = os.environ.get("ONLY", "").strip()
           names = []
           routed = {}
@@ -66,6 +75,9 @@ jobs:
               if not isinstance(config, dict) or "name" not in config:
                   continue
               if not (config.get("runner") or {}).get("type"):
+                  continue
+              if record_level.config_withholds_records(config):
+                  routed[path.stem] = "manual"
                   continue
               if config.get("ci"):
                   routed[path.stem] = config["ci"]

@@ -8,6 +8,10 @@ artifacts under /data/cases/<suite>/ and never falls back to the embedded
 rows). This bundle carries everything else (aggregates, summary,
 mismatches, concepts, engines, provenance) in ONE fetch.
 
+A report over a population whose individual records stay out of public data
+(``axiom_oracles.comparison.record_level``, e.g. the enhanced FRS) is bundled
+with its per-record rows emptied, so the bundle never republishes them.
+
 `--check` rebuilds the bundle from the committed reports and requires the
 committed overview to equal it exactly — content, not file sizes. A
 size-based check let a regenerated panel report with a byte-length-
@@ -24,6 +28,14 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from axiom_oracles.comparison.record_level import (  # noqa: E402
+    report_withholds_records,
+    without_record_level_rows,
+)
+
 DATA = REPO_ROOT / "dashboard" / "public" / "data"
 OUT = DATA / "overview.json"
 
@@ -38,7 +50,10 @@ def build() -> dict:
             continue
         payload = path.read_bytes()
         report = json.loads(payload)
+        withheld = report_withholds_records(report)
         report.pop("cases", None)
+        if withheld:
+            report = without_record_level_rows(report)
         report["file"] = name
         reports.append(report)
         sources[name] = hashlib.sha256(payload).hexdigest()
