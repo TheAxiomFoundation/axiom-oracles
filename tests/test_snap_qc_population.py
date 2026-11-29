@@ -17,6 +17,7 @@ import stat
 import subprocess
 import sys
 import threading
+import time
 import types
 import zipfile
 from pathlib import Path
@@ -1513,11 +1514,15 @@ def test_two_loaders_on_an_empty_cache_download_once(tmp_path, monkeypatch) -> N
 
     def fetch_once_both_arrive(fetched_pin: SnapQcPin) -> bytes:
         fetches.append(fetched_pin.url)
-        # The fetch returns once both loaders have asked for the lock, so the
-        # second loader waits on the lock while the first one publishes.
+        # The fetch waits until both loaders have asked for the lock.
         with arrived:
             if not arrived.wait_for(lambda: len(arrivals) == 2, timeout=20):
                 raise AssertionError("the second loader never asked for the lock")
+        # With a working lock the other loader waits on it; without one, it
+        # fetches inside these two seconds.
+        window = time.monotonic() + 2
+        while time.monotonic() < window and len(fetches) < 2:
+            time.sleep(0.01)
         return payload
 
     monkeypatch.setattr(snap_qc, "_cache_lock", arriving_lock)
@@ -1939,6 +1944,27 @@ def test_a_missing_archive_member_leaves_no_partial_file(tmp_path) -> None:
         snap_qc._extract_qc_csv(pin, payload, directory)
 
     assert list(directory.iterdir()) == []
+
+
+@pytest.mark.skipif(os.name != "posix", reason="needs POSIX file modes")
+def test_a_failed_mode_copy_leaves_no_partial_file(tmp_path, monkeypatch) -> None:
+    payload = _zip_bytes(_fixture_csv_text())
+    pin = _pin_for_payload(payload)
+    directory = tmp_path / "data"
+    directory.mkdir()
+    earlier = directory / "qc_pub_fy2024.csv"
+    earlier.write_bytes(b"an earlier extraction\n")
+
+    def failing_fchmod(fd, mode):
+        raise _InjectedFailure("setting the mode failed")
+
+    monkeypatch.setattr(snap_qc.os, "fchmod", failing_fchmod)
+    with pytest.raises(_InjectedFailure):
+        snap_qc._extract_qc_csv(pin, payload, directory)
+    monkeypatch.undo()
+
+    assert sorted(path.name for path in directory.iterdir()) == [earlier.name]
+    assert earlier.read_bytes() == b"an earlier extraction\n"
 
 
 _TAKEN_TOKEN = "0" * 16
