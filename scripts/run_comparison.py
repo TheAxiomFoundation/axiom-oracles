@@ -1594,7 +1594,10 @@ def _build_run_provenance(config: dict, runner_type: str, output: Path) -> dict:
         try:
             from axiom_oracles.populations.snap_qc import SNAP_QC_PINS
 
-            pin = SNAP_QC_PINS.get(int(params.get("fiscal_year", 0)))
+            # The year _run_snap_qc_compare ran, so a config without
+            # fiscal_year records FY2024 and its pin.
+            oracle["fiscal_year"] = _snap_qc_fiscal_year(params)
+            pin = SNAP_QC_PINS.get(oracle["fiscal_year"])
             if pin is not None:
                 oracle["url"] = pin.url
                 oracle["sha256"] = pin.sha256
@@ -4955,6 +4958,15 @@ def _snap_qc_optional_path(raw: str | Path | None) -> Path | None:
     return _expand_path(raw) if raw else None
 
 
+def _snap_qc_fiscal_year(params: dict) -> int:
+    """Return the fiscal year a SNAP QC suite replays: its config's, else 2024.
+
+    The runner and the provenance writer both call this, so a config without
+    ``fiscal_year`` runs FY2024 and records the FY2024 pin.
+    """
+    return int(params.get("fiscal_year", 2024))
+
+
 def _snap_qc_cola_marker_reason(rulespec_root: Path, fiscal_year: int) -> str | None:
     """Confirm ``rulespec_root`` carries the target-year SNAP COLA modules.
 
@@ -5118,7 +5130,7 @@ def _run_snap_qc_compare(runner: dict, output: Path) -> None:
     where all three exist.
     """
     params = runner["parameters"]
-    fiscal_year = int(params.get("fiscal_year", 2024))
+    fiscal_year = _snap_qc_fiscal_year(params)
     jurisdiction = str(params.get("jurisdiction", "us-co"))
 
     skip_reason = _snap_qc_skip_reason(runner, params, fiscal_year)
