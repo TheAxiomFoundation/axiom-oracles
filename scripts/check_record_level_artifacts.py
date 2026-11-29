@@ -12,9 +12,12 @@ name matches ``<pattern>``, hidden files included. A file is withheld when
 the rule withholds it by its file name, its suite or its content
 (``named_report_withholds_records``; a list document by its case rows), or
 when it cannot be read as JSON or the rule fails on it, so the rule cannot
-clear it. Each withheld file is deleted and named in a ``::error::``
-annotation, and the script exits 1, so the leg fails and a withheld
-population running in CI is visible. Other files are left on disk.
+clear it. A matching directory is withheld whole (the upload takes every file
+below it), and so is any matching symbolic link (the upload follows it): the
+link itself is removed, never what it points at. Each withheld entry is
+deleted and named in a ``::error::`` annotation, and the script exits 1, so
+the leg fails and a withheld population running in CI is visible. Other
+files are left on disk.
 
 The upload runs only when this step succeeded
 (``steps.record-level-artifacts.outcome == 'success'``), so a leg that
@@ -34,6 +37,7 @@ import fnmatch
 import importlib.util
 import json
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -92,12 +96,20 @@ def check(directory: Path, pattern: str) -> list[tuple[Path, str]]:
         return []
     for name in names:
         path = directory / name
-        if not fnmatch.fnmatchcase(name, pattern) or path.is_dir():
+        if not fnmatch.fnmatchcase(name, pattern):
             continue
-        reason = withheld_reason(rule, path)
-        if reason is not None:
+        if path.is_symlink():
+            # Removes the link only: unlink never follows it.
             path.unlink()
-            withheld.append((path, reason))
+            withheld.append((path, "it is a symbolic link, which the upload would follow"))
+        elif path.is_dir():
+            shutil.rmtree(path)
+            withheld.append((path, "it is a directory, and the upload takes every file below it"))
+        else:
+            reason = withheld_reason(rule, path)
+            if reason is not None:
+                path.unlink()
+                withheld.append((path, reason))
     return withheld
 
 

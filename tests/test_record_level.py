@@ -1516,6 +1516,43 @@ def test_artifact_check_withholds_a_file_it_cannot_parse_and_checks_the_rest(tmp
     assert WITHHELD_CASE_ID_PREFIX not in result.stdout + result.stderr
 
 
+def test_artifact_check_withholds_matching_directories_and_symlinks(tmp_path):
+    """upload-artifact takes every file below a matched directory and follows
+    links, so a matching directory or link is withheld whole; only the link
+    itself is removed, never what it points at."""
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    efrs = json.dumps({**_efrs_report(), "suite": "probe-leg"})
+    folder = reports / "axiom-probe-leg-dir.json"
+    folder.mkdir()
+    (folder / "inner.json").write_text(efrs)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "inner.json").write_text(efrs)
+    (outside / "published.json").write_text(json.dumps(_ecps_report("probe-leg")))
+    dir_link = reports / "axiom-probe-leg-dir-link.json"
+    dir_link.symlink_to(outside, target_is_directory=True)
+    file_link = reports / "axiom-probe-leg-file-link.json"
+    file_link.symlink_to(outside / "published.json")
+    published = reports / "axiom-probe-leg-ecps.json"
+    published.write_text(json.dumps(_ecps_report("probe-leg")))
+    before = {path.name: path.read_bytes() for path in outside.iterdir()}
+
+    result = _artifact_check(tmp_path)
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    errors = [line for line in result.stdout.splitlines() if line.startswith("::error")]
+    assert len(errors) == 3
+    for path in (folder, dir_link, file_link):
+        assert not os.path.lexists(path), path.name
+        assert any(path.name in line for line in errors), path.name
+    assert "3 file(s) withheld" in result.stdout
+    assert WITHHELD_CASE_ID_PREFIX not in result.stdout + result.stderr
+    # The links' targets outside reports/ are untouched; the published file stays.
+    assert {path.name: path.read_bytes() for path in outside.iterdir()} == before
+    assert published.exists()
+
+
 @pytest.mark.parametrize("error", [RecursionError, MemoryError, TypeError])
 def test_artifact_check_withholds_a_file_the_rule_fails_on(tmp_path, monkeypatch, error):
     module = _load("check_record_level_artifacts")
