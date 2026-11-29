@@ -285,6 +285,17 @@ jobs:
           " >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Keep withheld records out of the report artifact
+        # The upload below serves these files to anyone who can read the
+        # run. The discover step keeps a withheld config out of the matrix;
+        # this catches a report classified as withheld only when it ran
+        # (axiom_oracles/comparison/record_level.py, loaded by path): each
+        # such file is deleted from the upload set, named in an ::error::,
+        # and the leg fails. Same directory and pattern as the upload path.
+        if: always()
+        working-directory: axiom-oracles
+        run: python3 scripts/check_record_level_artifacts.py reports '*${{ matrix.name }}*.json'
+
       - name: Upload report artifact
         if: always()
         uses: actions/upload-artifact@v4

@@ -12,6 +12,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -1411,6 +1412,101 @@ def test_weekly_matrix_still_names_ci_routing_for_a_published_suite(tmp_path):
     assert lane.returncode != 0
     assert "declares ci: snap-qc" in lane.stderr
     assert "snap-qc lane workflow" in lane.stderr
+
+
+# --- The weekly CI report artifact -----------------------------------------------
+
+ARTIFACT_CHECK = REPO / "scripts" / "check_record_level_artifacts.py"
+
+
+def _artifact_reports(reports: Path) -> dict[str, Path]:
+    """One leg's upload set: withheld by content, by file name, unreadable, and
+    a published ECPS-like report; plus another leg's file outside the set."""
+    reports.mkdir()
+    neutral = {
+        "suite": "probe-leg",
+        "summary": {"mismatch_count": 1},
+        "mismatches": [_row("1")],
+    }
+    files = {
+        "content": ("axiom-policyengine-probe-leg.json", {**_efrs_report(), "suite": "probe-leg"}),
+        "filename": ("axiom-probe-leg-ukfrs2023.json", neutral),
+        "unreadable": (".axiom-probe-leg-partial.json", None),
+        "ecps": ("axiom-probe-leg-ecps.json", _ecps_report("probe-leg")),
+        "other_leg": ("axiom-probe-other-efrs.json", _efrs_report()),
+    }
+    paths = {}
+    for key, (name, report) in files.items():
+        path = reports / name
+        path.write_text("{not json" if report is None else json.dumps(report, indent=2))
+        paths[key] = path
+    return paths
+
+
+def _artifact_check(tmp_path: Path) -> subprocess.CompletedProcess:
+    # -I -S: no site-packages, as on the runner, which has not installed the
+    # package; the script and the rule it loads by path need only the stdlib.
+    return subprocess.run(
+        [sys.executable, "-I", "-S", str(ARTIFACT_CHECK), "reports", "*probe-leg*.json"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_artifact_check_deletes_withheld_reports_and_fails_the_leg(tmp_path):
+    paths = _artifact_reports(tmp_path / "reports")
+    kept = {key: paths[key].read_bytes() for key in ("ecps", "other_leg")}
+
+    result = _artifact_check(tmp_path)
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    errors = [line for line in result.stdout.splitlines() if line.startswith("::error")]
+    assert len(errors) == 3
+    for key in ("content", "filename", "unreadable"):
+        assert not paths[key].exists(), key
+        assert any(paths[key].name in line for line in errors), key
+    assert all("axiom_oracles/comparison/record_level.py" in line for line in errors)
+    assert "3 file(s) withheld" in result.stdout
+    # Nothing a withheld file held reaches the log.
+    assert WITHHELD_CASE_ID_PREFIX not in result.stdout + result.stderr
+    # The published report stays in the upload set, and a file outside the
+    # leg's pattern is not the step's to touch.
+    assert {key: paths[key].read_bytes() for key in kept} == kept
+
+
+def test_artifact_check_passes_a_published_leg(tmp_path):
+    paths = _artifact_reports(tmp_path / "reports")
+    for key in ("content", "filename", "unreadable"):
+        paths[key].unlink()
+
+    result = _artifact_check(tmp_path)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "::error" not in result.stdout
+    assert "0 file(s) withheld" in result.stdout
+    assert paths["ecps"].exists()
+
+
+def test_artifact_check_runs_on_the_upload_set_just_before_the_upload():
+    workflow = yaml.safe_load((REPO / ".github/workflows/comparisons.yml").read_text())
+    steps = workflow["jobs"]["compare"]["steps"]
+    uploads = [
+        index
+        for index, step in enumerate(steps)
+        if str(step.get("uses", "")).startswith("actions/upload-artifact@")
+    ]
+    assert len(uploads) == 1
+    upload = steps[uploads[0]]
+    check = steps[uploads[0] - 1]
+
+    assert "check_record_level_artifacts.py" in check.get("run", "")
+    # Like the upload, it runs after a failed comparison too.
+    assert check.get("if") == upload.get("if") == "always()"
+    assert check.get("working-directory") == "axiom-oracles"
+    python, script, directory, pattern = shlex.split(check["run"])
+    assert (python, script) == ("python3", "scripts/check_record_level_artifacts.py")
+    assert upload["with"]["path"] == f"axiom-oracles/{directory}/{pattern}"
 
 
 # --- apply_dispositions.py ------------------------------------------------------
