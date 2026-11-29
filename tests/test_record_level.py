@@ -370,6 +370,168 @@ def test_canonical_record_still_resolves_for_an_ecps_config():
     assert target == (run_comparison.REPO_ROOT / "comparisons/records/probe-ecps.json").resolve()
 
 
+# --- run_comparison.py: the full report and the republish path ---------------------
+
+
+def test_withheld_full_report_resolves_only_directly_inside_reports(monkeypatch, tmp_path):
+    run_comparison = _load("run_comparison")
+    monkeypatch.setattr(run_comparison, "REPO_ROOT", tmp_path)
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    config = {"population": "enhanced-frs"}
+
+    run_comparison._refuse_public_record_destinations(config, reports / "probe.json")
+
+    public = tmp_path / "dashboard" / "public" / "data"
+    public.mkdir(parents=True)
+    # A symlink inside reports/ that points at public data does not count.
+    (reports / "link.json").symlink_to(public / "probe.json")
+    for output in (
+        public / "probe.json",
+        reports / "nested" / "probe.json",
+        reports / "probe.txt",
+        reports / "link.json",
+        tmp_path / "comparisons" / "probe.json",
+    ):
+        with pytest.raises(SystemExit, match="git-ignored"):
+            run_comparison._refuse_public_record_destinations(config, output)
+    with_record = {**config, "artifacts": {"canonical_record": "comparisons/records/p.json"}}
+    with pytest.raises(SystemExit, match="canonical_record is not allowed"):
+        run_comparison._refuse_public_record_destinations(with_record, reports / "probe.json")
+
+
+def _probe_run(monkeypatch, run_comparison, config, report):
+    """Stub everything around the runner, which stages ``report``."""
+    monkeypatch.setattr(run_comparison, "_load_comparison", lambda _name: config)
+    monkeypatch.setattr(run_comparison, "_verify_declared_pins", lambda _config: None)
+    monkeypatch.setattr(run_comparison, "_build_run_provenance", lambda *_args: {})
+    monkeypatch.setattr(run_comparison, "_guard_unclean_rulespec_trees", lambda *_args: None)
+    monkeypatch.setattr(run_comparison, "_stamp_report_provenance", lambda *_a, **_k: None)
+
+    def runner(_runner_config, staging):
+        if report is None:
+            pytest.fail("the runner must not start for a refused destination")
+        staging.write_text(json.dumps(report))
+
+    monkeypatch.setitem(run_comparison.RUNNERS, config["runner"]["type"], runner)
+
+
+def test_withheld_config_refuses_a_public_output_dir_before_running(monkeypatch, tmp_path):
+    run_comparison = _load("run_comparison")
+    config = {
+        "name": "probe-efrs",
+        "runner": {"type": "axiom-encode-uk-efrs-compare", "parameters": {"sample_size": 0}},
+        "artifacts": {"report_basename": "probe-efrs"},
+    }
+    _probe_run(monkeypatch, run_comparison, config, None)
+    public = tmp_path / "dashboard" / "public" / "data"
+    monkeypatch.setattr(
+        sys, "argv", ["run_comparison.py", "probe-efrs", "--output-dir", str(public)]
+    )
+
+    with pytest.raises(SystemExit, match="git-ignored"):
+        run_comparison.main()
+
+    # Refused before the output directory or a staging file was created.
+    assert not public.exists()
+
+
+def test_report_marked_run_refuses_a_public_output_dir(monkeypatch, tmp_path):
+    run_comparison = _load("run_comparison")
+    # The config names no FRS population; only the staged report marks it.
+    config = {
+        "name": "probe",
+        "runner": {"type": "probe-runner", "parameters": {"sample_size": 0}},
+        "artifacts": {"report_basename": "probe"},
+    }
+    _probe_run(monkeypatch, run_comparison, config, _efrs_report())
+    public = tmp_path / "dashboard" / "public" / "data"
+    monkeypatch.setattr(sys, "argv", ["run_comparison.py", "probe", "--output-dir", str(public)])
+
+    with pytest.raises(SystemExit, match="git-ignored"):
+        run_comparison.main()
+
+    # Nothing published there, and the staging file is gone.
+    assert list(public.iterdir()) == []
+
+
+def test_report_marked_run_refuses_a_canonical_record(monkeypatch, tmp_path):
+    run_comparison = _load("run_comparison")
+    monkeypatch.setattr(run_comparison, "REPO_ROOT", tmp_path)
+    config = {
+        "name": "probe",
+        "runner": {"type": "probe-runner", "parameters": {"sample_size": 0}},
+        "artifacts": {
+            "report_basename": "probe",
+            "canonical_record": "comparisons/records/probe.json",
+        },
+    }
+    _probe_run(monkeypatch, run_comparison, config, _efrs_report())
+    reports = tmp_path / "reports"
+    monkeypatch.setattr(sys, "argv", ["run_comparison.py", "probe", "--output-dir", str(reports)])
+
+    with pytest.raises(SystemExit, match="canonical_record is not allowed"):
+        run_comparison.main()
+
+    assert not (tmp_path / "comparisons").exists()
+    assert list(reports.glob("*.json")) == []
+
+
+def test_ecps_run_still_publishes_to_a_custom_output_dir(monkeypatch, tmp_path):
+    run_comparison = _load("run_comparison")
+    config = {
+        "name": "probe-ecps",
+        "runner": {"type": "probe-runner", "parameters": {"sample_size": 0}},
+        "artifacts": {"report_basename": "probe-ecps"},
+    }
+    _probe_run(monkeypatch, run_comparison, config, _ecps_report())
+    elsewhere = tmp_path / "elsewhere"
+    monkeypatch.setattr(
+        sys, "argv", ["run_comparison.py", "probe-ecps", "--output-dir", str(elsewhere)]
+    )
+
+    assert run_comparison.main() == 0
+
+    [published] = list(elsewhere.glob("probe-ecps-0-*.json"))
+    assert json.loads(published.read_text())["population"] == "enhanced-cps"
+
+
+def test_republish_refuses_a_withheld_config_before_reading(monkeypatch, tmp_path):
+    run_comparison = _load("run_comparison")
+    monkeypatch.setattr(run_comparison, "REPO_ROOT", tmp_path)
+    config = {"name": "probe-efrs", "runner": {"type": "axiom-encode-uk-efrs-compare"}}
+
+    with pytest.raises(SystemExit, match="no dashboard copy to republish"):
+        run_comparison._republish_from_report(
+            config, tmp_path / "reports" / "absent.json", summary=False
+        )
+
+    assert not (tmp_path / "reports").exists()
+
+
+def test_republish_refuses_a_report_that_marks_a_withheld_population(monkeypatch, tmp_path):
+    run_comparison = _load("run_comparison")
+    monkeypatch.setattr(run_comparison, "REPO_ROOT", tmp_path)
+    data = tmp_path / "data"
+    monkeypatch.setattr(run_comparison, "DASHBOARD_DATA_DIR", data)
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    report = _efrs_report()
+    report["provenance"] = {"generated_by": "scripts/run_comparison.py::probe"}
+    source = reports / "probe-0-2026-01-01.json"
+    source.write_text(json.dumps(report))
+    config = {
+        "name": "probe",
+        "runner": {"type": "probe-runner"},
+        "dashboard": {"filename": "probe.json"},
+    }
+
+    with pytest.raises(SystemExit, match="no dashboard copy to republish"):
+        run_comparison._republish_from_report(config, source, summary=False)
+
+    assert not data.exists()
+
+
 # --- emit_case_artifacts.py ------------------------------------------------------
 
 

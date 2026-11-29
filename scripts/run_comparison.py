@@ -646,6 +646,11 @@ def main() -> int:
     basename = config["artifacts"]["report_basename"]
     sample = config["runner"]["parameters"].get("sample_size", "all")
     output = args.output_dir / f"{basename}-{sample}-{today}.json"
+    config_withheld = config_withholds_records(config)
+    if config_withheld:
+        # Before anything is written: the runner's staging file lands in
+        # the report's own directory.
+        _refuse_public_record_destinations(config, output)
     output.parent.mkdir(parents=True, exist_ok=True)
     # Run-private staging file in the SAME directory (same filesystem, so the
     # final publish is an atomic rename): the report stays private through
@@ -742,6 +747,22 @@ def main() -> int:
         preserve_existing_versioned = bool(
             config["runner"].get("_reemitted_report")
         )
+        # A report can mark its population when its config does not. Check
+        # it before the first publication write: the dated report, the
+        # canonical record and the dashboard copy all follow this point.
+        withheld = (
+            config_withheld
+            or report_withholds_records({"provenance": provenance})
+            or report_withholds_records(adapted)
+        )
+        if not withheld and (
+            canonical_record is not None or not _in_ignored_reports_dir(output)
+        ):
+            # Only a public or tracked destination needs the staged report
+            # parsed again; a population run's report can be gigabytes.
+            withheld = report_withholds_records(json.loads(staging.read_text()))
+        if withheld:
+            _refuse_public_record_destinations(config, output)
 
         # Publish the report and its dashboard copy as a pair under an
         # exclusive same-directory lock, so two same-day runs cannot
@@ -819,8 +840,20 @@ def _republish_from_report(config: dict, source: Path, *, summary: bool) -> int:
     publication, the lock a run takes to publish that report, and adapts the
     one snapshot it parsed. So a run that replaces the report meanwhile can
     never pair one run's results with another's provenance.
+
+    A suite over a population whose individual records stay out of public
+    data (``axiom_oracles.comparison.record_level``) has no dashboard copy to
+    republish. Its config is refused before anything is read or locked, and
+    a report that marks such a population is refused before anything is
+    written.
     """
     name = config["name"]
+    if config_withholds_records(config):
+        raise SystemExit(
+            f"--from-report: {name} runs over a population whose individual "
+            "records stay out of public data (axiom_oracles.comparison."
+            "record_level); it has no dashboard copy to republish"
+        )
     source = source.resolve()
     reports_dir = (REPO_ROOT / "reports").resolve()
     if reports_dir not in source.parents:
@@ -854,8 +887,21 @@ def _republish_from_report(config: dict, source: Path, *, summary: bool) -> int:
                 f"--from-report {source} is a re-emission, not a real run; "
                 "there is nothing to republish"
             )
+        if report_withholds_records(raw):
+            raise SystemExit(
+                f"--from-report {source} is over a population whose individual "
+                "records stay out of public data (axiom_oracles.comparison."
+                "record_level); it has no dashboard copy to republish"
+            )
         adapted = _adapt_raw_to_v2(raw, runner_type, config, suite=suite)
         adapted["provenance"] = provenance
+        if report_withholds_records(adapted):
+            raise SystemExit(
+                f"--from-report {source} adapts to a report over a population "
+                "whose individual records stay out of public data "
+                "(axiom_oracles.comparison.record_level); it has no dashboard "
+                "copy to republish"
+            )
         _write_dashboard_report(
             adapted,
             dashboard_target,
@@ -5340,6 +5386,46 @@ def _canonical_record_path(config: dict) -> Path | None:
     if comparisons_root not in target.parents:
         raise SystemExit("artifacts.canonical_record must stay under comparisons/")
     return target
+
+
+def _in_ignored_reports_dir(output: Path) -> bool:
+    """Whether ``output`` resolves to a JSON file directly inside reports/.
+
+    ``.gitignore`` ignores ``reports/*.json``: files directly inside the
+    repository's ``reports/`` directory, not in a subdirectory. Symlinks are
+    resolved, so a link that points elsewhere does not count.
+    """
+
+    target = output.resolve()
+    return target.suffix == ".json" and target.parent == (REPO_ROOT / "reports").resolve()
+
+
+def _refuse_public_record_destinations(config: dict, output: Path) -> None:
+    """Keep a withheld population's full report off every public or tracked path.
+
+    The dated full report keeps every record row, so for a population whose
+    individual records stay out of public data
+    (``axiom_oracles.comparison.record_level``) it may only be written to the
+    git-ignored ``reports/`` directory, and no canonical record under the
+    tracked ``comparisons/`` tree may be written at all. The dashboard copy
+    is withheld by ``_write_dashboard_report``. Exits before any such write.
+    """
+
+    rule = (
+        "a comparison over a population whose individual records stay out of "
+        "public data (axiom_oracles.comparison.record_level)"
+    )
+    if (config.get("artifacts") or {}).get("canonical_record") is not None:
+        raise SystemExit(
+            f"artifacts.canonical_record is not allowed for {rule}: the "
+            "canonical record is the full report under the tracked comparisons/ tree"
+        )
+    if not _in_ignored_reports_dir(output):
+        raise SystemExit(
+            f"full report {output} resolves to {output.resolve()}, which is not "
+            f"directly inside the git-ignored {(REPO_ROOT / 'reports').resolve()}: "
+            f"{rule} writes its full report only there; drop --output-dir"
+        )
 
 
 def _write_canonical_record(source: Path, target: Path) -> None:
