@@ -1554,10 +1554,11 @@ def test_two_loaders_on_an_empty_cache_download_once(tmp_path, monkeypatch) -> N
 
 # A child process for the two-process lock test. It pins a small zip and
 # points the loader's default cache at a temporary directory. It writes its
-# arrival file right before it asks for the cache lock, and its archive fetch
-# records its pid and returns once the other child's arrival file exists, so
-# with a working lock the other child waits on the lock while this one
-# publishes the CSV.
+# arrival file right before it asks for the cache lock. Its archive fetch
+# records its pid, waits for the other child's arrival file, and then stays
+# open for two more seconds or until the other child records a fetch too. With
+# a working lock the other child waits on the lock while this one publishes
+# the CSV; without one, the other child fetches inside those two seconds.
 _TWO_PROCESS_CHILD = """
 import dataclasses, hashlib, os, sys, time
 from pathlib import Path
@@ -1590,6 +1591,9 @@ def fetch_once_both_arrive(pin):
     while not other.exists():
         if time.monotonic() > deadline:
             raise SystemExit("the other child never asked for the cache lock")
+        time.sleep(0.01)
+    window = time.monotonic() + 2
+    while time.monotonic() < window and len(fetches.read_text().splitlines()) < 2:
         time.sleep(0.01)
     return payload
 
