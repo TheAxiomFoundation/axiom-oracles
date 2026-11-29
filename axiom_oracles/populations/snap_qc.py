@@ -933,7 +933,9 @@ def _resolve_csv_path(
     posting into the cache when the cache lacks the file. The download runs
     under :func:`_cache_lock`, and the loader checks for the file again once
     it holds the lock, so loaders that start together on an empty cache
-    download the posting once and then read the file the first one wrote.
+    download the posting once when that download succeeds, and then read the
+    file the first one wrote. When the first loader's download or extraction
+    fails, the next loader to take the lock downloads again.
     """
     path, setting = _csv_location(pin.fiscal_year, data_dir)
     if path.exists():

@@ -237,8 +237,9 @@ PDF p.18). Demonstration-state components
   sha256 of those bytes with the pin's `csv_sha256`, and parses the same bytes,
   so a write to the file after the check never reaches the parser. A CSV from
   another posting stops the load with an error that names the file and both
-  hashes, and the loader downloads nothing to replace it. To recover, run `fetch-puf --archive-dir <dir>
-  --data-dir <the directory that holds the file>` (section 10, Data), which
+  hashes, and the loader downloads nothing to replace it. To recover, run
+  `fetch-puf --archive-dir <dir> --data-dir <the directory that holds the
+  file>` (section 10, Data), which
   replaces the file with a verified extraction and downloads the zip when the
   archive directory lacks it. You can also point `AXIOM_SNAP_QC_DATA_DIR` at a
   directory that holds the CSV extracted from the pinned zip, from `fetch-puf`
@@ -259,7 +260,8 @@ PDF p.18). Demonstration-state components
   the file. It checks the zip after a download and the CSV on every load.
   Loaders that start together on an empty default cache take turns on a lock
   file beside the CSV, `.qc_pub_fy{YYYY}.csv.lock`: the first downloads the
-  posting, and the others wait and then read the file it wrote. The
+  posting, and the others wait and then read the file it wrote. When that
+  download fails, the next loader to take the lock tries again. The
   engine-gated live test and a local real run pick up the file through
   `AXIOM_SNAP_QC_DATA_DIR`.
 - The fy-2024-cola modules are on rulespec-us main (rulespec-us#760, merged
@@ -624,11 +626,13 @@ artifacts.
   did locally with a differently named checkout, or it could resolve against
   some other discoverable rulespec-us tree.
 - **Data.** `scripts/snap_qc_replay.py fetch-puf` calls
-  `populations/snap_qc.fetch_pinned_puf_extraction`. It keeps the pinned zip in
-  a cache whose key hashes each pin's `url` and zip `sha256`, and it checks the
-  zip against `SNAP_QC_PINS` before every extraction, so it never extracts a
-  restored zip it has not verified. A re-pin to another posting changes the
-  key; a change to `csv_sha256` alone keeps it. `fetch-puf` checks each
+  `populations/snap_qc.fetch_pinned_puf_extraction`, which keeps the verified
+  zip in the archive directory under its pinned sha256 and checks the zip
+  against `SNAP_QC_PINS` before every extraction, so it never extracts a
+  restored zip it has not verified. The workflow caches that directory under
+  `puf_cache_key`, which hashes each pin's `url` and zip `sha256`, so a re-pin
+  to another posting changes the key and a change to `csv_sha256` alone keeps
+  it. `fetch-puf` checks each
   extracted CSV against the pin's `csv_sha256` when the pin records one and
   prints the sha256 and size the extraction computed, and the replay's loader
   checks the CSV again before it reads a row.
