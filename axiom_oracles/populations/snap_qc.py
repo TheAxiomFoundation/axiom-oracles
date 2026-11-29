@@ -736,11 +736,12 @@ def _exclusive_partial(target: Path) -> tuple[BinaryIO, Path]:
     writers, in two processes or two threads of one process, never write the
     same partial file; on a clash the call draws another name, up to
     :data:`_PARTIAL_NAME_ATTEMPTS` times. The call asks for mode 0666, and
-    the process umask removes bits from it, so the partial file starts with
-    the mode the umask gives a new file (0644 under umask 022), and
-    :func:`_extract_qc_csv` gives it the permission bits of a CSV it
-    replaces. When wrapping the descriptor in a file object fails, the call
-    closes the descriptor and deletes the partial file before it raises.
+    the process umask removes bits from it, so the partial file takes the
+    mode the process gives any new file: 0644 under umask 022 in a directory
+    without a default ACL, since a directory's default ACL can also shape a
+    new file's access. The file keeps that mode when a rename publishes it.
+    When wrapping the descriptor in a file object fails, the call closes the
+    descriptor and deletes the partial file before it raises.
     """
     flags = (
         os.O_WRONLY
@@ -771,54 +772,150 @@ def _exclusive_partial(target: Path) -> tuple[BinaryIO, Path]:
     )
 
 
+def _stream_member(member: BinaryIO, digest, handle: BinaryIO | None = None) -> int:
+    """Read ``member`` in chunks into ``digest`` and return the byte count.
+
+    When the caller passes ``handle``, the call also writes each chunk to it.
+    The chunks keep the ~92 MB member out of memory; the caller already holds
+    the compressed payload for its sha256 check.
+    """
+    size = 0
+    while chunk := member.read(_COPY_CHUNK_BYTES):
+        digest.update(chunk)
+        size += len(chunk)
+        if handle is not None:
+            handle.write(chunk)
+    return size
+
+
+def _close_descriptor(fd: int) -> None:
+    """Close a raw descriptor that an extraction opened."""
+    os.close(fd)
+
+
+def _refresh_qc_csv(
+    pin: SnapQcPin, payload: bytes, destination: Path, existing: os.stat_result
+) -> QcCsvExtraction:
+    """Rewrite the regular file at ``destination`` in place with the pinned member.
+
+    ``existing`` holds the :func:`os.lstat` result that found the regular
+    file. Pass 1 streams the member once, computes its sha256 and byte count,
+    and writes nothing. When the pin records ``csv_sha256`` and the member
+    hashes to another value, the call raises :class:`QcCsvVerificationError`
+    and the file keeps its bytes. Pass 2 opens the existing file for writing,
+    with no create and no truncate, and with ``O_NOFOLLOW`` where the
+    platform defines it. It then checks that the descriptor names a regular
+    file with the device and inode number that ``existing`` records; when it
+    names another file, the call raises :class:`OSError` before it writes.
+    Otherwise it truncates the file and streams the member into it again
+    through one file object, hashing and counting the bytes as it writes them.
+    The file keeps its inode, so its owner, group, permission bits, ACLs and
+    hard links stay as they were. The refresh needs write permission on the
+    file, not on the directory. Once the truncate succeeds, a rewrite that
+    stops before it writes every byte leaves an incomplete copy whose bytes
+    fail the loader's hash check, so :func:`open_verified_qc_csv` and
+    :func:`load_qc_units` refuse it until another ``fetch-puf`` run rewrites
+    it. When pass 2 hashes or counts other bytes than pass 1, the call raises
+    :class:`QcCsvVerificationError`, since the file then holds bytes that the
+    loader refuses.
+    """
+    flags = os.O_WRONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0)
+    nofollow = getattr(os, "O_NOFOLLOW", None)
+    if nofollow is not None:
+        flags |= nofollow
+    with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+        digest = hashlib.sha256()
+        with archive.open(pin.archive_member) as member:
+            size = _stream_member(member, digest)
+        actual = digest.hexdigest()
+        if pin.csv_sha256 is not None and actual != pin.csv_sha256:
+            raise QcCsvVerificationError(
+                f"The FY{pin.fiscal_year} zip matched its pin, but its member "
+                f"{pin.archive_member} hashes to sha256 {actual} and the pin's "
+                f"csv_sha256 names {pin.csv_sha256}. The extraction left "
+                f"{destination} unchanged. Correct csv_sha256 in SNAP_QC_PINS.",
+                path=destination,
+                expected=pin.csv_sha256,
+                actual=actual,
+            )
+        # O_NOFOLLOW, where the platform defines it, makes the open refuse a
+        # symlink at the name; the fstat check below is the guard on all
+        # platforms.
+        fd = os.open(destination, flags)
+        try:
+            opened = os.fstat(fd)
+            if not stat.S_ISREG(opened.st_mode) or (
+                opened.st_dev,
+                opened.st_ino,
+            ) != (existing.st_dev, existing.st_ino):
+                raise OSError(
+                    f"The CSV name {destination} changed during the refresh: it "
+                    "no longer names the regular file the refresh checked, so "
+                    "the extraction wrote nothing. Run fetch-puf again."
+                )
+            os.ftruncate(fd, 0)
+            rewritten = hashlib.sha256()
+            with (
+                archive.open(pin.archive_member) as member,
+                open(fd, "wb", closefd=False) as handle,
+            ):
+                written = _stream_member(member, rewritten, handle)
+        finally:
+            _close_descriptor(fd)
+    if (rewritten.hexdigest(), written) != (actual, size):
+        raise QcCsvVerificationError(
+            f"The refresh of {destination} wrote {written} bytes with sha256 "
+            f"{rewritten.hexdigest()} after it verified {size} bytes with sha256 "
+            f"{actual}, so the file now holds bytes that the loader will refuse. "
+            "Run fetch-puf again.",
+            path=destination,
+            expected=pin.csv_sha256,
+            actual=rewritten.hexdigest(),
+        )
+    return QcCsvExtraction(path=destination, sha256=actual, size_bytes=size)
+
+
 def _extract_qc_csv(
     pin: SnapQcPin, payload: bytes, directory: Path
 ) -> QcCsvExtraction:
-    """Write the pinned member of a verified zip to ``directory``.
+    """Write the pinned member of a verified zip to ``qc_pub_fy{YYYY}.csv``.
 
-    The call creates the sha256 and opens the archive member before it
-    creates a hidden partial file that it alone writes (see
-    :func:`_exclusive_partial`), so a failure in either step leaves no partial
-    file behind. On POSIX, when ``qc_pub_fy{YYYY}.csv`` already names a
-    regular file, the call gives the partial file that file's permission bits
-    before it writes, so a refresh keeps them. When that name holds a symlink,
-    another file that is not a regular file, or nothing, the partial file
-    keeps the mode the umask gave it. The member streams into the partial file
-    while the sha256 and a byte count run over its bytes. When the pin records
-    ``csv_sha256`` and the bytes hash to another value, the extraction raises
-    :class:`QcCsvVerificationError`. When setting the partial file's mode,
-    reading the member, writing or closing the partial file, the pin check or
-    the rename raises, the call deletes its partial file before the error
-    propagates, so none of those failures adds a file to ``directory``.
-    Otherwise it renames the partial file onto ``qc_pub_fy{YYYY}.csv`` and
-    returns the path with the digest and byte count it computed. It records
-    nothing for later reads, so every load hashes the file again.
+    When that name in ``directory`` already holds a regular file,
+    :func:`_refresh_qc_csv` rewrites the file in place, keeping its inode.
+    When the name holds nothing, a symlink, or another file that is not a
+    regular file, the call writes a new file. It creates the sha256 and opens
+    the archive member before it creates a hidden partial file that it alone
+    writes (see :func:`_exclusive_partial`), so a failure in either step
+    leaves no partial file behind. The member streams into the partial file
+    while the sha256 and a byte count run over its bytes. When the pin
+    records ``csv_sha256`` and the bytes hash to another value, the call
+    raises :class:`QcCsvVerificationError`. When reading the member, writing
+    or closing the partial file, the pin check or the rename raises, the call
+    tries to delete its partial file before the error propagates; when that
+    delete fails, its error propagates instead and the partial file stays.
+    Otherwise the call renames the partial file onto the name, so the new
+    file replaces a symlink there and the symlink's target keeps its bytes.
+    The new file takes the mode the process gives any new file. Either way
+    the call returns the path with the digest and byte count it computed. It
+    records nothing for later reads, so every load hashes the file again.
     """
     directory.mkdir(parents=True, exist_ok=True)
     destination = directory / _csv_name(pin.fiscal_year)
-    replaced_mode = None
-    if os.name == "posix":
-        with contextlib.suppress(FileNotFoundError):
-            replaced = destination.lstat()
-            if stat.S_ISREG(replaced.st_mode):
-                replaced_mode = stat.S_IMODE(replaced.st_mode) & 0o777
+    try:
+        existing = os.lstat(destination)
+    except FileNotFoundError:
+        existing = None
+    if existing is not None and stat.S_ISREG(existing.st_mode):
+        return _refresh_qc_csv(pin, payload, destination, existing)
     digest = hashlib.sha256()
-    size = 0
     with (
         zipfile.ZipFile(io.BytesIO(payload)) as archive,
         archive.open(pin.archive_member) as member,
     ):
         handle, partial = _exclusive_partial(destination)
         try:
-            # Stream the ~92 MB member to disk in chunks; the caller already
-            # holds the compressed payload for its sha256 check.
             with handle:
-                if replaced_mode is not None:
-                    os.fchmod(handle.fileno(), replaced_mode)
-                while chunk := member.read(_COPY_CHUNK_BYTES):
-                    digest.update(chunk)
-                    size += len(chunk)
-                    handle.write(chunk)
+                size = _stream_member(member, digest, handle)
             actual = digest.hexdigest()
             if pin.csv_sha256 is not None and actual != pin.csv_sha256:
                 raise QcCsvVerificationError(
@@ -966,22 +1063,23 @@ def fetch_pinned_puf_extraction(
     there, named by its pinned sha256, and reused by later calls; a kept zip
     that no longer verifies (a truncated restore, bit rot) is discarded and
     downloaded afresh, and a fresh download that fails its pin still raises.
-    The CSV is always re-extracted, replacing whatever ``data_dir`` held, and
-    the call returns the CSV's path with the sha256 and byte count the
-    extraction computed as it wrote the file. When the pin records
-    ``csv_sha256``, the extraction checks the CSV against it; a CSV that fails
-    that check raises :class:`QcCsvVerificationError` and adds no file to
-    ``data_dir``. For such a pin, :func:`load_qc_units` and the comparison
+    The call always extracts the CSV again and returns its path with the
+    sha256 and byte count the extraction computed as it wrote the file. When
+    the pin records ``csv_sha256``, the extraction checks the member against
+    it; a member that fails that check raises :class:`QcCsvVerificationError`
+    and leaves a CSV already in ``data_dir`` unchanged (:func:`_extract_qc_csv`
+    describes how the call cleans up its partial file). For such a pin, :func:`load_qc_units` and the comparison
     runner then read ``data_dir`` when the data_dir argument or
     :data:`DATA_DIR_ENV_VAR` names it. For a pin without ``csv_sha256``
     (FY2023), the extraction checks the zip but not the CSV, the returned
     sha256 is the value to record as the pin's ``csv_sha256``, and
-    :func:`load_qc_units` refuses the year until a maintainer records it. The
+    :func:`load_qc_units` refuses the year until a maintainer records it.
+    When ``data_dir`` already holds the CSV as a regular file, the extraction
+    rewrites that file in place, so it keeps its inode, owner, group,
+    permission bits, ACLs and hard links (see :func:`_refresh_qc_csv`). A new
     CSV and a newly kept zip each reach their names through a partial file of
-    their own (:func:`_exclusive_partial`). A newly kept zip and a new CSV take
-    the mode the process umask gives a new file. On POSIX, a CSV that replaces
-    a regular file keeps that file's permission bits (see
-    :func:`_extract_qc_csv`).
+    their own (:func:`_exclusive_partial`) and take the mode the process
+    gives any new file.
     """
     pin = _pin_for(fiscal_year)
     payload: bytes | None = None

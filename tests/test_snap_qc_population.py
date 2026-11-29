@@ -1823,39 +1823,50 @@ def _extract_under_umask(umask: int, data_dir: Path, **kwargs) -> QcCsvExtractio
 
 
 @pytest.mark.skipif(os.name != "posix", reason="checks POSIX file modes")
+@pytest.mark.parametrize(("umask", "mode"), [(0o022, 0o644), (0o027, 0o640)])
 def test_a_new_extraction_and_a_kept_zip_take_the_umask_mode(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, umask, mode
 ) -> None:
     pin, payload, csv_bytes = _stub_verified_fetch(monkeypatch)
     data_dir = tmp_path / "data"
     archive_dir = tmp_path / "archive"
 
-    extraction = _extract_under_umask(0o022, data_dir, archive_dir=archive_dir)
+    extraction = _extract_under_umask(umask, data_dir, archive_dir=archive_dir)
 
     kept = archive_dir / f"{pin.sha256}.zip"
     assert extraction.path.read_bytes() == csv_bytes
     assert kept.read_bytes() == payload
-    assert stat.S_IMODE(extraction.path.stat().st_mode) == 0o644
-    assert stat.S_IMODE(kept.stat().st_mode) == 0o644
+    assert stat.S_IMODE(extraction.path.stat().st_mode) == mode
+    assert stat.S_IMODE(kept.stat().st_mode) == mode
 
 
-@pytest.mark.skipif(os.name != "posix", reason="checks POSIX file modes")
-@pytest.mark.parametrize(("umask", "earlier_mode"), [(0o077, 0o644), (0o022, 0o600)])
-def test_a_refresh_keeps_the_replaced_csv_permission_bits(
-    tmp_path, monkeypatch, umask, earlier_mode
+@pytest.mark.skipif(os.name != "posix", reason="checks POSIX file modes and hard links")
+@pytest.mark.parametrize("earlier_mode", [0o600, 0o640])
+def test_a_refresh_rewrites_the_csv_in_place(
+    tmp_path, monkeypatch, earlier_mode
 ) -> None:
     _, _, csv_bytes = _stub_verified_fetch(monkeypatch)
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     earlier = data_dir / "qc_pub_fy2024.csv"
     earlier.write_bytes(b"an earlier extraction\n")
-    earlier.chmod(earlier_mode)
+    os.chmod(earlier, earlier_mode)
+    alias = tmp_path / "alias.csv"
+    os.link(earlier, alias)
+    before = earlier.stat()
 
-    extraction = _extract_under_umask(umask, data_dir)
+    extraction = _extract_under_umask(0o022, data_dir)
 
+    after = earlier.stat()
     assert extraction.path == earlier
     assert earlier.read_bytes() == csv_bytes
-    assert stat.S_IMODE(earlier.stat().st_mode) == earlier_mode
+    # The refresh writes through the file's inode, so the hard link sees the
+    # new bytes and the file keeps its mode.
+    assert alias.read_bytes() == csv_bytes
+    assert (after.st_dev, after.st_ino) == (before.st_dev, before.st_ino)
+    assert after.st_nlink == 2
+    assert stat.S_IMODE(after.st_mode) == earlier_mode
+    assert sorted(path.name for path in data_dir.iterdir()) == [earlier.name]
 
 
 @pytest.mark.skipif(os.name != "posix", reason="needs POSIX symlinks and file modes")
@@ -1946,25 +1957,140 @@ def test_a_missing_archive_member_leaves_no_partial_file(tmp_path) -> None:
     assert list(directory.iterdir()) == []
 
 
-@pytest.mark.skipif(os.name != "posix", reason="needs POSIX file modes")
-def test_a_failed_mode_copy_leaves_no_partial_file(tmp_path, monkeypatch) -> None:
-    payload = _zip_bytes(_fixture_csv_text())
-    pin = _pin_for_payload(payload)
-    directory = tmp_path / "data"
+def _earlier_csv(directory: Path, data: bytes = b"an earlier extraction\n") -> Path:
+    """A regular file at the CSV name, with a modification time in 2001."""
     directory.mkdir()
     earlier = directory / "qc_pub_fy2024.csv"
-    earlier.write_bytes(b"an earlier extraction\n")
+    earlier.write_bytes(data)
+    os.utime(earlier, ns=(1_000_000_000 * 10**9, 1_000_000_000 * 10**9))
+    return earlier
 
-    def failing_fchmod(fd, mode):
-        raise _InjectedFailure("setting the mode failed")
 
-    monkeypatch.setattr(snap_qc.os, "fchmod", failing_fchmod)
-    with pytest.raises(_InjectedFailure):
+def test_a_refresh_whose_member_fails_its_pin_leaves_the_file_unchanged(
+    tmp_path,
+) -> None:
+    payload = _zip_bytes(_fixture_csv_text())
+    pin = dataclasses.replace(_pin_for_payload(payload), csv_sha256="d" * 64)
+    directory = tmp_path / "data"
+    earlier = _earlier_csv(directory)
+    before = earlier.stat()
+
+    with pytest.raises(QcCsvVerificationError) as excinfo:
         snap_qc._extract_qc_csv(pin, payload, directory)
-    monkeypatch.undo()
 
-    assert sorted(path.name for path in directory.iterdir()) == [earlier.name]
+    message = str(excinfo.value)
+    assert f"The extraction left {earlier} unchanged" in message
+    assert "Correct csv_sha256 in SNAP_QC_PINS" in message
+    after = earlier.stat()
     assert earlier.read_bytes() == b"an earlier extraction\n"
+    assert (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns) == (
+        before.st_dev,
+        before.st_ino,
+        before.st_size,
+        before.st_mtime_ns,
+    )
+    assert sorted(path.name for path in directory.iterdir()) == [earlier.name]
+
+
+def test_a_failed_refresh_write_leaves_a_file_the_loader_refuses(
+    tmp_path, monkeypatch
+) -> None:
+    pin, _, csv_bytes = _stub_verified_fetch(monkeypatch)
+    data_dir = tmp_path / "data"
+    earlier = _earlier_csv(data_dir, csv_bytes)
+    before = earlier.stat()
+    real_stream = snap_qc._stream_member
+
+    def fail_while_writing(member, digest, handle=None):
+        if handle is None:
+            return real_stream(member, digest)
+        handle.write(member.read(100))
+        raise _InjectedFailure("the disk filled during the rewrite")
+
+    monkeypatch.setattr(snap_qc, "_stream_member", fail_while_writing)
+    with pytest.raises(_InjectedFailure):
+        fetch_pinned_puf_extraction(2024, data_dir)
+    monkeypatch.setattr(snap_qc, "_stream_member", real_stream)
+
+    assert sorted(path.name for path in data_dir.iterdir()) == [earlier.name]
+    assert earlier.stat().st_ino == before.st_ino
+    assert earlier.read_bytes() == csv_bytes[:100]
+    with pytest.raises(QcCsvVerificationError, match="does not match the FY2024 pin"):
+        load_qc_units(2024, data_dir=data_dir)
+
+    # Another fetch-puf run rewrites the file, and the loader then reads it.
+    fetch_pinned_puf_extraction(2024, data_dir)
+    assert earlier.read_bytes() == csv_bytes
+    assert earlier.stat().st_ino == before.st_ino
+    _, log = load_qc_units(2024, data_dir=data_dir)
+    assert log.source.sha256 == pin.csv_sha256
+
+
+def test_a_refresh_that_writes_other_bytes_than_it_verified_raises(
+    tmp_path, monkeypatch
+) -> None:
+    _, _, csv_bytes = _stub_verified_fetch(monkeypatch)
+    data_dir = tmp_path / "data"
+    earlier = _earlier_csv(data_dir)
+    real_stream = snap_qc._stream_member
+
+    def write_changed_bytes(member, digest, handle=None):
+        if handle is None:
+            return real_stream(member, digest)
+        return real_stream(io.BytesIO(_changed_month(member.read())), digest, handle)
+
+    monkeypatch.setattr(snap_qc, "_stream_member", write_changed_bytes)
+    with pytest.raises(QcCsvVerificationError) as excinfo:
+        fetch_pinned_puf_extraction(2024, data_dir)
+    monkeypatch.setattr(snap_qc, "_stream_member", real_stream)
+
+    message = str(excinfo.value)
+    assert "the file now holds bytes that the loader will refuse" in message
+    assert "Run fetch-puf again" in message
+    assert earlier.read_bytes() == _changed_month(csv_bytes)
+    with pytest.raises(QcCsvVerificationError, match="does not match the FY2024 pin"):
+        load_qc_units(2024, data_dir=data_dir)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="needs POSIX hard links and symlinks")
+@pytest.mark.parametrize("swap", ["file", "symlink"])
+def test_a_csv_name_swapped_during_a_refresh_stops_it_before_it_writes(
+    tmp_path, monkeypatch, swap
+) -> None:
+    pin, payload, _ = _stub_verified_fetch(monkeypatch)
+    directory = tmp_path / "data"
+    earlier = _earlier_csv(directory)
+    checked = tmp_path / "checked.csv"
+    os.link(earlier, checked)
+    other = tmp_path / "other.csv"
+    other.write_bytes(b"a file another process put at the name\n")
+    if swap == "symlink":
+        # Without O_NOFOLLOW the open follows the symlink, and the fstat
+        # check alone stops the write.
+        monkeypatch.delattr(os, "O_NOFOLLOW", raising=False)
+    real_stream = snap_qc._stream_member
+    swaps: list[str] = []
+
+    def swap_then_stream(member, digest, handle=None):
+        # Pass 1 runs after the lstat and before the open for writing.
+        if handle is None and not swaps:
+            if swap == "file":
+                os.replace(other, earlier)
+            else:
+                earlier.unlink()
+                earlier.symlink_to(other)
+            swaps.append(swap)
+        return real_stream(member, digest, handle)
+
+    monkeypatch.setattr(snap_qc, "_stream_member", swap_then_stream)
+    with pytest.raises(OSError, match="changed during the refresh") as excinfo:
+        snap_qc._extract_qc_csv(pin, payload, directory)
+
+    assert str(earlier) in str(excinfo.value)
+    assert swaps == [swap]
+    assert checked.read_bytes() == b"an earlier extraction\n"
+    assert earlier.read_bytes() == b"a file another process put at the name\n"
+    assert sorted(path.name for path in directory.iterdir()) == [earlier.name]
 
 
 _TAKEN_TOKEN = "0" * 16

@@ -239,7 +239,7 @@ PDF p.18). Demonstration-state components
   another posting stops the load with an error that names the file and both
   hashes, and the loader downloads nothing to replace it. To recover, run
   `fetch-puf --archive-dir <dir> --data-dir <the directory that holds the file>`
-  (section 10, Data), which replaces the file with a verified extraction and
+  (section 10, Data), which rewrites the file with a verified extraction and
   downloads the zip when the archive directory lacks it. You can also point
   `AXIOM_SNAP_QC_DATA_DIR` at a directory that holds the CSV extracted from the
   pinned zip, from `fetch-puf` or your own unzip, or delete a stale file from
@@ -265,11 +265,20 @@ PDF p.18). Demonstration-state components
   refuses a lock file that is a symlink or anything else but a regular file.
   On a platform without `fcntl`, such as native Windows, the loader takes no
   lock, so loaders that start together there can each download the posting.
-  Each extraction, lazy or from `fetch-puf`, writes a partial file of its own
-  beside the CSV and renames it into place. A new CSV takes the mode the
-  process umask gives a new file (0644 under umask 022), and on POSIX a refresh
-  keeps the older file's permission bits. The engine-gated live test and a
-  local real run pick up the file through `AXIOM_SNAP_QC_DATA_DIR`.
+  When the CSV name already holds a regular file, an extraction checks the
+  member against `csv_sha256` first and writes nothing when the check fails.
+  It then rewrites the file in place, so the file keeps its inode, owner,
+  group, permission bits, ACLs and hard links, and the refresh needs write
+  permission on the file, not on the directory. A rewrite that stops after it
+  truncates the file and before it writes every byte leaves an incomplete
+  copy, which the loader refuses on its hash check; running `fetch-puf` again
+  rewrites it. Otherwise the extraction, lazy or from `fetch-puf`, writes a
+  partial file of its own beside the CSV and renames it into place. The rename
+  replaces a symlink at the CSV name and leaves the symlink's target as it
+  was. A new CSV takes the mode the process gives any new file: 0644 under
+  umask 022, unless a default ACL on the directory shapes it. The
+  engine-gated live test and a local real run pick up the file through
+  `AXIOM_SNAP_QC_DATA_DIR`.
 - The fy-2024-cola modules are on rulespec-us main (rulespec-us#760, merged
   2026-07-09), so any current main checkout serves. Point
   `AXIOM_SNAP_QC_RULESPEC_ROOT` at it when it is not the workspace default, and
