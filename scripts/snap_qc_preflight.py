@@ -20,8 +20,9 @@ Usage:
 
 The script reads qc_pub_fy2024.csv from the path the loader reads: the
 --data-dir directory when given, else the AXIOM_SNAP_QC_DATA_DIR directory,
-else the ~/.cache/axiom-oracles/snap-qc cache. It checks the file against the
-FY2024 pin's csv_sha256 before pandas reads a row, and it never downloads.
+else the ~/.cache/axiom-oracles/snap-qc cache. It reads the file once, checks
+those bytes against the FY2024 pin's csv_sha256 before it imports pandas, and
+hands pandas the same bytes. It never downloads.
 """
 
 from __future__ import annotations

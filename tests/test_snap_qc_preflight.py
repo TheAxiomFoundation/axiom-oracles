@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import hashlib
 import importlib.util
@@ -28,7 +29,6 @@ def _load_preflight():
 @pytest.fixture
 def isolated(monkeypatch, tmp_path):
     """Point the default cache at tmp_path, clear the variable, block downloads."""
-    monkeypatch.setattr(snap_qc, "_CSV_DIGESTS", {})
     monkeypatch.setattr(snap_qc, "_cache_dir", lambda: tmp_path / "cache")
     monkeypatch.delenv(snap_qc.DATA_DIR_ENV_VAR, raising=False)
 
@@ -125,3 +125,45 @@ def test_preflight_names_the_call_that_downloads_into_the_default_cache(
         f"Or delete {stale}, and the next load_qc_units call downloads the "
         "pinned posting into this cache." in message
     )
+
+
+def test_preflight_hands_pandas_the_bytes_it_checked(isolated, monkeypatch, capsys):
+    # The fixture blocks pandas; this test lets the script import it.
+    monkeypatch.delitem(sys.modules, "pandas")
+    pytest.importorskip("pandas")
+    preflight = _load_preflight()
+    data_dir = isolated / "data"
+    data_dir.mkdir()
+    csv_path = data_dir / "qc_pub_fy2024.csv"
+    checked = b"STATE,YRMONTH\r\n8,202401\r\n8,202402\r\n6,202401\r\n"
+    csv_path.write_bytes(checked)
+    monkeypatch.setitem(
+        snap_qc.SNAP_QC_PINS,
+        2024,
+        dataclasses.replace(
+            snap_qc.SNAP_QC_PINS[2024], csv_sha256=hashlib.sha256(checked).hexdigest()
+        ),
+    )
+    real_open = snap_qc.open_verified_qc_csv
+
+    @contextlib.contextmanager
+    def open_then_overwrite(*args, **kwargs):
+        with real_open(*args, **kwargs) as opened:
+            # A writer replaces the file after the check; pandas must still
+            # parse the checked bytes, which hold no state 12 rows.
+            csv_path.write_bytes(b"STATE,YRMONTH\r\n12,202401\r\n")
+            yield opened
+
+    monkeypatch.setattr(snap_qc, "open_verified_qc_csv", open_then_overwrite)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["snap_qc_preflight.py", "--state-fips", "12", "--data-dir", str(data_dir)],
+    )
+
+    # No checked row is in state 12, so the script reports zero rows and stops.
+    assert preflight.main() == 1
+    out = capsys.readouterr().out
+    assert "qc_pub_fy2024.csv: sha256 " in out
+    assert "state FIPS 12: 0 rows" in out
+

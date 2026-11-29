@@ -17,9 +17,9 @@ reproduces Mathematica's calculation from the edited inputs.
 
 This module holds the loader, which pins each fiscal year's PUF (URL, zip
 sha256, archive member and, once a maintainer records it, CSV sha256),
-downloads and verifies it on demand, checks the CSV against its pin before
-each read, streams the CSV with the
-standard-library :mod:`csv` reader (the file is ~92 MB; it is never read whole
+downloads and verifies it on demand, checks the CSV against its pin on every
+load, parses the bytes it hashed with the standard-library :mod:`csv` reader
+(each load reads the ~92 MB file whole
 into memory), and projects each row into a :class:`QcUnit` — participating and
 non-participating person records with per-source monthly income, the
 household's shelter/utility/medical/dependent-care/child-support facts, the
@@ -166,6 +166,7 @@ import csv
 import hashlib
 import io
 import os
+import tempfile
 import zipfile
 from collections import Counter
 from collections.abc import Iterator
@@ -188,9 +189,9 @@ class SnapQcPin:
     expected hash of the downloaded **zip**, ``archive_member`` the CSV name
     inside it, and ``csv_sha256`` the hash of that member once extracted
     (``None`` until a maintainer records it). The loader hashes the zip on
-    every download and the CSV before every read, so a replaced posting, a
-    corrupt transfer or a CSV left from another posting stops the load with an
-    error.
+    every download, and on every load it hashes the CSV bytes it then parses,
+    so a replaced posting, a corrupt transfer or a CSV left from another
+    posting stops the load with an error.
     """
 
     fiscal_year: int
@@ -261,9 +262,8 @@ class QcCsvVerificationError(RuntimeError):
     for one), ``expected`` the CSV sha256 the pin records and ``actual`` the
     sha256 the loader computed (``None`` when it computed none). The loader
     raises it for a CSV whose hash differs from the pin, a year whose pin
-    records no CSV hash, an extraction whose member disagrees with the pin,
-    and a file whose size, modification time or change time moved while the
-    loader read it.
+    records no CSV hash, and an extraction whose member disagrees with the
+    pin.
     """
 
     def __init__(
@@ -289,6 +289,19 @@ class QcCsvSource:
     """
 
     file: str
+    sha256: str
+    size_bytes: int
+
+
+@dataclass(frozen=True)
+class QcCsvExtraction:
+    """The CSV one extraction wrote, with the sha256 and byte count it computed.
+
+    The extraction hashes and counts the member's bytes as it writes them, so
+    a caller can report both without reading the file again.
+    """
+
+    path: Path
     sha256: str
     size_bytes: int
 
@@ -637,47 +650,13 @@ def _csv_name(fiscal_year: int) -> str:
     return f"qc_pub_fy{fiscal_year}.csv"
 
 
-#: sha256 digests of the CSVs this process has hashed, keyed on each file's
-#: (st_dev, st_ino, st_size, st_mtime_ns, st_ctime_ns). A rewrite or a
-#: replacement changes the key, so the loader hashes the new bytes.
-_CSV_DIGESTS: dict[tuple[int, int, int, int, int], str] = {}
-
-
-def _stat_key(st: os.stat_result) -> tuple[int, int, int, int, int]:
-    return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
-
-
-def _file_state(handle: BinaryIO) -> tuple[int, int, int, int, int]:
-    """Return :func:`_stat_key` for an open file, with the size at index 2.
-
-    A writer that rewrites the bytes in place and then resets the
-    modification time still moves the change time, so the state after the
-    read differs from the state before it.
-    """
-    return _stat_key(os.fstat(handle.fileno()))
-
-
-def _digest_open_file(handle: BinaryIO) -> str:
-    """Return the sha256 of an open binary file, hashing it once per process."""
-    key = _stat_key(os.fstat(handle.fileno()))
-    digest = _CSV_DIGESTS.get(key)
-    if digest is None:
-        handle.seek(0)
-        digest = hashlib.file_digest(handle, "sha256").hexdigest()
-        _CSV_DIGESTS[key] = digest
-    return digest
-
-
 def qc_csv_sha256(path: str | Path) -> str:
-    """Return the sha256 of the file at ``path``.
+    """Return the sha256 of the file at ``path``, reading it in chunks.
 
-    For the life of the process, the loader keeps each digest under the file's
-    device, inode, size and modification and change times, so a second call on
-    an unchanged file reads no bytes, and a call after anything rewrites or
-    replaces the file hashes it again.
+    Each call reads the whole file again; the module keeps no digests.
     """
     with open(path, "rb") as handle:
-        return _digest_open_file(handle)
+        return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
 def _csv_location(
@@ -744,33 +723,52 @@ def _fetch_verified_archive(pin: SnapQcPin) -> bytes:
     return payload
 
 
-def _extract_qc_csv(pin: SnapQcPin, payload: bytes, directory: Path) -> Path:
-    """Write the pinned member of a verified zip to ``directory``; return it.
+def _exclusive_partial(target: Path) -> tuple[int, Path]:
+    """Create an empty hidden file beside ``target`` for one writer alone.
 
-    The member streams into a hidden partial file beside the target while a
-    sha256 runs over its bytes. When the pin records ``csv_sha256`` and the
-    bytes hash to another value, the extraction raises
-    :class:`QcCsvVerificationError`. On that error or any other, it deletes the
-    partial file, so a failed extraction adds no file to ``directory``.
-    Otherwise it renames the partial file onto ``qc_pub_fy{YYYY}.csv`` and
-    records the digest, so a later read of that file in the same process skips
-    the hash.
+    :func:`tempfile.mkstemp` creates the file with ``O_EXCL`` under a random
+    name, so two writers, in two processes or two threads of one process,
+    never write the same partial file. It gives the file mode 0600, and the
+    CSV or zip that the caller renames it to keeps that mode.
+    """
+    fd, name = tempfile.mkstemp(
+        dir=target.parent, prefix=f".{target.name}.", suffix=".partial"
+    )
+    return fd, Path(name)
+
+
+def _extract_qc_csv(
+    pin: SnapQcPin, payload: bytes, directory: Path
+) -> QcCsvExtraction:
+    """Write the pinned member of a verified zip to ``directory``.
+
+    The member streams into a hidden partial file that this call alone writes
+    (see :func:`_exclusive_partial`) while a sha256 and a byte count run over
+    its bytes. When the pin records ``csv_sha256`` and the bytes hash to another
+    value, the extraction raises :class:`QcCsvVerificationError`. On that
+    error or any other, it deletes its partial file, so a failed extraction
+    adds no file to ``directory``. Otherwise it renames the partial file onto
+    ``qc_pub_fy{YYYY}.csv`` and returns the path with the digest and byte
+    count it computed. It records nothing for later reads, so every load
+    hashes the file again.
     """
     directory.mkdir(parents=True, exist_ok=True)
     destination = directory / _csv_name(pin.fiscal_year)
-    partial = directory / f".{destination.name}.{os.getpid()}.partial"
+    fd, partial = _exclusive_partial(destination)
     digest = hashlib.sha256()
+    size = 0
     try:
-        with zipfile.ZipFile(io.BytesIO(payload)) as archive:
-            # Stream the ~92 MB member to disk in chunks; the caller already
-            # holds the compressed payload for its sha256 check.
-            with (
-                archive.open(pin.archive_member) as member,
-                open(partial, "wb") as handle,
-            ):
-                while chunk := member.read(_COPY_CHUNK_BYTES):
-                    digest.update(chunk)
-                    handle.write(chunk)
+        # Stream the ~92 MB member to disk in chunks; the caller already holds
+        # the compressed payload for its sha256 check.
+        with (
+            os.fdopen(fd, "wb") as handle,
+            zipfile.ZipFile(io.BytesIO(payload)) as archive,
+            archive.open(pin.archive_member) as member,
+        ):
+            while chunk := member.read(_COPY_CHUNK_BYTES):
+                digest.update(chunk)
+                size += len(chunk)
+                handle.write(chunk)
         actual = digest.hexdigest()
         if pin.csv_sha256 is not None and actual != pin.csv_sha256:
             raise QcCsvVerificationError(
@@ -786,13 +784,32 @@ def _extract_qc_csv(pin: SnapQcPin, payload: bytes, directory: Path) -> Path:
     except BaseException:
         partial.unlink(missing_ok=True)
         raise
-    _CSV_DIGESTS[_stat_key(os.stat(destination))] = actual
-    return destination
+    return QcCsvExtraction(path=destination, sha256=actual, size_bytes=size)
 
 
 def _download_qc_csv(pin: SnapQcPin, cache_dir: Path) -> Path:
     """Download, verify, and extract a pinned PUF; return the local CSV path."""
-    return _extract_qc_csv(pin, _fetch_verified_archive(pin), cache_dir)
+    return _extract_qc_csv(pin, _fetch_verified_archive(pin), cache_dir).path
+
+
+@contextlib.contextmanager
+def _cache_lock(destination: Path) -> Iterator[None]:
+    """Hold an exclusive lock on a lock file beside ``destination``.
+
+    The lock file, ``.qc_pub_fy{YYYY}.csv.lock``, stays in the directory.
+    :func:`fcntl.flock` ties the lock to this call's open file, so a loader in
+    another process, or in another thread of this one, waits until this call
+    releases it.
+    """
+    import fcntl  # POSIX; imported here so the rest of the module imports anywhere
+
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with open(destination.with_name(f".{destination.name}.lock"), "ab") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
 
 
 def _pin_for(fiscal_year: int) -> SnapQcPin:
@@ -810,12 +827,37 @@ def _pin_for(fiscal_year: int) -> SnapQcPin:
     return pin
 
 
-def fetch_pinned_puf(
+def require_csv_pin(fiscal_year: int) -> SnapQcPin:
+    """Return the fiscal year's pin once it records a ``csv_sha256``.
+
+    It raises :class:`ValueError` for a year without a pin and
+    :class:`QcCsvVerificationError` for a pin without a CSV hash, the two
+    refusals :func:`open_verified_qc_csv` and :func:`load_qc_units` give
+    before they look for a file. It touches no file, so a caller can check
+    the year before it probes for the CSV.
+    """
+    pin = _pin_for(fiscal_year)
+    if pin.csv_sha256 is None:
+        raise QcCsvVerificationError(
+            f"SNAP_QC_PINS records no csv_sha256 for FY{fiscal_year}, so the "
+            "loader will neither read nor download its CSV. Run "
+            f"scripts/snap_qc_replay.py fetch-puf --fiscal-year {fiscal_year} "
+            "--archive-dir ARCHIVE --data-dir DIR, which checks the zip against "
+            "its pin and prints the extracted CSV's sha256, and record that hash "
+            "as the pin's csv_sha256.",
+            path=None,
+            expected=None,
+            actual=None,
+        )
+    return pin
+
+
+def fetch_pinned_puf_extraction(
     fiscal_year: int,
     data_dir: str | Path,
     *,
     archive_dir: str | Path | None = None,
-) -> Path:
+) -> QcCsvExtraction:
     """Materialize a pinned fiscal year's PUF CSV into ``data_dir``.
 
     This checks the zip against its pin on every call, so a persisted download
@@ -824,12 +866,17 @@ def fetch_pinned_puf(
     there, named by its pinned sha256, and reused by later calls; a kept zip
     that no longer verifies (a truncated restore, bit rot) is discarded and
     downloaded afresh, and a fresh download that fails its pin still raises.
-    The CSV is always re-extracted, replacing whatever ``data_dir`` held, so
-    ``data_dir`` then satisfies :data:`DATA_DIR_ENV_VAR` for
-    :func:`load_qc_units` and the comparison runner. When the pin records
-    ``csv_sha256``, the extraction also checks the CSV against it; a CSV that
-    fails that check raises :class:`QcCsvVerificationError` and adds no file
-    to ``data_dir``.
+    The CSV is always re-extracted, replacing whatever ``data_dir`` held, and
+    the call returns the CSV's path with the sha256 and byte count the
+    extraction computed as it wrote the file. When the pin records
+    ``csv_sha256``, the extraction checks the CSV against it; a CSV that fails
+    that check raises :class:`QcCsvVerificationError` and adds no file to
+    ``data_dir``. For such a pin, :func:`load_qc_units` and the comparison
+    runner then read ``data_dir`` when the data_dir argument or
+    :data:`DATA_DIR_ENV_VAR` names it. For a pin without ``csv_sha256``
+    (FY2023), the extraction checks the zip but not the CSV, the returned
+    sha256 is the value to record as the pin's ``csv_sha256``, and
+    :func:`load_qc_units` refuses the year until a maintainer records it.
     """
     pin = _pin_for(fiscal_year)
     payload: bytes | None = None
@@ -846,10 +893,31 @@ def fetch_pinned_puf(
         payload = _fetch_verified_archive(pin)
         if archive is not None:
             archive.parent.mkdir(parents=True, exist_ok=True)
-            partial = archive.with_name(f".{archive.name}.partial")
-            partial.write_bytes(payload)
-            partial.replace(archive)
+            fd, partial = _exclusive_partial(archive)
+            try:
+                with os.fdopen(fd, "wb") as handle:
+                    handle.write(payload)
+                os.replace(partial, archive)
+            except BaseException:
+                partial.unlink(missing_ok=True)
+                raise
     return _extract_qc_csv(pin, payload, Path(data_dir))
+
+
+def fetch_pinned_puf(
+    fiscal_year: int,
+    data_dir: str | Path,
+    *,
+    archive_dir: str | Path | None = None,
+) -> Path:
+    """Materialize a pinned fiscal year's PUF CSV into ``data_dir``; return its path.
+
+    :func:`fetch_pinned_puf_extraction` does the work and also returns the
+    sha256 and byte count the extraction computed.
+    """
+    return fetch_pinned_puf_extraction(
+        fiscal_year, data_dir, archive_dir=archive_dir
+    ).path
 
 
 def _resolve_csv_path(
@@ -862,7 +930,10 @@ def _resolve_csv_path(
     :class:`FileNotFoundError` when it lacks the CSV, with no fall-back to the
     default cache and no download. With neither set, the loader reads the
     default cache and, when ``download`` allows it, downloads the pinned
-    posting into the cache when the cache lacks the file.
+    posting into the cache when the cache lacks the file. The download runs
+    under :func:`_cache_lock`, and the loader checks for the file again once
+    it holds the lock, so loaders that start together on an empty cache
+    download the posting once and then read the file the first one wrote.
     """
     path, setting = _csv_location(pin.fiscal_year, data_dir)
     if path.exists():
@@ -889,7 +960,11 @@ def _resolve_csv_path(
             f"--data-dir DIR and pass DIR as data_dir or set {DATA_DIR_ENV_VAR} "
             "to it."
         )
-    return _download_qc_csv(pin, directory), None
+    with _cache_lock(path):
+        # Another loader may have written the file while this one waited.
+        if not path.exists():
+            _download_qc_csv(pin, directory)
+    return path, None
 
 
 def _mismatch_message(
@@ -929,52 +1004,35 @@ def open_verified_qc_csv(
     *,
     download: bool = True,
 ) -> Iterator[tuple[BinaryIO, QcCsvSource]]:
-    """Open a fiscal year's PUF CSV once it matches the pin's ``csv_sha256``.
+    """Read a fiscal year's PUF CSV once and yield those bytes if they match the pin.
 
-    The context manager yields the open binary handle, positioned at the start,
-    and a :class:`QcCsvSource` for the file. Before the caller reads a row, it
-    hashes the file through that handle, or reuses the digest it recorded for
-    the same device, inode, size and times, so the caller parses the bytes the
-    loader hashed. It raises :class:`QcCsvVerificationError` for a year
-    whose pin records no ``csv_sha256`` (before any lookup or download), for a
-    CSV whose hash differs from the pin (with no download to replace it), and
-    for a file whose size, modification time or change time moved during the
-    read.
+    The function reads the whole file through one handle into memory (about
+    92 MB for FY2024), hashes those bytes and compares the hash with the
+    pin's ``csv_sha256``. On a match the context manager yields an
+    in-memory binary handle over the same bytes, positioned at the start, and
+    a :class:`QcCsvSource` with the file name, that hash and the byte count.
+    The caller parses the bytes the function hashed, so a write to the file
+    after the read cannot reach the parser. It raises
+    :class:`QcCsvVerificationError` for a year whose pin records no
+    ``csv_sha256`` (:func:`require_csv_pin`, before any lookup or download)
+    and for a CSV whose hash differs from the pin (with no download to
+    replace it).
     """
-    pin = _pin_for(fiscal_year)
-    if pin.csv_sha256 is None:
-        raise QcCsvVerificationError(
-            f"SNAP_QC_PINS records no csv_sha256 for FY{fiscal_year}, so the "
-            "loader will neither read nor download its CSV. Run "
-            f"scripts/snap_qc_replay.py fetch-puf --fiscal-year {fiscal_year} "
-            "--archive-dir ARCHIVE --data-dir DIR, which checks the zip against "
-            "its pin and prints the extracted CSV's sha256, and record that hash "
-            "as the pin's csv_sha256.",
-            path=None,
-            expected=None,
-            actual=None,
-        )
+    pin = require_csv_pin(fiscal_year)
     path, setting = _resolve_csv_path(pin, data_dir, download=download)
     with open(path, "rb") as handle:
-        before = _file_state(handle)
-        actual = _digest_open_file(handle)
-        if actual != pin.csv_sha256:
-            raise QcCsvVerificationError(
-                _mismatch_message(pin, path, actual, setting),
-                path=path,
-                expected=pin.csv_sha256,
-                actual=actual,
-            )
-        handle.seek(0)
-        yield handle, QcCsvSource(file=path.name, sha256=actual, size_bytes=before[2])
-        if _file_state(handle) != before:
-            raise QcCsvVerificationError(
-                f"{path} changed while the loader read it. Run the load again "
-                "once nothing else writes to the file.",
-                path=path,
-                expected=pin.csv_sha256,
-                actual=None,
-            )
+        data = handle.read()
+    actual = hashlib.sha256(data).hexdigest()
+    if actual != pin.csv_sha256:
+        raise QcCsvVerificationError(
+            _mismatch_message(pin, path, actual, setting),
+            path=path,
+            expected=pin.csv_sha256,
+            actual=actual,
+        )
+    source = QcCsvSource(file=path.name, sha256=actual, size_bytes=len(data))
+    with io.BytesIO(data) as snapshot:
+        yield snapshot, source
 
 
 # ---------------------------------------------------------------------------
@@ -1154,11 +1212,11 @@ def load_qc_units(
     raises. ``state_fips`` and ``months`` (a YRMONTH int or collection of them)
     restrict the load to a scope; rows outside the scope are skipped and are not
     counted in the log. Within scope, MFIP and SSI-CAP units are excluded and
-    counted unless ``include_special_programs`` is set. The CSV is streamed with
-    the standard-library reader, so the ~92 MB file is never held in memory
-    whole. Before it reads a row, the loader checks the CSV against the pin's
-    ``csv_sha256`` (:func:`open_verified_qc_csv`) and records the file's name,
-    sha256 and size on the log's ``source``.
+    counted unless ``include_special_programs`` is set. The loader reads the
+    ~92 MB CSV into memory once, checks those bytes against the pin's
+    ``csv_sha256`` (:func:`open_verified_qc_csv`), parses the same bytes with
+    the standard-library reader and records the file's name, sha256 and size
+    on the log's ``source``. It releases the bytes when parsing ends.
     """
     if months is not None and isinstance(months, int):
         months = (months,)
@@ -1167,42 +1225,39 @@ def load_qc_units(
     log = QcExclusionLog()
     units: list[QcUnit] = []
 
-    with open_verified_qc_csv(fiscal_year, data_dir) as (handle, source):
-        # The same decoding as open(path, newline="", encoding="utf-8"), over
-        # the handle the loader hashed.
-        text = io.TextIOWrapper(handle, encoding="utf-8", newline="")
-        try:
-            reader = csv.DictReader(text)
-            for row_index, row in enumerate(reader):
-                state_code = _int(row.get("STATE"))
-                yrmonth = _int(row.get("YRMONTH"))
-                # Scope filtering (out-of-scope rows are not exclusions).
-                if state_fips is not None and state_code != state_fips:
-                    continue
-                if month_filter is not None and yrmonth not in month_filter:
-                    continue
+    # The same decoding as open(path, newline="", encoding="utf-8"), over the
+    # bytes the loader hashed.
+    with (
+        open_verified_qc_csv(fiscal_year, data_dir) as (handle, source),
+        io.TextIOWrapper(handle, encoding="utf-8", newline="") as text,
+    ):
+        reader = csv.DictReader(text)
+        for row_index, row in enumerate(reader):
+            state_code = _int(row.get("STATE"))
+            yrmonth = _int(row.get("YRMONTH"))
+            # Scope filtering (out-of-scope rows are not exclusions).
+            if state_fips is not None and state_code != state_fips:
+                continue
+            if month_filter is not None and yrmonth not in month_filter:
+                continue
 
-                reason = _exclusion_reason(
-                    row, include_special_programs=include_special_programs
-                )
-                if reason is not None:
-                    log.record_excluded(reason)
-                    continue
+            reason = _exclusion_reason(
+                row, include_special_programs=include_special_programs
+            )
+            if reason is not None:
+                log.record_excluded(reason)
+                continue
 
-                units.append(
-                    _build_unit(
-                        row,
-                        fiscal_year=fiscal_year,
-                        yrmonth=yrmonth if yrmonth is not None else 0,
-                        state_fips=state_code if state_code is not None else 0,
-                        row_index=row_index,
-                    )
+            units.append(
+                _build_unit(
+                    row,
+                    fiscal_year=fiscal_year,
+                    yrmonth=yrmonth if yrmonth is not None else 0,
+                    state_fips=state_code if state_code is not None else 0,
+                    row_index=row_index,
                 )
-                log.record_loaded()
-        finally:
-            # Hand the binary handle back so the context manager can stat and
-            # close it.
-            text.detach()
+            )
+            log.record_loaded()
 
     log.source = source
     return units, log
@@ -1223,6 +1278,7 @@ __all__ = [
     "EXCLUSION_MFIP",
     "EXCLUSION_MISSING_BENEFIT",
     "EXCLUSION_SSI_CAP",
+    "QcCsvExtraction",
     "QcCsvSource",
     "QcCsvVerificationError",
     "QcExclusionLog",
@@ -1234,8 +1290,10 @@ __all__ = [
     "UNEARNED_INCOME_SOURCES",
     "UtilityTier",
     "fetch_pinned_puf",
+    "fetch_pinned_puf_extraction",
     "load_qc_units",
     "open_verified_qc_csv",
     "qc_csv_path",
     "qc_csv_sha256",
+    "require_csv_pin",
 ]

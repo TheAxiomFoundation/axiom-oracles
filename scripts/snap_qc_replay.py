@@ -163,7 +163,12 @@ def fiscal_years(registered: dict[str, dict]) -> list[int]:
 
 
 def puf_cache_key(years: Iterable[int]) -> str:
-    """A CI cache key that changes whenever any of the years' pins changes."""
+    """A CI cache key for the kept zips of ``years``.
+
+    The key hashes each year with its pin's ``url`` and zip ``sha256``, so it
+    changes when a pin names another posting and stays the same when only a
+    pin's ``csv_sha256`` changes.
+    """
     from axiom_oracles.populations.snap_qc import SNAP_QC_PINS
 
     identity = ";".join(
@@ -509,18 +514,20 @@ def cmd_suites(args: argparse.Namespace) -> int:
 def cmd_fetch_puf(args: argparse.Namespace) -> int:
     from axiom_oracles.populations.snap_qc import (
         SNAP_QC_PINS,
-        fetch_pinned_puf,
-        qc_csv_sha256,
+        fetch_pinned_puf_extraction,
     )
 
     for year in args.fiscal_year or fiscal_years(registered_suites()):
-        path = fetch_pinned_puf(year, args.data_dir, archive_dir=args.archive_dir)
+        extraction = fetch_pinned_puf_extraction(
+            year, args.data_dir, archive_dir=args.archive_dir
+        )
         pin = SNAP_QC_PINS[year]
-        # The extraction recorded this digest, so the lookup reads no bytes.
-        digest = qc_csv_sha256(path)
+        # The extraction counted and hashed the bytes as it wrote them, so
+        # printing them reads nothing back from the file.
         print(
             f"FY{year}: {pin.url} (zip sha256 {pin.sha256}, verified) -> "
-            f"{path} ({path.stat().st_size} bytes, csv sha256 {digest})"
+            f"{extraction.path} ({extraction.size_bytes} bytes, "
+            f"csv sha256 {extraction.sha256})"
         )
     return 0
 

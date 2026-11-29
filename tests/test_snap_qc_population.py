@@ -13,6 +13,7 @@ import hashlib
 import io
 import os
 import sys
+import threading
 import time
 import types
 import zipfile
@@ -29,6 +30,7 @@ from axiom_oracles.populations.snap_qc import (
     EXCLUSION_MISSING_SIZE,
     EXCLUSION_SSI_CAP,
     UNEARNED_INCOME_SOURCES,
+    QcCsvExtraction,
     QcCsvSource,
     QcCsvVerificationError,
     QcExclusionLog,
@@ -40,16 +42,12 @@ from axiom_oracles.populations.snap_qc import (
     _member_income_field_names,
     _utility_tier_from_sua1,
     fetch_pinned_puf,
+    fetch_pinned_puf_extraction,
     load_qc_units,
     qc_csv_path,
     qc_csv_sha256,
+    require_csv_pin,
 )
-
-
-@pytest.fixture(autouse=True)
-def _fresh_digest_cache(monkeypatch):
-    # Each test starts with no remembered CSV digests.
-    monkeypatch.setattr(snap_qc, "_CSV_DIGESTS", {})
 
 
 @pytest.fixture
@@ -1211,68 +1209,21 @@ def test_year_without_a_csv_hash_refuses_before_any_lookup(
     assert list(cache.iterdir()) == []
 
 
-def test_csv_hash_runs_once_per_file_per_process(
-    tmp_path, monkeypatch, trust_csv
-) -> None:
-    path = trust_csv(_write_fixture(tmp_path))
-    calls: list[str] = []
-    real_file_digest = hashlib.file_digest
-
-    def counting_file_digest(handle, digest):
-        calls.append(digest)
-        return real_file_digest(handle, digest)
-
-    monkeypatch.setattr(hashlib, "file_digest", counting_file_digest)
-    load_qc_units(2024, data_dir=tmp_path)
-    load_qc_units(2024, data_dir=tmp_path)
-    assert qc_csv_sha256(path) == hashlib.sha256(path.read_bytes()).hexdigest()
-    assert len(calls) == 1
-
-    # Appending a row changes the size, so the next load hashes the new bytes
-    # and refuses them.
-    with path.open("a", encoding="utf-8", newline="") as handle:
-        csv.DictWriter(handle, fieldnames=_FIXTURE_COLUMNS, restval=".").writerow(
-            _ROW_ELDERLY_MAX_ALLOTMENT
-        )
-    with pytest.raises(QcCsvVerificationError, match="does not match the FY2024 pin"):
-        load_qc_units(2024, data_dir=tmp_path)
-    assert len(calls) == 2
-
-
-def test_csv_that_changes_during_the_read_is_refused(
-    tmp_path, monkeypatch, trust_csv
-) -> None:
-    trust_csv(_write_fixture(tmp_path))
-    real_file_state = snap_qc._file_state
-    states: list[tuple[int, ...]] = []
-
-    def moving_file_state(handle):
-        state = real_file_state(handle)
-        if states:
-            # Move the change time, the last element, and nothing else.
-            state = (*state[:-1], state[-1] + 1)
-        states.append(state)
-        return state
-
-    monkeypatch.setattr(snap_qc, "_file_state", moving_file_state)
-    with pytest.raises(
-        QcCsvVerificationError, match="changed while the loader read it"
-    ):
-        load_qc_units(2024, data_dir=tmp_path)
-    assert len(states) == 2
+def test_require_csv_pin_gives_the_loaders_refusals() -> None:
+    assert require_csv_pin(2024) is SNAP_QC_PINS[2024]
+    with pytest.raises(ValueError, match="No SNAP QC pin for fiscal year 2099"):
+        require_csv_pin(2099)
+    with pytest.raises(QcCsvVerificationError, match="no csv_sha256 for FY2023"):
+        require_csv_pin(2023)
 
 
 def _rewrite_in_place(path: Path, data: bytes) -> None:
     """Write ``data`` over ``path`` through its inode, then reset its times.
 
-    The rewrite keeps the inode, the size and the modification time, so only
-    the change time records it. Some kernels stamp file times from a clock
-    that ticks every few milliseconds, so the helper waits 50 ms before it
-    writes and then checks that the change time moved.
+    The rewrite keeps the inode, the size and the modification time.
     """
     before = path.stat()
     assert len(data) == before.st_size
-    time.sleep(0.05)
     with path.open("r+b") as handle:
         handle.write(data)
     os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
@@ -1282,29 +1233,249 @@ def _rewrite_in_place(path: Path, data: bytes) -> None:
         before.st_size,
         before.st_mtime_ns,
     )
-    assert after.st_ctime_ns != before.st_ctime_ns
 
 
-def test_same_size_rewrite_in_place_is_hashed_again(tmp_path, trust_csv) -> None:
+def _changed_month(data: bytes) -> bytes:
+    """The fixture CSV with row 1's YRMONTH moved from 202402 to 202409."""
+    assert data.count(b"202402") == 1
+    return data.replace(b"202402", b"202409")
+
+
+_FIXTURE_CASE_IDS = [
+    "2024-202401-0",
+    "2024-202402-1",
+    "2024-202403-3",
+    "2024-202404-4",
+]
+
+
+def test_qc_csv_sha256_reads_the_file_on_every_call(tmp_path) -> None:
+    path = _write_fixture(tmp_path)
+    original = path.read_bytes()
+    assert qc_csv_sha256(path) == hashlib.sha256(original).hexdigest()
+
+    changed = _changed_month(original)
+    _rewrite_in_place(path, changed)
+    assert qc_csv_sha256(path) == hashlib.sha256(changed).hexdigest()
+
+
+def test_same_size_rewrite_between_loads_is_refused(tmp_path, trust_csv) -> None:
     path = trust_csv(_write_fixture(tmp_path))
     load_qc_units(2024, data_dir=tmp_path)
-    data = bytearray(path.read_bytes())
-    header_end = data.index(b"\n") + 1
-    i = next(k for k in range(header_end, len(data)) if data[k : k + 1].isdigit())
-    data[i] = ord("9") if data[i] != ord("9") else ord("8")
-    _rewrite_in_place(path, bytes(data))
+    _rewrite_in_place(path, _changed_month(path.read_bytes()))
 
     with pytest.raises(QcCsvVerificationError, match="does not match the FY2024 pin"):
         load_qc_units(2024, data_dir=tmp_path)
 
 
-def test_csv_rewritten_in_place_during_the_read_is_refused(tmp_path, trust_csv) -> None:
+def test_appended_row_between_loads_is_refused(tmp_path, trust_csv) -> None:
     path = trust_csv(_write_fixture(tmp_path))
-    refused = pytest.raises(
-        QcCsvVerificationError, match="changed while the loader read it"
-    )
-    opened = snap_qc.open_verified_qc_csv(2024, data_dir=tmp_path)
+    load_qc_units(2024, data_dir=tmp_path)
+    with path.open("a", encoding="utf-8", newline="") as handle:
+        csv.DictWriter(handle, fieldnames=_FIXTURE_COLUMNS, restval=".").writerow(
+            _ROW_ELDERLY_MAX_ALLOTMENT
+        )
 
-    with refused, opened as (handle, _):
-        handle.read()
-        _rewrite_in_place(path, path.read_bytes())
+    with pytest.raises(QcCsvVerificationError, match="does not match the FY2024 pin"):
+        load_qc_units(2024, data_dir=tmp_path)
+
+
+def test_the_yielded_bytes_are_the_hashed_bytes_after_a_rewrite(
+    tmp_path, trust_csv
+) -> None:
+    path = trust_csv(_write_fixture(tmp_path))
+    original = path.read_bytes()
+
+    with snap_qc.open_verified_qc_csv(2024, data_dir=tmp_path) as (handle, source):
+        # A writer changes the file after the hash and before the first read.
+        _rewrite_in_place(path, _changed_month(original))
+        parsed = handle.read()
+
+    assert parsed == original
+    assert source == QcCsvSource(
+        file="qc_pub_fy2024.csv",
+        sha256=hashlib.sha256(original).hexdigest(),
+        size_bytes=len(original),
+    )
+    assert source.sha256 == SNAP_QC_PINS[2024].csv_sha256
+    assert path.read_bytes() != original
+
+
+def test_a_rewrite_between_hash_and_parse_never_reaches_the_parser(
+    tmp_path, monkeypatch, trust_csv
+) -> None:
+    path = trust_csv(_write_fixture(tmp_path))
+    original = path.read_bytes()
+    real_reader = csv.DictReader
+    rewrites: list[Path] = []
+
+    def rewrite_then_read(*args, **kwargs):
+        # Runs after the hash check and before the parser reads a row.
+        _rewrite_in_place(path, _changed_month(original))
+        rewrites.append(path)
+        return real_reader(*args, **kwargs)
+
+    monkeypatch.setattr(snap_qc.csv, "DictReader", rewrite_then_read)
+    units, log = load_qc_units(2024, data_dir=tmp_path)
+
+    assert rewrites == [path]
+    assert [unit.case_id for unit in units] == _FIXTURE_CASE_IDS
+    assert log.source.sha256 == hashlib.sha256(original).hexdigest()
+    assert log.source.size_bytes == len(original)
+
+
+def test_a_csv_renamed_over_an_extraction_is_hashed_again(
+    tmp_path, monkeypatch
+) -> None:
+    csv_bytes = _fixture_csv_text().encode("utf-8")
+    payload = _zip_bytes(_fixture_csv_text())
+    pin = dataclasses.replace(
+        _pin_for_payload(payload), csv_sha256=hashlib.sha256(csv_bytes).hexdigest()
+    )
+    monkeypatch.setitem(SNAP_QC_PINS, 2024, pin)
+    archive_dir = tmp_path / "archive"
+    archive_dir.mkdir()
+    (archive_dir / f"{pin.sha256}.zip").write_bytes(payload)
+    _install_fake_requests(monkeypatch, on_get=_exploding_get)
+    data_dir = tmp_path / "data"
+
+    extraction = fetch_pinned_puf_extraction(2024, data_dir, archive_dir=archive_dir)
+    assert extraction == QcCsvExtraction(
+        path=data_dir / "qc_pub_fy2024.csv",
+        sha256=pin.csv_sha256,
+        size_bytes=len(csv_bytes),
+    )
+
+    # Another process renames a same-size CSV with one changed cell over the
+    # extraction and gives it the extraction's modification time.
+    before = extraction.path.stat()
+    swapped = _changed_month(csv_bytes)
+    replacement = data_dir / "replacement.tmp"
+    replacement.write_bytes(swapped)
+    os.utime(replacement, ns=(before.st_atime_ns, before.st_mtime_ns))
+    os.replace(replacement, extraction.path)
+    assert extraction.path.stat().st_size == before.st_size
+
+    with pytest.raises(QcCsvVerificationError) as excinfo:
+        load_qc_units(2024, data_dir=data_dir)
+    assert excinfo.value.actual == hashlib.sha256(swapped).hexdigest()
+    assert excinfo.value.expected == pin.csv_sha256
+
+
+class _FirstReadWaits:
+    """An archive member whose first read waits at a barrier."""
+
+    def __init__(self, member, barrier: threading.Barrier) -> None:
+        self._member = member
+        self._barrier = barrier
+        self._waited = False
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self._member.close()
+
+    def read(self, size: int = -1) -> bytes:
+        if not self._waited:
+            self._waited = True
+            self._barrier.wait()
+        return self._member.read(size)
+
+
+def test_concurrent_extractions_write_separate_partial_files(
+    tmp_path, monkeypatch
+) -> None:
+    csv_bytes = _fixture_csv_text().encode("utf-8")
+    payload = _zip_bytes(_fixture_csv_text())
+    pin = dataclasses.replace(
+        _pin_for_payload(payload), csv_sha256=hashlib.sha256(csv_bytes).hexdigest()
+    )
+    directory = tmp_path / "data"
+    directory.mkdir()
+    partials: list[list[str]] = []
+    # Both extractions have created their partial files before either reads
+    # the member; the barrier's action lists them at that moment.
+    barrier = threading.Barrier(
+        2,
+        action=lambda: partials.append(
+            sorted(path.name for path in directory.glob("*.partial"))
+        ),
+        timeout=10,
+    )
+    real_open = zipfile.ZipFile.open
+
+    def open_member(self, name, *args, **kwargs):
+        return _FirstReadWaits(real_open(self, name, *args, **kwargs), barrier)
+
+    monkeypatch.setattr(zipfile.ZipFile, "open", open_member)
+    results: list[QcCsvExtraction] = []
+    errors: list[BaseException] = []
+
+    def extract() -> None:
+        try:
+            results.append(snap_qc._extract_qc_csv(pin, payload, directory))
+        except BaseException as exc:  # noqa: BLE001 - the test reports it
+            errors.append(exc)
+
+    threads = [threading.Thread(target=extract) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+
+    assert errors == []
+    assert len(partials) == 1
+    assert len(partials[0]) == 2
+    assert [result.sha256 for result in results] == [pin.csv_sha256] * 2
+    assert (directory / "qc_pub_fy2024.csv").read_bytes() == csv_bytes
+    assert list(directory.glob("*.partial")) == []
+
+
+def test_two_loaders_on_an_empty_cache_download_once(tmp_path, monkeypatch) -> None:
+    csv_bytes = _fixture_csv_text().encode("utf-8")
+    payload = _zip_bytes(_fixture_csv_text())
+    pin = dataclasses.replace(
+        _pin_for_payload(payload), csv_sha256=hashlib.sha256(csv_bytes).hexdigest()
+    )
+    monkeypatch.setitem(SNAP_QC_PINS, 2024, pin)
+    cache = tmp_path / "cache"
+    monkeypatch.setattr(snap_qc, "_cache_dir", lambda: cache)
+    monkeypatch.delenv(DATA_DIR_ENV_VAR, raising=False)
+    _install_fake_requests(monkeypatch, on_get=_exploding_get)
+    fetches: list[str] = []
+
+    def slow_fetch(fetched_pin: SnapQcPin) -> bytes:
+        fetches.append(fetched_pin.url)
+        time.sleep(0.5)
+        return payload
+
+    monkeypatch.setattr(snap_qc, "_fetch_verified_archive", slow_fetch)
+    start = threading.Barrier(2, timeout=10)
+    results: list[tuple[list[str], QcCsvSource]] = []
+    errors: list[BaseException] = []
+
+    def load() -> None:
+        try:
+            start.wait()
+            units, log = load_qc_units(2024)
+            results.append(([unit.case_id for unit in units], log.source))
+        except BaseException as exc:  # noqa: BLE001 - the test reports it
+            errors.append(exc)
+
+    threads = [threading.Thread(target=load) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+
+    assert errors == []
+    assert fetches == [pin.url]
+    assert len(results) == 2
+    assert results[0] == results[1]
+    assert results[0][0] == _FIXTURE_CASE_IDS
+    assert results[0][1].sha256 == pin.csv_sha256
+    assert sorted(path.name for path in cache.iterdir()) == [
+        ".qc_pub_fy2024.csv.lock",
+        "qc_pub_fy2024.csv",
+    ]

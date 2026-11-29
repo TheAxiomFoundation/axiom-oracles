@@ -207,7 +207,9 @@ def test_puf_cache_key_holds_for_the_fy2024_pin(monkeypatch):
     assert replay.puf_cache_key([2024]) == key
 
 
-def test_fetch_puf_prints_the_csv_hash_without_rereading(tmp_path, monkeypatch, capsys):
+def test_fetch_puf_prints_the_hash_and_size_the_extraction_computed(
+    tmp_path, monkeypatch, capsys
+):
     import dataclasses
     import hashlib
     import io
@@ -219,15 +221,15 @@ def test_fetch_puf_prints_the_csv_hash_without_rereading(tmp_path, monkeypatch, 
     csv_bytes = b"STATE,YRMONTH\r\n8,202401\r\n"
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr("qc_pub_fy2024.csv", csv_bytes)
+        archive.writestr("qc_pub_fy2023.csv", csv_bytes)
     payload = buffer.getvalue()
+    # The FY2023 pin records no csv_sha256, so the printed CSV hash has to
+    # come from the extraction, as when a maintainer records a new pin.
     pin = dataclasses.replace(
-        snap_qc.SNAP_QC_PINS[2024],
-        sha256=hashlib.sha256(payload).hexdigest(),
-        csv_sha256=hashlib.sha256(csv_bytes).hexdigest(),
+        snap_qc.SNAP_QC_PINS[2023], sha256=hashlib.sha256(payload).hexdigest()
     )
-    monkeypatch.setitem(snap_qc.SNAP_QC_PINS, 2024, pin)
-    monkeypatch.setattr(snap_qc, "_CSV_DIGESTS", {})
+    assert pin.csv_sha256 is None
+    monkeypatch.setitem(snap_qc.SNAP_QC_PINS, 2023, pin)
     archive_dir = tmp_path / "archive"
     archive_dir.mkdir()
     (archive_dir / f"{pin.sha256}.zip").write_bytes(payload)
@@ -238,27 +240,26 @@ def test_fetch_puf_prints_the_csv_hash_without_rereading(tmp_path, monkeypatch, 
     requests_stub = types.ModuleType("requests")
     requests_stub.get = exploding_get
     monkeypatch.setitem(sys.modules, "requests", requests_stub)
-    calls: list[str] = []
-    real_file_digest = hashlib.file_digest
+    real_extract = snap_qc._extract_qc_csv
 
-    def counting_file_digest(handle, digest):
-        calls.append(digest)
-        return real_file_digest(handle, digest)
+    def extract_then_overwrite(extract_pin, extract_payload, directory):
+        extraction = real_extract(extract_pin, extract_payload, directory)
+        # Anything that read the file back would now see other bytes and
+        # another size.
+        extraction.path.write_bytes(b"written after the extraction\n")
+        return extraction
 
-    monkeypatch.setattr(hashlib, "file_digest", counting_file_digest)
+    monkeypatch.setattr(snap_qc, "_extract_qc_csv", extract_then_overwrite)
     data_dir = tmp_path / "data"
 
     argv = ["fetch-puf", "--archive-dir", str(archive_dir), "--data-dir"]
-    argv += [str(data_dir), "--fiscal-year", "2024"]
+    argv += [str(data_dir), "--fiscal-year", "2023"]
     assert replay.main(argv) == 0
 
     out = capsys.readouterr().out
-    assert f"zip sha256 {pin.sha256}, verified" in out
-    assert f"{len(csv_bytes)} bytes, csv sha256 {pin.csv_sha256}" in out
-    assert (data_dir / "qc_pub_fy2024.csv").read_bytes() == csv_bytes
-    # The extraction hashed the bytes as it wrote them, so the printed hash
-    # needed no second read of the file.
-    assert calls == []
+    assert f"FY2023: {pin.url} (zip sha256 {pin.sha256}, verified)" in out
+    digest = hashlib.sha256(csv_bytes).hexdigest()
+    assert f"({len(csv_bytes)} bytes, csv sha256 {digest})" in out
 
 
 # --------------------------------------------------------------------------- #
