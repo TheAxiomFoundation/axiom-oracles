@@ -238,18 +238,20 @@ PDF p.18). Demonstration-state components
   so a write to the file after the check never reaches the parser. A CSV from
   another posting stops the load with an error that names the file and both
   hashes, and the loader downloads nothing to replace it. To recover, run
-  `fetch-puf --archive-dir <dir> --data-dir <the directory that holds the file>`
-  (section 10, Data), which rewrites the file with a verified extraction and
-  downloads the zip when the archive directory lacks it. You can also point
+  `uv run scripts/snap_qc_replay.py fetch-puf --archive-dir <dir>
+  --data-dir=<the directory that holds the file>` from the repository root
+  (section 10, Data). It rewrites the file with a verified extraction, reuses
+  the zip in the archive directory when that zip's sha256 matches the pin, and
+  otherwise downloads the posting. You can also point
   `AXIOM_SNAP_QC_DATA_DIR` at a directory that holds the CSV extracted from the
   pinned zip, from `fetch-puf` or your own unzip, or delete a stale file from
   the default cache so the next `load_qc_units` call downloads the pinned
   posting. The loader neither reads nor downloads a CSV for a year whose pin has
   no `csv_sha256` (FY2023), and the comparison runner checks the year the same
   way before it looks for the file, so a suite set to FY2023 stops with that
-  error and re-emits nothing. `fetch-puf --fiscal-year 2023 --archive-dir <dir>
-  --data-dir <dir>` checks that year's zip and prints its CSV's sha256 for the
-  pin.
+  error and re-emits nothing. `uv run scripts/snap_qc_replay.py fetch-puf
+  --fiscal-year 2023 --archive-dir <dir> --data-dir=<dir>` checks that year's
+  zip and prints its CSV's sha256 for the pin.
 - The host 403s non-browser user agents. The loader's lazily imported `requests`
   call sends a Chrome UA string and `Referer: https://snapqcdata.net/datafiles`;
   the host rejects a plain `curl`/`urllib` fetch. When the `data_dir` argument or
@@ -522,9 +524,10 @@ Colorado parameters exactly.
 1. **Pin the file.** Add a
    `SnapQcPin(fiscal_year, url, sha256, archive_member)` without `csv_sha256` to
    `SNAP_QC_PINS` from that year's `qcfy{YYYY}_csv.zip` posting, with the sha256
-   of the downloaded zip. Run `scripts/snap_qc_replay.py fetch-puf
-   --fiscal-year {YYYY} --archive-dir <dir> --data-dir <dir>`, which checks the
-   zip against that pin and prints the extracted CSV's sha256, and record that
+   of the downloaded zip. From the repository root, run `uv run
+   scripts/snap_qc_replay.py fetch-puf --fiscal-year {YYYY} --archive-dir <dir>
+   --data-dir=<dir>`, which checks the zip against that pin and prints the
+   extracted CSV's sha256, and record that
    value as the pin's `csv_sha256`. Until the pin records it, the loader refuses
    the year, and so do `suites` and `fetch-puf` without `--fiscal-year` once a
    registered suite replays it. FY2023 carries such a pin as a second data

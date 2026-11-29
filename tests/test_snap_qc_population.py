@@ -987,7 +987,7 @@ def test_stale_csv_in_data_dir_is_refused_without_a_download(
     assert SNAP_QC_PINS[2024].csv_sha256 in message
     assert SNAP_QC_PINS[2024].sha256 in message
     assert "fetch-puf --fiscal-year 2024 --archive-dir ARCHIVE" in message
-    assert f"--data-dir {stale_dir}" in message
+    assert f"--data-dir={shlex.quote(str(stale_dir))}" in message
     assert "pass a data_dir" in message
     # The data_dir argument overrides the variable, so the message never
     # offers it as a remedy here.
@@ -1016,7 +1016,7 @@ def test_stale_csv_in_the_default_cache_is_refused_without_a_download(
 
     message = str(excinfo.value)
     assert str(stale) in message
-    assert f"--data-dir {cache}" in message
+    assert f"--data-dir={shlex.quote(str(cache))}" in message
     assert f"delete {stale}" in message
     assert "AXIOM_SNAP_QC_DATA_DIR at" in message
     assert stale.read_bytes() == before
@@ -1079,7 +1079,7 @@ def test_data_dir_without_the_csv_never_falls_through(
 
     message = str(excinfo.value)
     assert message.startswith(f"{empty}, the directory the data_dir argument names")
-    assert f"--data-dir {empty}" in message
+    assert f"--data-dir={shlex.quote(str(empty))}" in message
     assert "pass a different data_dir" in message
 
 
@@ -2258,8 +2258,14 @@ def test_messages_quote_the_directory_and_name_the_year(
         load_qc_units(2024, data_dir=stale_dir)
     message = str(excinfo.value)
     assert (
-        "fetch-puf --fiscal-year 2024 --archive-dir ARCHIVE --data-dir "
-        f"{shlex.quote(str(stale_dir))};"
+        "uv run scripts/snap_qc_replay.py fetch-puf --fiscal-year 2024 "
+        f"--archive-dir ARCHIVE --data-dir={shlex.quote(str(stale_dir))} from the "
+        "repository root (the command quotes the directory for a POSIX shell)."
+    ) in message
+    assert (
+        f"fetch-puf reuses ARCHIVE/{SNAP_QC_PINS[2024].sha256}.zip only when that "
+        "zip's sha256 matches the pin; otherwise it deletes any zip at that name "
+        "and downloads the posting."
     ) in message
     assert "verification downloaded no replacement" in message
     assert "downloaded nothing" not in message
@@ -2267,6 +2273,22 @@ def test_messages_quote_the_directory_and_name_the_year(
     with pytest.raises(FileNotFoundError) as excinfo:
         load_qc_units(2024, data_dir=empty)
     assert (
-        "fetch-puf --fiscal-year 2024 --archive-dir ARCHIVE --data-dir "
-        f"{shlex.quote(str(empty))},"
+        "uv run scripts/snap_qc_replay.py fetch-puf --fiscal-year 2024 "
+        f"--archive-dir ARCHIVE --data-dir={shlex.quote(str(empty))} from the "
+        "repository root (the command quotes the directory for a POSIX shell)"
+    ) in str(excinfo.value)
+
+    # A relative directory whose name starts with a dash stays the value of
+    # --data-dir.
+    (tmp_path / "-QC").mkdir()
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(FileNotFoundError) as excinfo:
+        load_qc_units(2024, data_dir=Path("-QC"))
+    assert "--archive-dir ARCHIVE --data-dir=-QC from the" in str(excinfo.value)
+
+    with pytest.raises(QcCsvVerificationError) as excinfo:
+        require_csv_pin(2023)
+    assert (
+        "From the repository root, run uv run scripts/snap_qc_replay.py fetch-puf "
+        "--fiscal-year 2023 --archive-dir ARCHIVE --data-dir=DIR, which"
     ) in str(excinfo.value)

@@ -1017,15 +1017,19 @@ def _cache_lock(destination: Path) -> Iterator[None]:
         os.close(fd)
 
 
-def _fetch_puf_command(fiscal_year: int, data_dir: str) -> str:
+def _fetch_puf_command(fiscal_year: int, data_dir: Path | None) -> str:
     """Return the ``fetch-puf`` command that writes a verified CSV to ``data_dir``.
 
-    The caller passes ``data_dir`` already quoted for a shell, or a
-    placeholder such as ``DIR``.
+    The command runs from the repository root with the repository's ``uv run``
+    launcher. It quotes ``data_dir`` for a POSIX shell and joins it to
+    ``--data-dir=``, so a directory whose name starts with ``-`` stays the
+    option's value. With ``data_dir`` None the command names the placeholder
+    ``DIR``.
     """
+    value = "DIR" if data_dir is None else shlex.quote(str(data_dir))
     return (
-        f"scripts/snap_qc_replay.py fetch-puf --fiscal-year {fiscal_year} "
-        f"--archive-dir ARCHIVE --data-dir {data_dir}"
+        "uv run scripts/snap_qc_replay.py fetch-puf "
+        f"--fiscal-year {fiscal_year} --archive-dir ARCHIVE --data-dir={value}"
     )
 
 
@@ -1057,10 +1061,10 @@ def require_csv_pin(fiscal_year: int) -> SnapQcPin:
     if pin.csv_sha256 is None:
         raise QcCsvVerificationError(
             f"SNAP_QC_PINS records no csv_sha256 for FY{fiscal_year}, so the "
-            "loader will neither read nor download its CSV. Run "
-            f"{_fetch_puf_command(fiscal_year, 'DIR')}, which checks the zip "
-            "against its pin and prints the extracted CSV's sha256, and record "
-            "that hash as the pin's csv_sha256.",
+            "loader will neither read nor download its CSV. From the repository "
+            f"root, run {_fetch_puf_command(fiscal_year, None)}, which checks the "
+            "zip against its pin and prints the extracted CSV's sha256, and "
+            "record that hash as the pin's csv_sha256.",
             path=None,
             expected=None,
             actual=None,
@@ -1177,16 +1181,17 @@ def _resolve_csv_path(
         raise FileNotFoundError(
             f"{directory}, the directory {setting} names, holds no {path.name}. "
             "The loader reads that directory and never falls back to the "
-            "default cache or downloads. Write a verified extraction there with "
-            f"{_fetch_puf_command(pin.fiscal_year, shlex.quote(str(directory)))}, "
-            f"or {remedy}"
+            "default cache or downloads. Write a verified extraction there by "
+            f"running {_fetch_puf_command(pin.fiscal_year, directory)} from the "
+            "repository root (the command quotes the directory for a POSIX shell), or "
+            f"{remedy}"
         )
     if not download:
         raise FileNotFoundError(
             f"{directory}, the default cache, holds no {path.name}, and this "
-            "caller does not download. Write a verified extraction with "
-            f"{_fetch_puf_command(pin.fiscal_year, 'DIR')} and pass DIR as "
-            f"data_dir or set {DATA_DIR_ENV_VAR} to it."
+            "caller does not download. Write a verified extraction by running "
+            f"{_fetch_puf_command(pin.fiscal_year, None)} from the repository "
+            f"root, and pass DIR as data_dir or set {DATA_DIR_ENV_VAR} to it."
         )
     with _cache_lock(path):
         # Another loader may have written the file while this one waited.
@@ -1202,11 +1207,12 @@ def _mismatch_message(
         f"{path} does not match the FY{pin.fiscal_year} pin: the file hashes to "
         f"sha256 {actual}, and the pinned posting {pin.url} (zip sha256 "
         f"{pin.sha256}) extracts to sha256 {pin.csv_sha256}. The loader read no "
-        "rows, and verification downloaded no replacement. To replace the "
-        "file with a verified extraction, run "
-        f"{_fetch_puf_command(pin.fiscal_year, shlex.quote(str(path.parent)))}; "
-        f"fetch-puf reuses a zip in ARCHIVE named {pin.sha256}.zip and downloads "
-        "the posting when ARCHIVE lacks that zip."
+        "rows, and verification downloaded no replacement. To rewrite the file "
+        "with a verified extraction, run "
+        f"{_fetch_puf_command(pin.fiscal_year, path.parent)} from the repository "
+        "root (the command quotes the directory for a POSIX shell). fetch-puf reuses "
+        f"ARCHIVE/{pin.sha256}.zip only when that zip's sha256 matches the pin; "
+        "otherwise it deletes any zip at that name and downloads the posting."
     )
     if setting == _DATA_DIR_ARGUMENT:
         return (
