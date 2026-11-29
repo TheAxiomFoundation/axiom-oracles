@@ -20,6 +20,10 @@ conservation), when an entry's `evidence.row_arithmetic` fails on a
 checked-in report's rows, or when a checked-in report or coverage rollup no
 longer matches what the merge would produce. Reports whose suite has no
 dispositions file are left untouched.
+A report over a population whose individual records stay out of public data
+(``axiom_oracles.comparison.record_level``, e.g. the enhanced FRS) is
+rewritten with its aggregates only: every row list the rule names is emptied,
+and ``--check`` fails while a committed copy still holds rows.
 Reports that merged dispositions before trimming stored mismatch examples
 (premerged-slim) are validated against their bound source full report —
 aggregate block, row-level assignment digest, and retained-row annotations,
@@ -50,6 +54,11 @@ from axiom_oracles.comparison.dispositions import (  # noqa: E402
     report_json_text,
     report_oracle_identity,
     suite_context,
+)
+from axiom_oracles.comparison.record_level import (  # noqa: E402
+    RECORD_LEVEL_KEYS,
+    report_withholds_records,
+    without_record_level_rows,
 )
 
 DISPOSITIONS_DIR = REPO_ROOT / "dispositions"
@@ -185,6 +194,13 @@ def _merge_reports(
                 path.relative_to(REPO_ROOT), merged["summary"]["dispositioned"]
             )
         )
+        withheld = report_withholds_records(report) or report_withholds_records(merged)
+        if withheld:
+            # An in-place rewrite is a public writer too: a population whose
+            # individual records stay out of public data
+            # (axiom_oracles/comparison/record_level.py) keeps the merged
+            # aggregates and loses its row lists.
+            merged = without_record_level_rows(merged)
         if str(suite).startswith("be-"):
             be_reports.append(merged)
         original_text = path.read_text()
@@ -192,6 +208,14 @@ def _merge_reports(
         if merged_text == original_text:
             continue
         if check:
+            if withheld and any(report.get(key) for key in RECORD_LEVEL_KEYS):
+                problems.append(
+                    f"{path.relative_to(REPO_ROOT)} holds individual records of "
+                    "a population whose records stay out of public data "
+                    "(axiom_oracles/comparison/record_level.py): rerun "
+                    "`uv run scripts/apply_dispositions.py` to empty them"
+                )
+                continue
             problems.append(
                 f"{path.relative_to(REPO_ROOT)} is stale: rerun "
                 "`uv run scripts/apply_dispositions.py`"

@@ -914,6 +914,76 @@ def test_weekly_matrix_still_names_ci_routing_for_a_published_suite(tmp_path):
     assert "snap-qc lane workflow" in lane.stderr
 
 
+# --- apply_dispositions.py ------------------------------------------------------
+
+
+def _merge_in_place(tmp_path, monkeypatch, report: dict, *, check: bool):
+    """Run the in-place disposition merge over one synthetic dashboard report."""
+    module = _load("apply_dispositions")
+    data = tmp_path / "data"
+    data.mkdir(exist_ok=True)
+    path = data / f"{report['suite']}.json"
+    if not path.exists():
+        path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+    monkeypatch.setattr(module, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(module, "DASHBOARD_DATA_DIR", data)
+    problems, _, changed = module._merge_reports(
+        {report["suite"]: {"entries": []}}, check=check
+    )
+    return path, problems, changed
+
+
+def test_disposition_rewrite_empties_a_withheld_reports_rows(tmp_path, monkeypatch):
+    report = {**_efrs_report(), "suite": "probe-efrs"}
+
+    path, problems, changed = _merge_in_place(tmp_path, monkeypatch, report, check=False)
+
+    assert problems == []
+    assert changed is True
+    text = path.read_text()
+    assert WITHHELD_CASE_ID_PREFIX not in text
+    written = json.loads(text)
+    for key in ("cases", "mismatches", "observed_outputs", "errors"):
+        assert written[key] == []
+    assert written["record_level_rows_withheld"] is True
+    # The merged aggregates stay.
+    assert written["summary"]["mismatch_count"] == 1
+    assert written["summary"]["dispositioned"]["unexplained_count"] == 1
+    assert written["aggregates"] == report["aggregates"]
+
+    # The stripped copy is what the merge produces: a re-check passes.
+    _, recheck, rechanged = _merge_in_place(tmp_path, monkeypatch, report, check=True)
+    assert recheck == []
+    assert rechanged is False
+
+
+def test_disposition_check_fails_while_a_withheld_report_holds_rows(
+    tmp_path, monkeypatch
+):
+    report = {**_efrs_report(), "suite": "probe-efrs"}
+
+    path, problems, changed = _merge_in_place(tmp_path, monkeypatch, report, check=True)
+
+    assert changed is False
+    assert len(problems) == 1
+    assert "holds individual records of a population" in problems[0]
+    assert "record_level.py" in problems[0]
+    # --check writes nothing.
+    assert json.loads(path.read_text()) == report
+
+
+def test_disposition_rewrite_keeps_a_published_reports_rows(tmp_path, monkeypatch):
+    report = _ecps_report()
+
+    path, problems, changed = _merge_in_place(tmp_path, monkeypatch, report, check=False)
+
+    assert problems == []
+    assert changed is True
+    written = json.loads(path.read_text())
+    assert [row["case_id"] for row in written["mismatches"]] == ["ecps-1"]
+    assert "record_level_rows_withheld" not in written
+
+
 # --- The committed public data tree -------------------------------------------------
 
 
