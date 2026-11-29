@@ -805,6 +805,12 @@ def test_no_tracked_public_data_file_carries_an_efrs_case_id():
     assert found.returncode == 1, found.stdout + found.stderr
 
 
+def test_committed_data_tree_passes_the_publication_guard():
+    """oracle_data.py's prepare, materialize and publish guard accepts HEAD."""
+    oracle_data = _load("oracle_data")
+    assert oracle_data._withheld_record_problems(REPO, "HEAD") == []
+
+
 def test_committed_withheld_reports_carry_no_record_rows():
     data = REPO / "dashboard" / "public" / "data"
     manifest = json.loads((data / "manifest.json").read_text())

@@ -129,13 +129,20 @@ def test_automated_reconcile_still_refuses_conflicting_authored_inputs(repo):
     assert git(repo.checkout, "write-tree") == before
 
 
-def _manifest_case(root: Path, main_reports: list[str], published_reports: list[str]):
+def _manifest_case(
+    root: Path,
+    main_reports: list[str],
+    published_reports: list[str],
+    base_reports: tuple[str, ...] = ("common.json",),
+):
     seed, origin, checkout = (
         root / name for name in ("seed", "origin.git", "checkout")
     )
     seed.mkdir()
     git(seed, "init", "--initial-branch=main")
-    baseline = commit(seed, {MANIFEST: json.dumps({"reports": ["common.json"]}) + "\n"})
+    baseline = commit(
+        seed, {MANIFEST: json.dumps({"reports": list(base_reports)}) + "\n"}
+    )
     git(root, "init", "--bare", str(origin))
     git(seed, "remote", "add", "origin", str(origin))
     git(seed, "push", "origin", "HEAD:refs/heads/main")
@@ -183,6 +190,190 @@ def test_manifest_conflict_is_an_append_only_union(
         assert len(reports) == len(set(reports))
 
 
+@pytest.mark.parametrize("operation", OPERATIONS)
+def test_manifest_merge_keeps_a_report_source_withdrew(tmp_path, monkeypatch, operation):
+    """The data side listing a name only because the base did never re-lists it."""
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+    monkeypatch.setenv("GIT_CONFIG_SYSTEM", "/dev/null")
+    monkeypatch.delenv("AXIOM_ORACLES_DATA_SOURCE", raising=False)
+    monkeypatch.setattr(data, "_verify_snapshot", lambda *_args: [])
+    case = _manifest_case(
+        tmp_path,
+        main_reports=["common.json", "reviewed.json"],
+        published_reports=["common.json", "withdrawn.json", "published.json"],
+        base_reports=("common.json", "withdrawn.json"),
+    )
+
+    _operate(case.checkout, operation)
+
+    reports = json.loads((case.checkout / MANIFEST).read_text())["reports"]
+    # Both sides' additions survive; the source-side withdrawal does too.
+    assert set(reports) == {"common.json", "reviewed.json", "published.json"}
+
+
+# --- Withheld survey records (axiom_oracles/comparison/record_level.py) -----------
+
+DATA_DIR = "dashboard/public/data"
+WITHHELD_REPORT = f"{DATA_DIR}/probe-efrs.json"
+WITHHELD_CHUNK = f"{DATA_DIR}/cases/probe-efrs/chunk-0.json"
+
+
+def _withheld_report(rows: bool) -> str:
+    row = {"case_id": "uk-efrs-person_1", "left": 0.0, "right": 1.0}
+    return json.dumps(
+        {
+            "suite": "probe-efrs",
+            "population": "enhanced-frs",
+            "mismatches": [row] if rows else [],
+            "summary": {"mismatch_count": 1 if rows else 0},
+        }
+    ) + "\n"
+
+
+def _checkout_state(checkout: Path) -> tuple[str, str, str]:
+    return (
+        git(checkout, "rev-parse", "HEAD"),
+        git(checkout, "write-tree"),
+        git(checkout, "status", "--porcelain", "--untracked-files=all"),
+    )
+
+
+@pytest.mark.parametrize("operation", OPERATIONS)
+def test_withdrawn_records_stay_withdrawn_when_data_still_holds_base_copies(
+    repo, operation
+):
+    """The #709 shape: main deletes reviewed records the data side copied unchanged.
+
+    The data side changed only an unrelated report since the merge base, so
+    its manifest differs and is merged; its withdrawn files equal the base.
+    """
+    repo.main = advance_main(
+        repo,
+        {
+            MANIFEST: json.dumps({"reports": ["report.json", "probe-efrs.json"]}) + "\n",
+            WITHHELD_REPORT: _withheld_report(rows=True),
+            WITHHELD_CHUNK: "[]\n",
+        },
+    )
+    seed_data(
+        repo,
+        {
+            MANIFEST: json.dumps(
+                {"reports": ["report.json", "probe-efrs.json", "published.json"]}
+            )
+            + "\n",
+            f"{DATA_DIR}/published.json": "{}\n",
+        },
+    )
+    advance_main(
+        repo,
+        {
+            MANIFEST: json.dumps({"reports": ["report.json"]}) + "\n",
+            WITHHELD_REPORT: None,
+            WITHHELD_CHUNK: None,
+        },
+    )
+    git(repo.checkout, "fetch", "origin", data.MAIN_REF)
+    git(repo.checkout, "reset", "--hard", "FETCH_HEAD")
+
+    _operate(repo.checkout, operation)
+
+    reports = json.loads((repo.checkout / MANIFEST).read_text())["reports"]
+    assert set(reports) == {"report.json", "published.json"}
+    assert not (repo.checkout / WITHHELD_REPORT).exists()
+    assert not (repo.checkout / WITHHELD_CHUNK).exists()
+    assert (repo.checkout / DATA_DIR / "published.json").exists()
+
+
+@pytest.mark.parametrize("operation", OPERATIONS)
+@pytest.mark.parametrize(
+    "published",
+    [
+        pytest.param({WITHHELD_CHUNK: "[]\n"}, id="case-chunk"),
+        # The name marks nothing; the content does.
+        pytest.param({f"{DATA_DIR}/probe.json": _withheld_report(rows=True)}, id="content"),
+        pytest.param({WITHHELD_REPORT: _withheld_report(rows=True)}, id="report-rows"),
+        pytest.param(
+            {
+                f"{DATA_DIR}/overview.json": json.dumps(
+                    {
+                        "reports": [
+                            {"file": "probe-efrs.json", "errors": [{"case_id": "x"}]}
+                        ]
+                    }
+                )
+                + "\n"
+            },
+            id="overview-entry",
+        ),
+        pytest.param(
+            {MANIFEST: json.dumps({"reports": ["probe-efrs.json"]}) + "\n"},
+            id="manifest-without-report",
+        ),
+    ],
+)
+def test_reader_and_producer_refuse_published_withheld_records(repo, operation, published):
+    seed_data(repo, published)
+    before = _checkout_state(repo.checkout)
+
+    with pytest.raises(data.DataError, match="records stay out of public data"):
+        _operate(repo.checkout, operation)
+
+    assert _checkout_state(repo.checkout) == before
+    for path in published:
+        assert not (repo.checkout / path).exists()
+
+
+@pytest.mark.parametrize("operation", OPERATIONS)
+def test_a_row_free_withheld_report_is_still_published(repo, operation):
+    """The rule withholds records, not a population's aggregates."""
+    seed_data(
+        repo,
+        {
+            MANIFEST: json.dumps({"reports": ["probe-efrs.json"]}) + "\n",
+            WITHHELD_REPORT: _withheld_report(rows=False),
+        },
+    )
+
+    _operate(repo.checkout, operation)
+
+    assert json.loads((repo.checkout / WITHHELD_REPORT).read_text())["mismatches"] == []
+
+
+def test_publish_refuses_a_candidate_with_withheld_records(repo):
+    data.prepare(repo.checkout)
+    chunk = repo.checkout / WITHHELD_CHUNK
+    chunk.parent.mkdir(parents=True)
+    chunk.write_text("[]\n")
+
+    with pytest.raises(data.DataError, match="records stay out of public data"):
+        data.publish(repo.checkout, group="dashboard", message="data: refresh")
+
+    assert git(repo.origin, "show-ref", "--verify", data.DATA_REF, check=False) == ""
+    assert git(repo.checkout, "rev-parse", "HEAD") == repo.main
+
+
+def test_withheld_record_problems_name_each_path(repo):
+    tree = git(repo.checkout, "write-tree")
+    assert data._withheld_record_problems(repo.checkout, tree) == []
+    commit(
+        repo.checkout,
+        {
+            WITHHELD_CHUNK: "[]\n",
+            WITHHELD_REPORT: _withheld_report(rows=True),
+            MANIFEST: json.dumps({"reports": ["probe-efrs.json", "absent-efrs.json"]})
+            + "\n",
+        },
+    )
+
+    problems = data._withheld_record_problems(repo.checkout, "HEAD")
+
+    assert len(problems) == 3
+    assert any(WITHHELD_CHUNK in problem for problem in problems)
+    assert any(WITHHELD_REPORT in problem and "mismatches" in problem for problem in problems)
+    assert any("absent-efrs.json" in problem for problem in problems)
+
+
 def _overview(root: Path, *, check: bool = False) -> None:
     result = subprocess.run(
         [
@@ -208,6 +399,11 @@ def test_real_rollout_refresh_survives_an_ordinary_add_suite_pr(tmp_path, monkey
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
     monkeypatch.setenv("GIT_CONFIG_SYSTEM", "/dev/null")
     monkeypatch.delenv("AXIOM_ORACLES_DATA_SOURCE", raising=False)
+    # This October rollout predates the enhanced-FRS withdrawal (#709): its
+    # trees still hold the withdrawn case artifacts, which the withheld-record
+    # guard refuses. This regression exercises merge and binding only; the
+    # guard has its own tests below.
+    monkeypatch.setattr(data, "_guard_withheld_records", lambda *_args: None)
     rollout = "cd2ccfc68f3358ec9c3380875da1501535044e74"
     refresh = "fa43e75600799677ec73289b7dcae221390025ae"
     for ref in (rollout, refresh):

@@ -163,6 +163,11 @@ def historical_repo(tmp_path, monkeypatch):
     monkeypatch.setenv("GIT_CONFIG_SYSTEM", "/dev/null")
     monkeypatch.delenv("AXIOM_ORACLES_DATA_SOURCE", raising=False)
     monkeypatch.setenv("RULESPEC_DE_REPO", str(tmp_path / "absent-rulespec-de"))
+    # The October rollout predates the enhanced-FRS withdrawal (#709): its
+    # trees still hold the withdrawn case artifacts, which the withheld-record
+    # guard refuses. These regressions exercise merge and binding only;
+    # tests/test_oracle_data_conflicts.py tests the guard.
+    monkeypatch.setattr(data, "_guard_withheld_records", lambda *_args: None)
     for name in (
         "OMP_NUM_THREADS",
         "OPENBLAS_NUM_THREADS",

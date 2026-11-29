@@ -14,6 +14,7 @@ import argparse
 import ast
 from fnmatch import fnmatchcase
 from functools import cache
+import importlib.util
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -30,6 +31,10 @@ MAIN_REF = "refs/heads/main"
 MANIFEST_PATH = "dashboard/public/data/manifest.json"
 SNAPSHOT_PATH = "dashboard/public/data/snapshot.json"
 SNAPSHOT_SCHEMA = "axiom.oracle_data_snapshot.v1"
+# The checkout this script runs from, whose shared record-level rule it applies.
+SOURCE_ROOT = Path(__file__).resolve().parents[1]
+DASHBOARD_DATA = "dashboard/public/data/"
+CASES_DATA = f"{DASHBOARD_DATA}cases/"
 # Reader scope: only generated outputs of the publication chain. The publisher
 # carries full source history, including authored inputs beside these outputs;
 # readers must keep those inputs at their own source revision.
@@ -170,39 +175,69 @@ def _regenerated_aggregates() -> tuple[str, ...]:
     )
 
 
+def _manifest_document(root: Path, identity: dict) -> dict:
+    if identity["oid"] is None:
+        return {"reports": []}
+    if identity["mode"] not in ("100644", "100755"):
+        raise DataError(
+            "report manifest must be a regular JSON file; checkout unchanged"
+        )
+    try:
+        doc = json.loads(_git(root, "cat-file", "blob", identity["oid"]).stdout)
+        if (
+            not isinstance(doc, dict)
+            or not isinstance(doc.get("reports"), list)
+            or any(not isinstance(entry, str) for entry in doc["reports"])
+        ):
+            raise ValueError("expected a reports list of file names")
+    except ValueError as exc:
+        raise DataError(
+            f"cannot union report manifest: {exc}; checkout unchanged"
+        ) from exc
+    return doc
+
+
+def _merge_bases(root: Path, source: str, data: str) -> list[str]:
+    result = _git(root, "merge-base", "--all", source, data, check=False)
+    if result.returncode not in (0, 1):
+        raise DataError("cannot inspect source/data merge bases; checkout unchanged")
+    return [line.decode() for line in result.stdout.splitlines() if line]
+
+
 def _manifest_union(
     root: Path, source: str, data: str, *, prefer_data: bool
 ) -> bytes | None:
+    """Merge the two report manifests three ways against their merge bases.
+
+    A report either side adds is kept, so no addition is lost whichever side
+    is preferred. A report that source removed since a merge base stays
+    removed: the data side listing it, as it did at that base, does not
+    re-list it. Only a data-side addition (a name no merge base lists) can
+    bring back a name source does not list. Without a merge base this is the
+    plain union.
+    """
     identities = [
         _tree_identities(root, ref, [MANIFEST_PATH])[MANIFEST_PATH]
         for ref in (source, data)
     ]
     if identities[0] == identities[1]:
         return None
-    documents = []
-    for identity in identities:
-        if identity["oid"] is None:
-            documents.append({"reports": []})
-            continue
-        if identity["mode"] not in ("100644", "100755"):
-            raise DataError(
-                "report manifest must be a regular JSON file; checkout unchanged"
-            )
-        try:
-            doc = json.loads(_git(root, "cat-file", "blob", identity["oid"]).stdout)
-            if (
-                not isinstance(doc, dict)
-                or not isinstance(doc.get("reports"), list)
-                or any(not isinstance(entry, str) for entry in doc["reports"])
-            ):
-                raise ValueError("expected a reports list of file names")
-        except ValueError as exc:
-            raise DataError(
-                f"cannot union report manifest: {exc}; checkout unchanged"
-            ) from exc
-        documents.append(doc)
+    documents = [_manifest_document(root, identity) for identity in identities]
+    source_reports = set(documents[0]["reports"])
+    withdrawn = set()
+    for base in _merge_bases(root, source, data):
+        base_identity = _tree_identities(root, base, [MANIFEST_PATH])[MANIFEST_PATH]
+        withdrawn.update(
+            name
+            for name in _manifest_document(root, base_identity)["reports"]
+            if name not in source_reports
+        )
     preferred, other = documents[::-1] if prefer_data else documents
-    preferred["reports"] = list(dict.fromkeys(preferred["reports"] + other["reports"]))
+    preferred["reports"] = [
+        name
+        for name in dict.fromkeys(preferred["reports"] + other["reports"])
+        if name not in withdrawn
+    ]
     return (json.dumps(preferred, indent=2) + "\n").encode()
 
 
@@ -488,6 +523,156 @@ def _verify_snapshot(root: Path, tree: str) -> list[str]:
             "prepare, regenerate and publish a reconciled snapshot first"
         ) from exc
     return [*document["files"], SNAPSHOT_PATH]
+
+
+@cache
+def _record_level():
+    """The shared record-level rule, loaded by path.
+
+    ``axiom_oracles/comparison/record_level.py`` imports only the standard
+    library; importing the package would pull in its runtime dependencies,
+    which dashboard readers of this script do not install.
+    """
+    path = SOURCE_ROOT / "axiom_oracles" / "comparison" / "record_level.py"
+    spec = importlib.util.spec_from_file_location("oracle_data_record_level", path)
+    if spec is None or spec.loader is None:
+        raise DataError(f"cannot load the record-level rule {path}; checkout unchanged")
+    module = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(module)
+    except OSError as exc:
+        raise DataError(
+            f"cannot load the record-level rule {path}: {exc}; checkout unchanged"
+        ) from exc
+    return module
+
+
+def _withheld_record_problems(root: Path, tree: str) -> list[str]:
+    """Where ``tree``'s dashboard data would publish a withheld population's records.
+
+    Applies ``axiom_oracles.comparison.record_level`` to the names under
+    ``dashboard/public/data`` and to its top-level report JSON. A withheld
+    population (the enhanced FRS) may keep row-free aggregate reports, but
+    not case artifacts, record-level rows in any report or overview entry,
+    or a manifest entry with no row-free report behind it.
+    """
+    rule = _record_level()
+    listing = _git(
+        root, "ls-tree", "-r", "-z", "--full-tree", tree, "--", DASHBOARD_DATA
+    ).stdout
+    blobs = {}
+    for entry in listing.split(b"\0"):
+        if entry:
+            header, name = entry.split(b"\t", 1)
+            mode, kind, oid = header.decode().split()
+            if kind == "blob":
+                blobs[name.decode()] = {"oid": oid, "mode": mode}
+    problems = [
+        f"{path}: case artifacts of a withheld population"
+        for path in sorted(blobs)
+        if path.startswith(CASES_DATA)
+        and rule.population_withholds_records(path[len(CASES_DATA) :].split("/", 1)[0])
+    ]
+    reports = {
+        path
+        for path in blobs
+        if "/" not in path[len(DASHBOARD_DATA) :] and path.endswith(".json")
+    }
+    marked = {
+        path
+        for path in reports
+        if rule.population_withholds_records(path[len(DASHBOARD_DATA) : -len(".json")])
+    }
+    # Every string the rule withholds contains "frs" or "family" once
+    # lowercased. JSON writers here never escape ASCII; a file with a
+    # \u00XX escape is read anyway. Git searches the tree, so only the few
+    # candidate reports are parsed here.
+    found = _git(
+        root,
+        "grep",
+        "-l",
+        "-z",
+        "-i",
+        "-F",
+        "-e",
+        "frs",
+        "-e",
+        "family",
+        "-e",
+        chr(92) + "u00",
+        tree,
+        "--",
+        f":(glob){DASHBOARD_DATA}*.json",
+        check=False,
+    )
+    if found.returncode not in (0, 1):
+        raise DataError("cannot search the data tree for withheld records; checkout unchanged")
+    candidates = {
+        name.decode().split(":", 1)[1] for name in found.stdout.split(b"\0") if name
+    }
+    for path in sorted((candidates & reports) | marked):
+        try:
+            document = json.loads(
+                _git(root, "cat-file", "blob", blobs[path]["oid"]).stdout
+            )
+        except ValueError:
+            if path in marked:
+                problems.append(f"{path}: unreadable report of a withheld population")
+            continue
+        if not isinstance(document, dict):
+            continue
+        # The overview bundles one entry per report: check each entry too.
+        bundled = document.get("reports")
+        entries = [document, *(bundled if isinstance(bundled, list) else [])]
+        for report in entries:
+            if not isinstance(report, dict):
+                continue
+            if report is document:
+                withheld = path in marked or rule.report_withholds_records(report)
+                label = path
+            else:
+                file = report.get("file")
+                withheld = rule.report_withholds_records(report) or (
+                    isinstance(file, str)
+                    and rule.population_withholds_records(file.removesuffix(".json"))
+                )
+                label = f"{path} entry {file}"
+            rows = [key for key in rule.RECORD_LEVEL_KEYS if report.get(key)]
+            if withheld and rows:
+                problems.append(
+                    f"{label}: record-level {', '.join(rows)} of a withheld population"
+                )
+    # A manifest entry naming a withheld report must have a row-free report
+    # behind it (checked above): a merge must not re-list a withdrawn one.
+    # A malformed manifest is refused by the snapshot binding instead.
+    listed = []
+    if MANIFEST_PATH in blobs:
+        try:
+            listed = json.loads(
+                _git(root, "cat-file", "blob", blobs[MANIFEST_PATH]["oid"]).stdout
+            )["reports"]
+        except (ValueError, TypeError, KeyError):
+            listed = []
+    problems.extend(
+        f"{MANIFEST_PATH} lists {name}, a withheld population's report the tree does not hold"
+        for name in (listed if isinstance(listed, list) else [])
+        if isinstance(name, str)
+        and rule.population_withholds_records(name.removesuffix(".json"))
+        and f"{DASHBOARD_DATA}{name}" not in blobs
+    )
+    return problems
+
+
+def _guard_withheld_records(root: Path, tree: str) -> None:
+    """Fail closed before a tree that publishes withheld records is accepted."""
+    problems = _withheld_record_problems(root, tree)
+    if problems:
+        raise DataError(
+            "the data tree would publish individual records of a population "
+            "whose records stay out of public data "
+            "(axiom_oracles/comparison/record_level.py); checkout unchanged and "
+            "nothing published: " + "; ".join(problems)
+        )
 
 
 def write_snapshot(root: Path | None = None) -> None:
@@ -996,6 +1181,7 @@ def prepare(root: Path | None = None, *, reconcile: bool = False) -> str:
         # before the automated publisher may bind or publish this merge.
         # Authored inputs outside DATA_PATHS always remain fail-closed.
         tree = _merge_tree(root, main, data, reconcile=reconcile)
+        _guard_withheld_records(root, tree)
         baseline = _composite_commit(root, tree, main, data)
     _checkout_baseline(root, baseline)
     return baseline
@@ -1028,6 +1214,10 @@ def materialize(root: Path | None = None, *, baseline: bool = False) -> list[str
         if data is None
         else _reader_merge_tree(root, source, data, producer=baseline)
     )
+    if data is not None:
+        # Before any checkout byte changes: published data must never bring
+        # withheld records into a reader or producer checkout.
+        _guard_withheld_records(root, tree)
     if (
         not baseline
         and data is not None
@@ -1159,6 +1349,10 @@ def publish(
     if any(not _in_scope(p.decode(), scope) for p in staged.split(b"\0") if p):
         raise DataError("staged files outside the publication group; nothing committed")
     tree = _publication_tree(root, scope)
+    # The exact candidate, including in-place rewrites of committed reports
+    # (apply_dispositions.py, the generators): nothing it would publish may
+    # carry withheld records. Checked before the gates and the commit.
+    _guard_withheld_records(root, tree)
     _verify_publication(root, tree)
     # Verification may take several minutes. Recheck remote ancestry before
     # changing the caller's index or making the publication commit.
