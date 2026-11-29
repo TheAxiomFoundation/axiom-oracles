@@ -41,6 +41,14 @@ entry's ``expires_on_source_change`` line — so hand formatting and comments
 elsewhere in the file survive. ``--check`` writes nothing and exits 1 when
 any stamped binding differs from what the report yields.
 
+A suite over a population whose individual records stay out of public data
+(``axiom_oracles/comparison/record_level.py``: by its name or a comparison
+config that names it) may hold no ``pinned`` values or per-case selectors
+(``case_id``, ``case_selector.case_ids`` or ``case_ids_by_output``) in its
+tracked dispositions file: this helper refuses such a file, with or without
+``--check``, before it reads a report. ``case_id_prefix`` selectors, whose
+bindings are digests, stay allowed.
+
 Usage:
     uv run scripts/bind_dispositions.py <suite> [--report PATH] [--check]
         [--oracle-binding] [--legacy-policyengine-taxsim VERSION]
@@ -68,12 +76,47 @@ from axiom_oracles.comparison.dispositions import (  # noqa: E402
     selection_binding,
     suite_context,
 )
+from axiom_oracles.comparison.record_level import (  # noqa: E402
+    config_withholds_records,
+    population_withholds_records,
+)
 from scripts.apply_dispositions import _resolve_source_pointer  # noqa: E402
+from scripts.emit_disposition_artifacts import _config_index  # noqa: E402
 
 DISPOSITIONS_DIR = REPO_ROOT / "dispositions"
 DASHBOARD_DATA_DIR = REPO_ROOT / "dashboard" / "public" / "data"
 MANAGED_KEYS = ("pinned", "selector_binding", "oracle_binding")
 _MULTI_ROW_SELECTORS = ("case_selector", "signatures", "match")
+
+
+def suite_withholds_records(suite: str) -> bool:
+    """Whether the record-level rule withholds ``suite``: its name or a config naming it."""
+
+    if population_withholds_records(suite):
+        return True
+    return any(
+        config_withholds_records(yaml.safe_load(path.read_text()))
+        for path in _config_index(REPO_ROOT / "comparisons").get(suite, ())
+    )
+
+
+def per_case_entries(entries: list) -> list[str]:
+    """Ids of entries that pin a row's values or select individual cases."""
+
+    found = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        selector = entry.get("case_selector")
+        selector = selector if isinstance(selector, dict) else {}
+        if (
+            entry.get("case_id") is not None
+            or entry.get("pinned") is not None
+            or selector.get("case_ids")
+            or selector.get("case_ids_by_output")
+        ):
+            found.append(str(entry.get("id")))
+    return found
 
 
 def _is_full(report: dict) -> bool:
@@ -266,6 +309,14 @@ def main(argv: list[str] | None = None) -> int:
     text = path.read_text()
     document = yaml.safe_load(text)
     entries = list(document.get("entries") or [])
+    per_case = per_case_entries(entries) if suite_withholds_records(args.suite) else []
+    if per_case:
+        raise SystemExit(
+            f"{path.name}: {args.suite}'s individual records stay out of public data "
+            "(axiom_oracles/comparison/record_level.py), so its tracked dispositions "
+            "may hold no pinned values or per-case selectors; entries "
+            f"{', '.join(per_case)} hold them: select by case_id_prefix instead"
+        )
     report_path, report = resolve_full_report(args.suite, args.report)
     lane = (
         suite_context(args.suite, REPO_ROOT).taxsim_lane

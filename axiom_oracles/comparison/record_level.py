@@ -19,6 +19,8 @@ These writers apply the rule before they write:
 * ``scripts/apply_dispositions.py`` and
   ``scripts/backfill_report_provenance.py``: their in-place rewrites empty a
   withheld report's rows;
+* ``scripts/bind_dispositions.py``: no ``pinned`` values or per-case
+  selectors in a withheld suite's tracked dispositions file;
 * ``scripts/generate_affected_map.py`` and the discover step of
   ``.github/workflows/comparisons.yml``: a withheld config is never
   dispatched to CI.
