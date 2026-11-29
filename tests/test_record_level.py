@@ -116,6 +116,13 @@ def _ecps_report(suite: str = "probe-ecps") -> dict:
         "Family Resources Survey",
         "family_resources_survey_2022",
         "enhancedfrs",
+        # Compact spellings, with or without a "uk" prefix or a year.
+        "UKFRS2023",
+        "ukfrs",
+        "ukefrs_2023_24",
+        "frs2023",
+        "efrs",
+        "UK FRS 2023",
     ],
 )
 def test_frs_family_names_withhold_records(name):
@@ -133,6 +140,16 @@ def test_frs_family_names_withhold_records(name):
         "spsd-synthetic-2022",
         "fiit-ecps",
         "de-worker-dual-oracle-13-households",
+        # Every other label the committed dashboard reports carry.
+        "config",
+        "pinned",
+        "rulespec-parameters",
+        "rulespec-coverage",
+        "synthetic-components",
+        "yale-panel-covered-slice",
+        "treasury-incomeexplorer-emtr-scenario-grid",
+        "taxsim-csv",
+        "populace-uk",
         "",
         None,
         3,
@@ -155,6 +172,13 @@ def test_other_populations_publish_records(name):
         {"mismatches": [{"case_id": f"{WITHHELD_CASE_ID_PREFIX}benunit_1"}]},
         {"cases": [{"case_id": f"{WITHHELD_CASE_ID_PREFIX}person_1"}]},
         {"observed_outputs": [{"case_id": f"{WITHHELD_CASE_ID_PREFIX}person_1"}]},
+        # The provenance block run_comparison.py and the backfill stamp.
+        {"provenance": {"dataset": {"source": "report", "population": "enhanced-frs"}}},
+        {"provenance": {"dataset": {"source": "pinned", "filename": "UKFRS2023.h5"}}},
+        {"dataset_identity": {"source": "pinned", "filename": "enhanced_frs_2023_24.h5"}},
+        # A unified record's tuple, as an id or a pinned block.
+        {"tuple": {"population": "frs2023"}},
+        {"tuple": {"population": {"id": "ukfrs-2023", "sha256": "0" * 64}}},
     ],
 )
 def test_report_withholds_records_on_any_frs_signal(report):
@@ -163,6 +187,10 @@ def test_report_withholds_records_on_any_frs_signal(report):
 
 def test_ecps_and_malformed_reports_are_not_withheld():
     assert report_withholds_records(_ecps_report()) is False
+    ecps_provenance = {"provenance": {"dataset": {"source": "config", "population": "enhanced-cps"}}}
+    assert report_withholds_records(ecps_provenance) is False
+    assert report_withholds_records({"tuple": {"population": {"id": "de-worker-dual-oracle-13-households"}}}) is False
+    assert report_withholds_records({"provenance": "not-a-mapping", "tuple": [1]}) is False
     assert report_withholds_records({"population": "synthetic", "cases": [None, 3]}) is False
     assert report_withholds_records(None) is False
     assert report_withholds_records([]) is False
@@ -177,7 +205,15 @@ def test_ecps_and_malformed_reports_are_not_withheld():
         ({"runner": {"type": "x", "parameters": {"population": "enhanced-frs"}}}, True),
         ({"runner": {"type": "axiom-encode-tax-ecps-compare",
                      "parameters": {"population": "enhanced-cps"}}}, False),
+        # A config that names no population still fails closed on its names.
+        ({"name": "probe-ukfrs2023", "runner": {"type": "x"}}, True),
+        ({"runner": {"type": "x"}, "artifacts": {"report_basename": "axiom-uk-frs2023"}}, True),
+        ({"runner": {"type": "x"}, "dashboard": {"suite": "uk-efrs-probe"}}, True),
+        ({"name": "probe-ecps", "runner": {"type": "x"},
+          "artifacts": {"report_basename": "axiom-policyengine-probe-ecps"},
+          "dashboard": {"suite": "probe-ecps", "filename": "probe-ecps.json"}}, False),
         ({"runner": "not-a-mapping"}, False),
+        ({"runner": {"type": "x"}, "artifacts": "x", "dashboard": None}, False),
         (None, False),
     ],
 )
@@ -198,12 +234,27 @@ def test_every_withheld_registry_config_is_manual_and_ecps_is_not_withheld():
     withheld = {
         path.stem for path, config in _registry_configs() if config_withholds_records(config)
     }
-    assert EFRS_CONFIGS <= withheld
+    # Exactly the two FRS suites: the wider classifier withholds no other
+    # registry entry (ECPS, synthetic, case-grid, SNAP QC, populace, ...).
+    assert withheld == EFRS_CONFIGS
     for path, config in _registry_configs():
         if path.stem in withheld:
             assert config.get("ci") == "manual", path.name
         if "ecps" in path.stem:
             assert path.stem not in withheld, path.name
+
+
+def test_only_the_frs_dashboard_report_is_withheld():
+    """The wider classifier leaves every committed non-FRS report published."""
+    data = REPO / "dashboard" / "public" / "data"
+    manifest = json.loads((data / "manifest.json").read_text())
+    withheld = {
+        name
+        for name in manifest["reports"]
+        if (data / name).exists()
+        and report_withholds_records(json.loads((data / name).read_text()))
+    }
+    assert withheld == {"axiom-policyengine-uk-universal-credit-efrs.json"}
 
 
 def test_without_record_level_rows_empties_rows_and_keeps_aggregates():
