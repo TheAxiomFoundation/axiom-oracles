@@ -362,8 +362,10 @@ prerequisites (the engine binary, a bridge that imports, and a rulespec-us
 checkout carrying the fiscal year's COLA modules): the loader raises an error,
 and the runner re-emits nothing. Where the engine binary, that checkout and
 a QC file matching the pin all exist and the bridge imports, the runner
-replays the suite, and a successful live replay regenerates the checked-in
-numbers. Neither bare matrix
+replays the suite and writes a fresh report from that run. The replay
+workflow below checks that report for mismatches and errors; a case count
+that differs from the committed dashboard report only raises a warning.
+Neither bare matrix
 has the engine binary or the QC file, so neither runs these suites. The
 **SNAP QC live replay**
 workflow (`.github/workflows/snap-qc-replay.yml`, weekly, on demand, and
