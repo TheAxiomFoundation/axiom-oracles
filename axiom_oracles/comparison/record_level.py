@@ -29,7 +29,8 @@ These checks apply it afterwards and fail closed:
   ``backfill_report_provenance.py`` fails while committed rows remain;
 * ``scripts/check_record_level_artifacts.py``, the step just before the
   report artifact upload in ``comparisons.yml``, deletes each withheld report
-  from the upload set and fails the leg;
+  (and any file it cannot read or classify) and fails the leg, and the
+  upload runs only when that check succeeded;
 * the tree guard in ``scripts/oracle_data.py`` (``_withheld_record_problems``),
   run by ``prepare`` and ``materialize`` when the oracle-data branch exists
   and by ``publish`` and ``snapshot`` always, parses every ``.json`` blob

@@ -290,14 +290,18 @@ jobs:
         # run. The discover step keeps a withheld config out of the matrix;
         # this catches a report classified as withheld only when it ran
         # (axiom_oracles/comparison/record_level.py, loaded by path): each
-        # such file is deleted from the upload set, named in an ::error::,
-        # and the leg fails. Same directory and pattern as the upload path.
+        # such file is deleted, named in an ::error::, and the leg fails.
+        # Same directory and pattern as the upload path.
+        id: record-level-artifacts
         if: always()
         working-directory: axiom-oracles
         run: python3 scripts/check_record_level_artifacts.py reports '*${{ matrix.name }}*.json'
 
       - name: Upload report artifact
-        if: always()
+        # Only after the check above succeeded: a leg that withheld a file,
+        # or whose check crashed or was killed before it reached every file,
+        # uploads nothing. A failed comparison still uploads its reports.
+        if: always() && steps.record-level-artifacts.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: report-${{ matrix.name }}

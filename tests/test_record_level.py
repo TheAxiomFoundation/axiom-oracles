@@ -1492,6 +1492,65 @@ def test_artifact_check_passes_a_published_leg(tmp_path):
     assert paths["ecps"].exists()
 
 
+def test_artifact_check_withholds_a_file_it_cannot_parse_and_checks_the_rest(tmp_path):
+    """Deep nesting makes json.loads raise RecursionError, not ValueError; the
+    check must withhold that file and still reach a withheld report after it."""
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    deep = reports / "axiom-a-probe-leg-deep.json"  # sorts before the report
+    deep.write_text("[" * 100_000 + "]" * 100_000)
+    efrs = reports / "axiom-policyengine-probe-leg.json"
+    efrs.write_text(json.dumps({**_efrs_report(), "suite": "probe-leg"}))
+    published = reports / "axiom-probe-leg-ecps.json"
+    published.write_text(json.dumps(_ecps_report("probe-leg")))
+    assert sorted(path.name for path in reports.iterdir())[:2] == [deep.name, efrs.name]
+
+    result = _artifact_check(tmp_path)
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "Traceback" not in result.stderr
+    assert not deep.exists()
+    assert not efrs.exists()
+    assert published.exists()
+    assert "2 file(s) withheld" in result.stdout
+    assert WITHHELD_CASE_ID_PREFIX not in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("error", [RecursionError, MemoryError, TypeError])
+def test_artifact_check_withholds_a_file_the_rule_fails_on(tmp_path, monkeypatch, error):
+    module = _load("check_record_level_artifacts")
+
+    def fail(*_args):
+        raise error(f"synthetic {WITHHELD_CASE_ID_PREFIX}person_1")
+
+    failing_rule = type(
+        "FailingRule",
+        (),
+        {
+            name: staticmethod(fail)
+            for name in (
+                "named_report_withholds_records",
+                "case_row_withholds_records",
+                "population_withholds_records",
+            )
+        },
+    )()
+    monkeypatch.setattr(module, "_load_rule", lambda: failing_rule)
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    report = reports / "axiom-probe-leg.json"
+    report.write_text(json.dumps({"suite": "probe-leg", "mismatches": []}))
+    rows = reports / "axiom-probe-leg-cases.json"
+    rows.write_text(json.dumps([{"case_id": "probe-1"}]))
+
+    withheld = module.check(reports, "*probe-leg*.json")
+
+    assert sorted(path.name for path, _ in withheld) == sorted([report.name, rows.name])
+    assert not report.exists() and not rows.exists()
+    # The reason never quotes the error, which could quote the file.
+    assert all(WITHHELD_CASE_ID_PREFIX not in reason for _, reason in withheld)
+
+
 def test_artifact_check_runs_on_the_upload_set_just_before_the_upload():
     workflow = yaml.safe_load((REPO / ".github/workflows/comparisons.yml").read_text())
     steps = workflow["jobs"]["compare"]["steps"]
@@ -1505,8 +1564,16 @@ def test_artifact_check_runs_on_the_upload_set_just_before_the_upload():
     check = steps[uploads[0] - 1]
 
     assert "check_record_level_artifacts.py" in check.get("run", "")
-    # Like the upload, it runs after a failed comparison too.
-    assert check.get("if") == upload.get("if") == "always()"
+    # It runs after a failed comparison too. The upload runs only when it
+    # succeeded, so a check that withheld a file, crashed, ran out of memory
+    # or was killed before it reached every file leaves nothing uploaded.
+    assert check.get("if") == "always()"
+    assert "continue-on-error" not in check
+    step_id = check.get("id")
+    assert step_id
+    gate = f"steps.{step_id}.outcome == 'success'"
+    assert upload.get("if") == f"always() && {gate}"
+    assert gate in ARTIFACT_CHECK.read_text()
     assert check.get("working-directory") == "axiom-oracles"
     python, script, directory, pattern = shlex.split(check["run"])
     assert (python, script) == ("python3", "scripts/check_record_level_artifacts.py")

@@ -11,10 +11,15 @@ Run just before that upload, this checks every file in ``<directory>`` whose
 name matches ``<pattern>``, hidden files included. A file is withheld when
 the rule withholds it by its file name, its suite or its content
 (``named_report_withholds_records``; a list document by its case rows), or
-when it cannot be read as JSON, so the rule cannot clear it. Each withheld
-file is deleted from the upload set and named in a ``::error::``
+when it cannot be read as JSON or the rule fails on it, so the rule cannot
+clear it. Each withheld file is deleted and named in a ``::error::``
 annotation, and the script exits 1, so the leg fails and a withheld
-population running in CI is visible. Other files are left as they are.
+population running in CI is visible. Other files are left on disk.
+
+The upload runs only when this step succeeded
+(``steps.record-level-artifacts.outcome == 'success'``), so a leg that
+withheld a file uploads nothing, and neither does a leg whose check
+crashed, ran out of memory or was killed before it reached every file.
 
 The rule is loaded by path: it imports only the standard library, and so
 does this script.
@@ -46,12 +51,25 @@ def _load_rule():
 
 
 def withheld_reason(rule, path: Path) -> str | None:
-    """Why ``path`` may not be uploaded, or None when it may."""
+    """Why ``path`` may not be uploaded, or None when it may.
+
+    Fails closed: any error reading, parsing or classifying the file (a
+    ``RecursionError`` from deep nesting, a ``MemoryError``, a shape the rule
+    does not expect) withholds it. The reason never carries the error's text,
+    which could quote the file.
+    """
 
     try:
         document = json.loads(path.read_bytes())
-    except (OSError, ValueError):
+    except Exception:
         return "it cannot be read as JSON, so the record-level rule cannot clear it"
+    try:
+        return _classify(rule, path, document)
+    except Exception:
+        return "the record-level rule could not classify it, so it cannot clear it"
+
+
+def _classify(rule, path: Path, document: object) -> str | None:
     if isinstance(document, list):
         if any(rule.case_row_withholds_records(row) for row in document):
             return "its case rows belong to a population whose records stay out of public data"
