@@ -263,7 +263,8 @@ PDF p.18). Demonstration-state components
   Loaders that start together on an empty default cache take turns on a lock
   file beside the CSV, `.qc_pub_fy{YYYY}.csv.lock`: the first downloads the
   posting, and the others wait and then read the file it wrote. When that
-  download fails, the next loader to take the lock tries again. The loader
+  loader's download, extraction or rename fails, the next loader to take the
+  lock tries again. The loader
   opens the lock file write-only with `O_NOFOLLOW` and refuses a lock file
   that is a symlink or anything else but a regular file. On a platform that
   has `fcntl` but no `O_NOFOLLOW`, it stops with an error before it creates
@@ -278,7 +279,9 @@ PDF p.18). Demonstration-state components
   truncates the file and before it writes every byte leaves an incomplete
   copy, which the loader refuses on its hash check; running `fetch-puf` again
   rewrites it. Otherwise the extraction, lazy or from `fetch-puf`, writes a
-  partial file of its own beside the CSV and renames it into place. The rename
+  partial file of its own beside the CSV and renames it into place; when a
+  step fails, it tries to delete the partial file before the error
+  propagates. The rename
   replaces a symlink at the CSV name and leaves the symlink's target as it
   was. A new CSV takes the mode the process gives any new file: 0644 under
   umask 022, unless a default ACL on the directory shapes it. The

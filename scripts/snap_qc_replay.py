@@ -41,9 +41,11 @@ Subcommands:
   that diverges while the benefit matches, so those fail on counts alone.
 
 ``suites`` and ``fetch-puf`` without ``--fiscal-year`` take the fiscal years
-from the registered suites and pass each to the loader's ``require_csv_pin``
-first, so a suite set to a year the loader refuses stops both commands with
-the loader's error before they compute a cache key or touch an archive.
+from the registered suites and pass each to the loader's ``require_csv_pin``.
+``fetch-puf`` does so first, and ``suites`` does so once it has selected at
+least one suite. A registered suite set to a year the loader refuses then
+stops either command with the loader's error before it computes a cache key
+or touches an archive.
 
 Usage:
     uv run scripts/snap_qc_replay.py suites --rulespec-root ../rulespec-us

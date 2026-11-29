@@ -1091,8 +1091,9 @@ def fetch_pinned_puf_extraction(
     the pin records ``csv_sha256``, the extraction checks the member against
     it; a member that fails that check raises :class:`QcCsvVerificationError`
     and leaves a CSV already in ``data_dir`` unchanged (:func:`_extract_qc_csv`
-    describes how the call cleans up its partial file). For such a pin, :func:`load_qc_units` and the comparison
-    runner then read ``data_dir`` when the data_dir argument or
+    describes how the call cleans up its partial file). For such a pin,
+    :func:`load_qc_units` and the comparison runner then read ``data_dir``
+    when the data_dir argument or
     :data:`DATA_DIR_ENV_VAR` names it. For a pin without ``csv_sha256``
     (FY2023), the extraction checks the zip but not the CSV, the returned
     sha256 is the value to record as the pin's ``csv_sha256``, and
@@ -1161,12 +1162,15 @@ def _resolve_csv_path(
     default cache and, when ``download`` allows it, downloads the pinned
     posting into the cache when the cache lacks the file. The download runs
     under :func:`_cache_lock`, and the loader checks for the file again once
-    it holds the lock, so loaders that start together on an empty cache
-    download the posting once when that download succeeds, and then read the
-    file the first one wrote. When the first loader's download or extraction
-    fails, the next loader to take the lock downloads again. On a platform
-    without :mod:`fcntl` the lock does nothing (see :func:`_cache_lock`), so
-    loaders that start together there can each download the posting.
+    it holds the lock. When loaders start together on an empty cache, the
+    first to take the lock downloads the posting, extracts the CSV and
+    renames it into the cache, and the others then read the file it wrote,
+    so they download the posting once. When that loader's download,
+    extraction or rename fails, the next loader to take the lock downloads
+    again. On a platform with :mod:`fcntl` but no ``os.O_NOFOLLOW`` the lock
+    raises before any download, and on a platform without :mod:`fcntl` it
+    does nothing, so loaders that start together there can each download
+    the posting (see :func:`_cache_lock`).
     """
     path, setting = _csv_location(pin.fiscal_year, data_dir)
     if path.exists():
