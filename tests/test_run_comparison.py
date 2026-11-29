@@ -720,6 +720,13 @@ def test_snap_qc_runner_forwards_data_dir_so_a_stale_csv_stops_the_run(
         }
     }
     output = tmp_path / "report.json"
+    from axiom_oracles.bridges import snap_qc_compare
+
+    def past_the_loader(*args, **kwargs):  # pragma: no cover - must not run
+        raise AssertionError("the loader accepted a CSV that matches the pin")
+
+    # The bridge reads the rulespec template right after the loader returns.
+    monkeypatch.setattr(snap_qc_compare, "load_base_inputs", past_the_loader)
 
     with pytest.raises(snap_qc.QcCsvVerificationError) as excinfo:
         run_comparison._run_snap_qc_compare(runner, output)
