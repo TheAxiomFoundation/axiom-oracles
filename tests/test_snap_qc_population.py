@@ -16,7 +16,6 @@ import stat
 import subprocess
 import sys
 import threading
-import time
 import types
 import zipfile
 from pathlib import Path
@@ -1497,20 +1496,33 @@ def test_two_loaders_on_an_empty_cache_download_once(tmp_path, monkeypatch) -> N
     monkeypatch.delenv(DATA_DIR_ENV_VAR, raising=False)
     _install_fake_requests(monkeypatch, on_get=_exploding_get)
     fetches: list[str] = []
+    arrivals: list[str] = []
+    arrived = threading.Condition()
+    real_lock = snap_qc._cache_lock
 
-    def slow_fetch(fetched_pin: SnapQcPin) -> bytes:
+    def arriving_lock(destination: Path):
+        # Each loader records its arrival right before it asks for the lock.
+        with arrived:
+            arrivals.append(threading.current_thread().name)
+            arrived.notify_all()
+        return real_lock(destination)
+
+    def fetch_once_both_arrive(fetched_pin: SnapQcPin) -> bytes:
         fetches.append(fetched_pin.url)
-        time.sleep(0.5)
+        # The fetch returns once both loaders have asked for the lock, so the
+        # second loader waits on the lock while the first one publishes.
+        with arrived:
+            if not arrived.wait_for(lambda: len(arrivals) == 2, timeout=20):
+                raise AssertionError("the second loader never asked for the lock")
         return payload
 
-    monkeypatch.setattr(snap_qc, "_fetch_verified_archive", slow_fetch)
-    start = threading.Barrier(2, timeout=10)
+    monkeypatch.setattr(snap_qc, "_cache_lock", arriving_lock)
+    monkeypatch.setattr(snap_qc, "_fetch_verified_archive", fetch_once_both_arrive)
     results: list[tuple[list[str], QcCsvSource]] = []
     errors: list[BaseException] = []
 
     def load() -> None:
         try:
-            start.wait()
             units, log = load_qc_units(2024)
             results.append(([unit.case_id for unit in units], log.source))
         except BaseException as exc:  # noqa: BLE001 - the test reports it
@@ -1520,9 +1532,11 @@ def test_two_loaders_on_an_empty_cache_download_once(tmp_path, monkeypatch) -> N
     for thread in threads:
         thread.start()
     for thread in threads:
-        thread.join(timeout=30)
+        thread.join(timeout=60)
 
+    assert not any(thread.is_alive() for thread in threads)
     assert errors == []
+    assert len(arrivals) == 2
     assert fetches == [pin.url]
     assert len(results) == 2
     assert results[0] == results[1]
@@ -1534,16 +1548,18 @@ def test_two_loaders_on_an_empty_cache_download_once(tmp_path, monkeypatch) -> N
     ]
 
 
-# A child process for the two-process lock test. It pins a small zip, points
-# the loader's default cache at a temporary directory, and replaces the
-# archive fetch with one that records its pid and sleeps, so both children
-# reach the lock while the first download is still running.
+# A child process for the two-process lock test. It pins a small zip and
+# points the loader's default cache at a temporary directory. It writes its
+# arrival file right before it asks for the cache lock, and its archive fetch
+# records its pid and returns once the other child's arrival file exists, so
+# with a working lock the other child waits on the lock while this one
+# publishes the CSV.
 _TWO_PROCESS_CHILD = """
 import dataclasses, hashlib, os, sys, time
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 from axiom_oracles.populations import snap_qc
-cache, payload_file, fetches, ready, go = (Path(arg) for arg in sys.argv[2:7])
+cache, payload_file, fetches, arrived, other = (Path(arg) for arg in sys.argv[2:7])
 payload = payload_file.read_bytes()
 with snap_qc.zipfile.ZipFile(snap_qc.io.BytesIO(payload)) as archive:
     csv_bytes = archive.read("qc_pub_fy2024.csv")
@@ -1555,19 +1571,27 @@ snap_qc.SNAP_QC_PINS[2024] = dataclasses.replace(
 )
 snap_qc._cache_dir = lambda: cache
 os.environ.pop(snap_qc.DATA_DIR_ENV_VAR, None)
+real_lock = snap_qc._cache_lock
 
 
-def slow_fetch(pin):
+def arriving_lock(destination):
+    arrived.write_text("arrived")
+    return real_lock(destination)
+
+
+def fetch_once_both_arrive(pin):
     with open(fetches, "a") as handle:
         handle.write(f"{os.getpid()}\\n")
-    time.sleep(1.0)
+    deadline = time.monotonic() + 20
+    while not other.exists():
+        if time.monotonic() > deadline:
+            raise SystemExit("the other child never asked for the cache lock")
+        time.sleep(0.01)
     return payload
 
 
-snap_qc._fetch_verified_archive = slow_fetch
-ready.write_text("ready")
-while not go.exists():
-    time.sleep(0.01)
+snap_qc._cache_lock = arriving_lock
+snap_qc._fetch_verified_archive = fetch_once_both_arrive
 with snap_qc.open_verified_qc_csv(2024) as (handle, source):
     assert handle.read() == csv_bytes
 """
@@ -1579,40 +1603,44 @@ def test_two_processes_on_an_empty_cache_download_once(tmp_path) -> None:
     payload_file = tmp_path / "payload.zip"
     payload_file.write_bytes(_zip_bytes(_fixture_csv_text()))
     fetches = tmp_path / "fetches.txt"
-    go = tmp_path / "go"
+    arrivals = [tmp_path / f"arrived-{index}" for index in range(2)]
     script = tmp_path / "child.py"
     script.write_text(_TWO_PROCESS_CHILD)
-    children = []
-    for index in range(2):
-        ready = tmp_path / f"ready-{index}"
-        child = subprocess.Popen(
-            [
-                sys.executable,
-                "-I",
-                str(script),
-                str(repo),
-                str(cache),
-                str(payload_file),
-                str(fetches),
-                str(ready),
-                str(go),
-            ],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
-        children.append((child, ready))
-    for child, ready in children:
-        deadline = time.monotonic() + 30
-        while not ready.exists():
-            assert child.poll() is None, child.communicate()
-            assert time.monotonic() < deadline
-            time.sleep(0.02)
-    # Both processes reach the loader at once; the fetch sleeps for a second.
-    go.write_text("go")
-    for child, _ in children:
-        _, err = child.communicate(timeout=60)
-        assert child.returncode == 0, err.decode()
+    children: list[subprocess.Popen] = []
+    try:
+        for index in range(2):
+            children.append(
+                subprocess.Popen(
+                    [
+                        sys.executable,
+                        "-I",
+                        str(script),
+                        str(repo),
+                        str(cache),
+                        str(payload_file),
+                        str(fetches),
+                        str(arrivals[index]),
+                        str(arrivals[1 - index]),
+                    ],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                )
+            )
+        for child in children:
+            _, err = child.communicate(timeout=60)
+            assert child.returncode == 0, err.decode()
+    finally:
+        # Stop and reap every child the test started, whatever failed above.
+        for child in children:
+            if child.poll() is None:
+                child.terminate()
+            try:
+                child.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.communicate(timeout=10)
 
+    assert all(path.exists() for path in arrivals)
     assert len(fetches.read_text().splitlines()) == 1
     assert sorted(path.name for path in cache.iterdir()) == [
         ".qc_pub_fy2024.csv.lock",
