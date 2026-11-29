@@ -1546,13 +1546,21 @@ def test_two_loaders_on_an_empty_cache_download_once(tmp_path, monkeypatch) -> N
     fetching = threading.Event()
     second_asks = threading.Event()
     release = threading.Event()
-    real_lock = snap_qc._cache_lock
+    lock = cache / ".qc_pub_fy2024.csv.lock"
+    real_flock = fcntl.flock
 
-    def asking_lock(destination: Path):
-        # The second loader found no CSV before it gets here.
-        if threading.current_thread().name == "second":
+    def asking_flock(fd: int, operation: int) -> None:
+        # The second loader signals from inside its own blocking flock
+        # request on the cache lock file, which the first loader holds while
+        # its fetch waits, so a second loader that skips the lock never
+        # signals.
+        if (
+            threading.current_thread().name == "second"
+            and operation == fcntl.LOCK_EX
+            and os.path.samestat(os.fstat(fd), os.stat(lock))
+        ):
             second_asks.set()
-        return real_lock(destination)
+        return real_flock(fd, operation)
 
     def held_fetch(fetched_pin: SnapQcPin) -> bytes:
         fetches.append(threading.current_thread().name)
@@ -1561,7 +1569,7 @@ def test_two_loaders_on_an_empty_cache_download_once(tmp_path, monkeypatch) -> N
             raise AssertionError("the test never released the fetch")
         return payload
 
-    monkeypatch.setattr(snap_qc, "_cache_lock", asking_lock)
+    monkeypatch.setattr(fcntl, "flock", asking_flock)
     monkeypatch.setattr(snap_qc, "_fetch_verified_archive", held_fetch)
     results: list[tuple[list[str], QcCsvSource]] = []
     errors: list[BaseException] = []
@@ -1605,11 +1613,11 @@ def test_two_loaders_on_an_empty_cache_download_once(tmp_path, monkeypatch) -> N
 
 # A child process for the two-process lock test. It pins a small zip and
 # points the loader's default cache at a temporary directory. It writes its
-# asked file right before it asks for the cache lock, after its first look
-# for the CSV found nothing. Its archive fetch records its pid and waits for
-# the test's release file.
+# asked file from inside its own blocking flock request on the cache lock
+# file, so a child that skips the lock never writes it. Its archive fetch
+# records its pid and waits for the test's release file.
 _TWO_PROCESS_CHILD = """
-import dataclasses, hashlib, os, sys, time
+import dataclasses, fcntl, hashlib, os, sys, time
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 from axiom_oracles.populations import snap_qc
@@ -1625,12 +1633,14 @@ snap_qc.SNAP_QC_PINS[2024] = dataclasses.replace(
 )
 snap_qc._cache_dir = lambda: cache
 os.environ.pop(snap_qc.DATA_DIR_ENV_VAR, None)
-real_lock = snap_qc._cache_lock
+lock = cache / ".qc_pub_fy2024.csv.lock"
+real_flock = fcntl.flock
 
 
-def asking_lock(destination):
-    asked.write_text("asked")
-    return real_lock(destination)
+def asking_flock(fd, operation):
+    if operation == fcntl.LOCK_EX and os.path.samestat(os.fstat(fd), os.stat(lock)):
+        asked.write_text("asked")
+    return real_flock(fd, operation)
 
 
 def held_fetch(pin):
@@ -1644,7 +1654,7 @@ def held_fetch(pin):
     return payload
 
 
-snap_qc._cache_lock = asking_lock
+fcntl.flock = asking_flock
 snap_qc._fetch_verified_archive = held_fetch
 with snap_qc.open_verified_qc_csv(2024) as (handle, source):
     assert handle.read() == csv_bytes
