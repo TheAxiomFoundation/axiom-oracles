@@ -594,6 +594,92 @@ def test_emitter_does_not_withhold_an_ecps_suite(tmp_path):
     module = _emitter(tmp_path)
     config = {"basename": "x", "withheld": False}
     assert module.withholds_records(config, _ecps_report(), None) is False
+    assert module.withholds_records(config, None, suite="probe-ecps") is False
+
+
+def test_emitter_withholds_a_suite_its_own_name_marks(tmp_path):
+    module = _emitter(tmp_path)
+    config = {"basename": "x", "withheld": False}
+    assert module.withholds_records(config, None, suite="probe-ukfrs2023") is True
+    assert module.emit_suite("probe-efrs", config).startswith("withhold probe-efrs")
+    assert not module.OUT_ROOT.exists()
+
+
+def _case_dir(module, suite: str) -> None:
+    corpus = module.OUT_ROOT / suite
+    corpus.mkdir(parents=True)
+    (corpus / "chunk-0.json").write_text("[]")
+
+
+def _check(module, monkeypatch, capsys, *suites: str) -> tuple[int, str]:
+    monkeypatch.setattr(sys, "argv", ["emit_case_artifacts.py", "--check", *suites])
+    code = module.main()
+    return code, capsys.readouterr().err
+
+
+def test_default_check_fails_on_an_orphaned_case_directory(tmp_path, monkeypatch, capsys):
+    module = _emitter(tmp_path)
+    _case_dir(module, "orphan-probe")
+
+    code, err = _check(module, monkeypatch, capsys)
+
+    assert code == 1
+    assert "orphan-probe: orphaned case artifacts" in err
+
+
+def test_default_check_fails_on_an_unknown_withheld_case_directory(
+    tmp_path, monkeypatch, capsys
+):
+    module = _emitter(tmp_path)
+    _case_dir(module, "probe-ukfrs2023")
+
+    code, err = _check(module, monkeypatch, capsys)
+
+    assert code == 1
+    assert "probe-ukfrs2023: case artifacts are committed for a population" in err
+
+
+def test_named_check_ignores_unrelated_directories(tmp_path, monkeypatch, capsys):
+    """CI names its corpora; an unrelated directory must not fail that check."""
+    module = _emitter(tmp_path)
+    _case_dir(module, "orphan-probe")
+
+    # A registered withheld suite with no committed artifacts passes.
+    code, err = _check(module, monkeypatch, capsys, EFRS_SUITE)
+
+    assert code == 0, err
+    assert "orphan-probe" not in err
+
+
+def test_named_check_fails_on_its_own_orphaned_directory(tmp_path, monkeypatch, capsys):
+    module = _emitter(tmp_path)
+    _case_dir(module, "orphan-probe")
+
+    code, err = _check(module, monkeypatch, capsys, "orphan-probe", "absent-probe")
+
+    assert code == 1
+    assert "orphan-probe: orphaned case artifacts" in err
+    assert "orphan-probe: unknown suite" not in err
+    assert "absent-probe: unknown suite" in err
+
+
+def test_named_check_fails_on_a_withheld_suites_committed_directory(
+    tmp_path, monkeypatch, capsys
+):
+    module = _emitter(tmp_path)
+    _case_dir(module, EFRS_SUITE)
+
+    code, err = _check(module, monkeypatch, capsys, EFRS_SUITE)
+
+    assert code == 1
+    assert f"{EFRS_SUITE}: case artifacts are committed for a population" in err
+
+
+def test_no_committed_case_directory_is_orphaned():
+    module = _load("emit_case_artifacts")
+    directories = module.case_directories()
+    assert directories, "expected committed case directories"
+    assert module.orphan_problems(directories, module.dashboard_suites()) == []
 
 
 def test_emitter_suite_registry_marks_the_efrs_configs(tmp_path):

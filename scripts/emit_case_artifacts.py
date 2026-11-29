@@ -20,7 +20,10 @@ cases aren't listed.
 
 A suite over a population whose individual records stay out of public data
 (``axiom_oracles.comparison.record_level``, e.g. the enhanced FRS) emits no
-artifacts at all, and ``--check`` fails if any are committed.
+artifacts at all, and ``--check`` fails if any are committed. Without suite
+names, ``--check`` also lists every directory under the cases root and fails
+on one that no comparison config or manifest report names (an orphan). Named
+suites are checked in their own directories only.
 
 Row shape (kept deliberately small):
     {"id": case_id, "r": match_rate,
@@ -51,6 +54,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from axiom_oracles.comparison.record_level import (  # noqa: E402
     config_withholds_records,
+    population_withholds_records,
     report_withholds_records,
 )
 from axiom_oracles.evidence import (  # noqa: E402
@@ -466,10 +470,18 @@ def write_artifacts(
     return f"wrote {suite}: {len(rows)} {mode} in {len(chunks)} chunks"
 
 
-def withholds_records(dashboard_config: dict, *reports: dict | None) -> bool:
-    """Whether the suite's population keeps its individual records unpublished."""
-    return bool(dashboard_config.get("withheld")) or any(
-        report_withholds_records(report) for report in reports
+def withholds_records(
+    dashboard_config: dict, *reports: dict | None, suite: str | None = None
+) -> bool:
+    """Whether the suite's population keeps its individual records unpublished.
+
+    The config, any of the reports, or the suite's own name (its case
+    directory) can mark it.
+    """
+    return (
+        bool(dashboard_config.get("withheld"))
+        or population_withholds_records(suite)
+        or any(report_withholds_records(report) for report in reports)
     )
 
 
@@ -478,7 +490,7 @@ def emit_suite(suite: str, dashboard_config: dict) -> str:
     src = latest_full_report(basename)
     full = json.loads(src.read_text()) if src else None
     dash = dashboard_report(basename)
-    if withholds_records(dashboard_config, full, dash):
+    if withholds_records(dashboard_config, full, dash, suite=suite):
         return (
             f"withhold {suite}: its population's individual records stay "
             "out of public data"
@@ -764,6 +776,40 @@ def _served_mismatch_payloads(
     return payloads, problems
 
 
+def _withheld_artifacts_problem(suite: str) -> str:
+    return (
+        f"{suite}: case artifacts are committed for a population whose "
+        "individual records stay out of public data"
+    )
+
+
+def orphan_problems(names: list[str], suites: dict[str, dict]) -> list[str]:
+    """Case directories among ``names`` that no config or manifest report names.
+
+    A directory whose name marks a withheld population is reported as such,
+    known suite or not; any other unknown directory is an orphan.
+    """
+    problems = []
+    for name in names:
+        if not (OUT_ROOT / name).is_dir() or name in suites:
+            continue
+        if population_withholds_records(name):
+            problems.append(_withheld_artifacts_problem(name))
+        else:
+            problems.append(
+                f"{name}: orphaned case artifacts: no comparison config or "
+                "dashboard manifest report names this suite"
+            )
+    return problems
+
+
+def case_directories() -> list[str]:
+    """Every directory committed (or written) under the cases root."""
+    if not OUT_ROOT.is_dir():
+        return []
+    return sorted(path.name for path in OUT_ROOT.iterdir() if path.is_dir())
+
+
 def check_suite_artifacts(
     suite: str,
     dashboard_config: dict,
@@ -772,13 +818,10 @@ def check_suite_artifacts(
     problems: list[str] = []
     basename = dashboard_config["basename"]
     report = dashboard_report(basename)
-    if withholds_records(dashboard_config, report):
+    if withholds_records(dashboard_config, report, suite=suite):
         if not (OUT_ROOT / suite).exists():
             return [], {}
-        return [
-            f"{suite}: case artifacts are committed for a population whose "
-            "individual records stay out of public data"
-        ], {}
+        return [_withheld_artifacts_problem(suite)], {}
     if report is None:
         return [f"{suite}: canonical dashboard report is missing"], {}
     if not mismatches_complete(report):
@@ -923,13 +966,18 @@ def main() -> int:
         wanted = sorted(suites)
 
     if args.check:
-        all_problems: list[str] = []
+        # Without names, every directory under the cases root; with names,
+        # only the named suites' own directories (CI checks named corpora).
+        all_problems = orphan_problems(
+            args.suite if args.suite else case_directories(), suites
+        )
         checked = 0
         mismatch_rows = 0
         annotated_rows = 0
         for suite in wanted:
             if suite not in suites:
-                all_problems.append(f"{suite}: unknown suite")
+                if not (OUT_ROOT / suite).is_dir():
+                    all_problems.append(f"{suite}: unknown suite")
                 continue
             problems, stats = check_suite_artifacts(suite, suites[suite])
             all_problems.extend(problems)
