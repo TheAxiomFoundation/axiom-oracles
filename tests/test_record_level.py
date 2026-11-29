@@ -297,6 +297,28 @@ def test_list_accepts_a_withheld_config_with_manual_ci(monkeypatch, tmp_path, ca
     assert "probe-efrs" in capsys.readouterr().out
 
 
+def test_canonical_record_is_refused_for_a_withheld_config():
+    run_comparison = _load("run_comparison")
+    config = {
+        "population": "enhanced-frs",
+        "artifacts": {"canonical_record": "comparisons/records/probe-efrs.json"},
+    }
+
+    with pytest.raises(SystemExit, match="canonical_record is not allowed"):
+        run_comparison._canonical_record_path(config)
+
+
+def test_canonical_record_still_resolves_for_an_ecps_config():
+    run_comparison = _load("run_comparison")
+    config = {
+        "runner": {"type": "x", "parameters": {"population": "enhanced-cps"}},
+        "artifacts": {"canonical_record": "comparisons/records/probe-ecps.json"},
+    }
+
+    target = run_comparison._canonical_record_path(config)
+    assert target == (run_comparison.REPO_ROOT / "comparisons/records/probe-ecps.json").resolve()
+
+
 # --- emit_case_artifacts.py ------------------------------------------------------
 
 

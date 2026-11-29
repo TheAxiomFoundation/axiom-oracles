@@ -5325,6 +5325,14 @@ def _canonical_record_path(config: dict) -> Path | None:
     raw = (config.get("artifacts") or {}).get("canonical_record")
     if raw is None:
         return None
+    if config_withholds_records(config):
+        # The canonical record is the full report, rows included, under the
+        # tracked comparisons/ tree, so a survey population may not have one.
+        raise SystemExit(
+            "artifacts.canonical_record is not allowed for a comparison over a "
+            "population whose records stay unpublished "
+            "(axiom_oracles.comparison.record_level)"
+        )
     if not isinstance(raw, str) or not raw.strip() or Path(raw).is_absolute():
         raise SystemExit("artifacts.canonical_record must be a repo-relative path")
     target = (REPO_ROOT / raw).resolve()
