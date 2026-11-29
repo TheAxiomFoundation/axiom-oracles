@@ -12,6 +12,7 @@ import dataclasses
 import hashlib
 import io
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -1530,3 +1531,148 @@ def test_two_loaders_on_an_empty_cache_download_once(tmp_path, monkeypatch) -> N
         ".qc_pub_fy2024.csv.lock",
         "qc_pub_fy2024.csv",
     ]
+
+
+# A child process for the two-process lock test. It pins a small zip, points
+# the loader's default cache at a temporary directory, and replaces the
+# archive fetch with one that records its pid and sleeps, so both children
+# reach the lock while the first download is still running.
+_TWO_PROCESS_CHILD = """
+import dataclasses, hashlib, os, sys, time
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from axiom_oracles.populations import snap_qc
+cache, payload_file, fetches, ready, go = (Path(arg) for arg in sys.argv[2:7])
+payload = payload_file.read_bytes()
+with snap_qc.zipfile.ZipFile(snap_qc.io.BytesIO(payload)) as archive:
+    csv_bytes = archive.read("qc_pub_fy2024.csv")
+snap_qc.SNAP_QC_PINS[2024] = dataclasses.replace(
+    snap_qc.SNAP_QC_PINS[2024],
+    sha256=hashlib.sha256(payload).hexdigest(),
+    archive_member="qc_pub_fy2024.csv",
+    csv_sha256=hashlib.sha256(csv_bytes).hexdigest(),
+)
+snap_qc._cache_dir = lambda: cache
+os.environ.pop(snap_qc.DATA_DIR_ENV_VAR, None)
+
+
+def slow_fetch(pin):
+    with open(fetches, "a") as handle:
+        handle.write(f"{os.getpid()}\\n")
+    time.sleep(1.0)
+    return payload
+
+
+snap_qc._fetch_verified_archive = slow_fetch
+ready.write_text("ready")
+while not go.exists():
+    time.sleep(0.01)
+with snap_qc.open_verified_qc_csv(2024) as (handle, source):
+    assert handle.read() == csv_bytes
+"""
+
+
+def test_two_processes_on_an_empty_cache_download_once(tmp_path) -> None:
+    repo = Path(snap_qc.__file__).resolve().parents[2]
+    cache = tmp_path / "cache"
+    payload_file = tmp_path / "payload.zip"
+    payload_file.write_bytes(_zip_bytes(_fixture_csv_text()))
+    fetches = tmp_path / "fetches.txt"
+    go = tmp_path / "go"
+    script = tmp_path / "child.py"
+    script.write_text(_TWO_PROCESS_CHILD)
+    children = []
+    for index in range(2):
+        ready = tmp_path / f"ready-{index}"
+        child = subprocess.Popen(
+            [
+                sys.executable,
+                "-I",
+                str(script),
+                str(repo),
+                str(cache),
+                str(payload_file),
+                str(fetches),
+                str(ready),
+                str(go),
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        children.append((child, ready))
+    for child, ready in children:
+        deadline = time.monotonic() + 30
+        while not ready.exists():
+            assert child.poll() is None, child.communicate()
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+    # Both processes reach the loader at once; the fetch sleeps for a second.
+    go.write_text("go")
+    for child, _ in children:
+        _, err = child.communicate(timeout=60)
+        assert child.returncode == 0, err.decode()
+
+    assert len(fetches.read_text().splitlines()) == 1
+    assert sorted(path.name for path in cache.iterdir()) == [
+        ".qc_pub_fy2024.csv.lock",
+        "qc_pub_fy2024.csv",
+    ]
+
+
+def test_a_failed_kept_zip_write_leaves_no_partial_file(tmp_path, monkeypatch) -> None:
+    csv_bytes = _fixture_csv_text().encode("utf-8")
+    payload = _zip_bytes(_fixture_csv_text())
+    pin = dataclasses.replace(
+        _pin_for_payload(payload), csv_sha256=hashlib.sha256(csv_bytes).hexdigest()
+    )
+    monkeypatch.setitem(SNAP_QC_PINS, 2024, pin)
+    monkeypatch.setattr(snap_qc, "_fetch_verified_archive", lambda fetched: payload)
+    archive_dir = tmp_path / "archive"
+    real_replace = os.replace
+
+    def replace_fails_for_the_zip(src, dst) -> None:
+        if Path(dst).parent == archive_dir:
+            raise OSError("disk full")
+        real_replace(src, dst)
+
+    monkeypatch.setattr(snap_qc.os, "replace", replace_fails_for_the_zip)
+    with pytest.raises(OSError, match="disk full"):
+        snap_qc.fetch_pinned_puf_extraction(
+            2024, tmp_path / "data", archive_dir=archive_dir
+        )
+    assert list(archive_dir.iterdir()) == []
+    assert not (tmp_path / "data").exists()
+
+
+def test_the_source_size_is_the_byte_count_the_loader_hashed(
+    tmp_path, monkeypatch
+) -> None:
+    csv_bytes = _fixture_csv_text().encode("utf-8")
+    path = tmp_path / "qc_pub_fy2024.csv"
+    path.write_bytes(csv_bytes)
+    monkeypatch.setitem(
+        SNAP_QC_PINS,
+        2024,
+        dataclasses.replace(
+            SNAP_QC_PINS[2024], csv_sha256=hashlib.sha256(csv_bytes).hexdigest()
+        ),
+    )
+    real_sha256 = hashlib.sha256
+    appended: list[Path] = []
+
+    def append_then_hash(*args, **kwargs):
+        # A writer appends a row after the read and before the loader records
+        # the size.
+        if not appended:
+            with path.open("ab") as handle:
+                handle.write(csv_bytes.splitlines(keepends=True)[-1])
+            appended.append(path)
+        return real_sha256(*args, **kwargs)
+
+    monkeypatch.setattr(snap_qc.hashlib, "sha256", append_then_hash)
+    with snap_qc.open_verified_qc_csv(2024, tmp_path) as (handle, source):
+        assert handle.read() == csv_bytes
+
+    assert appended == [path]
+    assert source.size_bytes == len(csv_bytes)
+    assert source.sha256 == real_sha256(csv_bytes).hexdigest()
