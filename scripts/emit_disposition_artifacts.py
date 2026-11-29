@@ -9,6 +9,14 @@ script ships the explanations: dashboard/public/data/dispositions/
 ``display`` block (title, cause tag) ships as given; entries without one
 carry no ``display`` key.
 
+A suite over a population whose individual records stay out of public data
+(``axiom_oracles/comparison/record_level.py``) ships no per-case selectors:
+each entry's ``cases`` is empty, and its explanation, arithmetic and linked
+issue ship as for any suite. A suite is withheld when its name, a
+comparison config that names it (``comparisons/<suite>.yaml``, or one whose
+``suite:`` is it) or any case id its selectors carry marks such a
+population.
+
 Usage:
     uv run scripts/emit_disposition_artifacts.py
     uv run scripts/emit_disposition_artifacts.py <suite>...
@@ -18,6 +26,8 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import functools
+import importlib.util
 import json
 import re
 import sys
@@ -27,8 +37,74 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 DISPOSITIONS = ROOT / "dispositions"
+COMPARISONS = ROOT / "comparisons"
 OUT = ROOT / "dashboard" / "public" / "data" / "dispositions"
 SUITE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+_SUITE_LINE = re.compile(r"^\s*suite:\s*['\"]?([A-Za-z0-9_-]+)", re.M)
+
+
+def _load_record_level():
+    """The shared record-level rule, loaded by path (it imports only the stdlib)."""
+    path = ROOT / "axiom_oracles" / "comparison" / "record_level.py"
+    spec = importlib.util.spec_from_file_location("emit_dispositions_record_level", path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+record_level = _load_record_level()
+
+
+def _selector_case_ids(entry: dict) -> list[object]:
+    """Every case id or case-id prefix an entry's selector names."""
+    selector = entry.get("case_selector") or {}
+    ids: list[object] = [entry.get("case_id")]
+    if isinstance(selector, dict):
+        ids.extend(selector.get("case_ids") or [])
+        ids.append(selector.get("case_id_prefix"))
+        by_output = selector.get("case_ids_by_output") or {}
+        if isinstance(by_output, dict):
+            for values in by_output.values():
+                ids.extend(values or [])
+    return ids
+
+
+@functools.cache
+def _config_index(directory: Path) -> dict[str, tuple[Path, ...]]:
+    """suite -> the comparison configs naming it: by file stem or a ``suite:`` line."""
+    index: dict[str, list[Path]] = {}
+    for path in sorted(directory.glob("*.yaml")):
+        if path.name.endswith(".fixtures.yaml"):
+            continue
+        for suite in dict.fromkeys([path.stem, *_SUITE_LINE.findall(path.read_text())]):
+            index.setdefault(suite, []).append(path)
+    return {suite: tuple(paths) for suite, paths in index.items()}
+
+
+def _suite_configs(suite: str) -> tuple[Path, ...]:
+    """Comparison configs that name ``suite``: its own, or one whose ``suite:`` is it."""
+    return _config_index(COMPARISONS).get(suite, ())
+
+
+def suite_withholds_records(suite: str, entries: list) -> bool:
+    """Whether ``suite``'s mirror may ship no per-case selectors."""
+    if record_level.population_withholds_records(suite):
+        return True
+    for path in _suite_configs(suite):
+        try:
+            config = yaml.safe_load(path.read_text())
+        except (OSError, yaml.YAMLError) as exc:
+            raise ValueError(f"{path.name}: cannot load YAML: {exc}") from exc
+        if record_level.config_withholds_records(config):
+            return True
+    return any(
+        isinstance(case_id, str)
+        and case_id.startswith(record_level.WITHHELD_CASE_ID_PREFIX)
+        for entry in entries
+        if isinstance(entry, dict)
+        for case_id in _selector_case_ids(entry)
+    )
 
 
 def compact_entry(entry: dict) -> dict:
@@ -112,6 +188,7 @@ def _render_artifact(path: Path) -> tuple[str, str, int]:
     raw_entries = doc.get("entries") or []
     if not isinstance(raw_entries, list):
         raise ValueError(f"{path.name}: entries must be a list")
+    withheld = suite_withholds_records(suite, raw_entries)
     entries = []
     for index, entry in enumerate(raw_entries):
         if not isinstance(entry, dict):
@@ -119,11 +196,15 @@ def _render_artifact(path: Path) -> tuple[str, str, int]:
                 f"{path.name}: entries[{index}] must be a mapping"
             )
         try:
-            entries.append(compact_entry(entry))
+            compact = compact_entry(entry)
         except (AttributeError, KeyError, TypeError, ValueError) as exc:
             raise ValueError(
                 f"{path.name}: cannot compact entries[{index}]: {exc}"
             ) from exc
+        if withheld:
+            # No case-level selector for a withheld population's suite.
+            compact["cases"] = []
+        entries.append(compact)
 
     payload = {
         "suite": suite,

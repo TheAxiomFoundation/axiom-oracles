@@ -585,19 +585,102 @@ def _blob_documents(root: Path, oids: dict[str, str]) -> dict[str, object]:
     return documents
 
 
+AFFECTED_MAP_PATH = "comparisons/affected_map.json"
+
+
+def _withheld_mirror_problems(
+    root: Path, tree: str, blobs: dict, withheld_suites: set[str]
+) -> list[str]:
+    """Disposition mirrors that ship per-case selectors for a withheld suite.
+
+    A mirror (``scripts/emit_disposition_artifacts.py``) for a withheld
+    suite may keep its explanations but no ``cases`` selector. The suite is
+    withheld when the mirror's file name or ``suite``, a report or case
+    artifact of that suite in the tree, the suite's entry in the tree's
+    ``comparisons/affected_map.json`` (its report file and source config
+    names), or any case id the mirror selects marks a withheld population.
+    The config's other fields are not read here (this guard imports only the
+    standard library): the emitter applies the full config rule.
+    """
+    rule = _record_level()
+    paths = sorted(
+        path for path in blobs if path.startswith(DISPOSITIONS_DATA) and path.endswith(".json")
+    )
+    if not paths:
+        return []
+    mirrors = _blob_documents(root, {path: blobs[path]["oid"] for path in paths})
+    config_names: dict[str, list[object]] = {}
+    listing = _git(
+        root, "ls-tree", "-z", "--full-tree", tree, "--", AFFECTED_MAP_PATH
+    ).stdout.split(b"\0")
+    for entry in listing:
+        if entry:
+            header, _name = entry.split(b"\t", 1)
+            _mode, kind, oid = header.decode().split()
+            if kind != "blob":
+                continue
+            affected = _blob_documents(root, {AFFECTED_MAP_PATH: oid})[AFFECTED_MAP_PATH]
+            suites = affected.get("suites") if isinstance(affected, dict) else None
+            for item in suites if isinstance(suites, list) else ():
+                if isinstance(item, dict) and isinstance(item.get("suite"), str):
+                    config_names.setdefault(item["suite"], []).extend(
+                        [item.get("report"), item.get("source")]
+                    )
+    problems = []
+    for path in paths:
+        mirror = mirrors[path]
+        stem = path[len(DISPOSITIONS_DATA) :].removesuffix(".json")
+        if not isinstance(mirror, dict):
+            if rule.population_withholds_records(stem):
+                problems.append(f"{path}: unreadable disposition mirror of a withheld population")
+            continue
+        suite = mirror.get("suite") if isinstance(mirror.get("suite"), str) else None
+        entries = mirror.get("entries")
+        selected = [
+            entry.get("cases")
+            for entry in (entries if isinstance(entries, list) else ())
+            if isinstance(entry, dict) and entry.get("cases")
+        ]
+        case_ids = [
+            case_id for cases in selected if isinstance(cases, list) for case_id in cases
+        ]
+        withheld = (
+            rule.named_report_withholds_records({}, stem, suite)
+            or bool({stem, suite} & withheld_suites)
+            or rule.named_report_withholds_records(
+                {}, *config_names.get(suite, ()), *config_names.get(stem, ())
+            )
+            or any(rule.case_row_withholds_records({"id": case_id}) for case_id in case_ids)
+        )
+        if withheld and selected:
+            problems.append(f"{path}: per-case selectors of a withheld population")
+    return problems
+
+
 def _withheld_record_problems(root: Path, tree: str) -> list[str]:
     """Where ``tree``'s dashboard data would publish a withheld population's records.
 
     Applies ``axiom_oracles.comparison.record_level`` to the tree's
-    ``dashboard/public/data``. Every JSON file there outside ``cases/`` and
-    ``dispositions/`` is parsed, with no content prefilter, and each one and
-    each overview entry is classified by its payload, its suite and its file
-    name (``named_report_withholds_records``). A withheld population (the
-    enhanced FRS) may keep row-free aggregate reports, but not case
-    artifacts, rows under any ``RECORD_LEVEL_KEYS`` key in a report or
-    overview entry, or a manifest entry with no row-free report behind it.
-    A file that is not JSON is refused only under a withheld name: the
-    dashboard cannot read rows from it.
+    ``dashboard/public/data``, parsing every JSON file there with no content
+    prefilter:
+
+    * case artifacts under ``cases/``: a directory whose name, index or any
+      chunk row marks a withheld population is refused whole;
+    * every other JSON file outside ``dispositions/`` (reports, the
+      overview, the manifest, generated indexes): each document and each
+      overview entry is classified by its payload, its suite and its file
+      name (``named_report_withholds_records``) and refused when it is
+      withheld and holds rows under any ``RECORD_LEVEL_KEYS`` key; a bare
+      list of case rows is checked like a chunk;
+    * disposition mirrors under ``dispositions/``
+      (``_withheld_mirror_problems``): a withheld suite's mirror may hold no
+      per-case selector;
+    * the manifest may not list a withheld report the tree does not hold.
+
+    A withheld population (the enhanced FRS) may keep row-free aggregate
+    reports. A file that is not JSON is refused only under a withheld name:
+    the dashboard cannot read rows from it. Files that are not ``.json``
+    (``run_log_events.jsonl``) are not read.
     """
     rule = _record_level()
     listing = _git(
@@ -610,16 +693,42 @@ def _withheld_record_problems(root: Path, tree: str) -> list[str]:
             mode, kind, oid = header.decode().split()
             if kind == "blob":
                 blobs[name.decode()] = {"oid": oid, "mode": mode}
-    problems = [
-        f"{path}: case artifacts of a withheld population"
-        for path in sorted(blobs)
-        if path.startswith(CASES_DATA)
-        and rule.population_withholds_records(path[len(CASES_DATA) :].split("/", 1)[0])
-    ]
+    problems: list[str] = []
+    # Suites the rule withholds, for the disposition mirrors below.
+    withheld_suites: set[str] = set()
+    # Case chunks and their indexes are read, whatever their directory is
+    # called: a directory is withheld when its name, its index (suite,
+    # source label, population fields) or any chunk row (case id, metadata,
+    # population fields) marks a withheld population, and then every file
+    # in it is refused.
+    case_paths = sorted(path for path in blobs if path.startswith(CASES_DATA))
+    case_documents = _blob_documents(
+        root, {path: blobs[path]["oid"] for path in case_paths if path.endswith(".json")}
+    )
+    by_directory: dict[str, list[str]] = {}
+    for path in case_paths:
+        by_directory.setdefault(path[len(CASES_DATA) :].split("/", 1)[0], []).append(path)
+    for directory, paths in sorted(by_directory.items()):
+        suites = {directory}
+        withheld = rule.population_withholds_records(directory)
+        for path in paths:
+            document = case_documents.get(path)
+            if isinstance(document, dict):
+                suites.add(document.get("suite"))
+                withheld = withheld or rule.named_report_withholds_records(
+                    document, document.get("source")
+                )
+            elif isinstance(document, list):
+                withheld = withheld or any(
+                    rule.case_row_withholds_records(row) for row in document
+                )
+        if withheld:
+            withheld_suites.update(suite for suite in suites if isinstance(suite, str))
+            problems.extend(f"{path}: case artifacts of a withheld population" for path in paths)
     # Every report JSON is parsed: no content prefilter, so a neutral-named
     # report the rule classifies only from its payload (a gb local-override
-    # dataset block, say) is read like any other. Case chunks and disposition
-    # mirrors have checks of their own below.
+    # dataset block, say) is read like any other. Disposition mirrors have a
+    # check of their own below.
     reports = sorted(
         path
         for path in blobs
@@ -636,6 +745,11 @@ def _withheld_record_problems(root: Path, tree: str) -> list[str]:
             if rule.population_withholds_records(name.removesuffix(".json")):
                 problems.append(f"{path}: unreadable report of a withheld population")
             continue
+        if isinstance(document, list):
+            # A bare list of case rows outside cases/ is checked like a chunk.
+            if any(rule.case_row_withholds_records(row) for row in document):
+                problems.append(f"{path}: case rows of a withheld population")
+            continue
         if not isinstance(document, dict):
             continue
         # The overview bundles one entry per report: check each entry too.
@@ -651,11 +765,14 @@ def _withheld_record_problems(root: Path, tree: str) -> list[str]:
                 file = report.get("file")
                 withheld = rule.named_report_withholds_records(report, file)
                 label = f"{path} entry {file}"
+            if withheld and isinstance(report.get("suite"), str):
+                withheld_suites.add(report["suite"])
             rows = [key for key in rule.RECORD_LEVEL_KEYS if report.get(key)]
             if withheld and rows:
                 problems.append(
                     f"{label}: record-level {', '.join(rows)} of a withheld population"
                 )
+    problems.extend(_withheld_mirror_problems(root, tree, blobs, withheld_suites))
     # A manifest entry naming a withheld report must have a row-free report
     # behind it (checked above): a merge must not re-list a withdrawn one.
     # A malformed manifest is refused by the snapshot binding instead.

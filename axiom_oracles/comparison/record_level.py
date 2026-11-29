@@ -172,6 +172,32 @@ def report_withholds_records(report: object) -> bool:
     )
 
 
+def case_row_withholds_records(row: object) -> bool:
+    """Whether one case row marks a withheld population.
+
+    The row is a report's ``cases`` entry or a dashboard case-chunk row
+    (``scripts/emit_case_artifacts.py``, whose case id is ``id``). Its case
+    id with the enhanced-FRS adapter's prefix, a population or dataset it or
+    its ``metadata`` names, or a ``dataset_identity`` block it carries marks
+    one.
+    """
+
+    if not isinstance(row, Mapping):
+        return False
+    if any(
+        isinstance(row.get(key), str) and row[key].startswith(WITHHELD_CASE_ID_PREFIX)
+        for key in ("case_id", "id")
+    ):
+        return True
+    names = [row.get("population"), row.get("dataset")]
+    metadata = row.get("metadata")
+    if isinstance(metadata, Mapping):
+        names.extend([metadata.get("population"), metadata.get("dataset")])
+    if any(population_withholds_records(name) for name in names):
+        return True
+    return _dataset_withholds_records(row.get("dataset_identity"))
+
+
 def _bare_name(name: object) -> object:
     """A file or manifest name without its directories and ``.json`` suffix."""
 

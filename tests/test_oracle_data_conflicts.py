@@ -494,6 +494,152 @@ def test_guard_parses_every_report_and_reads_native_divergences(repo, path, text
         data._guard_withheld_records(repo.checkout, "HEAD")
 
 
+NEUTRAL_CASES = f"{DATA_DIR}/cases/probe"
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        # A chunk row whose case id the enhanced-FRS adapter wrote.
+        pytest.param(
+            {
+                f"{NEUTRAL_CASES}/index.json": json.dumps({"suite": "probe", "count": 1}) + "\n",
+                f"{NEUTRAL_CASES}/chunk-0.json": json.dumps(
+                    [{"id": "uk-efrs-person_1", "h": {}, "m": [], "r": None}]
+                )
+                + "\n",
+            },
+            id="chunk-case-id",
+        ),
+        # A chunk row carrying population metadata.
+        pytest.param(
+            {
+                f"{NEUTRAL_CASES}/chunk-0.json": json.dumps(
+                    [{"id": "1", "metadata": {"population": "enhanced-frs"}, "m": []}]
+                )
+                + "\n",
+            },
+            id="chunk-metadata",
+        ),
+        # An index naming a withheld suite marks its neutral directory.
+        pytest.param(
+            {
+                f"{NEUTRAL_CASES}/index.json": json.dumps(
+                    {"suite": "uk-tax-benefits-efrs", "count": 1}
+                )
+                + "\n",
+                f"{NEUTRAL_CASES}/chunk-0.json": json.dumps([{"id": "1", "m": []}]) + "\n",
+            },
+            id="index-suite",
+        ),
+    ],
+)
+def test_guard_reads_case_chunks_whatever_their_directory_is_called(repo, files):
+    commit(repo.checkout, files)
+
+    problems = data._withheld_record_problems(repo.checkout, "HEAD")
+
+    assert problems == [
+        f"{path}: case artifacts of a withheld population" for path in sorted(files)
+    ]
+
+
+def test_guard_keeps_published_case_chunks(repo):
+    commit(
+        repo.checkout,
+        {
+            f"{NEUTRAL_CASES}/index.json": json.dumps({"suite": "probe-ecps", "count": 1}) + "\n",
+            f"{NEUTRAL_CASES}/chunk-0.json": json.dumps([{"id": "ecps-1", "m": []}]) + "\n",
+        },
+    )
+
+    assert data._withheld_record_problems(repo.checkout, "HEAD") == []
+
+
+MIRRORS = f"{DATA_DIR}/dispositions"
+
+
+def _mirror(suite: str, cases: list) -> str:
+    return json.dumps(
+        {
+            "suite": suite,
+            "updated": "2026-01-01",
+            "entries": [{"id": "probe-entry", "mechanism": "probe", "cases": cases}],
+        },
+        indent=1,
+    ) + "\n"
+
+
+@pytest.mark.parametrize(
+    ("files", "mirror"),
+    [
+        # A selector whose case id the enhanced-FRS adapter wrote.
+        pytest.param(
+            {f"{MIRRORS}/probe.json": _mirror("probe", ["uk-efrs-person_1"])},
+            f"{MIRRORS}/probe.json",
+            id="selector-case-id",
+        ),
+        # A withheld suite's mirror with neutral case ids.
+        pytest.param(
+            {f"{MIRRORS}/uk-tax-benefits-efrs.json": _mirror("uk-tax-benefits-efrs", ["1"])},
+            f"{MIRRORS}/uk-tax-benefits-efrs.json",
+            id="suite-name",
+        ),
+        # A neutral suite whose report in the tree is withheld.
+        pytest.param(
+            {
+                f"{MIRRORS}/probe.json": _mirror("probe", ["1"]),
+                f"{DATA_DIR}/probe.json": json.dumps(
+                    {"suite": "probe", "population": "enhanced-frs", "mismatches": []}
+                )
+                + "\n",
+            },
+            f"{MIRRORS}/probe.json",
+            id="suite-report",
+        ),
+        # A neutral suite whose affected-map entry names an FRS config.
+        pytest.param(
+            {
+                f"{MIRRORS}/probe.json": _mirror("probe", ["1"]),
+                "comparisons/affected_map.json": json.dumps(
+                    {
+                        "suites": [
+                            {
+                                "suite": "probe",
+                                "report": "probe.json",
+                                "source": "comparisons/probe-efrs.yaml",
+                            }
+                        ]
+                    }
+                )
+                + "\n",
+            },
+            f"{MIRRORS}/probe.json",
+            id="affected-map-config",
+        ),
+    ],
+)
+def test_guard_refuses_case_selectors_in_a_withheld_suites_mirror(repo, files, mirror):
+    commit(repo.checkout, files)
+
+    problems = data._withheld_record_problems(repo.checkout, "HEAD")
+
+    assert problems == [f"{mirror}: per-case selectors of a withheld population"]
+
+
+def test_guard_keeps_mirrors_without_case_selectors_or_of_published_suites(repo):
+    commit(
+        repo.checkout,
+        {
+            # The committed uk-tax-benefits-efrs mirror's shape: no cases.
+            f"{MIRRORS}/uk-tax-benefits-efrs.json": _mirror("uk-tax-benefits-efrs", []),
+            f"{MIRRORS}/probe-ecps.json": _mirror("probe-ecps", ["ecps-1"]),
+        },
+    )
+
+    assert data._withheld_record_problems(repo.checkout, "HEAD") == []
+
+
 def _overview(root: Path, *, check: bool = False) -> None:
     result = subprocess.run(
         [

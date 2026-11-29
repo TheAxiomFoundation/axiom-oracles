@@ -24,6 +24,7 @@ import yaml
 from axiom_oracles.comparison.record_level import (
     RECORD_LEVEL_KEYS,
     WITHHELD_CASE_ID_PREFIX,
+    case_row_withholds_records,
     config_withholds_records,
     named_report_withholds_records,
     population_withholds_records,
@@ -390,6 +391,23 @@ def test_native_oracle_divergences_are_record_level_rows():
 )
 def test_named_report_withholds_records(report, names, withheld):
     assert named_report_withholds_records(report, *names) is withheld
+
+
+@pytest.mark.parametrize(
+    ("row", "withheld"),
+    [
+        ({"id": f"{WITHHELD_CASE_ID_PREFIX}person_1", "m": []}, True),
+        ({"case_id": f"{WITHHELD_CASE_ID_PREFIX}benunit_1"}, True),
+        ({"id": "1", "metadata": {"population": "enhanced-frs"}}, True),
+        ({"id": "1", "dataset": "enhanced_frs_2023_24"}, True),
+        ({"id": "1", "dataset_identity": {"country": "gb", "source": "local-override"}}, True),
+        ({"id": "ecps-1", "m": [], "h": {"n": 2}}, False),
+        ({"id": 42988, "m": []}, False),
+        ("uk-efrs-person_1", False),
+    ],
+)
+def test_case_row_withholds_records(row, withheld):
+    assert case_row_withholds_records(row) is withheld
 
 
 def test_without_record_level_rows_leaves_a_row_free_report_unchanged():
