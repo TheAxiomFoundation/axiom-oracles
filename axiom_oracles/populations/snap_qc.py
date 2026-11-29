@@ -736,12 +736,11 @@ def _exclusive_partial(target: Path) -> tuple[BinaryIO, Path]:
     writers, in two processes or two threads of one process, never write the
     same partial file; on a clash the call draws another name, up to
     :data:`_PARTIAL_NAME_ATTEMPTS` times. The call asks for mode 0666, and
-    the process umask removes bits from it, so the CSV or zip that the caller
-    renames the partial file onto carries the mode the umask gives a new file
-    (0644 under umask 022). A refreshed CSV or zip takes that mode too, and
-    keeps none of the mode the replaced file had. When wrapping the descriptor
-    in a file object fails, the call closes the descriptor and deletes the
-    partial file before it raises.
+    the process umask removes bits from it, so the partial file starts with
+    the mode the umask gives a new file (0644 under umask 022), and
+    :func:`_extract_qc_csv` gives it the permission bits of a CSV it
+    replaces. When wrapping the descriptor in a file object fails, the call
+    closes the descriptor and deletes the partial file before it raises.
     """
     flags = (
         os.O_WRONLY
@@ -780,19 +779,29 @@ def _extract_qc_csv(
     The call creates the sha256 and opens the archive member before it
     creates a hidden partial file that it alone writes (see
     :func:`_exclusive_partial`), so a failure in either step leaves no partial
-    file behind. The member streams into the partial file while the sha256 and
-    a byte count run over its bytes. When the pin records ``csv_sha256`` and
-    the bytes hash to another value, the extraction raises
-    :class:`QcCsvVerificationError`. When reading the member, writing or
-    closing the partial file, the pin check or the rename raises, the call
-    deletes its partial file before the error propagates, so none of those
-    failures adds a file to ``directory``. Otherwise it renames the partial
-    file onto ``qc_pub_fy{YYYY}.csv`` and returns the path with the digest and
-    byte count it computed. It records nothing for later reads, so every load
-    hashes the file again.
+    file behind. On POSIX, when ``qc_pub_fy{YYYY}.csv`` already names a
+    regular file, the call gives the partial file that file's permission bits
+    before it writes, so a refresh keeps them. When that name holds a symlink,
+    another file that is not a regular file, or nothing, the partial file
+    keeps the mode the umask gave it. The member streams into the partial file
+    while the sha256 and a byte count run over its bytes. When the pin records
+    ``csv_sha256`` and the bytes hash to another value, the extraction raises
+    :class:`QcCsvVerificationError`. When setting the partial file's mode,
+    reading the member, writing or closing the partial file, the pin check or
+    the rename raises, the call deletes its partial file before the error
+    propagates, so none of those failures adds a file to ``directory``.
+    Otherwise it renames the partial file onto ``qc_pub_fy{YYYY}.csv`` and
+    returns the path with the digest and byte count it computed. It records
+    nothing for later reads, so every load hashes the file again.
     """
     directory.mkdir(parents=True, exist_ok=True)
     destination = directory / _csv_name(pin.fiscal_year)
+    replaced_mode = None
+    if os.name == "posix":
+        with contextlib.suppress(FileNotFoundError):
+            replaced = destination.lstat()
+            if stat.S_ISREG(replaced.st_mode):
+                replaced_mode = stat.S_IMODE(replaced.st_mode) & 0o777
     digest = hashlib.sha256()
     size = 0
     with (
@@ -804,6 +813,8 @@ def _extract_qc_csv(
             # Stream the ~92 MB member to disk in chunks; the caller already
             # holds the compressed payload for its sha256 check.
             with handle:
+                if replaced_mode is not None:
+                    os.fchmod(handle.fileno(), replaced_mode)
                 while chunk := member.read(_COPY_CHUNK_BYTES):
                     digest.update(chunk)
                     size += len(chunk)
@@ -967,8 +978,10 @@ def fetch_pinned_puf_extraction(
     sha256 is the value to record as the pin's ``csv_sha256``, and
     :func:`load_qc_units` refuses the year until a maintainer records it. The
     CSV and a newly kept zip each reach their names through a partial file of
-    their own (:func:`_exclusive_partial`), so each takes the mode the process
-    umask gives a new file, even when it replaces an existing file.
+    their own (:func:`_exclusive_partial`). A newly kept zip and a new CSV take
+    the mode the process umask gives a new file. On POSIX, a CSV that replaces
+    a regular file keeps that file's permission bits (see
+    :func:`_extract_qc_csv`).
     """
     pin = _pin_for(fiscal_year)
     payload: bytes | None = None

@@ -1790,10 +1790,11 @@ def test_a_fifo_at_the_lock_file_name_stops_a_cold_cache_load(
     assert sorted(path.name for path in cache.iterdir()) == [lock.name]
 
 
-@pytest.mark.skipif(os.name != "posix", reason="checks POSIX file modes")
-def test_an_extraction_and_a_kept_zip_take_the_umask_mode(
-    tmp_path, monkeypatch
-) -> None:
+def _stub_verified_fetch(monkeypatch) -> tuple[SnapQcPin, bytes, bytes]:
+    """Pin a small zip and replace the archive fetch with one that returns it.
+
+    Returns the pin, the zip's bytes and the CSV's bytes.
+    """
     csv_bytes = _fixture_csv_text().encode("utf-8")
     payload = _zip_bytes(_fixture_csv_text())
     pin = dataclasses.replace(
@@ -1801,29 +1802,74 @@ def test_an_extraction_and_a_kept_zip_take_the_umask_mode(
     )
     monkeypatch.setitem(SNAP_QC_PINS, 2024, pin)
     monkeypatch.setattr(snap_qc, "_fetch_verified_archive", lambda fetched: payload)
+    return pin, payload, csv_bytes
+
+
+def _extract_under_umask(umask: int, data_dir: Path, **kwargs) -> QcCsvExtraction:
+    previous = os.umask(umask)
+    try:
+        return fetch_pinned_puf_extraction(2024, data_dir, **kwargs)
+    finally:
+        os.umask(previous)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="checks POSIX file modes")
+def test_a_new_extraction_and_a_kept_zip_take_the_umask_mode(
+    tmp_path, monkeypatch
+) -> None:
+    pin, payload, csv_bytes = _stub_verified_fetch(monkeypatch)
+    data_dir = tmp_path / "data"
+    archive_dir = tmp_path / "archive"
+
+    extraction = _extract_under_umask(0o022, data_dir, archive_dir=archive_dir)
+
+    kept = archive_dir / f"{pin.sha256}.zip"
+    assert extraction.path.read_bytes() == csv_bytes
+    assert kept.read_bytes() == payload
+    assert stat.S_IMODE(extraction.path.stat().st_mode) == 0o644
+    assert stat.S_IMODE(kept.stat().st_mode) == 0o644
+
+
+@pytest.mark.skipif(os.name != "posix", reason="checks POSIX file modes")
+@pytest.mark.parametrize(("umask", "earlier_mode"), [(0o077, 0o644), (0o022, 0o600)])
+def test_a_refresh_keeps_the_replaced_csv_permission_bits(
+    tmp_path, monkeypatch, umask, earlier_mode
+) -> None:
+    _, _, csv_bytes = _stub_verified_fetch(monkeypatch)
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     earlier = data_dir / "qc_pub_fy2024.csv"
     earlier.write_bytes(b"an earlier extraction\n")
-    earlier.chmod(0o600)
-    archive_dir = tmp_path / "archive"
+    earlier.chmod(earlier_mode)
 
-    previous = os.umask(0o022)
-    try:
-        extraction = fetch_pinned_puf_extraction(
-            2024, data_dir, archive_dir=archive_dir
-        )
-    finally:
-        os.umask(previous)
+    extraction = _extract_under_umask(umask, data_dir)
 
-    kept = archive_dir / f"{pin.sha256}.zip"
     assert extraction.path == earlier
     assert earlier.read_bytes() == csv_bytes
-    assert kept.read_bytes() == payload
-    # The refreshed CSV and the new zip both take the mode umask 022 gives a
-    # new file, and the CSV keeps none of its earlier 0600.
-    assert stat.S_IMODE(earlier.stat().st_mode) == 0o644
-    assert stat.S_IMODE(kept.stat().st_mode) == 0o644
+    assert stat.S_IMODE(earlier.stat().st_mode) == earlier_mode
+
+
+@pytest.mark.skipif(os.name != "posix", reason="needs POSIX symlinks and file modes")
+def test_a_refresh_over_a_symlink_takes_the_umask_mode(tmp_path, monkeypatch) -> None:
+    _, _, csv_bytes = _stub_verified_fetch(monkeypatch)
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    outside = tmp_path / "outside.csv"
+    outside.write_bytes(b"a file outside the data directory\n")
+    outside.chmod(0o644)
+    link = data_dir / "qc_pub_fy2024.csv"
+    link.symlink_to(outside)
+
+    extraction = _extract_under_umask(0o077, data_dir)
+
+    # The rename replaces the link itself, and the new CSV takes neither the
+    # link's mode nor the mode of the file it pointed to.
+    assert extraction.path == link
+    assert not link.is_symlink()
+    assert link.read_bytes() == csv_bytes
+    assert stat.S_IMODE(link.stat().st_mode) == 0o600
+    assert outside.read_bytes() == b"a file outside the data directory\n"
+    assert stat.S_IMODE(outside.stat().st_mode) == 0o644
 
 
 class _InjectedFailure(Exception):
@@ -1876,6 +1922,17 @@ def test_a_failed_digest_leaves_no_partial_file(tmp_path, monkeypatch) -> None:
     with pytest.raises(_InjectedFailure):
         snap_qc._extract_qc_csv(pin, payload, directory)
     monkeypatch.undo()
+
+    assert list(directory.iterdir()) == []
+
+
+def test_a_missing_archive_member_leaves_no_partial_file(tmp_path) -> None:
+    payload = _zip_bytes(_fixture_csv_text())
+    pin = dataclasses.replace(_pin_for_payload(payload), archive_member="absent.csv")
+    directory = tmp_path / "data"
+
+    with pytest.raises(KeyError, match="absent.csv"):
+        snap_qc._extract_qc_csv(pin, payload, directory)
 
     assert list(directory.iterdir()) == []
 

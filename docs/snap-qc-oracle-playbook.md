@@ -266,10 +266,10 @@ PDF p.18). Demonstration-state components
   On a platform without `fcntl`, such as native Windows, the loader takes no
   lock, so loaders that start together there can each download the posting.
   Each extraction, lazy or from `fetch-puf`, writes a partial file of its own
-  beside the CSV and renames it into place, so the CSV takes the mode the
-  process umask gives a new file (0644 under umask 022), also when it replaces
-  an older file. The engine-gated live test and a local real run pick up the
-  file through `AXIOM_SNAP_QC_DATA_DIR`.
+  beside the CSV and renames it into place. A new CSV takes the mode the
+  process umask gives a new file (0644 under umask 022), and on POSIX a refresh
+  keeps the older file's permission bits. The engine-gated live test and a
+  local real run pick up the file through `AXIOM_SNAP_QC_DATA_DIR`.
 - The fy-2024-cola modules are on rulespec-us main (rulespec-us#760, merged
   2026-07-09), so any current main checkout serves. Point
   `AXIOM_SNAP_QC_RULESPEC_ROOT` at it when it is not the workspace default, and
