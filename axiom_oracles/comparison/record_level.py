@@ -13,6 +13,15 @@ one naming the Family Resources Survey, is withheld even when it is not listed
 in :data:`WITHHELD_POPULATIONS`. Case ids the enhanced-FRS adapter writes
 (``uk-efrs-``) mark a report as withheld too.
 
+The enhanced FRS also goes by its current name, Populace UK: the Microcosm
+artifact ``policyengine/populace-uk-private`` (``populace_uk_2023.h5``,
+revisions ``populace-uk-...``) that the ``uk-populace-compare`` encoder
+command loads. A name with both a ``uk`` and a ``populace`` token is withheld,
+and so is a dataset block the Populace loader stamps for country ``uk``
+(``axiom_oracles/bridges/population.py``), however it resolved: pinned, a
+local override or the unpinned escape hatch. ``populace-us`` and the US
+``*-populace`` suites stay published.
+
 This module imports only the standard library, so a workflow step that has
 not installed the package can load it by path.
 """
@@ -39,11 +48,24 @@ WITHHELD_CASE_ID_PREFIX = "uk-efrs-"
 _FRS_FAMILY = re.compile(r"(?<![a-z])(?:uk)?e?frs(?![a-z])")
 _FRS_PHRASES = ("familyresources", "enhancedfrs")
 
+# Populace UK, the enhanced FRS's current name: a ``uk`` token beside
+# ``populace`` ("populace-uk-private", "populace_uk_2023.h5",
+# "uk-populace-compare", "uk-tax-benefits-populace"), or the compact forms.
+_UK_TOKEN = re.compile(r"(?<![a-z])uk(?![a-z])")
+_POPULACE_UK_PHRASES = ("populaceuk", "ukpopulace")
+
 # Fields of a dataset block that name its population: a report's own
 # ``dataset_identity`` and the ``provenance.dataset`` block run_comparison.py
 # and backfill_report_provenance.py stamp (``population`` there, or the
-# pinned artifact's ``filename``).
-_DATASET_NAME_FIELDS = ("population", "dataset", "filename")
+# pinned artifact's ``filename``, ``repo_id`` and ``revision``).
+_DATASET_NAME_FIELDS = ("population", "dataset", "filename", "repo_id", "revision")
+
+#: Country values the Populace loader records for the UK artifact.
+_UK_COUNTRIES = frozenset({"uk", "gb"})
+
+#: ``source`` values the Populace loader records
+#: (``axiom_oracles/bridges/population.py``: pinned, local-override, unpinned).
+_POPULACE_SOURCES = frozenset({"pinned", "local-override", "unpinned"})
 
 
 def population_withholds_records(name: object) -> bool:
@@ -54,8 +76,36 @@ def population_withholds_records(name: object) -> bool:
     lowered = name.strip().lower()
     if lowered in WITHHELD_POPULATIONS or _FRS_FAMILY.search(lowered):
         return True
+    if "populace" in lowered and _UK_TOKEN.search(lowered):
+        return True
     compact = re.sub(r"[^a-z0-9]+", "", lowered)
-    return any(phrase in compact for phrase in _FRS_PHRASES)
+    return any(phrase in compact for phrase in (*_FRS_PHRASES, *_POPULACE_UK_PHRASES))
+
+
+def _dataset_withholds_records(block: object) -> bool:
+    """Whether a dataset block names a withheld population.
+
+    Besides the names in :data:`_DATASET_NAME_FIELDS`, a block whose
+    ``country`` is the UK and that the Populace loader stamped is withheld:
+    a pinned load names ``populace-uk-...`` only in its revision, a local
+    override records a bare path and digest, and the unpinned escape hatch
+    records only a year.
+    """
+
+    if not isinstance(block, Mapping):
+        return False
+    if any(population_withholds_records(block.get(field)) for field in _DATASET_NAME_FIELDS):
+        return True
+    country = block.get("country")
+    if not isinstance(country, str) or country.strip().lower() not in _UK_COUNTRIES:
+        return False
+    source = block.get("source")
+    if isinstance(source, str) and source.strip().lower() in _POPULACE_SOURCES:
+        return True
+    return any(
+        isinstance(block.get(field), str) and "populace" in block[field].lower()
+        for field in ("path", *_DATASET_NAME_FIELDS)
+    )
 
 
 def _case_ids(report: Mapping) -> list[object]:
@@ -67,18 +117,18 @@ def _case_ids(report: Mapping) -> list[object]:
     return ids
 
 
-def _dataset_names(block: object) -> list[object]:
-    if not isinstance(block, Mapping):
-        return []
-    return [block.get(field) for field in _DATASET_NAME_FIELDS]
+def _report_dataset_blocks(report: Mapping) -> list[object]:
+    """A report's own ``dataset_identity`` and its stamped ``provenance.dataset``."""
+
+    blocks: list[object] = [report.get("dataset_identity")]
+    provenance = report.get("provenance")
+    if isinstance(provenance, Mapping):
+        blocks.append(provenance.get("dataset"))
+    return blocks
 
 
 def _report_population_names(report: Mapping) -> list[object]:
     names: list[object] = [report.get("population"), report.get("dataset")]
-    names.extend(_dataset_names(report.get("dataset_identity")))
-    provenance = report.get("provenance")
-    if isinstance(provenance, Mapping):
-        names.extend(_dataset_names(provenance.get("dataset")))
     # A unified record (de_unified_comparison.py) names its population in
     # its tuple, as an id or as a pinned block carrying one.
     record_tuple = report.get("tuple")
@@ -99,6 +149,8 @@ def report_withholds_records(report: object) -> bool:
         return False
     if any(population_withholds_records(name) for name in _report_population_names(report)):
         return True
+    if any(_dataset_withholds_records(block) for block in _report_dataset_blocks(report)):
+        return True
     return any(
         isinstance(case_id, str) and case_id.startswith(WITHHELD_CASE_ID_PREFIX)
         for case_id in _case_ids(report)
@@ -109,8 +161,11 @@ def config_withholds_records(config: object) -> bool:
     """Whether a comparison config runs over a withheld population.
 
     Besides the population and dataset it names, a config whose own name,
-    report basename or dashboard suite carries an FRS-family token is withheld
-    too, so a config that forgets its population label still fails closed.
+    report basename or dashboard suite carries an FRS-family or Populace UK
+    token is withheld too, so a config that forgets its population label
+    still fails closed. Its runner parameters are read as a dataset block as
+    well: a Populace UK ``repo_id``, ``revision`` or ``filename``, or a
+    ``country: uk`` Populace source, marks it.
     """
 
     if not isinstance(config, Mapping):
@@ -134,7 +189,9 @@ def config_withholds_records(config: object) -> bool:
         dashboard.get("suite"),
         dashboard.get("filename"),
     )
-    return any(population_withholds_records(name) for name in names)
+    return any(population_withholds_records(name) for name in names) or (
+        _dataset_withholds_records(parameters)
+    )
 
 
 def without_record_level_rows(report: Mapping) -> dict:

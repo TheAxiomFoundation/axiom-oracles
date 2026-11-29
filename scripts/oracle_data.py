@@ -583,10 +583,11 @@ def _withheld_record_problems(root: Path, tree: str) -> list[str]:
         for path in reports
         if rule.population_withholds_records(path[len(DASHBOARD_DATA) : -len(".json")])
     }
-    # Every string the rule withholds contains "frs" or "family" once
-    # lowercased. JSON writers here never escape ASCII; a file with a
-    # \u00XX escape is read anyway. Git searches the tree, so only the few
-    # candidate reports are parsed here.
+    # A name the rule withholds contains "frs", "family" or "populace" once
+    # lowercased (save one that spells the letters apart, "F.R.S."), and a
+    # Populace UK dataset block carries the JSON string "uk". JSON writers
+    # here never escape ASCII; a file with a \u00XX escape is read anyway.
+    # Git searches the tree, so only the candidate reports are parsed here.
     found = _git(
         root,
         "grep",
@@ -598,6 +599,10 @@ def _withheld_record_problems(root: Path, tree: str) -> list[str]:
         "frs",
         "-e",
         "family",
+        "-e",
+        "populace",
+        "-e",
+        '"uk"',
         "-e",
         chr(92) + "u00",
         tree,

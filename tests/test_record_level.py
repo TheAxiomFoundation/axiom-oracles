@@ -132,6 +132,16 @@ def _ecps_report(suite: str = "probe-ecps") -> dict:
         "frs2023",
         "efrs",
         "UK FRS 2023",
+        # Populace UK, the enhanced FRS's current name, and its artifact.
+        "populace-uk",
+        "Populace UK",
+        "PopulaceUK",
+        "policyengine/populace-uk-private",
+        "populace_uk_2023.h5",
+        "populace-uk-2023-dd68c73-4aa4b14-20260619T023711Z",
+        "axiom-encode-uk-populace-compare",
+        "uk-tax-benefits-populace",
+        "axiom-policyengine-uk-universal-credit-populace",
     ],
 )
 def test_frs_family_names_withhold_records(name):
@@ -158,7 +168,16 @@ def test_frs_family_names_withhold_records(name):
         "yale-panel-covered-slice",
         "treasury-incomeexplorer-emtr-scenario-grid",
         "taxsim-csv",
-        "populace-uk",
+        # Populace US and the US state Populace suites stay published.
+        "policyengine/populace-us",
+        "populace_us_2024.h5",
+        "populace-us-2024-f0af251-703bd81a565c-20260620T201958Z",
+        "populace://policyengine/populace-us/populace_us_2024.h5",
+        "populace-us@populace-us-2024-f0af251-703bd81a565c-20260620T201958Z",
+        "ca-income-tax-populace",
+        "axiom-encode-tax-populace-compare",
+        # A UK suite over another population.
+        "uk-winter-fuel-ukmod",
         "",
         None,
         3,
@@ -188,6 +207,27 @@ def test_other_populations_publish_records(name):
         # A unified record's tuple, as an id or a pinned block.
         {"tuple": {"population": "frs2023"}},
         {"tuple": {"population": {"id": "ukfrs-2023", "sha256": "0" * 64}}},
+        # Populace UK as the loader stamps it (axiom_oracles/bridges/
+        # population.py) on a raw bridge report, and as provenance.py keeps it.
+        {"dataset_identity": {
+            "country": "uk", "source": "pinned", "path": "/cache/x.h5",
+            "sha256": "f17306ccb2aa",
+            "revision": "populace-uk-2023-dd68c73-4aa4b14-20260619T023711Z",
+            "built_with": "2.89.2",
+        }},
+        {"provenance": {"dataset": {
+            "country": "uk", "source": "pinned", "sha256": "f17306ccb2aa",
+            "revision": "populace-uk-2023-dd68c73-4aa4b14-20260619T023711Z",
+        }}},
+        # A local override records a bare path and digest; the unpinned
+        # escape hatch records only a year.
+        {"dataset_identity": {"country": "uk", "source": "local-override",
+                              "path": "/data/override.h5", "sha256": "0" * 12}},
+        {"provenance": {"dataset": {"country": "UK", "source": "unpinned", "revision": "2023"}}},
+        # Without a loader source, a Populace path or repo still marks a UK block.
+        {"dataset_identity": {"country": "uk", "path": "/hub/populace/x.h5"}},
+        {"provenance": {"dataset": {"repo_id": "policyengine/populace-uk-private"}}},
+        {"dataset_identity": {"filename": "populace_uk_2023.h5"}},
     ],
 )
 def test_report_withholds_records_on_any_frs_signal(report):
@@ -198,6 +238,22 @@ def test_ecps_and_malformed_reports_are_not_withheld():
     assert report_withholds_records(_ecps_report()) is False
     ecps_provenance = {"provenance": {"dataset": {"source": "config", "population": "enhanced-cps"}}}
     assert report_withholds_records(ecps_provenance) is False
+    # Populace US, as the loader stamps it and as provenance.py keeps it.
+    populace_us = {
+        "country": "us",
+        "source": "pinned",
+        "path": "/cache/datasets--policyengine--populace-us/snapshots/x/populace_us_2024.h5",
+        "repo_id": "policyengine/populace-us",
+        "filename": "populace_us_2024.h5",
+        "sha256": "16be6338f9d0",
+        "revision": "populace-us-2024-f0af251-703bd81a565c-20260620T201958Z",
+        "built_with": "1.729.0",
+    }
+    assert report_withholds_records({"dataset_identity": populace_us}) is False
+    assert report_withholds_records({"provenance": {"dataset": populace_us}}) is False
+    # A UK block the Populace loader did not stamp names no withheld population.
+    uk_synthetic = {"country": "uk", "source": "config", "population": "synthetic"}
+    assert report_withholds_records({"provenance": {"dataset": uk_synthetic}}) is False
     assert report_withholds_records({"tuple": {"population": {"id": "de-worker-dual-oracle-13-households"}}}) is False
     assert report_withholds_records({"provenance": "not-a-mapping", "tuple": [1]}) is False
     assert report_withholds_records({"population": "synthetic", "cases": [None, 3]}) is False
@@ -221,6 +277,20 @@ def test_ecps_and_malformed_reports_are_not_withheld():
         ({"name": "probe-ecps", "runner": {"type": "x"},
           "artifacts": {"report_basename": "axiom-policyengine-probe-ecps"},
           "dashboard": {"suite": "probe-ecps", "filename": "probe-ecps.json"}}, False),
+        # A UK Populace suite with no legacy `dataset: enhanced_frs_...` line.
+        ({"name": "uk-tax-benefits-populace", "runner": {"type": "x"}}, True),
+        ({"runner": {"type": "axiom-encode-uk-populace-compare"}}, True),
+        ({"runner": {"type": "x", "parameters": {
+            "repo_id": "policyengine/populace-uk-private"}}}, True),
+        ({"runner": {"type": "x", "parameters": {
+            "revision": "populace-uk-2023-dd68c73-4aa4b14-20260619T023711Z"}}}, True),
+        ({"runner": {"type": "x", "parameters": {"country": "uk", "source": "pinned"}}}, True),
+        # Populace US suites stay published.
+        ({"name": "ca-income-tax-populace",
+          "runner": {"type": "axiom-encode-tax-populace-compare",
+                     "parameters": {"repo_id": "policyengine/populace-us"}},
+          "dashboard": {"suite": "ca-income-tax-populace",
+                        "filename": "axiom-policyengine-ca-income-tax-populace.json"}}, False),
         ({"runner": "not-a-mapping"}, False),
         ({"runner": {"type": "x"}, "artifacts": "x", "dashboard": None}, False),
         (None, False),

@@ -230,6 +230,23 @@ def _withheld_report(rows: bool) -> str:
     ) + "\n"
 
 
+def _populace_uk_report() -> str:
+    """A report marked only by the Populace UK identity the loader stamps.
+
+    No "frs", "family" or "populace" text: the unpinned escape hatch records
+    only the country, the source and a year.
+    """
+    return json.dumps(
+        {
+            "suite": "probe",
+            "provenance": {
+                "dataset": {"country": "uk", "source": "unpinned", "revision": "2023"}
+            },
+            "mismatches": [{"case_id": "person_1", "left": 0.0, "right": 1.0}],
+        }
+    ) + "\n"
+
+
 def _checkout_state(checkout: Path) -> tuple[str, str, str]:
     return (
         git(checkout, "rev-parse", "HEAD"),
@@ -292,6 +309,7 @@ def test_withdrawn_records_stay_withdrawn_when_data_still_holds_base_copies(
         pytest.param({WITHHELD_CHUNK: "[]\n"}, id="case-chunk"),
         # The name marks nothing; the content does.
         pytest.param({f"{DATA_DIR}/probe.json": _withheld_report(rows=True)}, id="content"),
+        pytest.param({f"{DATA_DIR}/probe.json": _populace_uk_report()}, id="populace-uk"),
         pytest.param({WITHHELD_REPORT: _withheld_report(rows=True)}, id="report-rows"),
         pytest.param(
             {
@@ -358,6 +376,7 @@ def test_publish_refuses_a_candidate_with_withheld_records(repo):
     [
         pytest.param({WITHHELD_CHUNK: "[]\n"}, id="case-chunk"),
         pytest.param({f"{DATA_DIR}/probe.json": _withheld_report(rows=True)}, id="content"),
+        pytest.param({f"{DATA_DIR}/probe.json": _populace_uk_report()}, id="populace-uk"),
     ],
 )
 def test_snapshot_refuses_a_candidate_with_withheld_records(repo, published):
