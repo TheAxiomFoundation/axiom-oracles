@@ -505,6 +505,127 @@ def test_ecps_run_still_publishes_to_a_custom_output_dir(monkeypatch, tmp_path):
     assert json.loads(published.read_text())["population"] == "enhanced-cps"
 
 
+def _dashboard_config(**marks) -> dict:
+    return {
+        "name": "probe",
+        "runner": {"type": "probe-runner", "parameters": {"sample_size": 0}},
+        "artifacts": {"report_basename": "probe"},
+        "dashboard": {"suite": "probe", "filename": "probe.json"},
+        **marks,
+    }
+
+
+def _dashboard_run(monkeypatch, tmp_path, run_comparison, config, report):
+    """A run whose full report goes to the ignored reports/ directory.
+
+    That is the default destination, where nothing but the dashboard copy is
+    public. Returns the dashboard data directory and reports/.
+    """
+    monkeypatch.setattr(run_comparison, "REPO_ROOT", tmp_path)
+    data = tmp_path / "data"
+    monkeypatch.setattr(run_comparison, "DASHBOARD_DATA_DIR", data)
+    monkeypatch.setattr(run_comparison, "_merge_dispositions", lambda merged: merged)
+    _probe_run(monkeypatch, run_comparison, config, report)
+    reports = tmp_path / "reports"
+    monkeypatch.setattr(
+        sys, "argv", ["run_comparison.py", config["name"], "--output-dir", str(reports)]
+    )
+    return data, reports
+
+
+@pytest.mark.parametrize(
+    "marks",
+    [
+        pytest.param({"name": "probe-ukfrs2023"}, id="name"),
+        pytest.param({"population": "enhanced-frs"}, id="population"),
+        pytest.param({"artifacts": {"report_basename": "probe-frs2023"}}, id="basename"),
+        pytest.param(
+            {"dashboard": {"suite": "uk-efrs-probe", "filename": "probe.json"}},
+            id="dashboard-suite",
+        ),
+        pytest.param(
+            {"dashboard": {"suite": "probe", "filename": "probe-efrs.json"}},
+            id="dashboard-filename",
+        ),
+    ],
+)
+def test_withheld_config_writes_no_dashboard_copy_of_an_unlabelled_report(
+    monkeypatch, tmp_path, capsys, marks
+):
+    run_comparison = _load("run_comparison")
+    config = _dashboard_config(**marks)
+    assert config_withholds_records(config)
+    # The staged report, and so its adaptation, carries no FRS label and no
+    # uk-efrs- case id: only the config marks the population.
+    data, reports = _dashboard_run(
+        monkeypatch, tmp_path, run_comparison, config, _ecps_report("probe")
+    )
+
+    assert run_comparison.main() == 0
+
+    # No dashboard copy, case chunks or manifest entry; the full report
+    # stays in the ignored reports/ directory.
+    assert not data.exists()
+    assert len(list(reports.glob("*.json"))) == 1
+    assert "Withheld dashboard copy" in capsys.readouterr().out
+
+
+def test_report_marked_run_writes_no_dashboard_copy_of_an_unlabelled_adaptation(
+    monkeypatch, tmp_path
+):
+    run_comparison = _load("run_comparison")
+    config = _dashboard_config()
+    assert not config_withholds_records(config)
+    data, reports = _dashboard_run(
+        monkeypatch, tmp_path, run_comparison, config, _efrs_report()
+    )
+    # An adapter whose output drops every marker the staged report carried.
+    monkeypatch.setattr(
+        run_comparison, "_adapt_raw_to_v2", lambda *_args, **_kwargs: _ecps_report("probe")
+    )
+
+    assert run_comparison.main() == 0
+
+    assert not data.exists()
+    assert len(list(reports.glob("*.json"))) == 1
+
+
+def test_published_run_still_writes_its_dashboard_copy(monkeypatch, tmp_path):
+    run_comparison = _load("run_comparison")
+    config = _dashboard_config(
+        name="probe-ecps", dashboard={"suite": "probe-ecps", "filename": "probe-ecps.json"}
+    )
+    data, _reports = _dashboard_run(
+        monkeypatch, tmp_path, run_comparison, config, _ecps_report()
+    )
+
+    assert run_comparison.main() == 0
+
+    stored = json.loads((data / "probe-ecps.json").read_text())
+    assert [row["case_id"] for row in stored["mismatches"]] == ["ecps-1"]
+
+
+@pytest.mark.parametrize(
+    ("filename", "dashboard_config"),
+    [
+        ("probe-efrs.json", None),
+        ("probe.json", {"suite": "uk-efrs-probe"}),
+    ],
+)
+def test_dashboard_writer_withholds_by_its_own_names(
+    monkeypatch, tmp_path, filename, dashboard_config
+):
+    run_comparison = _load("run_comparison")
+    data = tmp_path / "data"
+    monkeypatch.setattr(run_comparison, "DASHBOARD_DATA_DIR", data)
+
+    run_comparison._write_dashboard_report(
+        _ecps_report("probe"), filename, dashboard_config=dashboard_config
+    )
+
+    assert not data.exists()
+
+
 def test_republish_refuses_a_withheld_config_before_reading(monkeypatch, tmp_path):
     run_comparison = _load("run_comparison")
     monkeypatch.setattr(run_comparison, "REPO_ROOT", tmp_path)

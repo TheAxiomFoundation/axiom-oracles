@@ -54,6 +54,7 @@ if str(REPO_ROOT) not in sys.path:
 from axiom_oracles import pinned_artifacts  # noqa: E402
 from axiom_oracles.comparison.record_level import (  # noqa: E402
     config_withholds_records,
+    population_withholds_records,
     report_withholds_records,
 )
 from axiom_oracles.provenance import (  # noqa: E402
@@ -732,11 +733,34 @@ def main() -> int:
             preserve_runner_provenance=(runner_type == "de-axiom-oracle-compare"),
         )
         dashboard_target = config.get("dashboard", {}).get("filename")
+        suite = config.get("dashboard", {}).get("suite", config["name"])
+        preserve_existing_versioned = bool(
+            config["runner"].get("_reemitted_report")
+        )
+        # A report can mark its population when its config does not. Check
+        # the config, the stamped provenance, the staged report and its
+        # dashboard adaptation before the first publication write: the dated
+        # report, the canonical record and the dashboard copy all follow this
+        # point, and none of them is written for a withheld population except
+        # the dated report under the ignored reports/ directory.
+        withheld = config_withheld or report_withholds_records(
+            {"provenance": provenance}
+        )
+        staged_report = None
+        if not withheld and (
+            dashboard_target
+            or canonical_record is not None
+            or not _in_ignored_reports_dir(output)
+        ):
+            # Parsed once, and only when a public or tracked write follows:
+            # a population run's report can be gigabytes. Checked before
+            # adaptation, which may reuse and change the parsed report.
+            staged_report = json.loads(staging.read_text())
+            withheld = report_withholds_records(staged_report)
         adapted = None
-        if dashboard_target:
-            suite = config.get("dashboard", {}).get("suite", config["name"])
-            adapted = _adapt_to_v2(
-                staging,
+        if dashboard_target and not withheld:
+            adapted = _adapt_raw_to_v2(
+                staged_report,
                 runner_type,
                 config,
                 suite=suite,
@@ -744,24 +768,9 @@ def main() -> int:
             adapted["provenance"] = _preserve_relation_binding_diagnostics(
                 provenance, adapted.get("provenance")
             )
-        preserve_existing_versioned = bool(
-            config["runner"].get("_reemitted_report")
-        )
-        # A report can mark its population when its config does not. Check
-        # it before the first publication write: the dated report, the
-        # canonical record and the dashboard copy all follow this point.
-        withheld = (
-            config_withheld
-            or report_withholds_records({"provenance": provenance})
-            or report_withholds_records(adapted)
-        )
-        if not withheld and (
-            canonical_record is not None or not _in_ignored_reports_dir(output)
-        ):
-            # Only a public or tracked destination needs the staged report
-            # parsed again; a population run's report can be gigabytes.
-            withheld = report_withholds_records(json.loads(staging.read_text()))
+            withheld = report_withholds_records(adapted)
         if withheld:
+            adapted = None
             _refuse_public_record_destinations(config, output)
 
         # Publish the report and its dashboard copy as a pair under an
@@ -806,7 +815,13 @@ def main() -> int:
                 else:
                     _write_canonical_record(output, canonical_record)
                 print(f"Wrote canonical record: {canonical_record}")
-            if dashboard_target and adapted is not None:
+            if dashboard_target and withheld:
+                # No dashboard copy, case chunks or manifest entry.
+                print(
+                    f"Withheld dashboard copy {dashboard_target} for {suite}: "
+                    "its population's individual records stay out of public data"
+                )
+            elif dashboard_target and adapted is not None:
                 _write_dashboard_report(
                     adapted,
                     dashboard_target,
@@ -7253,10 +7268,21 @@ def _write_dashboard_report(
     A report over a population whose individual records stay out of public
     data (``axiom_oracles.comparison.record_level``) publishes nothing here:
     no dashboard copy and no case chunks. Its full report stays under the
-    ignored ``reports/`` directory.
+    ignored ``reports/`` directory. The report's own labels, its suite, the
+    dashboard filename and the dashboard suite each mark one, so an
+    unlabelled adapter output under a marked name fails closed here too.
+    ``main()`` and ``--from-report`` skip this call for a config the rule
+    withholds.
     """
 
-    if report_withholds_records(report):
+    if (
+        report_withholds_records(report)
+        or config_withholds_records({"dashboard": dashboard_config})
+        or any(
+            population_withholds_records(name)
+            for name in (filename, report.get("suite"))
+        )
+    ):
         print(
             f"Withheld dashboard copy {filename} for {report.get('suite')}: "
             "its population's individual records stay out of public data"
