@@ -19,6 +19,7 @@ from pathlib import Path
 from axiom_oracles.bridges.coverage import (
     build_policyengine_coverage_report,
 )
+from axiom_oracles.bridges.repo_routing import iter_jurisdiction_content_dirs
 
 # An output with no registry mapping stays ``unmapped`` regardless of layout,
 # which keeps these assertions independent of the packaged mapping registry.
@@ -297,6 +298,75 @@ def test_same_named_workspace_wrapper_does_not_become_country_root(tmp_path):
         "us-al:policies/dhr/poe#brand_new_state_helper_xyz"
     ]
     assert {item["repo"] for item in report["items"]} == {"rulespec-us-al"}
+
+
+_NZ_RULESPEC = """format: rulespec/v1
+rules:
+  - name: nz_example_amount
+    kind: derived
+    versions:
+      - effective_from: '2025-04-01'
+        formula: nz_input
+"""
+
+
+def _write_rust_crate(crate: Path) -> None:
+    """Write the shape of rulespec-nz's build crate: no RuleSpec YAML."""
+    _write(crate / "Cargo.toml", '[package]\nname = "rulespec-nz"\n')
+    _write(crate / "Cargo.lock", "version = 4\n")
+    _write(crate / "src" / "lib.rs", "pub fn rules() {}\n")
+
+
+def test_checkout_holding_a_same_named_crate_scans_its_jurisdiction_dirs(tmp_path):
+    """``--root <rulespec-nz>`` scans ``nz/``, not the crate at ``rulespec-nz/``.
+
+    GitHub Actions passes the checkout itself as the root. rulespec-nz keeps a
+    Rust crate in a directory named after the repository, and the router used
+    to take that crate for the checkout and find no modules (axiom-oracles#712).
+    """
+    root = tmp_path / "rulespec-nz"
+    _write(root / "nz" / "acts" / "example.yaml", _NZ_RULESPEC)
+    _write_rust_crate(root / "rulespec-nz")
+
+    assert iter_jurisdiction_content_dirs(root) == [("nz", root / "nz")]
+
+    report = build_policyengine_coverage_report(root)
+
+    assert report["total_outputs"] == 1
+    assert report["status_counts"] == {"known_not_comparable": 1}
+    item = report["items"][0]
+    assert item["legal_id"] == "nz:acts/example#nz_example_amount"
+    assert item["repo"] == "rulespec-nz"
+
+
+def test_wrapper_around_a_checkout_holding_a_same_named_crate(tmp_path):
+    """The wrapper case still routes to the child, and the crate stays out."""
+    workspace = tmp_path / "rulespec-nz"
+    checkout = workspace / "rulespec-nz"
+    _write(checkout / "nz" / "acts" / "example.yaml", _NZ_RULESPEC)
+    _write_rust_crate(checkout / "rulespec-nz")
+
+    assert iter_jurisdiction_content_dirs(workspace) == [("nz", checkout / "nz")]
+
+    report = build_policyengine_coverage_report(workspace)
+
+    assert [item["legal_id"] for item in report["items"]] == [
+        "nz:acts/example#nz_example_amount"
+    ]
+
+
+def test_checkout_with_jurisdiction_dirs_skips_a_same_named_child(tmp_path):
+    """A same-named directory inside a checkout is never a second checkout.
+
+    Even when it holds YAML, the checkout's own jurisdiction directories decide
+    what the report scans.
+    """
+    root = tmp_path / "rulespec-nz"
+    _write(root / "nz" / "acts" / "example.yaml", _NZ_RULESPEC)
+    _write_rust_crate(root / "rulespec-nz")
+    _write(root / "rulespec-nz" / "fixtures" / "stray.yaml", _NZ_RULESPEC)
+
+    assert iter_jurisdiction_content_dirs(root) == [("nz", root / "nz")]
 
 
 def test_direct_legacy_root_is_enumerated(tmp_path):

@@ -113,14 +113,14 @@ def iter_jurisdiction_content_dirs(workspace_root: Path) -> list[tuple[str, Path
             out.append((prefix, content_dir))
 
     root = Path(workspace_root)
-    candidate_checkouts = []
-    if (
-        root.is_dir()
-        and root.name.startswith("rulespec-")
-        and not (root / root.name).is_dir()
-    ):
-        candidate_checkouts.append(root)
-    candidate_checkouts.extend(sorted(root.glob("rulespec-*")))
+    root_is_checkout = _root_is_checkout(root)
+    candidate_checkouts = [root] if root_is_checkout else []
+    for child in sorted(root.glob("rulespec-*")):
+        if root_is_checkout and child.name == root.name:
+            # A same-named directory inside the checkout, such as the Rust
+            # crate at rulespec-nz/rulespec-nz, is part of that checkout.
+            continue
+        candidate_checkouts.append(child)
 
     for checkout in candidate_checkouts:
         if not checkout.is_dir():
@@ -134,6 +134,40 @@ def iter_jurisdiction_content_dirs(workspace_root: Path) -> list[tuple[str, Path
         if suffix not in subdir_names:
             add(suffix, checkout)
     return out
+
+
+def _root_is_checkout(root: Path) -> bool:
+    """Return whether a ``rulespec-*`` workspace root is itself a checkout.
+
+    GitHub Actions checks a repository out at ``.../<repo>/<repo>``, so a
+    root that holds a same-named child is usually the wrapper, and only the
+    child is the checkout. The root is still the checkout when it has
+    jurisdiction directories of its own, or when the same-named child holds
+    no RuleSpec content (the Rust crate at ``rulespec-nz/rulespec-nz``).
+    """
+    if not root.is_dir() or not root.name.startswith("rulespec-"):
+        return False
+    nested = root / root.name
+    if not nested.is_dir():
+        return True
+    if jurisdiction_subdir_names(root):
+        return True
+    return not _holds_rulespec_content(nested)
+
+
+def _holds_rulespec_content(checkout: Path) -> bool:
+    """Return whether a directory holds RuleSpec content.
+
+    A country checkout has jurisdiction directories (``us/``, ``us-ca/``); a
+    legacy checkout holds RuleSpec YAML at some depth. A build crate holds
+    neither.
+    """
+    if jurisdiction_subdir_names(checkout):
+        return True
+    return any(
+        next(checkout.rglob(pattern), None) is not None
+        for pattern in ("*.yaml", "*.yml")
+    )
 
 
 def _is_jurisdiction_dir_name(name: str, suffix: str) -> bool:
