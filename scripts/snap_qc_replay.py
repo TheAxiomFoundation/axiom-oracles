@@ -24,7 +24,11 @@ Subcommands:
   ``snap-qc-compare`` suite must appear in exactly one of the two, so a new
   suite cannot silently stay out of the lane.
 * ``fetch-puf``: materialize the pinned PUF for each fiscal year the suites
-  replay, re-verifying the kept zip against ``SNAP_QC_PINS`` on every call.
+  replay, re-verifying the kept zip against ``SNAP_QC_PINS`` on every call and
+  checking the extracted CSV against the pin's ``csv_sha256`` when it records
+  one. It prints both hashes. With ``--fiscal-year`` it fetches the years
+  named, including a year whose pin records no ``csv_sha256`` yet, so a
+  maintainer can read the hash to record.
 * ``check``: assert that one suite's report was really computed and is
   exact. That means no re-emission; given the replay log, the log records
   writing this report and no failure; at least one case, every one
@@ -35,6 +39,13 @@ Subcommands:
   suite and every failed check, plus the first benefit-mismatch cases or
   the replay's exception. The report records no per-case rows for a stage
   that diverges while the benefit matches, so those fail on counts alone.
+
+``suites`` and ``fetch-puf`` without ``--fiscal-year`` take the fiscal years
+from the registered suites and pass each to the loader's ``require_csv_pin``.
+``fetch-puf`` does so first, and ``suites`` does so once it has selected at
+least one suite. A registered suite set to a year the loader refuses then
+stops either command with the loader's error before it computes a cache key
+or touches an archive.
 
 Usage:
     uv run scripts/snap_qc_replay.py suites --rulespec-root ../rulespec-us
@@ -160,8 +171,30 @@ def fiscal_years(registered: dict[str, dict]) -> list[int]:
     return sorted({fiscal_year(config) for config in registered.values()})
 
 
+def suite_fiscal_years(registered: dict[str, dict]) -> list[int]:
+    """Every fiscal year a registered suite replays, once the loader accepts each.
+
+    It calls the loader's ``require_csv_pin`` for every year before it returns
+    any, so a year without a pin raises :class:`ValueError` and a pin without
+    ``csv_sha256`` (FY2023) raises ``QcCsvVerificationError``, with the
+    loader's message, before a caller computes a cache key or touches an
+    archive.
+    """
+    from axiom_oracles.populations.snap_qc import require_csv_pin
+
+    years = fiscal_years(registered)
+    for year in years:
+        require_csv_pin(year)
+    return years
+
+
 def puf_cache_key(years: Iterable[int]) -> str:
-    """A CI cache key that changes whenever any of the years' pins changes."""
+    """A CI cache key for the kept zips of ``years``.
+
+    The key hashes each year with its pin's ``url`` and zip ``sha256``, so it
+    changes when a pin names another posting and stays the same when only a
+    pin's ``csv_sha256`` changes.
+    """
     from axiom_oracles.populations.snap_qc import SNAP_QC_PINS
 
     identity = ";".join(
@@ -469,7 +502,7 @@ def cmd_suites(args: argparse.Namespace) -> int:
         print(note)
     if not selected:
         raise SystemExit("no SNAP QC suites selected")
-    years = fiscal_years(registered)
+    years = suite_fiscal_years(registered)
 
     print(f"Replaying {len(selected)} suite(s): {', '.join(selected)}")
     for name in landed:
@@ -505,15 +538,24 @@ def cmd_suites(args: argparse.Namespace) -> int:
 
 
 def cmd_fetch_puf(args: argparse.Namespace) -> int:
-    from axiom_oracles.populations.snap_qc import SNAP_QC_PINS, fetch_pinned_puf
+    from axiom_oracles.populations.snap_qc import (
+        SNAP_QC_PINS,
+        fetch_pinned_puf_extraction,
+    )
 
-    for year in args.fiscal_year or fiscal_years(registered_suites()):
-        path = fetch_pinned_puf(year, args.data_dir, archive_dir=args.archive_dir)
+    # A --fiscal-year names a ZIP-pinned year whose CSV hash a maintainer may
+    # still need to record; the suite-derived years pass the loader's check.
+    for year in args.fiscal_year or suite_fiscal_years(registered_suites()):
+        extraction = fetch_pinned_puf_extraction(
+            year, args.data_dir, archive_dir=args.archive_dir
+        )
         pin = SNAP_QC_PINS[year]
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        # The extraction counted and hashed the bytes as it wrote them, so
+        # printing them reads nothing back from the file.
         print(
             f"FY{year}: {pin.url} (zip sha256 {pin.sha256}, verified) -> "
-            f"{path} ({path.stat().st_size} bytes, csv sha256 {digest})"
+            f"{extraction.path} ({extraction.size_bytes} bytes, "
+            f"csv sha256 {extraction.sha256})"
         )
     return 0
 

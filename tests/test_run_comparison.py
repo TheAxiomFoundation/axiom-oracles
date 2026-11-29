@@ -558,6 +558,196 @@ def test_snap_qc_runner_registered_and_reemits_committed_report(monkeypatch, tmp
     assert output.read_text() == committed.read_text()
 
 
+@pytest.mark.parametrize("data_dir_set", [False, True])
+@pytest.mark.parametrize("env_set", [False, True])
+def test_snap_qc_probe_and_loader_agree_on_the_csv_path(
+    monkeypatch, tmp_path, data_dir_set, env_set
+):
+    """The skip probe looks for the CSV at the path the loader reads, from the
+    same data_dir value the runner passes to the bridge, so the loader checks
+    and parses the CSV the probe finds."""
+    import sys
+    import types
+
+    from axiom_oracles.populations import snap_qc
+
+    run_comparison = load_run_comparison_module()
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    monkeypatch.setattr(snap_qc, "_cache_dir", lambda: cache)
+
+    def exploding_get(*args, **kwargs):  # pragma: no cover - must not run
+        raise AssertionError("the probe and the lookup must not download")
+
+    requests_stub = types.ModuleType("requests")
+    requests_stub.get = exploding_get
+    monkeypatch.setitem(sys.modules, "requests", requests_stub)
+
+    params = {"jurisdiction": "us-co", "fiscal_year": 2024}
+    if data_dir_set:
+        (tmp_path / "data").mkdir()
+        params["data_dir"] = str(tmp_path / "data")
+    if env_set:
+        env_dir = tmp_path / "env"
+        env_dir.mkdir()
+        monkeypatch.setenv("AXIOM_SNAP_QC_DATA_DIR", str(env_dir))
+        if data_dir_set:
+            # A CSV in the variable's directory never stands in for one the
+            # data_dir parameter lacks.
+            (env_dir / "qc_pub_fy2024.csv").write_text("STATE\r\n8\r\n")
+    else:
+        monkeypatch.delenv("AXIOM_SNAP_QC_DATA_DIR", raising=False)
+
+    data_dir = run_comparison._snap_qc_optional_path(params.get("data_dir"))
+    expected = snap_qc.qc_csv_path(2024, data_dir)
+    if data_dir_set:
+        assert expected == (tmp_path / "data").resolve() / "qc_pub_fy2024.csv"
+    elif env_set:
+        assert expected == tmp_path / "env" / "qc_pub_fy2024.csv"
+    else:
+        assert expected == cache / "qc_pub_fy2024.csv"
+
+    reason = run_comparison._snap_qc_skip_reason({}, params, 2024)
+    assert reason == f"QC public-use file not found at {expected}"
+
+    # The loader looks in the same directory and reports the same missing file.
+    with (
+        pytest.raises(FileNotFoundError) as excinfo,
+        snap_qc.open_verified_qc_csv(2024, data_dir, download=False),
+    ):
+        pass  # pragma: no cover - the file is missing
+    assert str(excinfo.value).startswith(f"{expected.parent}, ")
+    assert "holds no qc_pub_fy2024.csv" in str(excinfo.value)
+
+
+@pytest.mark.parametrize("bridge_imports", [True, False])
+@pytest.mark.parametrize(
+    ("fiscal_year", "error_name", "message"),
+    [
+        (2023, "QcCsvVerificationError", "no csv_sha256 for FY2023"),
+        (2099, "ValueError", "No SNAP QC pin for fiscal year 2099"),
+    ],
+)
+def test_snap_qc_runner_stops_on_a_year_the_loader_refuses_before_any_probe(
+    monkeypatch, tmp_path, fiscal_year, error_name, message, bridge_imports
+):
+    """A year the loader refuses stops the run with the loader's error before
+    the probe looks for a file, and the runner re-emits nothing. The same
+    holds when the bridge fails to import, where the probe would return a skip
+    reason."""
+    import sys
+
+    from axiom_oracles.populations import snap_qc
+
+    run_comparison = load_run_comparison_module()
+    error = {
+        "QcCsvVerificationError": snap_qc.QcCsvVerificationError,
+        "ValueError": ValueError,
+    }[error_name]
+
+    def no_probe(*args, **kwargs):  # pragma: no cover - must not run
+        raise AssertionError("the runner looked for the CSV")
+
+    monkeypatch.setattr(snap_qc, "qc_csv_path", no_probe)
+    if not bridge_imports:
+        # A None entry in sys.modules makes the probe's bridge import raise
+        # ImportError.
+        monkeypatch.setitem(sys.modules, "axiom_oracles.bridges.snap_qc_compare", None)
+        assert run_comparison._snap_qc_skip_reason({}, {}, 2024).startswith(
+            "snap_qc_compare bridge unavailable"
+        )
+    dashboard_dir = tmp_path / "dashboard-data"
+    dashboard_dir.mkdir()
+    (dashboard_dir / "axiom-snapqc-co-snap.json").write_text("{}")
+    monkeypatch.setattr(run_comparison, "DASHBOARD_DATA_DIR", dashboard_dir)
+    runner = {
+        "parameters": {
+            "jurisdiction": "us-co",
+            "fiscal_year": fiscal_year,
+            "dashboard_filename": "axiom-snapqc-co-snap.json",
+        }
+    }
+    output = tmp_path / "report.json"
+
+    with pytest.raises(error, match=message):
+        run_comparison._run_snap_qc_compare(runner, output)
+    assert not output.exists()
+    assert "_reemitted_report" not in runner
+
+
+def test_snap_qc_runner_forwards_data_dir_so_a_stale_csv_stops_the_run(
+    monkeypatch, tmp_path
+):
+    """The runner hands its data_dir to the bridge's loader. A stale CSV there
+    stops the run with the loader's error, even when AXIOM_SNAP_QC_DATA_DIR
+    names a directory whose CSV matches the pin."""
+    import dataclasses
+    import sys
+    import types
+
+    from axiom_oracles.populations import snap_qc
+
+    run_comparison = load_run_comparison_module()
+
+    def exploding_get(*args, **kwargs):  # pragma: no cover - must not run
+        raise AssertionError("the run must not download")
+
+    requests_stub = types.ModuleType("requests")
+    requests_stub.get = exploding_get
+    monkeypatch.setitem(sys.modules, "requests", requests_stub)
+    trusted = b"STATE,YRMONTH\r\n8,202401\r\n"
+    monkeypatch.setitem(
+        snap_qc.SNAP_QC_PINS,
+        2024,
+        dataclasses.replace(
+            snap_qc.SNAP_QC_PINS[2024], csv_sha256=hashlib.sha256(trusted).hexdigest()
+        ),
+    )
+    env_dir = tmp_path / "env"
+    env_dir.mkdir()
+    (env_dir / "qc_pub_fy2024.csv").write_bytes(trusted)
+    monkeypatch.setenv("AXIOM_SNAP_QC_DATA_DIR", str(env_dir))
+    stale_dir = tmp_path / "stale"
+    stale_dir.mkdir()
+    stale = stale_dir / "qc_pub_fy2024.csv"
+    stale.write_bytes(b"STATE,YRMONTH\r\n8,202402\r\n")
+    # The probe's other prerequisites: an engine binary and a rulespec
+    # checkout with FY2024 SNAP COLA modules.
+    engine = tmp_path / "engine" / "axiom-rules-engine"
+    engine.parent.mkdir()
+    engine.write_bytes(b"fake engine")
+    rulespec_root = tmp_path / "rulespec-us"
+    cola = rulespec_root / "us" / "policies" / "usda" / "snap" / "fy-2024-cola"
+    cola.mkdir(parents=True)
+    (cola / "maximum-allotments.yaml").write_text("{}\n")
+    runner = {
+        "parameters": {
+            "jurisdiction": "us-co",
+            "fiscal_year": 2024,
+            "data_dir": str(stale_dir),
+            "workspace_root": str(tmp_path),
+            "axiom_binary": str(engine),
+            "rulespec_root": str(rulespec_root),
+            "dashboard_filename": "axiom-snapqc-co-snap.json",
+        }
+    }
+    output = tmp_path / "report.json"
+    from axiom_oracles.bridges import snap_qc_compare
+
+    def past_the_loader(*args, **kwargs):  # pragma: no cover - must not run
+        raise AssertionError("the loader accepted a CSV that matches the pin")
+
+    # The bridge reads the rulespec template right after the loader returns.
+    monkeypatch.setattr(snap_qc_compare, "load_base_inputs", past_the_loader)
+
+    with pytest.raises(snap_qc.QcCsvVerificationError) as excinfo:
+        run_comparison._run_snap_qc_compare(runner, output)
+    assert excinfo.value.path.resolve() == stale.resolve()
+    assert excinfo.value.actual == hashlib.sha256(stale.read_bytes()).hexdigest()
+    assert not output.exists()
+    assert "_reemitted_report" not in runner
+
+
 def test_require_live_refuses_a_reemit_and_publishes_nothing(monkeypatch, tmp_path):
     """--require-live turns a skip-capable runner's graceful re-emit into a hard
     failure before anything is published: no reports/ file, no dashboard

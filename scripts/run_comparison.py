@@ -1580,20 +1580,35 @@ def _build_run_provenance(config: dict, runner_type: str, output: Path) -> dict:
                 "gettsim_policy_date": "2025-06-30",
             }
     elif runner_type == "snap-qc-compare":
-        # The USDA SNAP QC public-use file is the oracle; its identity is the
-        # pinned posting for the fiscal year (immutable, sha256-verified by the
-        # loader). The bridge's own summary.provenance carries the overlay
-        # identity (file sha256s, patches, module-id rewrites) and the local
-        # paths of the engine binary and rulespec root; it records no engine
-        # commit or binary hash (TheAxiomFoundation/axiom-oracles#584).
+        # The USDA SNAP QC public-use file is the oracle. url and sha256 name
+        # the pinned posting's zip for the fiscal year. The loader checks the
+        # CSV against the pin's csv_sha256 before it reads a row, and a real
+        # run copies the hash the bridge recorded in summary.provenance.qc_csv
+        # into csv_sha256. A re-emit read no CSV in this run, so it records no
+        # csv_sha256 beside the current pin. The bridge's own
+        # summary.provenance carries the overlay identity (file sha256s,
+        # patches, module-id rewrites) and the local paths of the engine binary
+        # and rulespec root; it records no engine commit or binary hash
+        # (TheAxiomFoundation/axiom-oracles#584).
         oracle = {"name": "snap-qc", "fiscal_year": params.get("fiscal_year")}
         try:
             from axiom_oracles.populations.snap_qc import SNAP_QC_PINS
 
-            pin = SNAP_QC_PINS.get(int(params.get("fiscal_year", 0)))
+            # The year _run_snap_qc_compare ran, so a config without
+            # fiscal_year records FY2024 and its pin.
+            oracle["fiscal_year"] = _snap_qc_fiscal_year(params)
+            pin = SNAP_QC_PINS.get(oracle["fiscal_year"])
             if pin is not None:
                 oracle["url"] = pin.url
                 oracle["sha256"] = pin.sha256
+            if not runner.get("_reemitted_report"):
+                written = json.loads(output.read_text())
+                qc_csv = written.get("summary", {}).get("provenance", {}).get("qc_csv")
+                csv_sha256 = qc_csv.get("sha256") if isinstance(qc_csv, dict) else None
+                if isinstance(csv_sha256, str) and re.fullmatch(
+                    r"[0-9a-f]{64}", csv_sha256
+                ):
+                    oracle["csv_sha256"] = csv_sha256
         except Exception:  # provenance must annotate, never fail a run
             pass
 
@@ -4943,6 +4958,15 @@ def _snap_qc_optional_path(raw: str | Path | None) -> Path | None:
     return _expand_path(raw) if raw else None
 
 
+def _snap_qc_fiscal_year(params: dict) -> int:
+    """Return the fiscal year a SNAP QC suite replays: its config's, else 2024.
+
+    The runner and the provenance writer both call this, so a config without
+    ``fiscal_year`` runs FY2024 and records the FY2024 pin.
+    """
+    return int(params.get("fiscal_year", 2024))
+
+
 def _snap_qc_cola_marker_reason(rulespec_root: Path, fiscal_year: int) -> str | None:
     """Confirm ``rulespec_root`` carries the target-year SNAP COLA modules.
 
@@ -4975,7 +4999,9 @@ def _snap_qc_skip_reason(runner: dict, params: dict, fiscal_year: int) -> str | 
     base), and the downloaded QC public-use file. Any probe failure — including
     the bridge module still being mid-build — counts as "not runnable" so the
     runner degrades to the committed-report re-emit rather than raising, exactly
-    like the EUROMOD runner on a bare CI machine.
+    like the EUROMOD runner on a bare CI machine. :func:`_run_snap_qc_compare`
+    checks the fiscal year before it calls the probe, so the probe never sees a
+    year the loader refuses.
     """
     # The bridge and its snap_populace dependency may lack optional deps or still
     # be mid-build; a failed import means "skip", never a hard error.
@@ -4984,17 +5010,16 @@ def _snap_qc_skip_reason(runner: dict, params: dict, fiscal_year: int) -> str | 
         from axiom_oracles.bridges.snap_qc_compare import (  # noqa: F401
             run_snap_qc_comparison,
         )
+        from axiom_oracles.populations.snap_qc import qc_csv_path
     except ImportError as exc:
         return f"snap_qc_compare bridge unavailable ({exc})"
 
-    # QC public-use file. Resolution mirrors populations/snap_qc.load_qc_units:
-    # explicit data_dir, then AXIOM_SNAP_QC_DATA_DIR, then the default cache dir.
-    data_dir = _expand_path(
-        params.get("data_dir")
-        or os.environ.get("AXIOM_SNAP_QC_DATA_DIR")
-        or (Path.home() / ".cache" / "axiom-oracles" / "snap-qc")
-    )
-    qc_file = data_dir / f"qc_pub_fy{fiscal_year}.csv"
+    # QC public-use file. qc_csv_path returns the path the loader reads, given
+    # the same data_dir value _run_snap_qc_compare passes to the bridge. The
+    # probe checks that the file exists and leaves the hash to the loader, so a
+    # stale CSV fails the run with the loader's error instead of turning into
+    # a re-emit.
+    qc_file = qc_csv_path(fiscal_year, _snap_qc_optional_path(params.get("data_dir")))
     if not qc_file.exists():
         return f"QC public-use file not found at {qc_file}"
 
@@ -5099,8 +5124,19 @@ def _run_snap_qc_compare(runner: dict, output: Path) -> None:
     where all three exist.
     """
     params = runner["parameters"]
-    fiscal_year = int(params.get("fiscal_year", 2024))
+    fiscal_year = _snap_qc_fiscal_year(params)
     jurisdiction = str(params.get("jurisdiction", "us-co"))
+
+    # The loader refuses a year without a pin (ValueError) or without a CSV
+    # hash (QcCsvVerificationError) before it looks for a file. The runner
+    # raises the same error here, before the skip probe imports the bridge or
+    # looks for the CSV, so such a year stops the run with the loader's message
+    # and never re-emits, even when the bridge fails to import. This import
+    # sits outside the probe's ImportError skip, so a loader that cannot
+    # import stops the run too.
+    from axiom_oracles.populations.snap_qc import require_csv_pin
+
+    require_csv_pin(fiscal_year)
 
     skip_reason = _snap_qc_skip_reason(runner, params, fiscal_year)
     if skip_reason is not None:

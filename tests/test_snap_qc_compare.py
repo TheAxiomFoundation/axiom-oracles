@@ -579,6 +579,56 @@ def test_build_report_has_v2_shape_and_localizes_first_divergent_stage() -> None
     assert len(report["cases"]) == 2
 
 
+def test_report_provenance_records_the_csv_the_loader_read() -> None:
+    from axiom_oracles.populations import snap_qc
+
+    output_id_by_label = {label.label: f"oid://{label.label}" for label in sc._LABELS}
+    source = snap_qc.QcCsvSource(
+        file="qc_pub_fy2024.csv", sha256="a" * 64, size_bytes=92_163_623
+    )
+
+    def build(exclusion_log):
+        return sc._build_report(
+            units=[],
+            results=[],
+            output_id_by_label=output_id_by_label,
+            jurisdiction="us-co",
+            fiscal_year=2024,
+            tolerance=0.0,
+            stage_tolerance=1.0,
+            exclusion_log=exclusion_log,
+            period=snap_microcosm.month_period(2026, 1),
+            overlay_build=SimpleNamespace(provenance={"overlay": "us-co-snap-fy2024"}),
+            rulespec_root=Path("/rulespec-us"),
+            axiom_binary=Path("/engine"),
+            pins=snap_qc.SNAP_QC_PINS[2024],
+            engine={
+                "repository": "TheAxiomFoundation/axiom-rules-engine",
+                "commit": "a" * 40,
+                "binary_sha256": "b" * 64,
+            },
+        )
+
+    summary = build(
+        SimpleNamespace(total_loaded=0, total_excluded=0, counts={}, source=source)
+    )["summary"]
+    assert summary["provenance"]["qc_csv"] == {
+        "file": "qc_pub_fy2024.csv",
+        "sha256": "a" * 64,
+        "size_bytes": 92_163_623,
+    }
+    # The pin dict gains csv_sha256 beside the zip's url and sha256.
+    pin = snap_qc.SNAP_QC_PINS[2024]
+    assert summary["provenance"]["pins"]["csv_sha256"] == pin.csv_sha256
+    assert summary["provenance"]["pins"]["sha256"] == pin.sha256
+    assert set(summary["exclusions"]) == {"total_loaded", "total_excluded", "by_reason"}
+
+    without_source = build(
+        SimpleNamespace(total_loaded=0, total_excluded=0, counts={})
+    )["summary"]
+    assert without_source["provenance"]["qc_csv"] is None
+
+
 def _stub_snap_runtime(monkeypatch, tmp_path):
     from axiom_oracles.populations import snap_qc
 

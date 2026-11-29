@@ -740,8 +740,9 @@ the results; a seventh suite, Texas, depends on the unmerged rulespec-us#891):
 uv run scripts/run_comparison.py co-snap-qc --summary
 ```
 
-The comparison bridge (`axiom_oracles.bridges.snap_qc_compare`) downloads and
-sha256-verifies the pinned public-use file, materializes a patched FY2024 rule overlay,
+The comparison bridge (`axiom_oracles.bridges.snap_qc_compare`) loads the
+pinned public-use file, checking the zip's sha256 after a download and, on every load,
+the sha256 of the CSV bytes it then parses, materializes a patched FY2024 rule overlay,
 and evaluates at a nominal period; the run skips gracefully and re-emits the
 committed dashboard report on any machine that lacks the engine binary, the dated
 rulespec checkout, or the QC file, and that re-emission never replaces a
