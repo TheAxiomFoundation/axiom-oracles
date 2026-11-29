@@ -35,10 +35,11 @@ Subcommands:
   compared; zero benefit mismatches, error cases and error rows; every stage
   concept the suite's replay compares (benefit included) listed once, and
   each compared on every case with no mismatch and no missing side; and the
-  expected rulespec-us SHA and engine binary. On failure it names the
-  suite and every failed check, plus the first benefit-mismatch cases or
-  the replay's exception. The report records no per-case rows for a stage
-  that diverges while the benefit matches, so those fail on counts alone.
+  expected rulespec-us SHA, engine binary and, when recorded, QC CSV hash.
+  On failure it names the suite and every failed check, plus the first
+  benefit-mismatch cases or the replay's exception. The report records no
+  per-case rows for a stage that diverges while the benefit matches, so
+  those fail on counts alone.
 
 ``suites`` and ``fetch-puf`` without ``--fiscal-year`` take the fiscal years
 from the registered suites and pass each to the loader's ``require_csv_pin``.
@@ -561,6 +562,8 @@ def cmd_fetch_puf(args: argparse.Namespace) -> int:
 
 
 def cmd_check(args: argparse.Namespace) -> int:
+    from axiom_oracles.populations.snap_qc import require_csv_pin
+
     registered = registered_suites()
     if args.suite not in registered:
         raise SystemExit(f"unknown {RUNNER_TYPE} suite {args.suite!r}")
@@ -604,6 +607,16 @@ def cmd_check(args: argparse.Namespace) -> int:
                 + (failure_excerpt(log_text).replace("\n", " ") if log_text else "no log")
             )
         summary = report.get("summary") or {}
+        qc_csv = (summary.get("provenance") or {}).get("qc_csv") or {}
+        if "sha256" in qc_csv:
+            year = fiscal_year(config)
+            expected = require_csv_pin(year).csv_sha256
+            actual = qc_csv["sha256"]
+            if actual != expected:
+                failures.append(
+                    f"QC CSV sha256 {actual!r} does not match the FY{year} pin's "
+                    f"csv_sha256 {expected}"
+                )
         case_count = int(report.get("case_count") or 0)
         stage_mismatches = sum(
             int(agg.get("mismatch_count") or 0) for agg in report.get("aggregates") or []

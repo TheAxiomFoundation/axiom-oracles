@@ -632,6 +632,27 @@ def test_check_passes_a_live_exact_report(tmp_path, monkeypatch, capsys):
     assert "### co-snap-qc: PASS" in summary.read_text()
 
 
+@pytest.mark.parametrize("matches", [True, False])
+def test_check_compares_report_csv_hash_to_the_suite_pin(tmp_path, capsys, matches):
+    from axiom_oracles.populations.snap_qc import require_csv_pin
+
+    config = replay.registered_suites()["co-snap-qc"]
+    pin = require_csv_pin(replay.fiscal_year(config))
+    report = _exact_report(case_count=replay.committed_case_count(config) or 3)
+    actual = pin.csv_sha256 if matches else "0" * 64
+    report["summary"]["provenance"]["qc_csv"] = {"sha256": actual}
+    _write_report(tmp_path, report)
+
+    code = replay.main(["check", "co-snap-qc", "--report-dir", str(tmp_path)])
+
+    out = capsys.readouterr().out
+    assert code == (0 if matches else 1), out
+    if not matches:
+        assert "QC CSV sha256" in out
+        assert actual in out
+        assert pin.csv_sha256 in out
+
+
 def test_check_without_a_report_quotes_the_replay_error(tmp_path, capsys):
     report_dir = tmp_path / "reports"
     report_dir.mkdir()

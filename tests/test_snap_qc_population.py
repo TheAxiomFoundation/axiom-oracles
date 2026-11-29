@@ -10,6 +10,7 @@ pattern. One env-gated live test exercises the real FY2024 file.
 import contextlib
 import csv
 import dataclasses
+import errno
 import hashlib
 import io
 import os
@@ -2213,6 +2214,45 @@ def test_a_refresh_that_writes_other_bytes_than_it_verified_raises(
         load_qc_units(2024, data_dir=data_dir)
 
 
+@pytest.mark.skipif(
+    not hasattr(os, "O_PATH") or not Path("/proc/self/fd").is_dir(),
+    reason="needs Linux O_PATH and procfs",
+)
+@pytest.mark.parametrize("swap_fifo", [False, True])
+def test_a_refresh_retries_a_leased_csv_without_reopening_its_name(
+    tmp_path, monkeypatch, swap_fifo
+) -> None:
+    pin, payload, csv_bytes = _stub_verified_fetch(monkeypatch)
+    directory = tmp_path / "data"
+    earlier = _earlier_csv(directory)
+    saved = tmp_path / "checked.csv"
+    original = earlier.read_bytes()
+    real_open = os.open
+    flags_seen = []
+
+    def open_with_lease(path, flags, *args, **kwargs):
+        if path == earlier and flags & os.O_NONBLOCK:
+            flags_seen.append(flags)
+            raise BlockingIOError(errno.EWOULDBLOCK, "CSV is leased")
+        if str(path).startswith("/proc/self/fd/"):
+            flags_seen.append(flags)
+            if swap_fifo:
+                earlier.rename(saved)
+                os.mkfifo(earlier)
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", open_with_lease)
+    if swap_fifo:
+        with pytest.raises(OSError, match="changed during the refresh"):
+            snap_qc._extract_qc_csv(pin, payload, directory)
+        assert stat.S_ISFIFO(earlier.lstat().st_mode)
+        assert saved.read_bytes() == original
+    else:
+        snap_qc._extract_qc_csv(pin, payload, directory)
+        assert earlier.read_bytes() == csv_bytes
+    assert [bool(flags & os.O_NONBLOCK) for flags in flags_seen] == [True, False]
+
+
 @pytest.mark.skipif(os.name != "posix", reason="needs POSIX hard links and symlinks")
 @pytest.mark.parametrize(
     "swap",
@@ -2394,6 +2434,25 @@ def _printed_data_dir(message: str) -> str:
     end = message.index(" from the repository root", start)
     (value,) = shlex.split(message[start:end])
     return value
+
+
+def test_a_missing_working_directory_keeps_the_csv_verification_error(
+    tmp_path, monkeypatch
+) -> None:
+    directory = tmp_path / "-QC data"
+    earlier = _earlier_csv(directory)
+    monkeypatch.chdir(tmp_path)
+
+    def missing_cwd():
+        raise FileNotFoundError(errno.ENOENT, "working directory was removed")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "getcwd", missing_cwd)
+        with pytest.raises(QcCsvVerificationError, match="does not match") as excinfo:
+            load_qc_units(2024, data_dir=Path(directory.name))
+
+    assert excinfo.value.path == Path(directory.name) / earlier.name
+    assert _printed_data_dir(str(excinfo.value)) == directory.name
 
 
 def test_messages_quote_the_directory_and_name_the_year(
