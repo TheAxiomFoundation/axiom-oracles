@@ -52,7 +52,9 @@ Not covered: the other oracle-data paths in ``scripts/oracle_data.py``
 ``DATA_PATHS`` (``conformance/``, ``certificates/``, ``closure/``, the DE and
 NZ comparison records under ``comparisons/`` and
 ``axiom_oracles/data/euromod_be_coverage.json``); files under
-``dashboard/public/data`` that are not ``.json``; the refreshed-report
+``dashboard/public/data`` that are not ``.json``, and ``.json`` files no JSON
+reader decodes even with replacement characters, under neutral names; the
+refreshed-report
 bundle ``affected-rerun.yml`` uploads; the history of the oracle-data branch;
 and rows the rule cannot recognise. It reads names, labels, dataset blocks
 and ``uk-efrs-`` case ids, never values, so a withheld population's rows

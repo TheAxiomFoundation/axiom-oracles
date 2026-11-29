@@ -548,14 +548,35 @@ def _record_level():
     return module
 
 
-#: A blob ``_blob_documents`` could not parse as JSON.
+#: A blob no JSON reader decodes, even with replacement characters.
 _UNREADABLE = object()
+#: A blob a JSON reader could decode that this parser cannot (a number past
+#: Python's digit limit, nesting past its recursion limit): never cleared.
+_UNCLEARED = object()
+
+
+def _lenient_document(content: bytes) -> object:
+    """``content``, which failed a strict parse, decoded as a browser decodes it.
+
+    ``Response.json()`` replaces invalid UTF-8 and drops a byte-order mark
+    before it parses, so a blob that parses that way is a document like any
+    other: its rows are readable.
+    """
+    try:
+        text = content.decode(json.detect_encoding(content), "replace")
+        return json.loads(text.removeprefix("\ufeff"))
+    except json.JSONDecodeError:
+        return _UNREADABLE
+    except (ValueError, RecursionError):
+        return _UNCLEARED
 
 
 def _blob_documents(root: Path, oids: dict[str, str]) -> dict[str, object]:
     """Each path's blob parsed as JSON, read through one ``git cat-file --batch``.
 
-    A blob that is not valid JSON maps to ``_UNREADABLE``.
+    A blob that fails a strict parse is parsed as a browser decodes it
+    (``_lenient_document``): ``_UNREADABLE`` when no JSON reader decodes it,
+    ``_UNCLEARED`` when only this parser's limits stop it.
     """
     unique = list(dict.fromkeys(oids.values()))
     if not unique:
@@ -579,8 +600,8 @@ def _blob_documents(root: Path, oids: dict[str, str]) -> dict[str, object]:
         if oid not in parsed:
             try:
                 parsed[oid] = json.loads(contents[oid])
-            except ValueError:
-                parsed[oid] = _UNREADABLE
+            except (ValueError, RecursionError):
+                parsed[oid] = _lenient_document(contents[oid])
         documents[path] = parsed[oid]
     return documents
 
@@ -645,7 +666,7 @@ def _withheld_mirror_problems(
         mirror = mirrors[path]
         stem = path[len(DISPOSITIONS_DATA) :].removesuffix(".json")
         if not isinstance(mirror, dict):
-            if rule.population_withholds_records(stem):
+            if mirror is _UNCLEARED or rule.population_withholds_records(stem):
                 problems.append(f"{path}: unreadable disposition mirror of a withheld population")
             continue
         suite = mirror.get("suite") if isinstance(mirror.get("suite"), str) else None
@@ -696,9 +717,14 @@ def _withheld_record_problems(root: Path, tree: str) -> list[str]:
     * the manifest may not list a withheld report the tree does not hold.
 
     A withheld population (the enhanced FRS) may keep row-free aggregate
-    reports. A file that is not JSON is refused only under a withheld name:
-    the dashboard cannot read rows from it. Files that are not ``.json``
-    (``run_log_events.jsonl``) are not read.
+    reports. A ``.json`` blob that fails a strict parse is parsed as a
+    browser's ``Response.json()`` decodes it (invalid UTF-8 replaced, a
+    byte-order mark dropped) and classified like any other; one only this
+    parser's limits stop (digits, nesting) is refused whatever its name, its
+    case directory with it. A blob no JSON reader decodes even so is refused
+    only under a withheld name: the rule cannot read rows from it, nor can
+    the dashboard. Files that are not ``.json`` (``run_log_events.jsonl``)
+    are not read.
     """
     rule = _record_level()
     listing = _git(
@@ -731,9 +757,13 @@ def _withheld_record_problems(root: Path, tree: str) -> list[str]:
     for path in reports:
         document = documents[path]
         name = path[len(DASHBOARD_DATA) :]
+        if document is _UNCLEARED:
+            report_problems.append(f"{path}: JSON the record-level rule cannot parse to clear")
+            continue
         if document is _UNREADABLE:
-            # Bytes that are not JSON hold no report the dashboard can read;
-            # under a withheld name they fail closed.
+            # Bytes no JSON reader decodes, even with replacement characters,
+            # hold no report the dashboard can read; under a withheld name
+            # they fail closed.
             if rule.population_withholds_records(name.removesuffix(".json")):
                 report_problems.append(f"{path}: unreadable report of a withheld population")
             continue
@@ -798,6 +828,8 @@ def _withheld_record_problems(root: Path, tree: str) -> list[str]:
                 withheld = withheld or any(
                     rule.case_row_withholds_records(row) for row in document
                 )
+            elif document is _UNCLEARED:
+                withheld = True
         suites = {suite for suite in suites if isinstance(suite, str)}
         names = {name for name in names if isinstance(name, str)}
         withheld = (

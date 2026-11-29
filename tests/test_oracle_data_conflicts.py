@@ -527,6 +527,67 @@ def test_guard_parses_every_report_and_reads_native_divergences(repo, path, text
 
 
 NEUTRAL_CASES = f"{DATA_DIR}/cases/probe"
+
+
+def _commit_bytes(checkout: Path, files: dict[str, bytes]) -> None:
+    for name, content in files.items():
+        path = checkout / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+    commit(checkout, {})
+
+
+# One invalid UTF-8 byte: a strict parse fails, a browser reads the rows.
+_INVALID_UTF8_REPORT = _gb_override_report().encode().replace(b'"person_1"', b'"person_1\xff"')
+_HUGE_NUMBER = b"9" * 5000  # past Python's integer digit limit; JSON.parse reads it
+
+
+@pytest.mark.parametrize(
+    ("files", "expected"),
+    [
+        # Verifier probe u1.
+        pytest.param(
+            {f"{DATA_DIR}/probe.json": _INVALID_UTF8_REPORT},
+            [f"{DATA_DIR}/probe.json: record-level mismatches of a withheld population"],
+            id="invalid-utf8",
+        ),
+        pytest.param(
+            {f"{DATA_DIR}/probe.json": b"\xef\xbb\xbf" + _INVALID_UTF8_REPORT},
+            [f"{DATA_DIR}/probe.json: record-level mismatches of a withheld population"],
+            id="bom-and-invalid-utf8",
+        ),
+        # Only this parser's limits stop these: refused whatever the name.
+        pytest.param(
+            {f"{DATA_DIR}/probe.json": b'{"suite": "probe", "n": ' + _HUGE_NUMBER + b"}"},
+            [f"{DATA_DIR}/probe.json: JSON the record-level rule cannot parse to clear"],
+            id="huge-number",
+        ),
+        pytest.param(
+            {f"{DATA_DIR}/probe.json": b"[" * 100_000 + b"]" * 100_000},
+            [f"{DATA_DIR}/probe.json: JSON the record-level rule cannot parse to clear"],
+            id="deep-nesting",
+        ),
+        pytest.param(
+            {f"{NEUTRAL_CASES}/chunk-0.json": b'[{"id": "1", "n": ' + _HUGE_NUMBER + b"}]"},
+            [f"{NEUTRAL_CASES}/chunk-0.json: case artifacts of a withheld population"],
+            id="case-chunk-huge-number",
+        ),
+        # Bytes no JSON reader decodes stay admitted under a neutral name
+        # (the dashboard cannot read them either), refused under a withheld one.
+        pytest.param({f"{DATA_DIR}/probe.json": b"placeholder text\n"}, [], id="plain-text"),
+        pytest.param(
+            {f"{DATA_DIR}/probe-efrs.json": b"placeholder text\n"},
+            [f"{DATA_DIR}/probe-efrs.json: unreadable report of a withheld population"],
+            id="plain-text-withheld-name",
+        ),
+    ],
+)
+def test_guard_parses_a_blob_as_a_browser_decodes_it(repo, files, expected):
+    _commit_bytes(repo.checkout, files)
+
+    assert data._withheld_record_problems(repo.checkout, "HEAD") == expected
+
+
 NEUTRAL_CHUNK = {f"{NEUTRAL_CASES}/chunk-0.json": json.dumps([{"id": "1", "m": []}]) + "\n"}
 
 
