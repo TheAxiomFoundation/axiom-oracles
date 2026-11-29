@@ -1362,6 +1362,57 @@ def test_a_csv_renamed_over_an_extraction_is_hashed_again(
     assert excinfo.value.expected == pin.csv_sha256
 
 
+def test_a_csv_renamed_over_an_extraction_before_any_stat_is_hashed_again(
+    tmp_path, monkeypatch
+) -> None:
+    csv_bytes = _fixture_csv_text().encode("utf-8")
+    payload = _zip_bytes(_fixture_csv_text())
+    pin = dataclasses.replace(
+        _pin_for_payload(payload), csv_sha256=hashlib.sha256(csv_bytes).hexdigest()
+    )
+    monkeypatch.setitem(SNAP_QC_PINS, 2024, pin)
+    archive_dir = tmp_path / "archive"
+    archive_dir.mkdir()
+    (archive_dir / f"{pin.sha256}.zip").write_bytes(payload)
+    _install_fake_requests(monkeypatch, on_get=_exploding_get)
+    data_dir = tmp_path / "data"
+    destination = data_dir / "qc_pub_fy2024.csv"
+    swapped = _changed_month(csv_bytes)
+    assert len(swapped) == len(csv_bytes)
+    real_replace = os.replace
+    swaps: list[Path] = []
+
+    def replace_then_swap(src, dst) -> None:
+        # Another process renames a same-size CSV with one changed cell over
+        # the destination right after the extraction's own rename, before
+        # anything stats the path, so the swapped file holds the inode that
+        # any later stat of the path reports.
+        real_replace(src, dst)
+        if Path(dst) == destination:
+            replacement = data_dir / "replacement.tmp"
+            replacement.write_bytes(swapped)
+            real_replace(replacement, dst)
+            swaps.append(Path(dst))
+
+    monkeypatch.setattr(snap_qc.os, "replace", replace_then_swap)
+    extraction = fetch_pinned_puf_extraction(2024, data_dir, archive_dir=archive_dir)
+    monkeypatch.setattr(snap_qc.os, "replace", real_replace)
+
+    assert swaps == [destination]
+    assert extraction == QcCsvExtraction(
+        path=destination, sha256=pin.csv_sha256, size_bytes=len(csv_bytes)
+    )
+    assert destination.read_bytes() == swapped
+
+    with (
+        pytest.raises(QcCsvVerificationError) as excinfo,
+        snap_qc.open_verified_qc_csv(2024, data_dir),
+    ):
+        pass  # pragma: no cover - the hash check raises first
+    assert excinfo.value.actual == hashlib.sha256(swapped).hexdigest()
+    assert excinfo.value.expected == pin.csv_sha256
+
+
 class _FirstReadWaits:
     """An archive member whose first read waits at a barrier."""
 
