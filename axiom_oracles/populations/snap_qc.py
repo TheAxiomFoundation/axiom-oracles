@@ -1021,12 +1021,16 @@ def _fetch_puf_command(fiscal_year: int, data_dir: Path | None) -> str:
     """Return the ``fetch-puf`` command that writes a verified CSV to ``data_dir``.
 
     The command runs from the repository root with the repository's ``uv run``
-    launcher. It quotes ``data_dir`` for a POSIX shell and joins it to
-    ``--data-dir=``, so a directory whose name starts with ``-`` stays the
-    option's value. With ``data_dir`` None the command names the placeholder
-    ``DIR``.
+    launcher. It names ``data_dir`` by its absolute path, joined to the
+    working directory of the process that builds the message when the
+    caller gave a relative one, so the command reaches the same directory
+    from the repository root. It does not resolve symlinks, so the command
+    names the directory as the caller did. It quotes that path for a POSIX
+    shell and joins it to ``--data-dir=``, so a value that starts with ``-``
+    stays the option's value. With ``data_dir`` None the command names the
+    placeholder ``DIR``.
     """
-    value = "DIR" if data_dir is None else shlex.quote(str(data_dir))
+    value = "DIR" if data_dir is None else shlex.quote(str(data_dir.absolute()))
     return (
         "uv run scripts/snap_qc_replay.py fetch-puf "
         f"--fiscal-year {fiscal_year} --archive-dir ARCHIVE --data-dir={value}"

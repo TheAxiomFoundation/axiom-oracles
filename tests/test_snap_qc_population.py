@@ -2299,6 +2299,19 @@ def test_a_writer_stops_when_every_partial_name_it_draws_is_taken(
     assert sorted(path.name for path in directory.iterdir()) == [taken.name]
 
 
+def _printed_data_dir(message: str) -> str:
+    """Return the ``--data-dir`` value of the fetch-puf command in ``message``.
+
+    The value comes back as a POSIX shell would pass it, with its quoting
+    removed.
+    """
+    prefix = "--archive-dir ARCHIVE --data-dir="
+    start = message.index(prefix) + len(prefix)
+    end = message.index(" from the repository root", start)
+    (value,) = shlex.split(message[start:end])
+    return value
+
+
 def test_messages_quote_the_directory_and_name_the_year(
     tmp_path, monkeypatch, trust_csv
 ) -> None:
@@ -2337,13 +2350,27 @@ def test_messages_quote_the_directory_and_name_the_year(
         "repository root (the command quotes the directory for a POSIX shell)"
     ) in str(excinfo.value)
 
-    # A relative directory whose name starts with a dash stays the value of
-    # --data-dir.
+    # A relative directory, here one whose name starts with a dash, appears
+    # by its absolute path joined to --data-dir=, so both the missing-file
+    # and the mismatch command reach that directory from the repository root.
     (tmp_path / "-QC").mkdir()
+    (tmp_path / "-QC stale").mkdir()
+    (tmp_path / "-QC stale" / "qc_pub_fy2024.csv").write_text(
+        _stale_text(), encoding="utf-8"
+    )
+    repository_root = tmp_path / "repository-root"
+    repository_root.mkdir()
     monkeypatch.chdir(tmp_path)
     with pytest.raises(FileNotFoundError) as excinfo:
         load_qc_units(2024, data_dir=Path("-QC"))
-    assert "--archive-dir ARCHIVE --data-dir=-QC from the" in str(excinfo.value)
+    missing = _printed_data_dir(str(excinfo.value))
+    with pytest.raises(QcCsvVerificationError) as excinfo:
+        load_qc_units(2024, data_dir=Path("-QC stale"))
+    mismatched = _printed_data_dir(str(excinfo.value))
+    monkeypatch.chdir(repository_root)
+    for printed, name in ((missing, "-QC"), (mismatched, "-QC stale")):
+        assert Path(printed).is_absolute(), printed
+        assert Path(printed).samefile(tmp_path / name)
 
     with pytest.raises(QcCsvVerificationError) as excinfo:
         require_csv_pin(2023)
