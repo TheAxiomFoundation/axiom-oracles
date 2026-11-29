@@ -261,9 +261,15 @@ PDF p.18). Demonstration-state components
   Loaders that start together on an empty default cache take turns on a lock
   file beside the CSV, `.qc_pub_fy{YYYY}.csv.lock`: the first downloads the
   posting, and the others wait and then read the file it wrote. When that
-  download fails, the next loader to take the lock tries again. The
-  engine-gated live test and a local real run pick up the file through
-  `AXIOM_SNAP_QC_DATA_DIR`.
+  download fails, the next loader to take the lock tries again. The loader
+  refuses a lock file that is a symlink or anything else but a regular file.
+  On a platform without `fcntl`, such as native Windows, the loader takes no
+  lock, so loaders that start together there can each download the posting.
+  Each extraction, lazy or from `fetch-puf`, writes a partial file of its own
+  beside the CSV and renames it into place, so the CSV takes the mode the
+  process umask gives a new file (0644 under umask 022), also when it replaces
+  an older file. The engine-gated live test and a local real run pick up the
+  file through `AXIOM_SNAP_QC_DATA_DIR`.
 - The fy-2024-cola modules are on rulespec-us main (rulespec-us#760, merged
   2026-07-09), so any current main checkout serves. Point
   `AXIOM_SNAP_QC_RULESPEC_ROOT` at it when it is not the workspace default, and
@@ -502,11 +508,15 @@ Colorado parameters exactly.
 ## 8. Adding a fiscal year
 
 1. **Pin the file.** Add a
-   `SnapQcPin(fiscal_year, url, sha256, archive_member, csv_sha256)` to
-   `SNAP_QC_PINS` from that year's `qcfy{YYYY}_csv.zip` posting (compute the sha256
-   from the downloaded zip, and take `csv_sha256` from the line `fetch-puf` prints
-   for the year). FY2023 carries a zip pin as a second data point; the loader
-   refuses that year until its pin records `csv_sha256`.
+   `SnapQcPin(fiscal_year, url, sha256, archive_member)` without `csv_sha256` to
+   `SNAP_QC_PINS` from that year's `qcfy{YYYY}_csv.zip` posting, with the sha256
+   of the downloaded zip. Run `scripts/snap_qc_replay.py fetch-puf
+   --fiscal-year {YYYY} --archive-dir <dir> --data-dir <dir>`, which checks the
+   zip against that pin and prints the extracted CSV's sha256, and record that
+   value as the pin's `csv_sha256`. Until the pin records it, the loader refuses
+   the year, and so do `suites` and `fetch-puf` without `--fiscal-year` once a
+   registered suite replays it. FY2023 carries such a pin as a second data
+   point.
 2. **Encode the COLA.** Add the `maximum-allotments.yaml`, `deductions.yaml`, and
    `income-eligibility-standards.yaml` modules under
    `us/policies/usda/snap/fy-{YYYY}-cola/` to rulespec-us, dated `effective_from
