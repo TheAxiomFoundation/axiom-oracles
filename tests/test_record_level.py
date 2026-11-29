@@ -863,10 +863,55 @@ def test_weekly_matrix_never_runs_a_withheld_suite(tmp_path):
     assert [leg["name"] for leg in matrix["include"]] == ["probe-ecps"]
 
 
+WITHHELD_DISPATCH = (
+    "runs over a population whose individual records stay out of public data"
+)
+
+
 def test_weekly_matrix_refuses_to_dispatch_a_withheld_suite_by_name(tmp_path):
     result = _discover(tmp_path, "probe-efrs")
     assert result.returncode != 0
-    assert "declares ci: manual" in result.stderr
+    assert f"probe-efrs {WITHHELD_DISPATCH}" in result.stderr
+    assert "record_level.py" in result.stderr
+    assert "declares ci" not in result.stderr
+
+
+def test_weekly_matrix_states_the_policy_even_when_ci_manual_is_declared(tmp_path):
+    """The committed eFRS configs also declare ci: manual; policy wins."""
+    comparisons = tmp_path / "comparisons"
+    comparisons.mkdir()
+    _write_config(comparisons, "probe-efrs-manual", ci="manual")
+
+    result = _discover(tmp_path, "probe-efrs-manual")
+
+    assert result.returncode != 0
+    assert f"probe-efrs-manual {WITHHELD_DISPATCH}" in result.stderr
+    assert "declares ci" not in result.stderr
+
+
+def test_weekly_matrix_still_names_ci_routing_for_a_published_suite(tmp_path):
+    comparisons = tmp_path / "comparisons"
+    comparisons.mkdir()
+    for name, route in (("probe-ecps-manual", "manual"), ("probe-ecps-lane", "snap-qc")):
+        (comparisons / f"{name}.yaml").write_text(
+            yaml.safe_dump(
+                {
+                    "name": name,
+                    "runner": {"type": "axiom-encode-tax-ecps-compare"},
+                    "ci": route,
+                }
+            )
+        )
+
+    manual = _discover(tmp_path, "probe-ecps-manual")
+    lane = _discover(tmp_path, "probe-ecps-lane")
+
+    assert manual.returncode != 0
+    assert "probe-ecps-manual declares ci: manual" in manual.stderr
+    assert WITHHELD_DISPATCH not in manual.stderr
+    assert lane.returncode != 0
+    assert "declares ci: snap-qc" in lane.stderr
+    assert "snap-qc lane workflow" in lane.stderr
 
 
 # --- The committed public data tree -------------------------------------------------
