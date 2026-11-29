@@ -818,9 +818,10 @@ def _refresh_qc_csv(
     through one file object, hashing and counting the bytes as it writes them.
     Before it closes the descriptor, it checks with :func:`os.lstat` that the
     name still names a regular file with the descriptor's device and inode
-    number, and raises :class:`OSError` when the name changed after the open,
-    so the call never returns the name with a digest of bytes it wrote to
-    another file. The check covers the name alone: it cannot stop another
+    number, and raises :class:`OSError` when the name changed after the open.
+    So the name still named the written file when the call checked it, just
+    before closing it; a swap after that check, before the call returns, goes
+    unseen here. The check covers the name alone: it cannot stop another
     writer that opened the same file from changing its bytes, and the
     loader's hash check on every read keeps such bytes from the parser.
     The file keeps its inode, so its owner, group, ordinary permission bits,
