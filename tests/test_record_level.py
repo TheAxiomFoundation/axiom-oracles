@@ -515,14 +515,30 @@ def test_canonical_record_still_resolves_for_an_ecps_config():
 # --- run_comparison.py: the full report and the republish path ---------------------
 
 
+#: The repository's own ignore rules for reports/ (.gitignore).
+REPORTS_GITIGNORE = "reports/*.json\nreports/*.log\nreports/.*.lock\nreports/.*.tmp\n"
+
+
+def _private_repo(root: Path, monkeypatch) -> Path:
+    """A git work tree at ``root`` ignoring reports/ as the repository does."""
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_SYSTEM", os.devnull)
+    root.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init", "-q", str(root)], check=True, capture_output=True)
+    (root / ".gitignore").write_text(REPORTS_GITIGNORE)
+    reports = root / "reports"
+    reports.mkdir(exist_ok=True)
+    return reports
+
+
 def test_withheld_full_report_resolves_only_directly_inside_reports(monkeypatch, tmp_path):
     run_comparison = _load("run_comparison")
     monkeypatch.setattr(run_comparison, "REPO_ROOT", tmp_path)
-    reports = tmp_path / "reports"
-    reports.mkdir()
+    reports = _private_repo(tmp_path, monkeypatch)
     config = {"population": "enhanced-frs"}
 
-    run_comparison._refuse_public_record_destinations(config, reports / "probe.json")
+    target = run_comparison._refuse_public_record_destinations(config, reports / "probe.json")
+    assert target == reports.resolve() / "probe.json"
 
     public = tmp_path / "dashboard" / "public" / "data"
     public.mkdir(parents=True)
@@ -540,6 +556,62 @@ def test_withheld_full_report_resolves_only_directly_inside_reports(monkeypatch,
     with_record = {**config, "artifacts": {"canonical_record": "comparisons/records/p.json"}}
     with pytest.raises(SystemExit, match="canonical_record is not allowed"):
         run_comparison._refuse_public_record_destinations(with_record, reports / "probe.json")
+
+
+def test_withheld_full_report_refuses_links_and_tracked_or_unignored_files(
+    monkeypatch, tmp_path
+):
+    """The round-2 review's destinations: os.replace writes the entry as named."""
+    run_comparison = _load("run_comparison")
+    config = {"population": "enhanced-frs"}
+    root = tmp_path / "repo"
+    reports = _private_repo(root, monkeypatch)
+    monkeypatch.setattr(run_comparison, "REPO_ROOT", root)
+    public = root / "dashboard" / "public" / "data"
+    public.mkdir(parents=True)
+
+    # A public output symlink that points into reports/.
+    (public / "probe.json").symlink_to(reports / "target.json")
+    with pytest.raises(SystemExit, match="not directly inside"):
+        run_comparison._refuse_public_record_destinations(config, public / "probe.json")
+    # A file git tracks under reports/ (force-added, as several are).
+    (reports / "tracked.json").write_text("{}\n")
+    subprocess.run(
+        ["git", "-C", str(root), "add", "-f", "reports/tracked.json"],
+        check=True,
+        capture_output=True,
+    )
+    with pytest.raises(SystemExit, match="tracked by git"):
+        run_comparison._refuse_public_record_destinations(config, reports / "tracked.json")
+    # A path the repository's ignore rules re-include.
+    (root / ".gitignore").write_text(REPORTS_GITIGNORE + "!reports/kept.json\n")
+    with pytest.raises(SystemExit, match="not ignored by git"):
+        run_comparison._refuse_public_record_destinations(config, reports / "kept.json")
+    # A directory link that resolves to the real reports/ is written there.
+    (root / "via").symlink_to(reports, target_is_directory=True)
+    target = run_comparison._refuse_public_record_destinations(config, root / "via" / "probe.json")
+    assert target == reports.resolve() / "probe.json"
+
+    # reports/ itself a symlink into public data.
+    linked_root = tmp_path / "linked"
+    _private_repo(linked_root, monkeypatch).rmdir()
+    linked_public = linked_root / "dashboard" / "public" / "data"
+    linked_public.mkdir(parents=True)
+    (linked_root / "reports").symlink_to(linked_public, target_is_directory=True)
+    monkeypatch.setattr(run_comparison, "REPO_ROOT", linked_root)
+    with pytest.raises(SystemExit, match="not a real directory"):
+        run_comparison._refuse_public_record_destinations(
+            config, linked_root / "reports" / "probe.json"
+        )
+
+    # Outside a git work tree nothing can be shown untracked and ignored.
+    bare_root = tmp_path / "no-git"
+    (bare_root / "reports").mkdir(parents=True)
+    monkeypatch.setattr(run_comparison, "REPO_ROOT", bare_root)
+    with pytest.raises(SystemExit, match="git cannot confirm"):
+        run_comparison._refuse_public_record_destinations(
+            config, bare_root / "reports" / "probe.json"
+        )
 
 
 def _probe_run(monkeypatch, run_comparison, config, report):
@@ -594,6 +666,98 @@ def test_report_marked_run_refuses_a_public_output_dir(monkeypatch, tmp_path):
         run_comparison.main()
 
     # Nothing published there, and the staging file is gone.
+    assert list(public.iterdir()) == []
+
+
+def test_report_marked_run_never_stages_in_a_custom_public_output_dir(monkeypatch, tmp_path):
+    """Classified withheld only after execution: the public dir stays empty throughout."""
+    run_comparison = _load("run_comparison")
+    root = tmp_path / "repo"
+    _private_repo(root, monkeypatch)
+    monkeypatch.setattr(run_comparison, "REPO_ROOT", root)
+    config = {
+        "name": "probe",
+        "runner": {"type": "probe-runner", "parameters": {"sample_size": 0}},
+        "artifacts": {"report_basename": "probe"},
+    }
+    _probe_run(monkeypatch, run_comparison, config, None)
+    public = root / "dashboard" / "public" / "data"
+    seen = {}
+
+    def runner(_runner_config, staging):
+        # The runner writes its report somewhere private, not into public/.
+        assert list(public.iterdir()) == []
+        assert public not in staging.parents and root not in staging.parents
+        seen["staging"] = staging
+        staging.write_text(json.dumps(_efrs_report()))
+
+    def stamp(staging, *_args, **_kwargs):
+        assert list(public.iterdir()) == []
+        assert staging == seen["staging"]
+
+    monkeypatch.setitem(run_comparison.RUNNERS, "probe-runner", runner)
+    monkeypatch.setattr(run_comparison, "_stamp_report_provenance", stamp)
+    monkeypatch.setattr(sys, "argv", ["run_comparison.py", "probe", "--output-dir", str(public)])
+
+    with pytest.raises(SystemExit, match="git-ignored"):
+        run_comparison.main()
+
+    assert list(public.iterdir()) == []
+    assert not seen["staging"].exists() and not seen["staging"].parent.exists()
+
+
+def test_report_marked_run_writes_only_its_private_full_report(monkeypatch, tmp_path):
+    run_comparison = _load("run_comparison")
+    root = tmp_path / "repo"
+    reports = _private_repo(root, monkeypatch)
+    monkeypatch.setattr(run_comparison, "REPO_ROOT", root)
+    config = {
+        "name": "probe",
+        "runner": {"type": "probe-runner", "parameters": {"sample_size": 0}},
+        "artifacts": {"report_basename": "probe"},
+    }
+    _probe_run(monkeypatch, run_comparison, config, _efrs_report())
+    # Through a directory link that resolves to reports/: written there.
+    (root / "via").symlink_to(reports, target_is_directory=True)
+    monkeypatch.setattr(
+        sys, "argv", ["run_comparison.py", "probe", "--output-dir", str(root / "via")]
+    )
+
+    assert run_comparison.main() == 0
+
+    [written] = reports.glob("probe-0-*.json")
+    assert json.loads(written.read_text())["population"] == "enhanced-frs"
+    # Nothing git would publish: the report and its lock are ignored.
+    status = subprocess.run(
+        ["git", "-C", str(root), "status", "--porcelain", "--untracked-files=all"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    assert sorted(status.splitlines()) == ["?? .gitignore", "?? via"]
+
+
+def test_withheld_config_refuses_a_symlinked_reports_dir_before_running(monkeypatch, tmp_path):
+    run_comparison = _load("run_comparison")
+    root = tmp_path / "repo"
+    _private_repo(root, monkeypatch).rmdir()
+    public = root / "dashboard" / "public" / "data"
+    public.mkdir(parents=True)
+    (root / "reports").symlink_to(public, target_is_directory=True)
+    monkeypatch.setattr(run_comparison, "REPO_ROOT", root)
+    config = {
+        "name": "probe-efrs",
+        "runner": {"type": "axiom-encode-uk-efrs-compare", "parameters": {"sample_size": 0}},
+        "artifacts": {"report_basename": "probe-efrs"},
+    }
+    _probe_run(monkeypatch, run_comparison, config, None)
+    monkeypatch.setattr(
+        sys, "argv", ["run_comparison.py", "probe-efrs", "--output-dir", str(root / "reports")]
+    )
+
+    with pytest.raises(SystemExit, match="not a real directory"):
+        run_comparison.main()
+
     assert list(public.iterdir()) == []
 
 
@@ -659,7 +823,7 @@ def _dashboard_run(monkeypatch, tmp_path, run_comparison, config, report):
     monkeypatch.setattr(run_comparison, "DASHBOARD_DATA_DIR", data)
     monkeypatch.setattr(run_comparison, "_merge_dispositions", lambda merged: merged)
     _probe_run(monkeypatch, run_comparison, config, report)
-    reports = tmp_path / "reports"
+    reports = _private_repo(tmp_path, monkeypatch)
     monkeypatch.setattr(
         sys, "argv", ["run_comparison.py", config["name"], "--output-dir", str(reports)]
     )
@@ -793,6 +957,55 @@ def test_republish_refuses_a_report_that_marks_a_withheld_population(monkeypatch
         run_comparison._republish_from_report(config, source, summary=False)
 
     assert not data.exists()
+
+
+def _republish_probe(directory: Path) -> tuple[Path, dict]:
+    """A published-looking stamped report, and a neutral config to republish it."""
+    report = _ecps_report("probe")
+    report["provenance"] = {"generated_by": "scripts/run_comparison.py::probe"}
+    source = directory / "probe-0-2026-01-01.json"
+    source.write_text(json.dumps(report))
+    config = {
+        "name": "probe",
+        "runner": {"type": "probe-runner"},
+        "dashboard": {"filename": "probe.json"},
+    }
+    return source, config
+
+
+def test_republish_refuses_a_symlinked_reports_dir_before_locking(monkeypatch, tmp_path):
+    run_comparison = _load("run_comparison")
+    monkeypatch.setattr(run_comparison, "REPO_ROOT", tmp_path)
+    public = tmp_path / "dashboard" / "public" / "data"
+    public.mkdir(parents=True)
+    monkeypatch.setattr(run_comparison, "DASHBOARD_DATA_DIR", public)
+    (tmp_path / "reports").symlink_to(public, target_is_directory=True)
+    source, config = _republish_probe(tmp_path / "reports")
+
+    with pytest.raises(SystemExit, match="not a real directory"):
+        run_comparison._republish_from_report(config, source, summary=False)
+
+    # No publication lock (or anything else) beside the report in public data.
+    assert [path.name for path in public.iterdir()] == [source.name]
+
+
+def test_republish_refuses_a_symlinked_report(monkeypatch, tmp_path):
+    run_comparison = _load("run_comparison")
+    monkeypatch.setattr(run_comparison, "REPO_ROOT", tmp_path)
+    public = tmp_path / "dashboard" / "public" / "data"
+    public.mkdir(parents=True)
+    monkeypatch.setattr(run_comparison, "DASHBOARD_DATA_DIR", public)
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    target, config = _republish_probe(public)
+    link = reports / target.name
+    link.symlink_to(target)
+
+    with pytest.raises(SystemExit, match="is a symlink"):
+        run_comparison._republish_from_report(config, link, summary=False)
+
+    assert [path.name for path in public.iterdir()] == [target.name]
+    assert [path.name for path in reports.iterdir()] == [link.name]
 
 
 # --- emit_case_artifacts.py ------------------------------------------------------
