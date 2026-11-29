@@ -252,9 +252,18 @@ PDF p.18). Demonstration-state components
   error and re-emits nothing. `uv run scripts/snap_qc_replay.py fetch-puf
   --fiscal-year 2023 --archive-dir <dir> --data-dir=<dir>` checks that year's
   zip and prints its CSV's sha256 for the pin.
-- The host 403s non-browser user agents. The loader's lazily imported `requests`
-  call sends a Chrome UA string and `Referer: https://snapqcdata.net/datafiles`;
-  the host rejects a plain `curl`/`urllib` fetch. When the `data_dir` argument or
+- The host has answered HTTP 403 to clients that do not look like a browser.
+  The loader's lazily imported `requests` call names itself
+  `axiom-oracles-snap-qc/1 (+https://axiom.org)`, sends no referer and does
+  not pose as a browser. When the host answers 401, 403 or 429, the download
+  stops with `SnapQcDownloadRefused` before it keeps or extracts anything, and
+  it retries nothing. The remedy is a stored copy of the pinned zip: put it at
+  `ARCHIVE/<zip sha256>.zip` and run `uv run scripts/snap_qc_replay.py fetch-puf
+  --fiscal-year {YYYY} --archive-dir ARCHIVE --data-dir=<dir>`, which checks the
+  zip against the pin and downloads nothing. The replay lane keeps the pinned
+  zip in its Actions cache under `puf_cache_key`. If that entry expires while
+  the host refuses the loader, the lane fails at its fetch step until someone
+  puts a stored copy back in that cache. When the `data_dir` argument or
   `AXIOM_SNAP_QC_DATA_DIR` names a directory, the loader reads that directory
   and stops with an error when the directory lacks the CSV; it never falls back
   to the default cache or downloads. With neither set, it reads

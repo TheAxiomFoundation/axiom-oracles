@@ -234,14 +234,15 @@ SNAP_QC_PINS: dict[int, SnapQcPin] = {
 }
 
 
-# ``snapqcdata.net`` returns HTTP 403 to non-browser user agents, so downloads
-# send a Chrome user-agent string and the data-files page as the referer.
-_BROWSER_USER_AGENT = (
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-    "AppleWebKit/537.36 (KHTML, like Gecko) "
-    "Chrome/125.0.0.0 Safari/537.36"
-)
-_DOWNLOAD_REFERER = "https://snapqcdata.net/datafiles"
+#: The user agent a SNAP QC download sends: the project's name and site, not a
+#: browser's. ``snapqcdata.net`` has refused clients that do not look like a
+#: browser with HTTP 403. When it refuses this one, the download stops with
+#: :class:`SnapQcDownloadRefused`, which asks for a stored copy of the pinned
+#: zip. The loader tries no other identity and sends no referer.
+DOWNLOAD_USER_AGENT = "axiom-oracles-snap-qc/1 (+https://axiom.org)"
+
+#: HTTP statuses that mean the host refused the client, not that the file moved.
+_REFUSAL_STATUSES = frozenset({401, 403, 429})
 
 #: Default on-disk cache for downloaded PUFs.
 _CACHE_SUBPATH = Path(".cache/axiom-oracles/snap-qc")
@@ -283,6 +284,20 @@ class QcCsvVerificationError(RuntimeError):
         self.path = path
         self.expected = expected
         self.actual = actual
+
+
+class SnapQcDownloadRefused(RuntimeError):
+    """``snapqcdata.net`` refused a pinned download (HTTP 401, 403 or 429).
+
+    ``status`` is the HTTP status and ``url`` the pinned posting. The loader
+    raises it before it keeps or extracts anything, and it retries nothing:
+    the remedy is a stored copy of the pinned zip.
+    """
+
+    def __init__(self, message: str, *, url: str, status: int) -> None:
+        super().__init__(message)
+        self.url = url
+        self.status = status
 
 
 @dataclass(frozen=True)
@@ -716,16 +731,34 @@ def _fetch_verified_archive(pin: SnapQcPin) -> bytes:
 
     response = requests.get(
         pin.url,
-        headers={
-            "User-Agent": _BROWSER_USER_AGENT,
-            "Referer": _DOWNLOAD_REFERER,
-        },
+        headers={"User-Agent": DOWNLOAD_USER_AGENT},
         timeout=300,
     )
+    status = getattr(response, "status_code", None)
+    if status in _REFUSAL_STATUSES:
+        raise SnapQcDownloadRefused(
+            _refused_message(pin, status), url=pin.url, status=status
+        )
     response.raise_for_status()
     payload = response.content
     _verify_sha256(payload, expected=pin.sha256, source=pin.url)
     return payload
+
+
+def _refused_message(pin: SnapQcPin, status: int) -> str:
+    """Explain a refused download and name the stored-copy remedies."""
+    return (
+        f"snapqcdata.net refused the FY{pin.fiscal_year} download of {pin.url} "
+        f"with HTTP {status}. SNAP QC downloads name themselves "
+        f"{DOWNLOAD_USER_AGENT!r} and do not pose as a browser, so the download "
+        "stops here and the loader retries nothing. Use a stored copy of the "
+        f"pinned zip instead: put a zip whose sha256 is {pin.sha256} at "
+        f"ARCHIVE/{pin.sha256}.zip and run "
+        f"{_fetch_puf_command(pin.fiscal_year, None)} from the repository "
+        "root, which checks that zip against the pin and extracts the CSV "
+        f"without a download. Or point {DATA_DIR_ENV_VAR} at a directory that "
+        f"already holds a qc_pub_fy{pin.fiscal_year}.csv matching the pin."
+    )
 
 
 def _exclusive_partial(target: Path) -> tuple[int, Path]:
@@ -1570,6 +1603,7 @@ def _member_income_field_names() -> set[str]:
 
 __all__ = [
     "DATA_DIR_ENV_VAR",
+    "DOWNLOAD_USER_AGENT",
     "EARNED_INCOME_SOURCES",
     "EXCLUSION_MFIP",
     "EXCLUSION_MISSING_BENEFIT",
@@ -1582,6 +1616,7 @@ __all__ = [
     "QcMember",
     "QcUnit",
     "SNAP_QC_PINS",
+    "SnapQcDownloadRefused",
     "SnapQcPin",
     "UNEARNED_INCOME_SOURCES",
     "UtilityTier",

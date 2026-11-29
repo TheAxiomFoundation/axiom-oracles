@@ -639,7 +639,7 @@ def test_unpinned_fiscal_year_is_refused_with_no_escape_hatch(tmp_path) -> None:
     assert "Loadable" not in str(excinfo.value)
 
 
-def test_download_uses_browser_headers_and_verifies_hash(tmp_path, monkeypatch) -> None:
+def test_download_names_axiom_and_verifies_hash(tmp_path, monkeypatch) -> None:
     csv_text = _fixture_csv_text()
     payload = _zip_bytes(csv_text)
     pin = SnapQcPin(
@@ -667,8 +667,11 @@ def test_download_uses_browser_headers_and_verifies_hash(tmp_path, monkeypatch) 
 
     assert captured["url"] == pin.url
     headers = captured["headers"]
-    assert headers["User-Agent"].startswith("Mozilla/5.0")
-    assert headers["Referer"] == "https://snapqcdata.net/datafiles"
+    # The download names the project and poses as no browser.
+    assert headers == {"User-Agent": snap_qc.DOWNLOAD_USER_AGENT}
+    assert headers["User-Agent"].startswith("axiom-oracles-snap-qc/")
+    assert "axiom.org" in headers["User-Agent"]
+    assert "Mozilla" not in headers["User-Agent"]
 
 
 def test_download_raises_on_sha256_mismatch(tmp_path, monkeypatch) -> None:
@@ -686,6 +689,87 @@ def test_download_raises_on_sha256_mismatch(tmp_path, monkeypatch) -> None:
     _install_fake_requests(monkeypatch, on_get=fake_get)
     with pytest.raises(RuntimeError, match="failed its sha256 check"):
         _download_qc_csv(pin, tmp_path)
+
+
+class _StatusResponse:
+    """A response with an HTTP status whose ``raise_for_status`` raises."""
+
+    def __init__(self, status_code: int):
+        self.status_code = status_code
+        self.content = b""
+
+    def raise_for_status(self) -> None:
+        raise _FakeHTTPError(self.status_code)
+
+
+class _FakeHTTPError(Exception):
+    def __init__(self, status_code: int):
+        super().__init__(f"HTTP {status_code}")
+        self.status_code = status_code
+
+
+@pytest.mark.parametrize("status", [401, 403, 429])
+def test_a_refused_download_stops_without_keeping_or_extracting(
+    tmp_path, monkeypatch, status
+) -> None:
+    payload = _zip_bytes(_fixture_csv_text())
+    pin = _pin_for_payload(payload)
+    monkeypatch.setitem(SNAP_QC_PINS, 2024, pin)
+    calls: list[dict[str, str]] = []
+
+    def refusing_get(url, *, headers, timeout):
+        calls.append(dict(headers))
+        return _StatusResponse(status)
+
+    _install_fake_requests(monkeypatch, on_get=refusing_get)
+    archive_dir = tmp_path / "archive"
+    data_dir = tmp_path / "data"
+    with pytest.raises(snap_qc.SnapQcDownloadRefused) as excinfo:
+        fetch_pinned_puf(2024, data_dir, archive_dir=archive_dir)
+
+    # One GET, under the project's own name, and no retry under another.
+    assert calls == [{"User-Agent": snap_qc.DOWNLOAD_USER_AGENT}]
+    assert excinfo.value.status == status
+    assert excinfo.value.url == pin.url
+    message = str(excinfo.value)
+    assert f"HTTP {status}" in message
+    assert snap_qc.DOWNLOAD_USER_AGENT in message
+    assert f"ARCHIVE/{pin.sha256}.zip" in message
+    assert (
+        "fetch-puf --fiscal-year 2024 --archive-dir ARCHIVE --data-dir=DIR" in message
+    )
+    assert DATA_DIR_ENV_VAR in message
+    assert "Mozilla" not in message
+    # Nothing was kept or extracted.
+    for directory in (archive_dir, data_dir):
+        assert not directory.exists() or list(directory.iterdir()) == []
+
+
+def test_a_refused_lazy_download_leaves_the_cache_directory_empty(
+    tmp_path, monkeypatch
+) -> None:
+    pin = _pin_for_payload(_zip_bytes(_fixture_csv_text()))
+
+    def refusing_get(url, *, headers, timeout):
+        return _StatusResponse(403)
+
+    _install_fake_requests(monkeypatch, on_get=refusing_get)
+    with pytest.raises(snap_qc.SnapQcDownloadRefused):
+        _download_qc_csv(pin, tmp_path)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_missing_posting_is_not_reported_as_a_refusal(tmp_path, monkeypatch) -> None:
+    pin = _pin_for_payload(_zip_bytes(_fixture_csv_text()))
+
+    def missing_get(url, *, headers, timeout):
+        return _StatusResponse(404)
+
+    _install_fake_requests(monkeypatch, on_get=missing_get)
+    with pytest.raises(_FakeHTTPError) as excinfo:
+        _download_qc_csv(pin, tmp_path)
+    assert excinfo.value.status_code == 404
+    assert list(tmp_path.iterdir()) == []
 
 
 def _pin_for_payload(payload: bytes) -> SnapQcPin:
@@ -708,7 +792,7 @@ def test_fetch_pinned_puf_downloads_keeps_and_reuses_the_verified_zip(
 
     def fake_get(url, *, headers, timeout):
         calls.append(url)
-        assert headers["User-Agent"].startswith("Mozilla/5.0")
+        assert headers == {"User-Agent": snap_qc.DOWNLOAD_USER_AGENT}
         return _FakeResponse(payload)
 
     _install_fake_requests(monkeypatch, on_get=fake_get)
