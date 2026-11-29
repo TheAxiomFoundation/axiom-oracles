@@ -1042,7 +1042,16 @@ def test_stale_csv_in_the_env_directory_is_refused(
     assert str(stale) in message
     assert "point AXIOM_SNAP_QC_DATA_DIR at" in message
     assert "pass a data_dir" not in message
-    assert "delete" not in message
+    archive_rule = (
+        f"fetch-puf reuses ARCHIVE/{SNAP_QC_PINS[2024].sha256}.zip only when that "
+        "zip's sha256 matches the pin; otherwise it deletes any zip at that name "
+        "and downloads the posting."
+    )
+    assert archive_rule in message
+    # The only deletion the message names is the kept zip's: it never tells
+    # the reader to delete the CSV that AXIOM_SNAP_QC_DATA_DIR names.
+    assert f"delete {stale}" not in message
+    assert "delete" not in message.replace(archive_rule, "")
 
 
 def test_stale_csv_stops_the_load_before_the_reader_starts(
