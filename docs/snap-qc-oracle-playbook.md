@@ -233,17 +233,20 @@ PDF p.18). Demonstration-state components
   both, diff every column, and re-pin only if no benefit or input column moved.
   A re-pin records the zip hash and the CSV hash together; `fetch-puf` prints
   both.
-- Before it reads a row, the loader hashes the CSV it found and compares the
-  hash with the pin's `csv_sha256`. A CSV from another posting stops the load
-  with an error that names the file and both hashes, and the loader downloads
-  nothing to replace it. To recover, run `fetch-puf --archive-dir <dir>
+- On every load, the loader reads the CSV it found into memory, compares the
+  sha256 of those bytes with the pin's `csv_sha256`, and parses the same bytes,
+  so a write to the file after the check never reaches the parser. A CSV from
+  another posting stops the load with an error that names the file and both
+  hashes, and the loader downloads nothing to replace it. To recover, run `fetch-puf --archive-dir <dir>
   --data-dir <the directory that holds the file>` (section 10, Data), which
   replaces the file with a verified extraction and downloads the zip when the
   archive directory lacks it. You can also point `AXIOM_SNAP_QC_DATA_DIR` at a
   directory that holds the CSV extracted from the pinned zip, from `fetch-puf`
   or your own unzip, or delete a stale file from the default cache so the next
   `load_qc_units` call downloads the pinned posting. The loader neither reads
-  nor downloads a CSV for a year whose pin has no `csv_sha256` (FY2023);
+  nor downloads a CSV for a year whose pin has no `csv_sha256` (FY2023), and
+  the comparison runner checks the year the same way before it looks for the
+  file, so a suite set to FY2023 stops with that error and re-emits nothing.
   `fetch-puf --fiscal-year 2023 --archive-dir <dir> --data-dir <dir>` checks
   that year's zip and prints its CSV's sha256 for the pin.
 - The host 403s non-browser user agents. The loader's lazily imported `requests`
@@ -253,8 +256,11 @@ PDF p.18). Demonstration-state components
   and stops with an error when the directory lacks the CSV; it never falls back
   to the default cache or downloads. With neither set, it reads
   `~/.cache/axiom-oracles/snap-qc/` and downloads into it when the cache lacks
-  the file. It checks the zip after a download and the CSV before every read.
-  The engine-gated live test and a local real run pick up the file through
+  the file. It checks the zip after a download and the CSV on every load.
+  Loaders that start together on an empty default cache take turns on a lock
+  file beside the CSV, `.qc_pub_fy{YYYY}.csv.lock`: the first downloads the
+  posting, and the others wait and then read the file it wrote. The
+  engine-gated live test and a local real run pick up the file through
   `AXIOM_SNAP_QC_DATA_DIR`.
 - The fy-2024-cola modules are on rulespec-us main (rulespec-us#760, merged
   2026-07-09), so any current main checkout serves. Point
@@ -618,11 +624,14 @@ artifacts.
   did locally with a differently named checkout, or it could resolve against
   some other discoverable rulespec-us tree.
 - **Data.** `scripts/snap_qc_replay.py fetch-puf` calls
-  `populations/snap_qc.fetch_pinned_puf`. It keeps the pinned zip in a cache
-  keyed on the pin and re-verifies it against `SNAP_QC_PINS` before every
-  extraction, so a restored cache is never trusted unverified. A re-pin
-  changes the key. `fetch-puf` checks each extracted CSV against the pin's
-  `csv_sha256`, and the replay's loader checks it again before it reads a row.
+  `populations/snap_qc.fetch_pinned_puf_extraction`. It keeps the pinned zip in
+  a cache whose key hashes each pin's `url` and zip `sha256`, and it checks the
+  zip against `SNAP_QC_PINS` before every extraction, so it never extracts a
+  restored zip it has not verified. A re-pin to another posting changes the
+  key; a change to `csv_sha256` alone keeps it. `fetch-puf` checks each
+  extracted CSV against the pin's `csv_sha256` when the pin records one and
+  prints the sha256 and size the extraction computed, and the replay's loader
+  checks the CSV again before it reads a row.
 - **Run.** Each leg runs
   `run_comparison.py <suite> --summary --require-live --output-dir <dir>`
   with `AXIOM_SNAP_QC_RULESPEC_ROOT`, `AXIOM_SNAP_QC_AXIOM_BINARY`, and
