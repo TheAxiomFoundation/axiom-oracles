@@ -1,10 +1,51 @@
 """Which comparison populations may publish individual records.
 
 A comparison over survey microdata compares real survey records. Its
-aggregates may be published, but no single record's case row, mismatch row or
-returned value may enter public content: the dashboard data tree, its case
-chunks, the overview bundle, or a CI workflow artifact. Every writer of that
-content applies this one rule.
+aggregates may be published, but no single record's row may enter public
+content: no case, mismatch, returned value, error or native divergence
+(:data:`RECORD_LEVEL_KEYS`), case chunk or per-case selector.
+
+These writers apply the rule before they write:
+
+* ``scripts/run_comparison.py``: the dashboard copy and its case chunks
+  (``_write_dashboard_report``), the full report (only an untracked,
+  git-ignored file directly inside a real ``reports/``, staged privately
+  until classified), the canonical record, ``--from-report`` and ``--list``
+  (a withheld config must declare ``ci: manual``);
+* ``scripts/emit_case_artifacts.py``: no case chunks for a withheld suite;
+* ``scripts/emit_disposition_artifacts.py``: no per-case selectors in a
+  withheld suite's disposition mirror;
+* ``scripts/generate_dashboard_overview.py``: overview entries without rows;
+* ``scripts/apply_dispositions.py`` and
+  ``scripts/backfill_report_provenance.py``: their in-place rewrites empty a
+  withheld report's rows;
+* ``scripts/generate_affected_map.py`` and the discover step of
+  ``.github/workflows/comparisons.yml``: a withheld config is never
+  dispatched to CI.
+
+These checks apply it afterwards and fail closed:
+
+* ``--check`` of ``emit_case_artifacts.py``, ``apply_dispositions.py`` and
+  ``backfill_report_provenance.py`` fails while committed rows remain;
+* ``scripts/check_record_level_artifacts.py``, the step just before the
+  report artifact upload in ``comparisons.yml``, deletes each withheld report
+  from the upload set and fails the leg;
+* the tree guard in ``scripts/oracle_data.py`` (``_withheld_record_problems``),
+  run by ``prepare`` and ``materialize`` when the oracle-data branch exists
+  and by ``publish`` and ``snapshot`` always, parses every ``.json`` blob
+  under ``dashboard/public/data`` in the candidate git tree (case chunks and
+  indexes, reports, the overview, the manifest and disposition mirrors), and
+  reads ``comparisons/affected_map.json`` to name each mirror's suite config.
+
+Not covered: the other oracle-data paths in ``scripts/oracle_data.py``
+``DATA_PATHS`` (``conformance/``, ``certificates/``, ``closure/``, the DE and
+NZ comparison records under ``comparisons/`` and
+``axiom_oracles/data/euromod_be_coverage.json``); files under
+``dashboard/public/data`` that are not ``.json``; the refreshed-report
+bundle ``affected-rerun.yml`` uploads; the history of the oracle-data branch;
+and rows the rule cannot recognise. It reads names, labels, dataset blocks
+and ``uk-efrs-`` case ids, never values, so a withheld population's rows
+under neutral names and ids pass.
 
 The rule is keyed by the population dataset a report or comparison config
 names. It fails closed for the Family Resources Survey family: a name with an

@@ -789,14 +789,23 @@ def _withheld_record_problems(root: Path, tree: str) -> list[str]:
 
 
 def _guard_withheld_records(root: Path, tree: str) -> None:
-    """Fail closed before a tree that publishes withheld records is accepted."""
+    """Refuse ``tree`` when its dashboard data holds a withheld population's rows.
+
+    Reads what ``_withheld_record_problems`` reads: the ``.json`` blobs under
+    ``dashboard/public/data`` in ``tree`` and ``comparisons/affected_map.json``,
+    not the other ``DATA_PATHS`` and not the working tree. Callers run it
+    before they change checkout files or commit: ``prepare`` and
+    ``materialize`` (only when the oracle-data branch exists, so there is
+    published data to merge), ``publish`` on its exact candidate, and
+    ``write_snapshot`` before it binds one.
+    """
     problems = _withheld_record_problems(root, tree)
     if problems:
         raise DataError(
             "the data tree would publish individual records of a population "
             "whose records stay out of public data "
-            "(axiom_oracles/comparison/record_level.py); checkout unchanged and "
-            "nothing published: " + "; ".join(problems)
+            "(axiom_oracles/comparison/record_level.py); this command changed "
+            "no checkout file and published nothing: " + "; ".join(problems)
         )
 
 
@@ -815,9 +824,9 @@ def write_snapshot(root: Path | None = None) -> None:
             "cannot inspect snapshot ignore rules; refusing snapshot binding"
         )
     tree = _publication_tree(root, DATA_PATHS)
-    # Every publication route binds its candidate here, including the bot's
-    # commit_refreshed_report.sh, which copies bundle files after prepare and
-    # pushes without publish(): nothing bound may carry withheld records.
+    # commit_refreshed_report.sh copies bundle files after prepare and pushes
+    # without publish(); its `snapshot` call here is the guard on what it
+    # pushes. publish() runs the guard on its own candidate.
     _guard_withheld_records(root, tree)
     document = _snapshot_document(root, tree)
     untracked = _git(root, "ls-files", "--others", "-z", "--", *DATA_PATHS).stdout

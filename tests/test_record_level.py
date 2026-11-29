@@ -1,17 +1,21 @@
 """Individual survey records stay out of public content.
 
 One rule (``axiom_oracles.comparison.record_level``) decides which comparison
-populations may publish per-record rows. These tests pin the rule itself, each
-writer that applies it (the dashboard copy, case chunks, the overview bundle,
-the affected-rerun map and the weekly CI matrix), and the committed public
-data tree. Every report and config here is synthetic.
+populations may publish per-record rows. These tests pin the rule itself, the
+writers and checks that apply it (run_comparison.py's destinations and
+dashboard copy, case chunks, the overview bundle, the affected-rerun map, the
+weekly CI matrix and report artifact, and the disposition rewrite), what the
+rule's docstrings claim about them, and the committed public data tree. Every
+report and config here is synthetic.
 """
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -1620,6 +1624,71 @@ def test_disposition_rewrite_keeps_a_published_reports_rows(tmp_path, monkeypatc
     written = json.loads(path.read_text())
     assert [row["case_id"] for row in written["mismatches"]] == ["ecps-1"]
     assert "record_level_rows_withheld" not in written
+
+
+# --- What the rule's docstrings claim --------------------------------------------
+
+
+def _rule_doc() -> str:
+    import axiom_oracles.comparison.record_level as module
+
+    return module.__doc__ or ""
+
+
+def test_rule_docstring_names_exactly_the_files_that_apply_the_rule():
+    named = set(re.findall(r"``((?:scripts|\.github/workflows)/[\w./-]+)``", _rule_doc()))
+    users = subprocess.run(
+        ["git", "grep", "-l", "-I", "-P", r"comparison[./]record_level\b", "--", ".",
+         ":!tests", ":!axiom_oracles/comparison/record_level.py"],
+        cwd=REPO,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.split()
+    assert named == set(users)
+
+
+def test_rule_docstring_names_the_oracle_data_paths_the_guard_does_not_read():
+    doc = _rule_doc()
+    oracle_data = _load("oracle_data")
+    read = {oracle_data.DASHBOARD_DATA, oracle_data.AFFECTED_MAP_PATH}
+    assert read <= set(oracle_data.DATA_PATHS)
+    for path in oracle_data.DATA_PATHS:
+        if path in read:
+            assert f"``{path.rstrip('/')}" in doc, path
+            continue
+        assert path in doc or f"``{path.split('/', 1)[0]}/``" in doc, path
+    assert "Not covered:" in doc
+
+
+def test_guard_docstring_names_each_caller():
+    source = (REPO / "scripts" / "oracle_data.py").read_text()
+    tree = ast.parse(source)
+    callers = {
+        function.name
+        for function in ast.walk(tree)
+        if isinstance(function, ast.FunctionDef)
+        and function.name != "_guard_withheld_records"
+        and any(
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "_guard_withheld_records"
+            for node in ast.walk(function)
+        )
+    }
+    guard = next(
+        node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name == "_guard_withheld_records"
+    )
+    doc = ast.get_docstring(guard) or ""
+    assert callers == {"prepare", "materialize", "publish", "write_snapshot"}
+    for caller in callers:
+        assert f"``{caller}``" in doc, caller
+    # It says what it reads, and that the rule's docstring and it agree.
+    assert "dashboard/public/data" in doc and "comparisons/affected_map.json" in doc
+    for command in ("prepare", "materialize", "publish", "snapshot"):
+        assert f"``{command}``" in _rule_doc(), command
 
 
 # --- The committed public data tree -------------------------------------------------
