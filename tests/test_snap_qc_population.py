@@ -1880,6 +1880,61 @@ def test_a_failed_digest_leaves_no_partial_file(tmp_path, monkeypatch) -> None:
     assert list(directory.iterdir()) == []
 
 
+_TAKEN_TOKEN = "0" * 16
+
+
+def _taken_partial(directory: Path) -> Path:
+    """Another writer's partial file, at the name the token ``_TAKEN_TOKEN`` gives."""
+    directory.mkdir()
+    taken = directory / f".qc_pub_fy2024.csv.{_TAKEN_TOKEN}.partial"
+    taken.write_bytes(b"another writer's partial file\n")
+    return taken
+
+
+def test_a_taken_partial_name_makes_the_writer_draw_another(
+    tmp_path, monkeypatch
+) -> None:
+    csv_bytes = _fixture_csv_text().encode("utf-8")
+    payload = _zip_bytes(_fixture_csv_text())
+    pin = dataclasses.replace(
+        _pin_for_payload(payload), csv_sha256=hashlib.sha256(csv_bytes).hexdigest()
+    )
+    directory = tmp_path / "data"
+    taken = _taken_partial(directory)
+    tokens = iter([_TAKEN_TOKEN, "1" * 16])
+    monkeypatch.setattr(snap_qc.secrets, "token_hex", lambda nbytes: next(tokens))
+
+    extraction = snap_qc._extract_qc_csv(pin, payload, directory)
+
+    assert extraction.path.read_bytes() == csv_bytes
+    assert taken.read_bytes() == b"another writer's partial file\n"
+    assert sorted(path.name for path in directory.iterdir()) == sorted(
+        [taken.name, "qc_pub_fy2024.csv"]
+    )
+
+
+def test_a_writer_stops_when_every_partial_name_it_draws_is_taken(
+    tmp_path, monkeypatch
+) -> None:
+    payload = _zip_bytes(_fixture_csv_text())
+    pin = _pin_for_payload(payload)
+    directory = tmp_path / "data"
+    taken = _taken_partial(directory)
+    draws: list[int] = []
+
+    def taken_token(nbytes: int) -> str:
+        draws.append(nbytes)
+        return _TAKEN_TOKEN
+
+    monkeypatch.setattr(snap_qc.secrets, "token_hex", taken_token)
+    with pytest.raises(FileExistsError, match="random partial-file names"):
+        snap_qc._extract_qc_csv(pin, payload, directory)
+
+    assert draws == [8] * snap_qc._PARTIAL_NAME_ATTEMPTS
+    assert taken.read_bytes() == b"another writer's partial file\n"
+    assert sorted(path.name for path in directory.iterdir()) == [taken.name]
+
+
 def test_messages_quote_the_directory_and_name_the_year(
     tmp_path, monkeypatch, trust_csv
 ) -> None:
