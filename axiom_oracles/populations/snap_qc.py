@@ -823,8 +823,10 @@ def _refresh_qc_csv(
     another file. The check covers the name alone: it cannot stop another
     writer that opened the same file from changing its bytes, and the
     loader's hash check on every read keeps such bytes from the parser.
-    The file keeps its inode, so its owner, group, permission bits, ACLs and
-    hard links stay as they were. The refresh needs write permission on the
+    The file keeps its inode, so its owner, group, ordinary permission bits,
+    ACLs and hard links stay as they were; the filesystem may clear its
+    set-user-ID and set-group-ID bits on the write, as it may on any in-place
+    write. The refresh needs write permission on the
     file, not on the directory. Once the truncate succeeds, a rewrite that
     stops before it writes every byte leaves an incomplete copy whose bytes
     fail the loader's hash check, so :func:`open_verified_qc_csv` and
@@ -1153,7 +1155,9 @@ def fetch_pinned_puf_extraction(
     :func:`load_qc_units` refuses the year until a maintainer records it.
     When ``data_dir`` already holds the CSV as a regular file, the extraction
     rewrites that file in place, so it keeps its inode, owner, group,
-    permission bits, ACLs and hard links (see :func:`_refresh_qc_csv`). A new
+    ordinary permission bits, ACLs and hard links; the filesystem may clear
+    its set-user-ID and set-group-ID bits on the write, as it may on any
+    in-place write (see :func:`_refresh_qc_csv`). A new
     CSV and a newly kept zip each reach their names through a partial file of
     their own (:func:`_exclusive_partial`) and take the mode the process
     gives any new file.

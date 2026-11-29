@@ -274,8 +274,10 @@ PDF p.18). Demonstration-state components
   When the CSV name already holds a regular file, an extraction checks the
   member against `csv_sha256` first and writes nothing when the check fails.
   It then rewrites the file in place, so the file keeps its inode, owner,
-  group, permission bits, ACLs and hard links, and the refresh needs write
-  permission on the file, not on the directory. A rewrite that stops after it
+  group, ordinary permission bits, ACLs and hard links, and the refresh needs
+  write permission on the file, not on the directory. The filesystem may
+  clear the file's set-user-ID and set-group-ID bits on the write, as it may
+  on any in-place write. A rewrite that stops after it
   truncates the file and before it writes every byte leaves an incomplete
   copy, which the loader refuses on its hash check; running `fetch-puf` again
   rewrites it. Otherwise the extraction, lazy or from `fetch-puf`, writes a
