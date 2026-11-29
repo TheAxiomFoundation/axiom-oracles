@@ -421,6 +421,14 @@ def test_withheld_record_problems_name_each_path(repo):
     assert any("absent-efrs.json" in problem for problem in problems)
 
 
+GB_OVERRIDE = {
+    "country": "gb",
+    "source": "local-override",
+    "path": "/data/override.h5",
+    "sha256": "0" * 12,
+}
+
+
 def _gb_override_report() -> str:
     """A neutral-named report marked only by a gb local-override identity.
 
@@ -482,6 +490,30 @@ def _native_divergence_report() -> str:
             "errors",
             id="suite-name",
         ),
+        # A neutral report under an FRS-named directory (verifier T4).
+        pytest.param(
+            f"{DATA_DIR}/uk-efrs/probe.json",
+            json.dumps({"suite": "probe", "mismatches": [{"case_id": "1"}]}) + "\n",
+            "mismatches",
+            id="directory-name",
+        ),
+        # Rows keyed by a chunk-style id (verifier T5).
+        pytest.param(
+            f"{DATA_DIR}/probe-id.json",
+            json.dumps({"suite": "probe", "cases": [{"id": "uk-efrs-person_1"}]}) + "\n",
+            "cases",
+            id="row-id",
+        ),
+        # A row-level dataset block (verifier T12).
+        pytest.param(
+            f"{DATA_DIR}/probe-row.json",
+            json.dumps(
+                {"suite": "probe", "mismatches": [{"case_id": "1", "dataset_identity": GB_OVERRIDE}]}
+            )
+            + "\n",
+            "mismatches",
+            id="row-dataset-identity",
+        ),
     ],
 )
 def test_guard_parses_every_report_and_reads_native_divergences(repo, path, text, key):
@@ -496,12 +528,6 @@ def test_guard_parses_every_report_and_reads_native_divergences(repo, path, text
 
 NEUTRAL_CASES = f"{DATA_DIR}/cases/probe"
 NEUTRAL_CHUNK = {f"{NEUTRAL_CASES}/chunk-0.json": json.dumps([{"id": "1", "m": []}]) + "\n"}
-GB_OVERRIDE = {
-    "country": "gb",
-    "source": "local-override",
-    "path": "/data/override.h5",
-    "sha256": "0" * 12,
-}
 
 
 def _row_free_report(suite: str, **fields) -> str:

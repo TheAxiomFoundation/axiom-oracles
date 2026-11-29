@@ -244,6 +244,17 @@ def test_other_populations_publish_records(name):
         {"dataset_identity": {"country": "uk", "path": "/hub/populace/x.h5"}},
         {"provenance": {"dataset": {"repo_id": "policyengine/populace-uk-private"}}},
         {"dataset_identity": {"filename": "populace_uk_2023.h5"}},
+        # Every row under a record-level key is read as a case row (verifier
+        # T5, T12, T13): a chunk-style id, a row-level dataset block, a
+        # population given as a block, here or at the top level.
+        {"mismatches": [{"id": f"{WITHHELD_CASE_ID_PREFIX}person_1"}]},
+        {"oracle_divergences": [{"id": f"{WITHHELD_CASE_ID_PREFIX}benunit_1"}]},
+        {"errors": [{"case_id": "1", "dataset_identity": {"country": "gb", "source": "local-override"}}]},
+        {"mismatches": [{"case_id": "1", "population": {"id": "enhanced-frs"}}]},
+        {"observed_outputs": [{"case_id": "1", "metadata": {"dataset": {"filename": "UKFRS2023.h5"}}}]},
+        {"population": {"id": "enhanced-frs"}},
+        {"population": {"name": "Family Resources Survey"}},
+        {"dataset": {"country": "uk", "source": "pinned", "revision": "2023"}},
     ],
 )
 def test_report_withholds_records_on_any_frs_signal(report):
@@ -273,6 +284,13 @@ def test_ecps_and_malformed_reports_are_not_withheld():
     assert report_withholds_records({"tuple": {"population": {"id": "de-worker-dual-oracle-13-households"}}}) is False
     assert report_withholds_records({"provenance": "not-a-mapping", "tuple": [1]}) is False
     assert report_withholds_records({"population": "synthetic", "cases": [None, 3]}) is False
+    # Rows and blocks of a published population stay published.
+    assert report_withholds_records({"population": {"id": "enhanced-cps"}}) is False
+    assert report_withholds_records({"population": {"id": None, "name": 3}}) is False
+    assert report_withholds_records(
+        {"mismatches": [{"id": "ecps-1", "population": "populace-us",
+                         "dataset_identity": populace_us}]}
+    ) is False
     assert report_withholds_records(None) is False
     assert report_withholds_records([]) is False
 
@@ -387,6 +405,12 @@ def test_native_oracle_divergences_are_record_level_rows():
         ({"suite": "uk-tax-benefits-efrs"}, (), True),
         ({"suite": "probe"}, ("probe.json", "uk-efrs-probe"), True),
         ({"suite": "probe", "population": "enhanced-frs"}, ("probe.json",), True),
+        # Each directory of a relative name is read too (verifier T4).
+        ({"suite": "probe", "mismatches": [{"case_id": "1"}]}, ("uk-efrs/probe.json",), True),
+        ({"suite": "probe"}, ("frs2023/nested/probe.json",), True),
+        ({"suite": "probe"}, ("populace-uk/probe.json",), True),
+        ({"suite": "probe"}, ("nested/probe.json", "ecps/probe-ecps.json"), False),
+        ({"suite": "probe"}, ("populace-us/probe.json", "uk/populace-x.json"), False),
         # Published names and payloads stay published.
         (_ecps_report(), ("axiom-policyengine-probe-ecps.json",), False),
         ({"suite": "ca-income-tax-populace"}, ("axiom-policyengine-ca-income-tax-populace.json",), False),

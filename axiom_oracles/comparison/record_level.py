@@ -173,13 +173,17 @@ def _dataset_withholds_records(block: object) -> bool:
     )
 
 
-def _case_ids(report: Mapping) -> list[object]:
-    ids: list[object] = []
-    for key in RECORD_LEVEL_KEYS:
-        rows = report.get(key)
-        if isinstance(rows, list):
-            ids.extend(row.get("case_id") for row in rows if isinstance(row, Mapping))
-    return ids
+def _names_withheld_population(value: object) -> bool:
+    """A population or dataset given by name, or as a block naming one.
+
+    A block is read as a dataset block, and by its ``id`` or ``name``.
+    """
+
+    if isinstance(value, Mapping):
+        return _dataset_withholds_records(value) or any(
+            population_withholds_records(value.get(key)) for key in ("id", "name")
+        )
+    return population_withholds_records(value)
 
 
 def _report_dataset_blocks(report: Mapping) -> list[object]:
@@ -212,13 +216,17 @@ def report_withholds_records(report: object) -> bool:
 
     if not isinstance(report, Mapping):
         return False
-    if any(population_withholds_records(name) for name in _report_population_names(report)):
+    if any(_names_withheld_population(name) for name in _report_population_names(report)):
         return True
     if any(_dataset_withholds_records(block) for block in _report_dataset_blocks(report)):
         return True
+    # Every row under a record-level key is read as a case row: its case id
+    # (``case_id`` or ``id``), population, metadata and dataset block.
     return any(
-        isinstance(case_id, str) and case_id.startswith(WITHHELD_CASE_ID_PREFIX)
-        for case_id in _case_ids(report)
+        case_row_withholds_records(row)
+        for key in RECORD_LEVEL_KEYS
+        if isinstance(report.get(key), list)
+        for row in report[key]
     )
 
 
@@ -243,34 +251,40 @@ def case_row_withholds_records(row: object) -> bool:
     metadata = row.get("metadata")
     if isinstance(metadata, Mapping):
         names.extend([metadata.get("population"), metadata.get("dataset")])
-    if any(population_withholds_records(name) for name in names):
+    if any(_names_withheld_population(name) for name in names):
         return True
     return _dataset_withholds_records(row.get("dataset_identity"))
 
 
-def _bare_name(name: object) -> object:
-    """A file or manifest name without its directories and ``.json`` suffix."""
+def _name_parts(name: object) -> list[object]:
+    """Each directory and the file of a relative name, without ``.json``."""
 
     if not isinstance(name, str):
-        return name
-    return name.replace("\\", "/").rsplit("/", 1)[-1].removesuffix(".json")
+        return [name]
+    return [part.removesuffix(".json") for part in name.replace("\\", "/").split("/")]
 
 
 def named_report_withholds_records(report: object, *names: object) -> bool:
     """Whether a report, under the names it is published by, keeps its rows unpublished.
 
     Besides :func:`report_withholds_records` over the payload, the report's
-    own ``suite`` and each given name (a file or manifest name, read without
-    its directories or ``.json`` suffix, or a dashboard suite) can mark a
-    withheld population, so an FRS-named report with no population metadata
-    is withheld too. These are the inputs the dashboard writer
-    (``scripts/run_comparison.py``, ``_write_dashboard_report``) classifies.
+    own ``suite`` and each given name (a file or manifest name relative to
+    its data root, each directory and the file read on its own without a
+    ``.json`` suffix, or a dashboard suite) can mark a withheld population,
+    so an FRS-named report with no population metadata, or one under an
+    FRS-named directory, is withheld too. These are the inputs the dashboard
+    writer (``scripts/run_comparison.py``, ``_write_dashboard_report``)
+    classifies.
     """
 
     if report_withholds_records(report):
         return True
     suite = report.get("suite") if isinstance(report, Mapping) else None
-    return any(population_withholds_records(_bare_name(name)) for name in (suite, *names))
+    return any(
+        population_withholds_records(part)
+        for name in (suite, *names)
+        for part in _name_parts(name)
+    )
 
 
 def config_withholds_records(config: object) -> bool:
