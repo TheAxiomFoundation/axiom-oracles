@@ -35,9 +35,19 @@ from collections.abc import Mapping
 WITHHELD_POPULATIONS = frozenset({"enhanced-frs"})
 
 #: Report keys that hold one row per record: case rows, mismatch rows,
-#: returned values, and per-record errors (the enhanced-FRS bridge records
-#: each failed record with its case id).
-RECORD_LEVEL_KEYS = ("cases", "mismatches", "observed_outputs", "errors")
+#: returned values, per-record errors (the enhanced-FRS bridge records each
+#: failed record with its case id), and the enhanced-FRS bridge's native
+#: ``oracle_divergences`` (one row per record and output, with both engines'
+#: values: ``axiom_oracles/bridges/efrs_uk.py``, ``UKEFRSOracleDivergence``).
+#: The report writers read for this list: ``efrs_uk.py``
+#: (``UKEFRSComparisonReport``: ``mismatches``, ``oracle_divergences``,
+#: ``errors``; its coverage reports' ``activity`` and ``missing_variables``
+#: are per-variable), ``tax_populace.py`` (``mismatches``,
+#: ``observed_outputs``, ``errors``), ``us_populace.py`` (``mismatches``,
+#: ``errors``), ``snap_qc_compare.py`` and ``state_tax_populace_runner.py``
+#: (``cases``), and ``scripts/run_comparison.py``'s v2 adaptation (``cases``,
+#: ``mismatches``, ``observed_outputs``, ``errors``).
+RECORD_LEVEL_KEYS = ("cases", "mismatches", "observed_outputs", "errors", "oracle_divergences")
 
 #: Case-id prefix the enhanced-FRS adapter gives every survey record.
 WITHHELD_CASE_ID_PREFIX = "uk-efrs-"
@@ -160,6 +170,31 @@ def report_withholds_records(report: object) -> bool:
         isinstance(case_id, str) and case_id.startswith(WITHHELD_CASE_ID_PREFIX)
         for case_id in _case_ids(report)
     )
+
+
+def _bare_name(name: object) -> object:
+    """A file or manifest name without its directories and ``.json`` suffix."""
+
+    if not isinstance(name, str):
+        return name
+    return name.replace("\\", "/").rsplit("/", 1)[-1].removesuffix(".json")
+
+
+def named_report_withholds_records(report: object, *names: object) -> bool:
+    """Whether a report, under the names it is published by, keeps its rows unpublished.
+
+    Besides :func:`report_withholds_records` over the payload, the report's
+    own ``suite`` and each given name (a file or manifest name, read without
+    its directories or ``.json`` suffix, or a dashboard suite) can mark a
+    withheld population, so an FRS-named report with no population metadata
+    is withheld too. These are the inputs the dashboard writer
+    (``scripts/run_comparison.py``, ``_write_dashboard_report``) classifies.
+    """
+
+    if report_withholds_records(report):
+        return True
+    suite = report.get("suite") if isinstance(report, Mapping) else None
+    return any(population_withholds_records(_bare_name(name)) for name in (suite, *names))
 
 
 def config_withholds_records(config: object) -> bool:

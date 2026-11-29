@@ -25,6 +25,7 @@ from axiom_oracles.comparison.record_level import (
     RECORD_LEVEL_KEYS,
     WITHHELD_CASE_ID_PREFIX,
     config_withholds_records,
+    named_report_withholds_records,
     population_withholds_records,
     report_withholds_records,
     without_record_level_rows,
@@ -348,12 +349,47 @@ def test_only_the_frs_dashboard_report_is_withheld():
 def test_without_record_level_rows_empties_rows_and_keeps_aggregates():
     report = _efrs_report()
     stripped = without_record_level_rows(report)
-    assert all(stripped[key] == [] for key in RECORD_LEVEL_KEYS)
+    assert all(stripped.get(key, []) == [] for key in RECORD_LEVEL_KEYS)
     assert stripped["record_level_rows_withheld"] is True
     assert stripped["aggregates"] == report["aggregates"]
     assert stripped["summary"] == report["summary"]
     # The input is not mutated.
     assert report["mismatches"] and report["cases"] and report["observed_outputs"]
+
+
+def test_native_oracle_divergences_are_record_level_rows():
+    """The enhanced-FRS bridge's native divergences carry per-record values."""
+    report = {
+        "population": "enhanced-frs",
+        "oracle_divergences": [
+            {"surface": "probe", "entity_id": "1", "axiom": 0.0, "policyengine": 1.0}
+        ],
+    }
+    assert "oracle_divergences" in RECORD_LEVEL_KEYS
+    stripped = without_record_level_rows(report)
+    assert stripped["oracle_divergences"] == []
+    assert stripped["record_level_rows_withheld"] is True
+
+
+@pytest.mark.parametrize(
+    ("report", "names", "withheld"),
+    [
+        # An FRS-named report with no population metadata.
+        ({"suite": "probe", "errors": [{"case_id": "1"}]}, ("axiom-probe-efrs.json",), True),
+        ({"suite": "probe"}, ("dashboard/public/data/probe-ukfrs2023.json",), True),
+        # Its own suite marks it.
+        ({"suite": "uk-tax-benefits-efrs"}, (), True),
+        ({"suite": "probe"}, ("probe.json", "uk-efrs-probe"), True),
+        ({"suite": "probe", "population": "enhanced-frs"}, ("probe.json",), True),
+        # Published names and payloads stay published.
+        (_ecps_report(), ("axiom-policyengine-probe-ecps.json",), False),
+        ({"suite": "ca-income-tax-populace"}, ("axiom-policyengine-ca-income-tax-populace.json",), False),
+        ({"suite": "probe"}, (None, 3), False),
+        (None, ("probe.json",), False),
+    ],
+)
+def test_named_report_withholds_records(report, names, withheld):
+    assert named_report_withholds_records(report, *names) is withheld
 
 
 def test_without_record_level_rows_leaves_a_row_free_report_unchanged():

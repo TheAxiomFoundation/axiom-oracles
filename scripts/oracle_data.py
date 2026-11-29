@@ -35,6 +35,7 @@ SNAPSHOT_SCHEMA = "axiom.oracle_data_snapshot.v1"
 SOURCE_ROOT = Path(__file__).resolve().parents[1]
 DASHBOARD_DATA = "dashboard/public/data/"
 CASES_DATA = f"{DASHBOARD_DATA}cases/"
+DISPOSITIONS_DATA = f"{DASHBOARD_DATA}dispositions/"
 # Reader scope: only generated outputs of the publication chain. The publisher
 # carries full source history, including authored inputs beside these outputs;
 # readers must keep those inputs at their own source revision.
@@ -547,14 +548,56 @@ def _record_level():
     return module
 
 
+#: A blob ``_blob_documents`` could not parse as JSON.
+_UNREADABLE = object()
+
+
+def _blob_documents(root: Path, oids: dict[str, str]) -> dict[str, object]:
+    """Each path's blob parsed as JSON, read through one ``git cat-file --batch``.
+
+    A blob that is not valid JSON maps to ``_UNREADABLE``.
+    """
+    unique = list(dict.fromkeys(oids.values()))
+    if not unique:
+        return {}
+    output = _git(
+        root, "cat-file", "--batch", input=("\n".join(unique) + "\n").encode()
+    ).stdout
+    contents: dict[str, bytes] = {}
+    offset = 0
+    for oid in unique:
+        end = output.index(b"\n", offset)
+        header = output[offset:end].decode().split()
+        if len(header) != 3 or header[0] != oid or header[1] != "blob":
+            raise DataError(f"cannot read data blob {oid}; checkout unchanged")
+        size = int(header[2])
+        contents[oid] = output[end + 1 : end + 1 + size]
+        offset = end + 1 + size + 1
+    documents: dict[str, object] = {}
+    parsed: dict[str, object] = {}
+    for path, oid in oids.items():
+        if oid not in parsed:
+            try:
+                parsed[oid] = json.loads(contents[oid])
+            except ValueError:
+                parsed[oid] = _UNREADABLE
+        documents[path] = parsed[oid]
+    return documents
+
+
 def _withheld_record_problems(root: Path, tree: str) -> list[str]:
     """Where ``tree``'s dashboard data would publish a withheld population's records.
 
-    Applies ``axiom_oracles.comparison.record_level`` to the names under
-    ``dashboard/public/data`` and to its top-level report JSON. A withheld
-    population (the enhanced FRS) may keep row-free aggregate reports, but
-    not case artifacts, record-level rows in any report or overview entry,
-    or a manifest entry with no row-free report behind it.
+    Applies ``axiom_oracles.comparison.record_level`` to the tree's
+    ``dashboard/public/data``. Every JSON file there outside ``cases/`` and
+    ``dispositions/`` is parsed, with no content prefilter, and each one and
+    each overview entry is classified by its payload, its suite and its file
+    name (``named_report_withholds_records``). A withheld population (the
+    enhanced FRS) may keep row-free aggregate reports, but not case
+    artifacts, rows under any ``RECORD_LEVEL_KEYS`` key in a report or
+    overview entry, or a manifest entry with no row-free report behind it.
+    A file that is not JSON is refused only under a withheld name: the
+    dashboard cannot read rows from it.
     """
     rule = _record_level()
     listing = _git(
@@ -573,55 +616,24 @@ def _withheld_record_problems(root: Path, tree: str) -> list[str]:
         if path.startswith(CASES_DATA)
         and rule.population_withholds_records(path[len(CASES_DATA) :].split("/", 1)[0])
     ]
-    reports = {
+    # Every report JSON is parsed: no content prefilter, so a neutral-named
+    # report the rule classifies only from its payload (a gb local-override
+    # dataset block, say) is read like any other. Case chunks and disposition
+    # mirrors have checks of their own below.
+    reports = sorted(
         path
         for path in blobs
-        if "/" not in path[len(DASHBOARD_DATA) :] and path.endswith(".json")
-    }
-    marked = {
-        path
-        for path in reports
-        if rule.population_withholds_records(path[len(DASHBOARD_DATA) : -len(".json")])
-    }
-    # A name the rule withholds contains "frs", "family" or "populace" once
-    # lowercased (save one that spells the letters apart, "F.R.S."), and a
-    # Populace UK dataset block carries the JSON string "uk". JSON writers
-    # here never escape ASCII; a file with a \u00XX escape is read anyway.
-    # Git searches the tree, so only the candidate reports are parsed here.
-    found = _git(
-        root,
-        "grep",
-        "-l",
-        "-z",
-        "-i",
-        "-F",
-        "-e",
-        "frs",
-        "-e",
-        "family",
-        "-e",
-        "populace",
-        "-e",
-        '"uk"',
-        "-e",
-        chr(92) + "u00",
-        tree,
-        "--",
-        f":(glob){DASHBOARD_DATA}*.json",
-        check=False,
+        if path.endswith(".json")
+        and not path.startswith((CASES_DATA, DISPOSITIONS_DATA))
     )
-    if found.returncode not in (0, 1):
-        raise DataError("cannot search the data tree for withheld records; checkout unchanged")
-    candidates = {
-        name.decode().split(":", 1)[1] for name in found.stdout.split(b"\0") if name
-    }
-    for path in sorted((candidates & reports) | marked):
-        try:
-            document = json.loads(
-                _git(root, "cat-file", "blob", blobs[path]["oid"]).stdout
-            )
-        except ValueError:
-            if path in marked:
+    documents = _blob_documents(root, {path: blobs[path]["oid"] for path in reports})
+    for path in reports:
+        document = documents[path]
+        name = path[len(DASHBOARD_DATA) :]
+        if document is _UNREADABLE:
+            # Bytes that are not JSON hold no report the dashboard can read;
+            # under a withheld name they fail closed.
+            if rule.population_withholds_records(name.removesuffix(".json")):
                 problems.append(f"{path}: unreadable report of a withheld population")
             continue
         if not isinstance(document, dict):
@@ -633,14 +645,11 @@ def _withheld_record_problems(root: Path, tree: str) -> list[str]:
             if not isinstance(report, dict):
                 continue
             if report is document:
-                withheld = path in marked or rule.report_withholds_records(report)
+                withheld = rule.named_report_withholds_records(report, name)
                 label = path
             else:
                 file = report.get("file")
-                withheld = rule.report_withholds_records(report) or (
-                    isinstance(file, str)
-                    and rule.population_withholds_records(file.removesuffix(".json"))
-                )
+                withheld = rule.named_report_withholds_records(report, file)
                 label = f"{path} entry {file}"
             rows = [key for key in rule.RECORD_LEVEL_KEYS if report.get(key)]
             if withheld and rows:
@@ -650,14 +659,8 @@ def _withheld_record_problems(root: Path, tree: str) -> list[str]:
     # A manifest entry naming a withheld report must have a row-free report
     # behind it (checked above): a merge must not re-list a withdrawn one.
     # A malformed manifest is refused by the snapshot binding instead.
-    listed = []
-    if MANIFEST_PATH in blobs:
-        try:
-            listed = json.loads(
-                _git(root, "cat-file", "blob", blobs[MANIFEST_PATH]["oid"]).stdout
-            )["reports"]
-        except (ValueError, TypeError, KeyError):
-            listed = []
+    manifest = documents.get(MANIFEST_PATH)
+    listed = manifest.get("reports") if isinstance(manifest, dict) else []
     problems.extend(
         f"{MANIFEST_PATH} lists {name}, a withheld population's report the tree does not hold"
         for name in (listed if isinstance(listed, list) else [])

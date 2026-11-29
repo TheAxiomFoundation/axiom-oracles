@@ -421,6 +421,79 @@ def test_withheld_record_problems_name_each_path(repo):
     assert any("absent-efrs.json" in problem for problem in problems)
 
 
+def _gb_override_report() -> str:
+    """A neutral-named report marked only by a gb local-override identity.
+
+    None of "frs", "family", "populace", '"uk"' or a \\u00 escape: the
+    round-2 review's candidate the old git-grep prefilter skipped.
+    """
+    return json.dumps(
+        {
+            "suite": "probe",
+            "dataset_identity": {
+                "country": "gb",
+                "source": "local-override",
+                "path": "/data/override.h5",
+                "sha256": "0" * 12,
+            },
+            "mismatches": [{"case_id": "person_1", "left": 0.0, "right": 1.0}],
+        }
+    ) + "\n"
+
+
+def _native_divergence_report() -> str:
+    """A withheld report whose only rows are the bridge's native oracle divergences."""
+    return json.dumps(
+        {
+            "suite": "probe-efrs",
+            "population": "enhanced-frs",
+            "mismatches": [],
+            "oracle_divergence_count": 1,
+            "oracle_divergences": [
+                {
+                    "surface": "probe",
+                    "entity_id": "1",
+                    "output": "probe",
+                    "axiom": 0.0,
+                    "policyengine": 1.0,
+                    "diff": -1.0,
+                    "reason": "probe",
+                    "issue_url": "https://example.invalid/1",
+                }
+            ],
+        }
+    ) + "\n"
+
+
+@pytest.mark.parametrize(
+    ("path", "text", "key"),
+    [
+        pytest.param(f"{DATA_DIR}/probe.json", _gb_override_report(), "mismatches", id="gb-override"),
+        pytest.param(
+            f"{DATA_DIR}/probe-native.json",
+            _native_divergence_report(),
+            "oracle_divergences",
+            id="native-divergences",
+        ),
+        # A report with no population label whose suite marks it.
+        pytest.param(
+            f"{DATA_DIR}/probe-suite.json",
+            json.dumps({"suite": "uk-efrs-probe", "errors": [{"case_id": "1"}]}) + "\n",
+            "errors",
+            id="suite-name",
+        ),
+    ],
+)
+def test_guard_parses_every_report_and_reads_native_divergences(repo, path, text, key):
+    commit(repo.checkout, {path: text})
+
+    problems = data._withheld_record_problems(repo.checkout, "HEAD")
+
+    assert problems == [f"{path}: record-level {key} of a withheld population"]
+    with pytest.raises(data.DataError, match="records stay out of public data"):
+        data._guard_withheld_records(repo.checkout, "HEAD")
+
+
 def _overview(root: Path, *, check: bool = False) -> None:
     result = subprocess.run(
         [
