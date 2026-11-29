@@ -957,6 +957,38 @@ def test_overview_bundle_strips_efrs_rows_and_keeps_ecps_rows(monkeypatch, tmp_p
     assert efrs["summary"]["error_count"] == 1
 
 
+@pytest.mark.parametrize(
+    ("name", "suite"),
+    [
+        pytest.param("axiom-policyengine-probe-efrs.json", "probe", id="file-name"),
+        pytest.param("probe.json", "uk-efrs-probe", id="suite"),
+    ],
+)
+def test_overview_withholds_a_report_marked_only_by_its_name(monkeypatch, tmp_path, name, suite):
+    """An FRS-named report with no population metadata gets no error rows."""
+    module = _load("generate_dashboard_overview")
+    data = tmp_path / "data"
+    data.mkdir()
+    report = {
+        "suite": suite,
+        "case_count": 1,
+        "errors": [{"engine": "axiom", "case_id": "1", "error": "probe failure"}],
+        "mismatches": [_row("1")],
+        "summary": {"error_count": 1, "mismatch_count": 1},
+    }
+    assert not report_withholds_records(report)
+    (data / "manifest.json").write_text(json.dumps({"reports": [name]}))
+    (data / name).write_text(json.dumps(report))
+    monkeypatch.setattr(module, "DATA", data)
+
+    [entry] = module.build()["reports"]
+
+    assert entry["errors"] == [] and entry["mismatches"] == []
+    assert entry["error_count"] == 1
+    assert entry["record_level_rows_withheld"] is True
+    assert entry["file"] == name
+
+
 def test_overview_entry_for_a_withheld_report_keeps_only_listed_fields():
     module = _load("generate_dashboard_overview")
     case_id = f"{WITHHELD_CASE_ID_PREFIX}person_1"
@@ -1038,7 +1070,7 @@ def test_committed_overview_bundles_withheld_reports_from_the_allowlist():
     checked = 0
     for entry in overview["reports"]:
         report = json.loads((data / entry["file"]).read_text())
-        if report_withholds_records(report):
+        if named_report_withholds_records(report, entry["file"]):
             assert entry == {**module.withheld_entry(report), "file": entry["file"]}
             checked += 1
     assert checked == 1

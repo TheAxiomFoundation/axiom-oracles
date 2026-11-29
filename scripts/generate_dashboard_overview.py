@@ -9,7 +9,9 @@ rows). This bundle carries everything else (aggregates, summary,
 mismatches, concepts, engines, provenance) in ONE fetch.
 
 A report over a population whose individual records stay out of public data
-(``axiom_oracles.comparison.record_level``, e.g. the enhanced FRS) is bundled
+(``axiom_oracles.comparison.record_level``, e.g. the enhanced FRS), judged by
+its payload, its suite and its manifest name as the dashboard writer judges
+it (``named_report_withholds_records``), is bundled
 from an allowlist instead (``withheld_entry``): suite metadata, pins, and
 aggregate counts and rates, with its per-record rows (cases, mismatches,
 returned values and per-record errors) emptied and their error count kept.
@@ -36,7 +38,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from axiom_oracles.comparison.record_level import (  # noqa: E402
     RECORD_LEVEL_KEYS,
-    report_withholds_records,
+    named_report_withholds_records,
 )
 
 DATA = REPO_ROOT / "dashboard" / "public" / "data"
@@ -157,7 +159,9 @@ def build() -> dict:
             continue
         payload = path.read_bytes()
         report = json.loads(payload)
-        if report_withholds_records(report):
+        # The dashboard writer's inputs: payload, suite and file name. An
+        # FRS-named report without population metadata is withheld too.
+        if named_report_withholds_records(report, name):
             report = withheld_entry(report)
         else:
             report.pop("cases", None)
