@@ -281,6 +281,20 @@ def test_reconcile_has_scheduled_and_manual_recovery_for_missed_pushes():
     }
 
 
+def _copy_record_level_rule(seed: Path) -> None:
+    """Give a fixture checkout the record-level rule its oracle_data.py loads.
+
+    The copied CLI applies ``axiom_oracles/comparison/record_level.py`` from
+    its own checkout to every data tree it prepares, reads or binds, and
+    refuses when the file is missing.
+    """
+    import shutil
+
+    rule = Path("axiom_oracles/comparison/record_level.py")
+    (seed / rule).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(ROOT / rule, seed / rule)
+
+
 @pytest.fixture
 def scheduled_reconcile_case(tmp_path, monkeypatch):
     import shutil
@@ -305,6 +319,7 @@ def scheduled_reconcile_case(tmp_path, monkeypatch):
         "generate_affected_map.py",
     ):
         shutil.copy2(ROOT / "scripts" / name, case.seed / "scripts" / name)
+    _copy_record_level_rule(case.seed)
     (case.seed / "scripts/commit_refreshed_report.sh").write_text(
         "#!/usr/bin/env bash\nset -euo pipefail\n"
         'if [ "${SIMULATE_DERIVED_REFRESH:-0}" = 1 ]; then\n'
@@ -575,6 +590,7 @@ def test_reconcile_workflow_retries_a_source_only_main_race(tmp_path, monkeypatc
         "generate_affected_map.py",
     ):
         shutil.copy2(ROOT / "scripts" / name, case.seed / "scripts" / name)
+    _copy_record_level_rule(case.seed)
     (case.seed / "scripts/commit_refreshed_report.sh").write_text(
         "#!/usr/bin/env bash\nset -euo pipefail\n"
         'if [ "${SIMULATE_DERIVED_REFRESH:-0}" = 1 ]; then\n'

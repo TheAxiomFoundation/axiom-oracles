@@ -24,6 +24,8 @@ ROOT = Path(__file__).resolve().parents[1]
 REPORT = "dashboard/public/data/scratch-report.json"
 OTHER = "dashboard/public/data/aaa-other-report.json"
 ADDED = "dashboard/public/data/new-report.json"
+#: The rule oracle_data.py applies to every data tree it prepares or binds.
+RECORD_LEVEL_RULE = "axiom_oracles/comparison/record_level.py"
 GATE_STUBS = (
     "generate_affected_map.py",
     "apply_dispositions.py",
@@ -105,6 +107,11 @@ def _local_case(tmp_path: Path, *, deletion: bool = False):
     scripts.mkdir()
     for name in ("commit_refreshed_report.sh", "oracle_data.py"):
         shutil.copy2(ROOT / "scripts" / name, scripts / name)
+    # oracle_data.py loads the record-level rule from its own checkout and
+    # refuses to prepare or bind a tree without it.
+    rule = seed / RECORD_LEVEL_RULE
+    rule.parent.mkdir(parents=True)
+    shutil.copy2(ROOT / RECORD_LEVEL_RULE, rule)
     for name in GATE_STUBS:
         (scripts / name).write_text(f'print("NO-OP TEST GATE: {name}")\n')
     for path in (REPORT, OTHER):

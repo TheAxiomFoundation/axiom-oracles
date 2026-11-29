@@ -690,6 +690,10 @@ def write_snapshot(root: Path | None = None) -> None:
             "cannot inspect snapshot ignore rules; refusing snapshot binding"
         )
     tree = _publication_tree(root, DATA_PATHS)
+    # Every publication route binds its candidate here, including the bot's
+    # commit_refreshed_report.sh, which copies bundle files after prepare and
+    # pushes without publish(): nothing bound may carry withheld records.
+    _guard_withheld_records(root, tree)
     document = _snapshot_document(root, tree)
     untracked = _git(root, "ls-files", "--others", "-z", "--", *DATA_PATHS).stdout
     if any(

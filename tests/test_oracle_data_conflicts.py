@@ -353,6 +353,34 @@ def test_publish_refuses_a_candidate_with_withheld_records(repo):
     assert git(repo.checkout, "rev-parse", "HEAD") == repo.main
 
 
+@pytest.mark.parametrize(
+    "published",
+    [
+        pytest.param({WITHHELD_CHUNK: "[]\n"}, id="case-chunk"),
+        pytest.param({f"{DATA_DIR}/probe.json": _withheld_report(rows=True)}, id="content"),
+    ],
+)
+def test_snapshot_refuses_a_candidate_with_withheld_records(repo, published):
+    """The bot publisher binds its tree with ``snapshot`` and pushes it itself.
+
+    commit_refreshed_report.sh copies bundle files and rewrites derived
+    artifacts after ``prepare``, then commits and pushes without
+    ``publish()``; ``snapshot`` is the one step every route runs.
+    """
+    data.prepare(repo.checkout)
+    snapshot = repo.checkout / data.SNAPSHOT_PATH
+    before = snapshot.read_bytes() if snapshot.exists() else None
+    for path, text in published.items():
+        target = repo.checkout / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text)
+
+    with pytest.raises(data.DataError, match="records stay out of public data"):
+        data.write_snapshot(repo.checkout)
+
+    assert (snapshot.read_bytes() if snapshot.exists() else None) == before
+
+
 def test_withheld_record_problems_name_each_path(repo):
     tree = git(repo.checkout, "write-tree")
     assert data._withheld_record_problems(repo.checkout, tree) == []
