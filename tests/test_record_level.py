@@ -1243,6 +1243,49 @@ def test_disposition_rewrite_empties_a_withheld_reports_rows(tmp_path, monkeypat
     assert rechanged is False
 
 
+def _matching_entry() -> dict:
+    """A disposition entry explaining the synthetic eFRS report's one mismatch."""
+    return {
+        "id": "probe-entry",
+        "concept": "probe:benefit",
+        "kind": "amount_difference",
+        "case_selector": {"case_id_prefix": WITHHELD_CASE_ID_PREFIX},
+        "disposition": "upstream_engine_gap",
+        "evidence": {
+            "mechanism": "Probe mechanism.",
+            "row_arithmetic": [{"expression": "right", "equals": 100}],
+        },
+    }
+
+
+def test_disposition_rewrite_of_a_withheld_report_is_idempotent(tmp_path, monkeypatch):
+    """A second rewrite keeps the aggregate result the first computed from rows."""
+    module = _load("apply_dispositions")
+    data = tmp_path / "data"
+    data.mkdir()
+    report = {**_efrs_report(), "suite": "probe-efrs"}
+    path = data / "probe-efrs.json"
+    path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+    monkeypatch.setattr(module, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(module, "DASHBOARD_DATA_DIR", data)
+    dispositions = {"probe-efrs": {"entries": [_matching_entry()]}}
+
+    first_problems, _, first_changed = module._merge_reports(dispositions, check=False)
+    first = path.read_bytes()
+    second_problems, _, second_changed = module._merge_reports(dispositions, check=False)
+    check_problems, _, check_changed = module._merge_reports(dispositions, check=True)
+
+    assert first_problems == [] and first_changed is True
+    written = json.loads(first)
+    assert written["mismatches"] == [] and written["record_level_rows_withheld"] is True
+    assert written["summary"]["dispositioned"]["counts"]
+    assert written["summary"]["dispositioned"]["unexplained_count"] == 0
+    # The second run is byte-identical, and the check passes.
+    assert path.read_bytes() == first
+    assert second_problems == [] and second_changed is False
+    assert check_problems == [] and check_changed is False
+
+
 def test_disposition_check_fails_while_a_withheld_report_holds_rows(
     tmp_path, monkeypatch
 ):
