@@ -25,7 +25,8 @@ A report over a population whose individual records stay out of public data
 (``axiom_oracles/comparison/record_level.py``: by its payload, suite, file name
 or the suite's config) is written as ``apply_dispositions.py`` writes one: its
 aggregates kept, its row lists emptied. ``--check`` names the rule for such a
-report that still holds rows.
+report that has no ``provenance`` block and still holds rows; it does not read
+a stamped report (``scripts/oracle_data.py``'s tree guard reads every report).
 
 Usage:
     uv run scripts/backfill_report_provenance.py            # stamp in place

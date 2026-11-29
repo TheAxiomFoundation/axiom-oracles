@@ -1760,6 +1760,29 @@ def test_rule_docstring_names_exactly_the_files_that_apply_the_rule():
     assert named == set(users)
 
 
+def test_rule_docstring_states_the_scope_of_each_check(tmp_path, monkeypatch):
+    """Verifier probes p3x and b2: each --check covers only its own reports."""
+    doc = " ".join(_rule_doc().split())
+    assert "fails while committed rows remain" not in doc
+    assert "of a suite with a dispositions YAML still holds rows" in doc
+    assert "without a ``provenance`` block still holds rows" in doc
+    assert "does not read a stamped report" in doc
+    assert "the one check that reads every report" in doc
+    for script in ("apply_dispositions.py", "backfill_report_provenance.py"):
+        text = " ".join((REPO / "scripts" / script).read_text().split())
+        assert "tree guard read" in text, script
+    # What the wording says: a withheld report with rows whose suite has no
+    # dispositions YAML is not read by apply_dispositions --check.
+    module = _load("apply_dispositions")
+    data = tmp_path / "data"
+    data.mkdir()
+    report = {**_efrs_report(), "suite": "probe-efrs"}
+    (data / "probe-efrs.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+    monkeypatch.setattr(module, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(module, "DASHBOARD_DATA_DIR", data)
+    assert module._merge_reports({}, check=True)[0] == []
+
+
 def test_rule_docstring_names_the_oracle_data_paths_the_guard_does_not_read():
     doc = _rule_doc()
     oracle_data = _load("oracle_data")

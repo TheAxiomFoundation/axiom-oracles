@@ -23,7 +23,8 @@ dispositions file are left untouched.
 A report over a population whose individual records stay out of public data
 (``axiom_oracles.comparison.record_level``, e.g. the enhanced FRS) is
 rewritten with its aggregates only: every row list the rule names is emptied,
-and ``--check`` fails while a committed copy still holds rows.
+and ``--check`` fails while a committed copy of a suite with a dispositions
+file still holds rows (``scripts/oracle_data.py``'s tree guard reads the rest).
 Reports that merged dispositions before trimming stored mismatch examples
 (premerged-slim) are validated against their bound source full report —
 aggregate block, row-level assignment digest, and retained-row annotations,

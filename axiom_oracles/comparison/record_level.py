@@ -23,10 +23,17 @@ These writers apply the rule before they write:
   ``.github/workflows/comparisons.yml``: a withheld config is never
   dispatched to CI.
 
-These checks apply it afterwards and fail closed:
+These checks apply it afterwards and fail closed, each over its own scope:
 
-* ``--check`` of ``emit_case_artifacts.py``, ``apply_dispositions.py`` and
-  ``backfill_report_provenance.py`` fails while committed rows remain;
+* ``--check`` of ``emit_case_artifacts.py`` fails while a suite it checks
+  that the rule withholds has a committed case directory (and, without
+  suite names, while any case directory's name marks one);
+* ``--check`` of ``apply_dispositions.py`` fails while a withheld top-level
+  dashboard report of a suite with a dispositions YAML still holds rows; it
+  does not read a suite without one;
+* ``--check`` of ``backfill_report_provenance.py`` fails while a withheld
+  top-level dashboard report without a ``provenance`` block still holds
+  rows; it does not read a stamped report;
 * ``scripts/check_record_level_artifacts.py``, the step just before the
   report artifact upload in ``comparisons.yml``, deletes each withheld report
   (and any file it cannot read or classify) and fails the leg, and the
@@ -36,7 +43,8 @@ These checks apply it afterwards and fail closed:
   and by ``publish`` and ``snapshot`` always, parses every ``.json`` blob
   under ``dashboard/public/data`` in the candidate git tree (case chunks and
   indexes, reports, the overview, the manifest and disposition mirrors), and
-  reads ``comparisons/affected_map.json`` to name each mirror's suite config.
+  reads ``comparisons/affected_map.json`` to name each suite's config. It is
+  the one check that reads every report.
 
 Not covered: the other oracle-data paths in ``scripts/oracle_data.py``
 ``DATA_PATHS`` (``conformance/``, ``certificates/``, ``closure/``, the DE and
