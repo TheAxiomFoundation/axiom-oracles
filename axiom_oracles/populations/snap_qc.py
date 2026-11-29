@@ -816,6 +816,13 @@ def _refresh_qc_csv(
     ``O_NONBLOCK`` on the descriptor, so the writes block as they would
     without it, truncates the file and streams the member into it again
     through one file object, hashing and counting the bytes as it writes them.
+    Before it closes the descriptor, it checks with :func:`os.lstat` that the
+    name still names a regular file with the descriptor's device and inode
+    number, and raises :class:`OSError` when the name changed after the open,
+    so the call never returns the name with a digest of bytes it wrote to
+    another file. The check covers the name alone: it cannot stop another
+    writer that opened the same file from changing its bytes, and the
+    loader's hash check on every read keeps such bytes from the parser.
     The file keeps its inode, so its owner, group, permission bits, ACLs and
     hard links stay as they were. The refresh needs write permission on the
     file, not on the directory. Once the truncate succeeds, a rewrite that
@@ -883,6 +890,19 @@ def _refresh_qc_csv(
                 open(fd, "wb", closefd=False) as handle,
             ):
                 written = _stream_member(member, rewritten, handle)
+            # The descriptor is still open here, so no other file can take
+            # its inode number while the call checks the name.
+            try:
+                now = os.lstat(destination)
+            except FileNotFoundError:
+                now = None
+            if now is None or not _names_checked_file(now, opened):
+                raise OSError(
+                    f"The CSV name {destination} changed after the refresh "
+                    "opened it: the refresh wrote to the file it opened, and "
+                    "the name no longer names that file, so the extraction "
+                    "cannot say what the name holds. Run fetch-puf again."
+                )
         finally:
             _close_descriptor(fd)
     if (rewritten.hexdigest(), written) != (actual, size):

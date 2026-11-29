@@ -2283,6 +2283,41 @@ def test_a_csv_name_swapped_during_a_refresh_stops_it_before_it_writes(
     assert sorted(path.name for path in directory.iterdir()) == [earlier.name]
 
 
+@pytest.mark.skipif(os.name != "posix", reason="needs POSIX hard links")
+def test_a_csv_name_replaced_after_the_refresh_opens_it_is_reported(
+    tmp_path, monkeypatch
+) -> None:
+    pin, payload, csv_bytes = _stub_verified_fetch(monkeypatch)
+    directory = tmp_path / "data"
+    earlier = _earlier_csv(directory)
+    opened = tmp_path / "opened.csv"
+    os.link(earlier, opened)
+    other = tmp_path / "other.csv"
+    other.write_bytes(b"a file another process put at the name\n")
+    real_stream = snap_qc._stream_member
+    replaced: list[str] = []
+
+    def stream_then_replace(member, digest, handle=None):
+        written = real_stream(member, digest, handle)
+        if handle is not None:
+            # Pass 2 holds the file open; another process renames a regular
+            # file over its name.
+            os.replace(other, earlier)
+            replaced.append(earlier.name)
+        return written
+
+    monkeypatch.setattr(snap_qc, "_stream_member", stream_then_replace)
+    with pytest.raises(OSError, match="changed after the refresh opened it") as excinfo:
+        snap_qc._extract_qc_csv(pin, payload, directory)
+
+    assert str(earlier) in str(excinfo.value)
+    assert replaced == [earlier.name]
+    # The refresh wrote the file it opened, which the hard link still names.
+    assert opened.read_bytes() == csv_bytes
+    assert earlier.read_bytes() == b"a file another process put at the name\n"
+    assert sorted(path.name for path in directory.iterdir()) == [earlier.name]
+
+
 _TAKEN_TOKEN = "0" * 16
 
 
