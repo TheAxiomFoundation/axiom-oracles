@@ -29,11 +29,6 @@ Subcommands:
   one. It prints both hashes. With ``--fiscal-year`` it fetches the years
   named, including a year whose pin records no ``csv_sha256`` yet, so a
   maintainer can read the hash to record.
-
-``suites`` and ``fetch-puf`` without ``--fiscal-year`` take the fiscal years
-from the registered suites and pass each to the loader's ``require_csv_pin``
-first, so a suite set to a year the loader refuses stops both commands with
-the loader's error before they compute a cache key or touch an archive.
 * ``check``: assert that one suite's report was really computed and is
   exact. That means no re-emission; given the replay log, the log records
   writing this report and no failure; at least one case, every one
@@ -44,6 +39,11 @@ the loader's error before they compute a cache key or touch an archive.
   suite and every failed check, plus the first benefit-mismatch cases or
   the replay's exception. The report records no per-case rows for a stage
   that diverges while the benefit matches, so those fail on counts alone.
+
+``suites`` and ``fetch-puf`` without ``--fiscal-year`` take the fiscal years
+from the registered suites and pass each to the loader's ``require_csv_pin``
+first, so a suite set to a year the loader refuses stops both commands with
+the loader's error before they compute a cache key or touch an archive.
 
 Usage:
     uv run scripts/snap_qc_replay.py suites --rulespec-root ../rulespec-us

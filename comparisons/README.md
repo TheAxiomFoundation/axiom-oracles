@@ -360,9 +360,11 @@ is absent, or while the bridge is still mid-build. A QC file whose sha256
 differs from the pin's `csv_sha256` stops a replay on a host with the other live
 prerequisites (the engine binary, a bridge that imports, and a rulespec-us
 checkout carrying the fiscal year's COLA modules): the loader raises an error,
-and the runner re-emits nothing. Where all three exist it runs
-for real; the checked-in numbers are regenerated there. Neither bare matrix
-has all three, so neither runs these suites. The **SNAP QC live replay**
+and the runner re-emits nothing. Where the engine binary, that checkout and
+a QC file matching the pin all exist and the bridge imports, the runner
+replays the suite and regenerates the checked-in numbers. Neither bare matrix
+has the engine binary or the QC file, so neither runs these suites. The
+**SNAP QC live replay**
 workflow (`.github/workflows/snap-qc-replay.yml`, weekly, on demand, and
 called by the affected rerun) provisions the pinned engine, a rulespec-us
 checkout, and the pinned PUF. It runs every selected suite with
