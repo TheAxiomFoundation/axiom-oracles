@@ -495,6 +495,20 @@ def test_guard_parses_every_report_and_reads_native_divergences(repo, path, text
 
 
 NEUTRAL_CASES = f"{DATA_DIR}/cases/probe"
+NEUTRAL_CHUNK = {f"{NEUTRAL_CASES}/chunk-0.json": json.dumps([{"id": "1", "m": []}]) + "\n"}
+GB_OVERRIDE = {
+    "country": "gb",
+    "source": "local-override",
+    "path": "/data/override.h5",
+    "sha256": "0" * 12,
+}
+
+
+def _row_free_report(suite: str, **fields) -> str:
+    """A report whose rows a writer already emptied: only its payload marks it."""
+    return json.dumps(
+        {"suite": suite, "mismatches": [], "record_level_rows_withheld": True, **fields}
+    ) + "\n"
 
 
 @pytest.mark.parametrize(
@@ -532,6 +546,70 @@ NEUTRAL_CASES = f"{DATA_DIR}/cases/probe"
             },
             id="index-suite",
         ),
+        # Verifier probe c4: a neutral directory and index of a suite whose
+        # row-free report is withheld only by its gb local-override payload.
+        pytest.param(
+            {
+                f"{DATA_DIR}/probe.json": _row_free_report(
+                    "probe", dataset_identity=GB_OVERRIDE
+                ),
+                f"{NEUTRAL_CASES}/index.json": json.dumps({"suite": "probe", "count": 1})
+                + "\n",
+                **NEUTRAL_CHUNK,
+            },
+            id="report-payload-suite",
+        ),
+        # The same, matched by the index's source report file name alone.
+        pytest.param(
+            {
+                f"{DATA_DIR}/axiom-probe-full.json": _row_free_report(
+                    "probe-full", dataset_identity=GB_OVERRIDE
+                ),
+                f"{NEUTRAL_CASES}/index.json": json.dumps(
+                    {"suite": "probe", "count": 1, "source": "axiom-probe-full.json"}
+                )
+                + "\n",
+                **NEUTRAL_CHUNK,
+            },
+            id="report-payload-source",
+        ),
+        # An overview entry withheld by its payload marks the directory too.
+        pytest.param(
+            {
+                f"{DATA_DIR}/overview.json": json.dumps(
+                    {
+                        "reports": [
+                            {"file": "probe.json", "suite": "probe", "mismatches": [],
+                             "dataset_identity": GB_OVERRIDE}
+                        ]
+                    }
+                )
+                + "\n",
+                **NEUTRAL_CHUNK,
+            },
+            id="overview-entry-payload",
+        ),
+        # Verifier probe c5: the suite's affected-map entry names an FRS config.
+        pytest.param(
+            {
+                "comparisons/affected_map.json": json.dumps(
+                    {
+                        "suites": [
+                            {
+                                "suite": "probe",
+                                "report": "probe.json",
+                                "source": "comparisons/probe-efrs.yaml",
+                            }
+                        ]
+                    }
+                )
+                + "\n",
+                f"{NEUTRAL_CASES}/index.json": json.dumps({"suite": "probe", "count": 1})
+                + "\n",
+                **NEUTRAL_CHUNK,
+            },
+            id="affected-map-config",
+        ),
     ],
 )
 def test_guard_reads_case_chunks_whatever_their_directory_is_called(repo, files):
@@ -539,8 +617,12 @@ def test_guard_reads_case_chunks_whatever_their_directory_is_called(repo, files)
 
     problems = data._withheld_record_problems(repo.checkout, "HEAD")
 
+    # Only the case files are refused: the row-free report, overview entry
+    # and affected map they are judged by may stay published.
     assert problems == [
-        f"{path}: case artifacts of a withheld population" for path in sorted(files)
+        f"{path}: case artifacts of a withheld population"
+        for path in sorted(files)
+        if path.startswith(NEUTRAL_CASES)
     ]
 
 
@@ -548,8 +630,29 @@ def test_guard_keeps_published_case_chunks(repo):
     commit(
         repo.checkout,
         {
-            f"{NEUTRAL_CASES}/index.json": json.dumps({"suite": "probe-ecps", "count": 1}) + "\n",
+            f"{NEUTRAL_CASES}/index.json": json.dumps(
+                {"suite": "probe-ecps", "count": 1, "source": "probe-ecps.json"}
+            )
+            + "\n",
             f"{NEUTRAL_CASES}/chunk-0.json": json.dumps([{"id": "ecps-1", "m": []}]) + "\n",
+            # The suite's own published report and affected-map entry.
+            f"{DATA_DIR}/probe-ecps.json": json.dumps(
+                {"suite": "probe-ecps", "population": "enhanced-cps",
+                 "mismatches": [{"case_id": "ecps-1"}]}
+            )
+            + "\n",
+            "comparisons/affected_map.json": json.dumps(
+                {
+                    "suites": [
+                        {
+                            "suite": "probe-ecps",
+                            "report": "probe-ecps.json",
+                            "source": "comparisons/probe-ecps.yaml",
+                        }
+                    ]
+                }
+            )
+            + "\n",
         },
     )
 
