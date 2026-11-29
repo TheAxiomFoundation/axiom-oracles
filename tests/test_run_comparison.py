@@ -620,6 +620,7 @@ def test_snap_qc_probe_and_loader_agree_on_the_csv_path(
     assert "holds no qc_pub_fy2024.csv" in str(excinfo.value)
 
 
+@pytest.mark.parametrize("bridge_imports", [True, False])
 @pytest.mark.parametrize(
     ("fiscal_year", "error_name", "message"),
     [
@@ -628,10 +629,14 @@ def test_snap_qc_probe_and_loader_agree_on_the_csv_path(
     ],
 )
 def test_snap_qc_runner_stops_on_a_year_the_loader_refuses_before_any_probe(
-    monkeypatch, tmp_path, fiscal_year, error_name, message
+    monkeypatch, tmp_path, fiscal_year, error_name, message, bridge_imports
 ):
     """A year the loader refuses stops the run with the loader's error before
-    the probe looks for a file, and the runner re-emits nothing."""
+    the probe looks for a file, and the runner re-emits nothing. The same
+    holds when the bridge fails to import, where the probe would return a skip
+    reason."""
+    import sys
+
     from axiom_oracles.populations import snap_qc
 
     run_comparison = load_run_comparison_module()
@@ -644,6 +649,13 @@ def test_snap_qc_runner_stops_on_a_year_the_loader_refuses_before_any_probe(
         raise AssertionError("the runner looked for the CSV")
 
     monkeypatch.setattr(snap_qc, "qc_csv_path", no_probe)
+    if not bridge_imports:
+        # A None entry in sys.modules makes the probe's bridge import raise
+        # ImportError.
+        monkeypatch.setitem(sys.modules, "axiom_oracles.bridges.snap_qc_compare", None)
+        assert run_comparison._snap_qc_skip_reason({}, {}, 2024).startswith(
+            "snap_qc_compare bridge unavailable"
+        )
     dashboard_dir = tmp_path / "dashboard-data"
     dashboard_dir.mkdir()
     (dashboard_dir / "axiom-snapqc-co-snap.json").write_text("{}")

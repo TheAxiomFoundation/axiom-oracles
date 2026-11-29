@@ -4999,9 +4999,9 @@ def _snap_qc_skip_reason(runner: dict, params: dict, fiscal_year: int) -> str | 
     base), and the downloaded QC public-use file. Any probe failure — including
     the bridge module still being mid-build — counts as "not runnable" so the
     runner degrades to the committed-report re-emit rather than raising, exactly
-    like the EUROMOD runner on a bare CI machine. A fiscal year the loader
-    refuses (no pin, or a pin without ``csv_sha256``) raises the loader's error
-    before the probe looks for any file.
+    like the EUROMOD runner on a bare CI machine. :func:`_run_snap_qc_compare`
+    checks the fiscal year before it calls the probe, so the probe never sees a
+    year the loader refuses.
     """
     # The bridge and its snap_populace dependency may lack optional deps or still
     # be mid-build; a failed import means "skip", never a hard error.
@@ -5010,15 +5010,9 @@ def _snap_qc_skip_reason(runner: dict, params: dict, fiscal_year: int) -> str | 
         from axiom_oracles.bridges.snap_qc_compare import (  # noqa: F401
             run_snap_qc_comparison,
         )
-        from axiom_oracles.populations.snap_qc import qc_csv_path, require_csv_pin
+        from axiom_oracles.populations.snap_qc import qc_csv_path
     except ImportError as exc:
         return f"snap_qc_compare bridge unavailable ({exc})"
-
-    # The loader refuses a year without a pin (ValueError) or without a CSV
-    # hash (QcCsvVerificationError) before it looks for a file. The probe
-    # raises the same error here, before it looks for the CSV, so such a year
-    # stops the run with the loader's message and never re-emits.
-    require_csv_pin(fiscal_year)
 
     # QC public-use file. qc_csv_path returns the path the loader reads, given
     # the same data_dir value _run_snap_qc_compare passes to the bridge. The
@@ -5132,6 +5126,17 @@ def _run_snap_qc_compare(runner: dict, output: Path) -> None:
     params = runner["parameters"]
     fiscal_year = _snap_qc_fiscal_year(params)
     jurisdiction = str(params.get("jurisdiction", "us-co"))
+
+    # The loader refuses a year without a pin (ValueError) or without a CSV
+    # hash (QcCsvVerificationError) before it looks for a file. The runner
+    # raises the same error here, before the skip probe imports the bridge or
+    # looks for the CSV, so such a year stops the run with the loader's message
+    # and never re-emits, even when the bridge fails to import. This import
+    # sits outside the probe's ImportError skip, so a loader that cannot
+    # import stops the run too.
+    from axiom_oracles.populations.snap_qc import require_csv_pin
+
+    require_csv_pin(fiscal_year)
 
     skip_reason = _snap_qc_skip_reason(runner, params, fiscal_year)
     if skip_reason is not None:
