@@ -48,11 +48,14 @@ WITHHELD_CASE_ID_PREFIX = "uk-efrs-"
 _FRS_FAMILY = re.compile(r"(?<![a-z])(?:uk)?e?frs(?![a-z])")
 _FRS_PHRASES = ("familyresources", "enhancedfrs")
 
-# Populace UK, the enhanced FRS's current name: a ``uk`` token beside
-# ``populace`` ("populace-uk-private", "populace_uk_2023.h5",
-# "uk-populace-compare", "uk-tax-benefits-populace"), or the compact forms.
+# Populace UK, the enhanced FRS's current name: a ``uk`` token beside a
+# ``populace`` token ("populace-uk-private", "populace_uk_2023.h5",
+# "uk-populace-compare", "uk-tax-benefits-populace"), or a compact form as a
+# token of its own ("PopulaceUK", "ukpopulace2023"). A token is bounded by
+# anything but a letter, so "nonpopulace-uk-x" names no Populace UK.
 _UK_TOKEN = re.compile(r"(?<![a-z])uk(?![a-z])")
-_POPULACE_UK_PHRASES = ("populaceuk", "ukpopulace")
+_POPULACE_TOKEN = re.compile(r"(?<![a-z])populace(?![a-z])")
+_POPULACE_UK_COMPACT = re.compile(r"(?<![a-z])(?:populaceuk|ukpopulace)(?![a-z])")
 
 # Fields of a dataset block that name its population: a report's own
 # ``dataset_identity`` and the ``provenance.dataset`` block run_comparison.py
@@ -76,10 +79,12 @@ def population_withholds_records(name: object) -> bool:
     lowered = name.strip().lower()
     if lowered in WITHHELD_POPULATIONS or _FRS_FAMILY.search(lowered):
         return True
-    if "populace" in lowered and _UK_TOKEN.search(lowered):
+    if _POPULACE_TOKEN.search(lowered) and _UK_TOKEN.search(lowered):
+        return True
+    if _POPULACE_UK_COMPACT.search(lowered):
         return True
     compact = re.sub(r"[^a-z0-9]+", "", lowered)
-    return any(phrase in compact for phrase in (*_FRS_PHRASES, *_POPULACE_UK_PHRASES))
+    return any(phrase in compact for phrase in _FRS_PHRASES)
 
 
 def _dataset_withholds_records(block: object) -> bool:

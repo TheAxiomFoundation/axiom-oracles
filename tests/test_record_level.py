@@ -142,6 +142,10 @@ def _ecps_report(suite: str = "probe-ecps") -> dict:
         "axiom-encode-uk-populace-compare",
         "uk-tax-benefits-populace",
         "axiom-policyengine-uk-universal-credit-populace",
+        # The compact aliases as tokens of their own, digits allowed beside.
+        "populaceuk2023",
+        "UKPopulace",
+        "populace.uk",
     ],
 )
 def test_frs_family_names_withhold_records(name):
@@ -178,6 +182,11 @@ def test_frs_family_names_withhold_records(name):
         "axiom-encode-tax-populace-compare",
         # A UK suite over another population.
         "uk-winter-fuel-ukmod",
+        # "populace" inside a longer word is not the Populace token, beside a
+        # "uk" token or run together with "uk" (round-2 review P2).
+        "nonpopulace-uk-x",
+        "uk-nonpopulace",
+        "subpopulaceuk",
         "",
         None,
         3,
