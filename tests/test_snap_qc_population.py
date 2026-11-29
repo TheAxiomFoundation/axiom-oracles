@@ -1896,9 +1896,26 @@ class _InjectedFailure(Exception):
     """An error a test raises inside the writer."""
 
 
+class _FailingWrites:
+    """A file object over a wrapped descriptor whose writes raise."""
+
+    def __init__(self, handle) -> None:
+        self._handle = handle
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self._handle.close()
+
+    def write(self, data) -> int:
+        raise _InjectedFailure("writing the partial file failed")
+
+
+@pytest.mark.parametrize("stage", ["wrap", "write"])
 @pytest.mark.parametrize("target", ["extraction", "kept zip"])
-def test_a_failed_fdopen_closes_the_descriptor_and_leaves_no_partial_file(
-    tmp_path, monkeypatch, target
+def test_a_failed_wrap_or_write_closes_the_descriptor_once(
+    tmp_path, monkeypatch, target, stage
 ) -> None:
     csv_bytes = _fixture_csv_text().encode("utf-8")
     payload = _zip_bytes(_fixture_csv_text())
@@ -1907,15 +1924,27 @@ def test_a_failed_fdopen_closes_the_descriptor_and_leaves_no_partial_file(
     )
     monkeypatch.setitem(SNAP_QC_PINS, 2024, pin)
     monkeypatch.setattr(snap_qc, "_fetch_verified_archive", lambda fetched: payload)
-    descriptors: list[int] = []
+    wrapped: list[int] = []
+    closed: list[int] = []
+    real_close = snap_qc._close_descriptor
 
-    def failing_fdopen(fd, *args, **kwargs):
-        descriptors.append(fd)
-        raise _InjectedFailure("wrapping the descriptor failed")
+    def failing_open(file, *args, **kwargs):
+        if not isinstance(file, int):
+            return open(file, *args, **kwargs)
+        wrapped.append(file)
+        if stage == "wrap":
+            raise _InjectedFailure("wrapping the descriptor failed")
+        return _FailingWrites(open(file, *args, **kwargs))
 
+    def counting_close(fd: int) -> None:
+        closed.append(fd)
+        real_close(fd)
+
+    # A module attribute named open shadows the builtin inside snap_qc alone.
+    monkeypatch.setattr(snap_qc, "open", failing_open, raising=False)
+    monkeypatch.setattr(snap_qc, "_close_descriptor", counting_close)
     data_dir = tmp_path / "data"
     archive_dir = tmp_path / "archive"
-    monkeypatch.setattr(snap_qc.os, "fdopen", failing_fdopen)
     with pytest.raises(_InjectedFailure):
         if target == "extraction":
             snap_qc._extract_qc_csv(pin, payload, data_dir)
@@ -1924,10 +1953,11 @@ def test_a_failed_fdopen_closes_the_descriptor_and_leaves_no_partial_file(
     monkeypatch.undo()
 
     written = data_dir if target == "extraction" else archive_dir
-    assert len(descriptors) == 1
+    assert len(wrapped) == 1
+    assert closed == wrapped
     assert list(written.iterdir()) == []
     with pytest.raises(OSError):
-        os.fstat(descriptors[0])
+        os.fstat(wrapped[0])
 
 
 def test_a_failed_digest_leaves_no_partial_file(tmp_path, monkeypatch) -> None:

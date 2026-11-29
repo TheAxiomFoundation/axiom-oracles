@@ -728,8 +728,8 @@ def _fetch_verified_archive(pin: SnapQcPin) -> bytes:
     return payload
 
 
-def _exclusive_partial(target: Path) -> tuple[BinaryIO, Path]:
-    """Create an empty hidden file beside ``target`` and open it for one writer.
+def _exclusive_partial(target: Path) -> tuple[int, Path]:
+    """Create an empty hidden file beside ``target``; return its descriptor and path.
 
     The file's name carries 16 random hex digits from :mod:`secrets`, and
     ``O_EXCL`` makes the create fail when the name already exists, so two
@@ -740,8 +740,9 @@ def _exclusive_partial(target: Path) -> tuple[BinaryIO, Path]:
     mode the process gives any new file: 0644 under umask 022 in a directory
     without a default ACL, since a directory's default ACL can also shape a
     new file's access. The file keeps that mode when a rename publishes it.
-    When wrapping the descriptor in a file object fails, the call closes the
-    descriptor and deletes the partial file before it raises.
+    The caller owns the raw descriptor: it wraps the descriptor in a file
+    object with ``closefd=False``, so the wrapper never closes it, and closes
+    it once, through :func:`_close_descriptor`, in its own ``finally``.
     """
     flags = (
         os.O_WRONLY
@@ -756,16 +757,9 @@ def _exclusive_partial(target: Path) -> tuple[BinaryIO, Path]:
     for _ in range(_PARTIAL_NAME_ATTEMPTS):
         partial = target.with_name(f".{target.name}.{secrets.token_hex(8)}.partial")
         try:
-            fd = os.open(partial, flags, 0o666)
+            return os.open(partial, flags, 0o666), partial
         except FileExistsError:
             continue
-        try:
-            return os.fdopen(fd, "wb"), partial
-        except BaseException:
-            with contextlib.suppress(OSError):
-                os.close(fd)
-            partial.unlink(missing_ok=True)
-            raise
     raise FileExistsError(
         f"{_PARTIAL_NAME_ATTEMPTS} random partial-file names beside {target} "
         "already exist, so the writer created none."
@@ -889,10 +883,12 @@ def _extract_qc_csv(
     leaves no partial file behind. The member streams into the partial file
     while the sha256 and a byte count run over its bytes. When the pin
     records ``csv_sha256`` and the bytes hash to another value, the call
-    raises :class:`QcCsvVerificationError`. When reading the member, writing
-    or closing the partial file, the pin check or the rename raises, the call
-    tries to delete its partial file before the error propagates; when that
-    delete fails, its error propagates instead and the partial file stays.
+    raises :class:`QcCsvVerificationError`. The call closes the partial
+    file's descriptor once, whether or not the write succeeds. When wrapping
+    the descriptor, reading the member, writing or closing the partial file,
+    the pin check or the rename raises, the call tries to delete its partial
+    file before the error propagates; when that delete fails, its error
+    propagates instead and the partial file stays.
     Otherwise the call renames the partial file onto the name, so the new
     file replaces a symlink there and the symlink's target keeps its bytes.
     The new file takes the mode the process gives any new file. Either way
@@ -912,10 +908,13 @@ def _extract_qc_csv(
         zipfile.ZipFile(io.BytesIO(payload)) as archive,
         archive.open(pin.archive_member) as member,
     ):
-        handle, partial = _exclusive_partial(destination)
+        fd, partial = _exclusive_partial(destination)
         try:
-            with handle:
-                size = _stream_member(member, digest, handle)
+            try:
+                with open(fd, "wb", closefd=False) as handle:
+                    size = _stream_member(member, digest, handle)
+            finally:
+                _close_descriptor(fd)
             actual = digest.hexdigest()
             if pin.csv_sha256 is not None and actual != pin.csv_sha256:
                 raise QcCsvVerificationError(
@@ -1096,10 +1095,13 @@ def fetch_pinned_puf_extraction(
         payload = _fetch_verified_archive(pin)
         if archive is not None:
             archive.parent.mkdir(parents=True, exist_ok=True)
-            handle, partial = _exclusive_partial(archive)
+            fd, partial = _exclusive_partial(archive)
             try:
-                with handle:
-                    handle.write(payload)
+                try:
+                    with open(fd, "wb", closefd=False) as handle:
+                        handle.write(payload)
+                finally:
+                    _close_descriptor(fd)
                 os.replace(partial, archive)
             except BaseException:
                 partial.unlink(missing_ok=True)
