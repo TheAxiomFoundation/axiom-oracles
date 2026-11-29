@@ -166,7 +166,7 @@ import csv
 import hashlib
 import io
 import os
-import tempfile
+import secrets
 import zipfile
 from collections import Counter
 from collections.abc import Iterator
@@ -253,6 +253,9 @@ DATA_DIR_ENV_VAR = "AXIOM_SNAP_QC_DATA_DIR"
 _DATA_DIR_ARGUMENT = "the data_dir argument"
 
 _COPY_CHUNK_BYTES = 8 * 1024 * 1024
+
+#: Random names a writer tries for its partial file before it gives up.
+_PARTIAL_NAME_ATTEMPTS = 100
 
 
 class QcCsvVerificationError(RuntimeError):
@@ -723,18 +726,48 @@ def _fetch_verified_archive(pin: SnapQcPin) -> bytes:
     return payload
 
 
-def _exclusive_partial(target: Path) -> tuple[int, Path]:
-    """Create an empty hidden file beside ``target`` for one writer alone.
+def _exclusive_partial(target: Path) -> tuple[BinaryIO, Path]:
+    """Create an empty hidden file beside ``target`` and open it for one writer.
 
-    :func:`tempfile.mkstemp` creates the file with ``O_EXCL`` under a random
-    name, so two writers, in two processes or two threads of one process,
-    never write the same partial file. It gives the file mode 0600, and the
-    CSV or zip that the caller renames it to keeps that mode.
+    The file's name carries 16 random hex digits from :mod:`secrets`, and
+    ``O_EXCL`` makes the create fail when the name already exists, so two
+    writers, in two processes or two threads of one process, never write the
+    same partial file; on a clash the call draws another name, up to
+    :data:`_PARTIAL_NAME_ATTEMPTS` times. The call asks for mode 0666, and
+    the process umask removes bits from it, so the CSV or zip that the caller
+    renames the partial file onto carries the mode the umask gives a new file
+    (0644 under umask 022). A refreshed CSV or zip takes that mode too, and
+    keeps none of the mode the replaced file had. When wrapping the descriptor
+    in a file object fails, the call closes the descriptor and deletes the
+    partial file before it raises.
     """
-    fd, name = tempfile.mkstemp(
-        dir=target.parent, prefix=f".{target.name}.", suffix=".partial"
+    flags = (
+        os.O_WRONLY
+        | os.O_CREAT
+        | os.O_EXCL
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_CLOEXEC", 0)
+        # Native Windows translates line endings in a descriptor opened
+        # without O_BINARY; the flag is 0 on POSIX.
+        | getattr(os, "O_BINARY", 0)
     )
-    return fd, Path(name)
+    for _ in range(_PARTIAL_NAME_ATTEMPTS):
+        partial = target.with_name(f".{target.name}.{secrets.token_hex(8)}.partial")
+        try:
+            fd = os.open(partial, flags, 0o666)
+        except FileExistsError:
+            continue
+        try:
+            return os.fdopen(fd, "wb"), partial
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.close(fd)
+            partial.unlink(missing_ok=True)
+            raise
+    raise FileExistsError(
+        f"{_PARTIAL_NAME_ATTEMPTS} random partial-file names beside {target} "
+        "already exist, so the writer created none."
+    )
 
 
 def _extract_qc_csv(
@@ -742,49 +775,56 @@ def _extract_qc_csv(
 ) -> QcCsvExtraction:
     """Write the pinned member of a verified zip to ``directory``.
 
-    The member streams into a hidden partial file that this call alone writes
-    (see :func:`_exclusive_partial`) while a sha256 and a byte count run over
-    its bytes. When the pin records ``csv_sha256`` and the bytes hash to another
-    value, the extraction raises :class:`QcCsvVerificationError`. On that
-    error or any other, it deletes its partial file, so a failed extraction
-    adds no file to ``directory``. Otherwise it renames the partial file onto
-    ``qc_pub_fy{YYYY}.csv`` and returns the path with the digest and byte
-    count it computed. It records nothing for later reads, so every load
+    The call creates the sha256 and opens the archive member before it
+    creates a hidden partial file that it alone writes (see
+    :func:`_exclusive_partial`), so a failure in either step leaves no partial
+    file behind. The member streams into the partial file while the sha256 and
+    a byte count run over its bytes. When the pin records ``csv_sha256`` and
+    the bytes hash to another value, the extraction raises
+    :class:`QcCsvVerificationError`. When reading the member, writing or
+    closing the partial file, the pin check or the rename raises, the call
+    deletes its partial file before the error propagates, so none of those
+    failures adds a file to ``directory``. Otherwise it renames the partial
+    file onto ``qc_pub_fy{YYYY}.csv`` and returns the path with the digest and
+    byte count it computed. It records nothing for later reads, so every load
     hashes the file again.
     """
     directory.mkdir(parents=True, exist_ok=True)
     destination = directory / _csv_name(pin.fiscal_year)
-    fd, partial = _exclusive_partial(destination)
     digest = hashlib.sha256()
     size = 0
-    try:
-        # Stream the ~92 MB member to disk in chunks; the caller already holds
-        # the compressed payload for its sha256 check.
-        with (
-            os.fdopen(fd, "wb") as handle,
-            zipfile.ZipFile(io.BytesIO(payload)) as archive,
-            archive.open(pin.archive_member) as member,
-        ):
-            while chunk := member.read(_COPY_CHUNK_BYTES):
-                digest.update(chunk)
-                size += len(chunk)
-                handle.write(chunk)
-        actual = digest.hexdigest()
-        if pin.csv_sha256 is not None and actual != pin.csv_sha256:
-            raise QcCsvVerificationError(
-                f"The FY{pin.fiscal_year} zip matched its pin, but its member "
-                f"{pin.archive_member} hashes to sha256 {actual} and the pin's "
-                f"csv_sha256 names {pin.csv_sha256}. The extraction added no "
-                f"file to {directory}. Correct csv_sha256 in SNAP_QC_PINS.",
-                path=destination,
-                expected=pin.csv_sha256,
-                actual=actual,
+    with (
+        zipfile.ZipFile(io.BytesIO(payload)) as archive,
+        archive.open(pin.archive_member) as member,
+    ):
+        handle, partial = _exclusive_partial(destination)
+        try:
+            # Stream the ~92 MB member to disk in chunks; the caller already
+            # holds the compressed payload for its sha256 check.
+            with handle:
+                while chunk := member.read(_COPY_CHUNK_BYTES):
+                    digest.update(chunk)
+                    size += len(chunk)
+                    handle.write(chunk)
+            actual = digest.hexdigest()
+            if pin.csv_sha256 is not None and actual != pin.csv_sha256:
+                raise QcCsvVerificationError(
+                    f"The FY{pin.fiscal_year} zip matched its pin, but its member "
+                    f"{pin.archive_member} hashes to sha256 {actual} and the pin's "
+                    f"csv_sha256 names {pin.csv_sha256}. The extraction added no "
+                    f"file to {directory}. Correct csv_sha256 in SNAP_QC_PINS.",
+                    path=destination,
+                    expected=pin.csv_sha256,
+                    actual=actual,
+                )
+            extraction = QcCsvExtraction(
+                path=destination, sha256=actual, size_bytes=size
             )
-        os.replace(partial, destination)
-    except BaseException:
-        partial.unlink(missing_ok=True)
-        raise
-    return QcCsvExtraction(path=destination, sha256=actual, size_bytes=size)
+            os.replace(partial, destination)
+        except BaseException:
+            partial.unlink(missing_ok=True)
+            raise
+    return extraction
 
 
 def _download_qc_csv(pin: SnapQcPin, cache_dir: Path) -> Path:
@@ -876,7 +916,10 @@ def fetch_pinned_puf_extraction(
     :data:`DATA_DIR_ENV_VAR` names it. For a pin without ``csv_sha256``
     (FY2023), the extraction checks the zip but not the CSV, the returned
     sha256 is the value to record as the pin's ``csv_sha256``, and
-    :func:`load_qc_units` refuses the year until a maintainer records it.
+    :func:`load_qc_units` refuses the year until a maintainer records it. The
+    CSV and a newly kept zip each reach their names through a partial file of
+    their own (:func:`_exclusive_partial`), so each takes the mode the process
+    umask gives a new file, even when it replaces an existing file.
     """
     pin = _pin_for(fiscal_year)
     payload: bytes | None = None
@@ -893,9 +936,9 @@ def fetch_pinned_puf_extraction(
         payload = _fetch_verified_archive(pin)
         if archive is not None:
             archive.parent.mkdir(parents=True, exist_ok=True)
-            fd, partial = _exclusive_partial(archive)
+            handle, partial = _exclusive_partial(archive)
             try:
-                with os.fdopen(fd, "wb") as handle:
+                with handle:
                     handle.write(payload)
                 os.replace(partial, archive)
             except BaseException:

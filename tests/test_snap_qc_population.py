@@ -12,6 +12,7 @@ import dataclasses
 import hashlib
 import io
 import os
+import stat
 import subprocess
 import sys
 import threading
@@ -1676,3 +1677,93 @@ def test_the_source_size_is_the_byte_count_the_loader_hashed(
     assert appended == [path]
     assert source.size_bytes == len(csv_bytes)
     assert source.sha256 == real_sha256(csv_bytes).hexdigest()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="checks POSIX file modes")
+def test_an_extraction_and_a_kept_zip_take_the_umask_mode(
+    tmp_path, monkeypatch
+) -> None:
+    csv_bytes = _fixture_csv_text().encode("utf-8")
+    payload = _zip_bytes(_fixture_csv_text())
+    pin = dataclasses.replace(
+        _pin_for_payload(payload), csv_sha256=hashlib.sha256(csv_bytes).hexdigest()
+    )
+    monkeypatch.setitem(SNAP_QC_PINS, 2024, pin)
+    monkeypatch.setattr(snap_qc, "_fetch_verified_archive", lambda fetched: payload)
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    earlier = data_dir / "qc_pub_fy2024.csv"
+    earlier.write_bytes(b"an earlier extraction\n")
+    earlier.chmod(0o600)
+    archive_dir = tmp_path / "archive"
+
+    previous = os.umask(0o022)
+    try:
+        extraction = fetch_pinned_puf_extraction(
+            2024, data_dir, archive_dir=archive_dir
+        )
+    finally:
+        os.umask(previous)
+
+    kept = archive_dir / f"{pin.sha256}.zip"
+    assert extraction.path == earlier
+    assert earlier.read_bytes() == csv_bytes
+    assert kept.read_bytes() == payload
+    # The refreshed CSV and the new zip both take the mode umask 022 gives a
+    # new file, and the CSV keeps none of its earlier 0600.
+    assert stat.S_IMODE(earlier.stat().st_mode) == 0o644
+    assert stat.S_IMODE(kept.stat().st_mode) == 0o644
+
+
+class _InjectedFailure(Exception):
+    """An error a test raises inside the writer."""
+
+
+@pytest.mark.parametrize("target", ["extraction", "kept zip"])
+def test_a_failed_fdopen_closes_the_descriptor_and_leaves_no_partial_file(
+    tmp_path, monkeypatch, target
+) -> None:
+    csv_bytes = _fixture_csv_text().encode("utf-8")
+    payload = _zip_bytes(_fixture_csv_text())
+    pin = dataclasses.replace(
+        _pin_for_payload(payload), csv_sha256=hashlib.sha256(csv_bytes).hexdigest()
+    )
+    monkeypatch.setitem(SNAP_QC_PINS, 2024, pin)
+    monkeypatch.setattr(snap_qc, "_fetch_verified_archive", lambda fetched: payload)
+    descriptors: list[int] = []
+
+    def failing_fdopen(fd, *args, **kwargs):
+        descriptors.append(fd)
+        raise _InjectedFailure("wrapping the descriptor failed")
+
+    data_dir = tmp_path / "data"
+    archive_dir = tmp_path / "archive"
+    monkeypatch.setattr(snap_qc.os, "fdopen", failing_fdopen)
+    with pytest.raises(_InjectedFailure):
+        if target == "extraction":
+            snap_qc._extract_qc_csv(pin, payload, data_dir)
+        else:
+            fetch_pinned_puf_extraction(2024, data_dir, archive_dir=archive_dir)
+    monkeypatch.undo()
+
+    written = data_dir if target == "extraction" else archive_dir
+    assert len(descriptors) == 1
+    assert list(written.iterdir()) == []
+    with pytest.raises(OSError):
+        os.fstat(descriptors[0])
+
+
+def test_a_failed_digest_leaves_no_partial_file(tmp_path, monkeypatch) -> None:
+    payload = _zip_bytes(_fixture_csv_text())
+    pin = _pin_for_payload(payload)
+
+    def failing_sha256(*args, **kwargs):
+        raise _InjectedFailure("creating the sha256 failed")
+
+    directory = tmp_path / "data"
+    monkeypatch.setattr(snap_qc.hashlib, "sha256", failing_sha256)
+    with pytest.raises(_InjectedFailure):
+        snap_qc._extract_qc_csv(pin, payload, directory)
+    monkeypatch.undo()
+
+    assert list(directory.iterdir()) == []
