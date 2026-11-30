@@ -33,11 +33,11 @@ show that, so the train comparison reads those counts.
 
 | result | meaning |
 | --- | --- |
-| `agreement_unchanged` | Every executed suite has the same matched count for every compared output, the same matched cases and no new error case. |
-| `agreement_lowered` | In at least one executed suite an output has fewer matched cases, an output is no longer compared, fewer cases are compared or matched, or there is a new error case. |
+| `agreement_unchanged` | No compared count moved: every executed suite has the same matched, compared and missing count for every compared output, the same matched cases, no new error case, and the alignment report's case-by-case status is `aligned`. |
+| `agreement_lowered` | In at least one executed suite an output has fewer matched cases, is compared on fewer cases, is missing on more cases or is no longer compared; or fewer cases are compared or matched; or there is a new error case; or the alignment report's case-by-case status for the suite is `regressed` (one case newly mismatches and another newly matches: the counts are equal, the result is still lower). |
 | `agreement_raised` | No output is lower and at least one has more matched cases. |
 | `not_compared` | The alignment tool ran no suite: no program with a suite reaches the train (`no_reference`), only manual suites can observe it (`reference_not_runnable`), a run was not asked for, or the reports were supplied and not run. This is not agreement. |
-| `error` | The alignment report failed, a suite report is missing or unreadable, or a report does not name the commit of its side as a clean tree. |
+| `error` | The alignment report failed or has an unknown status, a suite report is missing or unreadable, compared no case, was not stamped for its suite by `run_comparison.py`, or does not name the commit of its side as a clean tree. |
 
 `agreement_unchanged` says that no compared count moved. It does not say that
 a new module is correct. A module that no compared output depends on cannot
@@ -52,8 +52,8 @@ only from reports that name those two commits with `dirty: false`.
 
 The alignment report decides, from `axiom_oracles/config/alignment_coverage.yaml`.
 No state is named in this tool. Today the runnable suites that read a candidate
-tree are the six SNAP QC replays (`az`, `ca`, `co`, `ga`, `md`, `ny`) and the
-ABAWD boundary grid.
+tree are the six SNAP QC replays (`az`, `ca`, `co`, `ga`, `md`, `ny`; the Texas
+replay is `ci: manual`) and the ABAWD boundary grid.
 
 - A train that changes a file in the closure of the Georgia SNAP composition
   runs `ga-snap-qc`.
@@ -76,7 +76,8 @@ public-use file is public and needs no credential.
 # once: the pinned public-use file (about 6 MB zipped, 92 MB extracted)
 uv run scripts/snap_qc_replay.py fetch-puf --archive-dir <archive-dir> --data-dir <data-dir>
 
-# the registry checkout must be clean (the alignment report refuses to run suites otherwise)
+# run clones this registry at HEAD into the work directory and runs from the clone;
+# uncommitted changes of this checkout (an overlay, a disposition) are NOT part of the run
 uv run scripts/train_comparison.py run \
   --rulespec-repo <rulespec-us clone> \
   --base <main before the train> --candidate <train head> \
@@ -102,6 +103,10 @@ Time, measured on one developer machine under load: the first alignment run
 compiles every program file of both commits (146 files; 20 to 25 minutes). A
 later run with `--cache-dir` reuses unchanged artifacts. One Georgia replay
 takes about 10 seconds per side.
+
+One limit of the counts: for an intermediate output the replay writes counts
+and no case rows. One case that newly agrees and one that newly differs on
+that output leave its count equal, and nothing here can see that.
 
 ## One change to the alignment executor
 

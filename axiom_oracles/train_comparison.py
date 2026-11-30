@@ -47,13 +47,31 @@ CHANGE_ADDED = "added"
 #: Alignment statuses that mean both sides of every runnable suite were run
 #: by the alignment tool itself.
 EXECUTED_STATUSES = frozenset({"aligned", "regressed"})
-
-_COUNT_KEYS = (
-    "comparison_count",
-    "mismatch_count",
-    "missing_left_count",
-    "missing_right_count",
+#: Alignment statuses of a completed derivation in which the alignment tool
+#: ran no suite itself. Any other status is unreadable, not "not compared".
+NOT_EXECUTED_STATUSES = frozenset(
+    {
+        "no_reference",
+        "reference_not_runnable",
+        "reference_not_executed",
+        "aligned_unverified",
+        "regressed_unverified",
+    }
 )
+#: Case counts of the alignment comparison that the summary carries. Counts
+#: only: the ``regressions`` rows of an execution hold case ids and are never read.
+ALIGNMENT_COUNT_KEYS = (
+    "newly_matched",
+    "newly_mismatched",
+    "newly_errored",
+    "newly_mismatched_outputs_in_mismatched_cases",
+    "dispositioned",
+    "undispositioned_regressions",
+)
+
+_COUNT_KEYS = ("comparison_count", "mismatch_count")
+#: Not every report shape writes these (the ABAWD boundary grid does not).
+_OPTIONAL_COUNT_KEYS = ("missing_left_count", "missing_right_count")
 
 
 class TrainComparisonError(Exception):
@@ -78,10 +96,12 @@ def output_agreement(report: Mapping[str, Any], where: str) -> dict[str, dict[st
     """Per compared output of one suite report: compared, matched, missing.
 
     Read from the ``aggregates`` rows of an ``axiom.comparison_report`` report.
-    ``matched`` is ``comparison_count - mismatch_count``: a case with a missing
-    side is not compared and is counted under ``missing``. A report without
-    ``aggregates`` rows, or with two rows for one output, is an error: a
-    summary must never be built from a report this function cannot read.
+    ``matched`` is ``comparison_count - mismatch_count``. In the SNAP QC
+    replay a case with a missing side is not compared and is counted under
+    ``missing``; a report shape that writes no missing counts gives 0. A
+    report without ``aggregates`` rows, or with two rows for one output, is an
+    error: a summary must never be built from a report this function cannot
+    read.
     """
     rows = report.get("aggregates")
     if not isinstance(rows, list) or not rows:
@@ -100,6 +120,8 @@ def output_agreement(report: Mapping[str, Any], where: str) -> dict[str, dict[st
                 "suite_report_shape_unsupported", f"{where}: two aggregates rows for {concept}"
             )
         counts = {key: _count(row, key, f"{where}: {concept}") for key in _COUNT_KEYS}
+        for key in _OPTIONAL_COUNT_KEYS:
+            counts[key] = _count(row, key, f"{where}: {concept}") if key in row else 0
         if counts["mismatch_count"] > counts["comparison_count"]:
             raise TrainComparisonError(
                 "suite_report_shape_unsupported",
@@ -132,6 +154,9 @@ def case_agreement(report: Mapping[str, Any], where: str) -> dict[str, int]:
         raise TrainComparisonError(
             "suite_report_shape_unsupported", f"{where}: more matched cases than cases"
         )
+    if cases == 0:
+        # "0 of 0 on both sides" must never read as unchanged agreement.
+        raise TrainComparisonError("suite_compared_no_case", f"{where}: no case was compared")
     return {"cases": cases, "matched": matched, "errors": errors}
 
 
@@ -161,19 +186,57 @@ def _change(before: Mapping[str, Any] | None, after: Mapping[str, Any] | None) -
         return CHANGE_ADDED
     if after is None:
         return CHANGE_DROPPED
-    # Fewer agreeing cases is "lower" whatever happened to the compared count:
-    # a case that stops being compared is not a case that still agrees.
-    if after["matched"] < before["matched"]:
+    # Fewer agreeing cases is "lower". So is an output that is compared on
+    # fewer cases or missing on more: a case that stops being compared is not
+    # a case that still agrees ("7 of 10" to "7 of 7" is not unchanged).
+    if (
+        after["matched"] < before["matched"]
+        or after["compared"] < before["compared"]
+        or after["missing"] > before["missing"]
+    ):
         return CHANGE_LOWER
     if after["matched"] > before["matched"]:
         return CHANGE_HIGHER
     return CHANGE_SAME
 
 
+def _generated_for(report: Mapping[str, Any], suite: str, where: str) -> None:
+    provenance = report.get("provenance")
+    stamp = provenance.get("generated_by") if isinstance(provenance, Mapping) else None
+    if stamp != f"scripts/run_comparison.py::{suite}":
+        raise TrainComparisonError(
+            "suite_report_unbound", f"{where}: the report was not stamped for this suite"
+        )
+
+
+def _execution_counts(execution: Mapping[str, Any] | None, suite: str) -> dict[str, Any] | None:
+    """Status and case counts of the alignment comparison of one suite."""
+    if execution is None:
+        return None
+    status, counts = execution.get("status"), execution.get("counts")
+    if status not in EXECUTED_STATUSES or not isinstance(counts, Mapping):
+        raise TrainComparisonError(
+            "alignment_report_unreadable", f"suite {suite}: the execution has no result"
+        )
+    out: dict[str, Any] = {"status": status}
+    for key in ALIGNMENT_COUNT_KEYS:
+        out[key] = _count(counts, key, f"alignment execution of {suite}") if key in counts else 0
+    return out
+
+
 def suite_delta(
-    suite: str, base: Mapping[str, Any], candidate: Mapping[str, Any]
+    suite: str,
+    base: Mapping[str, Any],
+    candidate: Mapping[str, Any],
+    execution: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Agreement of one suite before and after the train, by compared output."""
+    """Agreement of one suite before and after the train, by compared output.
+
+    ``execution`` is the alignment tool's own case-by-case result for the
+    suite. When it says ``regressed`` the suite is ``agreement_lowered``
+    whatever the counts say: one case that newly mismatches and one that
+    newly matches leave every count equal.
+    """
     before = output_agreement(base, f"{suite} (base)")
     after = output_agreement(candidate, f"{suite} (candidate)")
     cases = {
@@ -203,7 +266,9 @@ def suite_delta(
         or cases["candidate"]["cases"] < cases["base"]["cases"]
     )
     raised = [o["output"] for o in outputs if o["change"] == CHANGE_HIGHER]
-    if lowered or case_lowered:
+    case_comparison = _execution_counts(execution, suite)
+    regressed = case_comparison is not None and case_comparison["status"] == "regressed"
+    if lowered or case_lowered or regressed:
         result = RESULT_LOWERED
     elif raised or cases["candidate"]["matched"] > cases["base"]["matched"]:
         result = RESULT_RAISED
@@ -213,6 +278,7 @@ def suite_delta(
         "suite": suite,
         "result": result,
         "cases": cases,
+        "case_comparison": case_comparison,
         "outputs": outputs,
         "lowered_outputs": lowered,
         "raised_outputs": raised,
@@ -342,6 +408,10 @@ def _fill(
     summary["expected_suites"] = expected
     summary["suites"] = []
 
+    if status not in EXECUTED_STATUSES | NOT_EXECUTED_STATUSES:
+        raise TrainComparisonError(
+            "alignment_report_unreadable", "the alignment report has an unknown status"
+        )
     if status not in EXECUTED_STATUSES:
         # Nothing was run by the alignment tool: no reference, only manual
         # suites, a run that was not asked for, or supplied reports.
@@ -362,10 +432,22 @@ def _fill(
         raise TrainComparisonError(
             "suite_report_missing", "suites were executed but no suite-runs directory was given"
         )
+    executions = alignment.get("executions")
+    by_suite = {
+        row.get("suite"): row
+        for row in (executions if isinstance(executions, list) else [])
+        if isinstance(row, Mapping)
+    }
+    if sorted(by_suite, key=str) != expected["runnable"]:
+        raise TrainComparisonError(
+            "alignment_report_unreadable",
+            "the alignment report does not hold one execution for each runnable suite",
+        )
     for suite in expected["runnable"]:
         reports = {}
         for side in SIDES:
             report = load_suite_report(suite_runs, side, suite)
+            _generated_for(report, suite, f"{suite} ({side})")
             commit = report_commit(report, f"{suite} ({side})")
             if commit != commits[side]:
                 raise TrainComparisonError(
@@ -373,7 +455,9 @@ def _fill(
                     f"{suite} ({side}): the report ran against another commit",
                 )
             reports[side] = report
-        summary["suites"].append(suite_delta(suite, reports["base"], reports["candidate"]))
+        summary["suites"].append(
+            suite_delta(suite, reports["base"], reports["candidate"], by_suite[suite])
+        )
     results = {row["result"] for row in summary["suites"]}
     if RESULT_LOWERED in results:
         summary["result"] = RESULT_LOWERED
@@ -395,13 +479,18 @@ def exit_code(summary: Mapping[str, Any]) -> int:
 _HEADLINES = {
     RESULT_LOWERED: "agreement with the reference is LOWER after this train",
     RESULT_RAISED: "agreement with the reference is higher after this train",
-    RESULT_UNCHANGED: "agreement with the reference is unchanged by this train",
+    RESULT_UNCHANGED: "no compared count moved with this train",
 }
 
 _NOT_COMPARED = {
     "no_reference": "no composed program with a comparison suite reaches a file of this train",
     "reference_not_runnable": "only manual suites can observe this train; none was run",
     "reference_not_executed": "a runnable suite can observe this train, but it was not run",
+    "aligned_unverified": "reports were supplied, not run by the alignment tool; they are not used here",
+    "regressed_unverified": (
+        "supplied reports show a REGRESSION; they were not run by the alignment tool, "
+        "so no table is built from them"
+    ),
 }
 
 
@@ -410,13 +499,33 @@ def _short(commit: Any) -> str:
 
 
 def _cell(value: Mapping[str, int] | None) -> str:
-    return "not compared" if value is None else f"{value['matched']} of {value['compared']}"
+    if value is None:
+        return "not compared"
+    missing = f" ({value['missing']} missing)" if value["missing"] else ""
+    return f"{value['matched']} of {value['compared']}{missing}"
+
+
+def _text(value: Any) -> str:
+    """A table cell cannot hold a pipe or a line break."""
+    return str(value).replace("|", "/").replace("\n", " ")
 
 
 def _delta(value: int | None) -> str:
     if value is None:
         return "n/a"
     return f"{value:+d}" if value else "0"
+
+
+def _case_comparison_lines(comparison: Mapping[str, Any] | None) -> list[str]:
+    if comparison is None:
+        return []
+    return [
+        f"Case-by-case comparison of the alignment report: `{comparison['status']}`; "
+        f"newly mismatched {comparison['newly_mismatched']}, newly errored "
+        f"{comparison['newly_errored']}, newly matched {comparison['newly_matched']}, "
+        f"regressions without a disposition {comparison['undispositioned_regressions']}.",
+        "",
+    ]
 
 
 def render_markdown(summary: Mapping[str, Any]) -> str:
@@ -460,14 +569,15 @@ def render_markdown(summary: Mapping[str, Any]) -> str:
             f"{candidate['matched']} of {candidate['cases']} after; "
             f"error cases {base['errors']} before, {candidate['errors']} after.",
             "",
+            *_case_comparison_lines(suite.get("case_comparison")),
             "| compared output | matched before | matched after | change |",
             "| --- | --- | --- | --- |",
         ]
         for output in suite["outputs"]:
-            label = output["description"] or output["output"]
+            label = _text(output["description"] or output["output"])
             mark = " **(lower)**" if output["change"] in (CHANGE_LOWER, CHANGE_DROPPED) else ""
             lines.append(
-                f"| {label} (`{output['output']}`) | {_cell(output['base'])} | "
+                f"| {label} (`{_text(output['output'])}`) | {_cell(output['base'])} | "
                 f"{_cell(output['candidate'])} | {_delta(output['matched_delta'])}{mark} |"
             )
         lines.append("")
@@ -481,7 +591,9 @@ def render_markdown(summary: Mapping[str, Any]) -> str:
     lines += [
         "A suite compares only what its harness feeds and reads. An unchanged table does "
         "not say that a new module is correct: a module that no compared output depends "
-        "on cannot move a count.",
+        "on cannot move a count. For an intermediate output the suite report holds counts "
+        "and no case rows, so one case that newly agrees and one that newly differs on "
+        "that output leave its count equal.",
     ]
     return "\n".join(lines) + "\n"
 

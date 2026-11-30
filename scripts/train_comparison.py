@@ -11,9 +11,12 @@ For the person who builds a train. It gates nothing and no workflow calls it.
 
     # render: the same summary from an alignment run that is already there
     scripts/train_comparison.py render \\
-        --alignment-report W/alignment.json --suite-runs W/suite-runs
+        --alignment-report W/alignment.json --suite-runs W/alignment/suite-runs
 
-``run`` calls ``scripts/alignment_report.py --execute`` (which exports both
+``run`` first clones this registry at its HEAD commit into the work directory
+and runs everything from that clone, so this checkout is only read and its
+uncommitted changes (an edited overlay or disposition, for example) are not
+part of the run. It then calls ``scripts/alignment_report.py --execute`` (which exports both
 commits, derives the reach and the expected suites, and runs each runnable
 expected suite on both exports) and then reads the reports that run wrote.
 Which suites run is decided by the alignment report, from the coverage

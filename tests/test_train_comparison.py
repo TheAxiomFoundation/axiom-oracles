@@ -48,10 +48,21 @@ def suite_report(commit: str, matched: dict[str, int], *, cases: int = 10, case_
             for concept, count in matched.items()
         ],
         "provenance": {
+            "generated_by": f"scripts/run_comparison.py::{SUITE}",
             "rulespecs": [
                 {"repo": "TheAxiomFoundation/rulespec-us", "sha": commit, "dirty": False}
             ]
         },
+    }
+
+
+def execution(status: str = "aligned", **counts):
+    return {
+        "suite": SUITE,
+        "status": status,
+        "counts": {"cases": 10, **counts},
+        # Case ids live here in a real report; the summary must never read them.
+        "regressions": [{"case_id": "household-secret-17", "kind": "newly_mismatched"}],
     }
 
 
@@ -78,6 +89,7 @@ def alignment_report(status: str = "aligned", **extra):
     if status in ("aligned", "regressed"):
         report["evidence"] = "live_run"
         report["executed_suites"] = [SUITE]
+        report["executions"] = [execution(status)]
     report.update(extra)
     return report
 
@@ -171,7 +183,14 @@ def test_fewer_compared_cases_with_the_same_matches_is_lower(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "status", ["no_reference", "reference_not_runnable", "reference_not_executed", "aligned_unverified"]
+    "status",
+    [
+        "no_reference",
+        "reference_not_runnable",
+        "reference_not_executed",
+        "aligned_unverified",
+        "regressed_unverified",
+    ],
 )
 def test_without_a_live_run_nothing_is_compared(tmp_path, status):
     summary = tc.build_summary(alignment_report(status), None)
@@ -180,7 +199,85 @@ def test_without_a_live_run_nothing_is_compared(tmp_path, status):
     assert summary["suites"] == []
     text = tc.render_markdown(summary)
     assert "No comparison was run" in text and "That is not agreement" in text
-    assert "unchanged" not in text
+    assert "unchanged" not in text and "No compared count moved" not in text
+    if status == "regressed_unverified":
+        assert "REGRESSION" in text
+
+
+@pytest.mark.parametrize("status", [None, "something_new", ""])
+def test_unknown_alignment_status_is_an_error(status):
+    summary = tc.build_summary(alignment_report(status), None)
+    assert summary["result"] == tc.RESULT_ERROR
+    assert summary["error"]["cause"] == "alignment_report_unreadable"
+
+
+def test_alignment_regressed_with_equal_counts_is_lower(tmp_path):
+    """One case newly mismatches and one newly matches: every count is equal,
+    and the alignment tool's own case comparison says ``regressed``."""
+    runs = write_runs(tmp_path, suite_report(BASE, {BENEFIT: 9}), suite_report(TRAIN, {BENEFIT: 9}))
+    report = alignment_report(
+        "regressed",
+        executions=[
+            execution("regressed", newly_mismatched=1, newly_matched=1, undispositioned_regressions=1)
+        ],
+    )
+    summary = tc.build_summary(report, runs)
+    assert summary["result"] == tc.RESULT_LOWERED
+    assert summary["suites"][0]["case_comparison"]["newly_mismatched"] == 1
+    text = tc.render_markdown(summary)
+    assert "LOWER" in text and "`regressed`; newly mismatched 1" in text
+    assert "household-secret-17" not in json.dumps(summary) + text
+
+
+def test_output_compared_on_fewer_cases_is_lower(tmp_path):
+    """Base 7 of 10; the candidate stops producing the output for the three
+    cases that differed: 7 of 7 is not unchanged agreement."""
+    candidate = suite_report(TRAIN, {BENEFIT: 10, SHELTER: 7})
+    row = next(r for r in candidate["aggregates"] if r["concept"] == SHELTER)
+    row.update(comparison_count=7, mismatch_count=0, missing_right_count=3)
+    runs = write_runs(tmp_path, suite_report(BASE, {BENEFIT: 10, SHELTER: 7}), candidate)
+    summary = tc.build_summary(alignment_report(), runs)
+    assert summary["result"] == tc.RESULT_LOWERED
+    assert summary["suites"][0]["lowered_outputs"] == [SHELTER]
+    assert "7 of 7 (3 missing)" in tc.render_markdown(summary)
+
+
+def test_report_without_missing_counts_is_read(tmp_path):
+    """The ABAWD boundary grid writes aggregate rows without missing counts."""
+    reports = []
+    for commit, matched in ((BASE, 10), (TRAIN, 8)):
+        report = suite_report(commit, {BENEFIT: matched})
+        for row in report["aggregates"]:
+            del row["missing_left_count"], row["missing_right_count"]
+        reports.append(report)
+    summary = tc.build_summary(alignment_report(), write_runs(tmp_path, *reports))
+    assert summary["result"] == tc.RESULT_LOWERED
+    assert summary["suites"][0]["outputs"][0]["base"]["missing"] == 0
+
+
+def test_suite_that_compared_no_case_is_an_error(tmp_path):
+    runs = write_runs(
+        tmp_path,
+        suite_report(BASE, {SHELTER: 0}, cases=0, case_matched=0),
+        suite_report(TRAIN, {SHELTER: 0}, cases=0, case_matched=0),
+    )
+    summary = tc.build_summary(alignment_report(), runs)
+    assert summary["error"]["cause"] == "suite_compared_no_case"
+
+
+def test_report_stamped_for_another_suite_is_refused(tmp_path):
+    other = suite_report(TRAIN, {BENEFIT: 10})
+    other["provenance"]["generated_by"] = "scripts/run_comparison.py::other-suite"
+    runs = write_runs(tmp_path, suite_report(BASE, {BENEFIT: 10}), other)
+    assert tc.build_summary(alignment_report(), runs)["error"]["cause"] == "suite_report_unbound"
+
+
+def test_pipe_in_a_description_does_not_break_the_table(tmp_path):
+    base, candidate = suite_report(BASE, {BENEFIT: 10}), suite_report(TRAIN, {BENEFIT: 10})
+    for report in (base, candidate):
+        report["aggregates"][0]["description"] = "a|b"
+    text = tc.render_markdown(tc.build_summary(alignment_report(), write_runs(tmp_path, base, candidate)))
+    assert "| a/b (" in text
 
 
 def test_alignment_error_is_an_error(tmp_path):
@@ -229,6 +326,8 @@ def test_executed_suites_must_be_the_runnable_expected_suites(tmp_path):
     runs = write_runs(tmp_path, suite_report(BASE, {BENEFIT: 10}), suite_report(TRAIN, {BENEFIT: 10}))
     summary = tc.build_summary(alignment_report(executed_suites=[]), runs)
     assert summary["error"]["cause"] == "alignment_report_unreadable"
+    summary = tc.build_summary(alignment_report(executions=[]), runs)
+    assert summary["error"]["cause"] == "alignment_report_unreadable"
 
 
 def test_executed_status_needs_live_evidence(tmp_path):
@@ -275,6 +374,7 @@ def test_markdown_holds_counts_and_marks_the_lower_output(tmp_path):
     text = tc.render_markdown(summary)
     assert "report only; gates nothing" in text
     assert "agreement with the reference is LOWER" in text
+    assert "Case-by-case comparison of the alignment report: `aligned`" in text
     assert f"| shelter deduction (`{SHELTER}`) | 10 of 10 | 7 of 10 | -3 **(lower)** |" in text
     assert f"| benefit (`{BENEFIT}`) | 10 of 10 | 10 of 10 | 0 |" in text
     assert "`zz-snap-ecps`" in text
@@ -364,3 +464,82 @@ def test_cli_render_exits_2_on_an_error_report(tmp_path):
     report = tmp_path / "alignment.json"
     report.write_text(json.dumps(alignment_report("error", error={"cause": "timeout"})))
     assert cli.main(["render", "--alignment-report", str(report), "--quiet"]) == 2
+
+
+def test_cli_run_uses_a_registry_clone_and_drops_the_inherited_root(tmp_path, monkeypatch, capsys):
+    """``run`` clones the registry at HEAD into the work directory, runs the
+    alignment report from the clone, and never passes on an inherited
+    ``AXIOM_SNAP_QC_RULESPEC_ROOT``. No engine and no network: the alignment
+    subprocess is replaced."""
+    sys.path.insert(0, str(REPO_ROOT))
+    from scripts import train_comparison as cli
+
+    import subprocess
+
+    registry = tmp_path / "registry-src"
+    (registry / "scripts").mkdir(parents=True)
+    (registry / "scripts" / "alignment_report.py").write_text("# placeholder\n")
+    git = ["git", "-C", str(registry), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    subprocess.run(["git", "init", "-q", str(registry)], check=True)
+    subprocess.run([*git, "add", "."], check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "registry"], check=True)
+    (registry / "uncommitted.txt").write_text("not part of the run\n")
+    monkeypatch.setattr(cli, "REPO_ROOT", registry)
+    monkeypatch.setenv("AXIOM_SNAP_QC_RULESPEC_ROOT", "/somewhere/else/rulespec-us")
+
+    work = tmp_path / "work"
+    seen = {}
+    real_run = subprocess.run
+
+    def fake_run(cmd, **kwargs):
+        if cmd[0] == "git":
+            return real_run(cmd, **kwargs)
+        seen["cmd"], seen["env"], seen["cwd"] = cmd, kwargs["env"], kwargs["cwd"]
+        Path(cmd[cmd.index("--output") + 1]).write_text(json.dumps(alignment_report()))
+        runs = Path(cmd[cmd.index("--work-dir") + 1]) / "suite-runs"
+        for side, report in (
+            ("base", suite_report(BASE, {BENEFIT: 10})),
+            ("candidate", suite_report(TRAIN, {BENEFIT: 9})),
+        ):
+            (runs / side / SUITE).mkdir(parents=True)
+            (runs / side / SUITE / "report.json").write_text(json.dumps(report))
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(cli.subprocess, "run", fake_run)
+    code = cli.main(
+        [
+            "run",
+            "--rulespec-repo", str(tmp_path / "rulespec-us"),
+            "--base", "main",
+            "--candidate", "train",
+            "--compose-binary", str(tmp_path / "compose"),
+            "--engine-binary", str(tmp_path / "engine"),
+            "--snap-qc-data-dir", str(tmp_path / "data"),
+            "--work-dir", str(work),
+        ]
+    )
+    assert code == 0
+    assert "LOWER" in capsys.readouterr().out
+    clone = work / "registry"
+    assert seen["cmd"][1] == str(clone / "scripts" / "alignment_report.py")
+    assert seen["cmd"][seen["cmd"].index("--registry-root") + 1] == str(clone)
+    assert seen["cwd"] == str(clone)
+    assert "--execute" in seen["cmd"]
+    assert not (clone / "uncommitted.txt").exists()
+    assert "AXIOM_SNAP_QC_RULESPEC_ROOT" not in seen["env"]
+    assert seen["env"]["AXIOM_SNAP_QC_DATA_DIR"] == str((tmp_path / "data").resolve())
+    assert seen["env"]["AXIOM_SNAP_QC_AXIOM_BINARY"] == str((tmp_path / "engine").resolve())
+
+
+def test_cli_run_refuses_a_used_work_directory(tmp_path):
+    sys.path.insert(0, str(REPO_ROOT))
+    from scripts import train_comparison as cli
+
+    (tmp_path / "old").write_text("x")
+    with pytest.raises(SystemExit):
+        cli.main(
+            [
+                "run", "--rulespec-repo", "r", "--base", "a", "--candidate", "b",
+                "--compose-binary", "c", "--engine-binary", "e", "--work-dir", str(tmp_path),
+            ]
+        )
