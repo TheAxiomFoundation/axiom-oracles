@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 MATRIX = (
@@ -90,6 +91,14 @@ def _listed(codes: list[str]) -> str:
     return ", ".join(codes[:-1]) + " and " + codes[-1]
 
 
+# A whole number: the lookbehind keeps "21" from matching inside "121" or "1,021".
+NUMBER = r"(?<![\w.,-])(\d+)"
+
+
+def _clauses(pattern: str, note: str) -> list[tuple[str, ...]]:
+    return [match.groups() for match in re.finditer(pattern, note)]
+
+
 def test_header_notes_match_the_entries() -> None:
     payload = json.loads(MATRIX.read_text())
     countries = payload["countries"]
@@ -109,15 +118,25 @@ def test_header_notes_match_the_entries() -> None:
         if countries[code]["status"] == "ok_real_config_workaround"
     )
     assert members == sorted(EU_MEMBER_STATES)
-    models = f"{len(countries)} country models: the {len(members)} EU member states"
-    if others:
-        models += f" and {_listed(others)}"
-    assert models in note
-    assert f"{workaround} entries are ok_real_config_workaround" in note
+    total = str(len(countries))
+    assert _clauses(
+        NUMBER
+        + r" country models: the (\d+) EU member states(?: and ([A-Z ,and]+))?\b",
+        note,
+    ) == [(total, str(len(members)), _listed(others) if others else None)]
+    assert _clauses(NUMBER + r" entries are ok_real_config_workaround\b", note) == [
+        (str(workaround),)
+    ]
     all_members = "all of them member states" in note
     assert all_members == (0 < workaround_members == workaround)
-    assert f"{len(training)} are ok_training_name: {_listed(training)}." in note
-    assert f"{workaround} of {len(countries)} country models" in note
-    assert f"{workaround_members} of {len(members)} member states" in note
+    assert _clauses(NUMBER + r" are ok_training_name: ([^.]+)\.", note) == [
+        (str(len(training)), _listed(training))
+    ]
+    assert _clauses(NUMBER + r" of (\d+) country models\b", note) == [
+        (str(workaround), total)
+    ]
+    assert _clauses(NUMBER + r" of (\d+) member states\b", note) == [
+        (str(workaround_members), str(len(members)))
+    ]
     if "SL" in countries:
         assert "Simpleland" in payload["note_sl"]

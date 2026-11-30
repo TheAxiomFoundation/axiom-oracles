@@ -59,12 +59,13 @@ Many country spines gate content on real dataset names
 (`Run_Cond IsUsedDatabase` with patterns like `be_20??_??_????_??_??`).
 Upstream issue
 [ec-jrc/JRC-EUROMOD-software-source-code#4](https://github.com/ec-jrc/JRC-EUROMOD-software-source-code/issues/4)
-reports that, in the engine binaries shipped with the `euromod` connector
-and with EUROMOD_RELEASES_J2.0+ (engine v3.8.6), runs under the bundled
-training name abort at parameter preparation. The issue attributes the
-abort to the engine skipping registration of gated income lists while still
-compiling the identically gated formulas that reference them. For the
-published v3.6.2 source, a
+reports that Belgium's `BE_2025` and Austria's `AT_2025` abort at parameter
+preparation under their bundled training names, in the engine binaries
+shipped with the `euromod` connector and with EUROMOD_RELEASES_J2.0+ (engine
+v3.8.6). From `BE_2025`, the issue attributes the abort to the engine
+skipping registration of gated income lists while still compiling the
+identically gated formulas that reference them. For the published v3.6.2
+source, a
 [2026-07-06 comment](https://github.com/ec-jrc/JRC-EUROMOD-software-source-code/issues/4#issuecomment-4892818379)
 on the issue reports that it registers income lists unconditionally, and
 that an engine built from it ran `AT_2025` on `AT_training_data` without
