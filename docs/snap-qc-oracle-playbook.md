@@ -292,9 +292,11 @@ PDF p.18). Demonstration-state components
   after a cache miss saves that directory under the key. A cache hit is
   never saved again, so an entry whose zip fails its check stays until it is
   deleted or evicted, or a re-pin changes the key. Until then, each
-  `fetch-puf` step that runs with that entry restored tries the posting: the
-  prepare job's on every run, and the replay legs' and the live-tests job's
-  only when the prepare job's download succeeded.
+  `fetch-puf` step that runs with that entry restored tries the posting. The
+  prepare job runs its step only after its earlier steps succeed. The replay
+  legs and the live-tests job run theirs only when the whole prepare job
+  succeeded, including the engine steps after its download, and the
+  live-tests job does not run in a call that publishes.
 - When the `data_dir` argument or `AXIOM_SNAP_QC_DATA_DIR` names a
   directory, the loader reads that directory
   and stops with an error when the directory lacks the CSV; it never falls back

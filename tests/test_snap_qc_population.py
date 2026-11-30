@@ -1014,8 +1014,7 @@ def test_a_redirect_to_another_host_that_refuses_names_that_host(
 
 
 _SECRET_MIRROR_URL = (
-    "https://user:secret@mirror.example/path/file.zip"
-    "?session=SYNTHETICSESSION123#frag"
+    "https://user:secret@mirror.example/path/file.zip?session=SYNTHETICSESSION123#frag"
 )
 
 
@@ -1092,6 +1091,12 @@ def test_a_respelled_url_without_a_redirect_is_not_called_a_redirect(
 _NO_URL_FORM = (snap_qc._UNPRINTABLE_URL, snap_qc._UNPRINTABLE_URL)
 
 
+class _UnhashableUrl(str):
+    """A ``str`` that ``urlsplit``'s cache cannot hash."""
+
+    __hash__ = None
+
+
 @pytest.mark.parametrize(
     ("url", "expected"),
     [
@@ -1109,6 +1114,9 @@ _NO_URL_FORM = (snap_qc._UNPRINTABLE_URL, snap_qc._UNPRINTABLE_URL)
         pytest.param("https://h.example:http/p", _NO_URL_FORM, id="port-text"),
         pytest.param("/relative/path", _NO_URL_FORM, id="no-scheme-or-host"),
         pytest.param(None, _NO_URL_FORM, id="not-a-string"),
+        pytest.param(
+            _UnhashableUrl("https://h.example/p"), _NO_URL_FORM, id="str-subclass"
+        ),
     ],
 )
 def test_the_message_url_form_cuts_path_parameters_and_never_raises(

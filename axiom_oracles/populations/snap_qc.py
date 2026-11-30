@@ -295,9 +295,10 @@ class SnapQcDownloadRefused(RuntimeError):
     """A pinned download ended on HTTP 401, 403 or 429.
 
     ``status`` is the HTTP status, ``url`` the pinned posting and
-    ``response_url`` the full URL that answered with that status. The two
-    differ when the host redirected the download, and they can also differ in
-    spelling alone, since ``requests`` normalizes a URL before it sends it.
+    ``response_url`` the full URL that answered with that status. The two can
+    differ after a redirect, or in spelling alone, since ``requests``
+    normalizes a URL before it sends it. They can also be equal after a
+    redirect, when the last hop leads back to the posting.
     The message prints each URL without userinfo, path parameters, query or
     fragment (see :func:`_url_for_message`). The loader raises it once it has
     the final response's status, before it reads that response's body or
@@ -788,13 +789,14 @@ def _url_for_message(url: object) -> tuple[str, str]:
     It keeps the scheme, the host (an IPv6 address inside its brackets), the
     port and the path as sent, percent escapes included, so a token inside a
     plain path segment still prints. The call never raises: for a value that
-    is not a string, that ``urlsplit`` rejects, that has no scheme or host,
+    is not a plain ``str``, that ``urlsplit`` rejects, that has no scheme or host,
     whose port is not a number from 0 to 65535, or that renders with a
     character that is not printable, it returns :data:`_UNPRINTABLE_URL` as
     both host and form.
     """
     unprintable = (_UNPRINTABLE_URL, _UNPRINTABLE_URL)
-    if not isinstance(url, str):
+    # A subclass can override what urlsplit calls, its hash for one.
+    if type(url) is not str:
         return unprintable
     try:
         parts = urlsplit(url)
