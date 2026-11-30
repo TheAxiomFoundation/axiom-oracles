@@ -564,9 +564,10 @@ def render_markdown(summary: Mapping[str, Any]) -> str:
     lines += [f"**Result: {_HEADLINES[summary['result']]}.**", ""]
     if not reach["changed_files_reached_by_a_program"]:
         lines += [
-            "No composed program reaches a file of this train. A suite below ran because its "
-            "coverage declaration names the directory, not because it reads the new files. "
-            "Its table says that the train broke nothing the suite reads, and nothing more.",
+            "No program file under `programs/` reaches a file of this train. A suite below ran "
+            "because its coverage declaration covers a changed file. A declaration can be "
+            "wider than what the suite reads (a whole directory), so an unchanged table may "
+            "only say that the train broke nothing the suite reads.",
             "",
         ]
     for suite in summary["suites"]:
