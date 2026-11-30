@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 
 MATRIX = (
@@ -91,52 +90,53 @@ def _listed(codes: list[str]) -> str:
     return ", ".join(codes[:-1]) + " and " + codes[-1]
 
 
-# A whole number: the lookbehind keeps "21" from matching inside "121" or "1,021".
-NUMBER = r"(?<![\w.,-])(\d+)"
+# EUROMOD country models that are not EU member states, by the name the note uses.
+OTHER_MODELS = {"SL": "Simpleland"}
 
 
-def _clauses(pattern: str, note: str) -> list[tuple[str, ...]]:
-    return [match.groups() for match in re.finditer(pattern, note)]
+def _count_summary(countries: dict[str, dict]) -> str:
+    """Write the whole ``note_counts`` text from the country entries."""
+
+    def with_status(status: str) -> list[str]:
+        return sorted(
+            code for code, entry in countries.items() if entry["status"] == status
+        )
+
+    members = sorted(code for code in countries if code in EU_MEMBER_STATES)
+    others = sorted(code for code in countries if code not in EU_MEMBER_STATES)
+    workaround = with_status("ok_real_config_workaround")
+    training = with_status("ok_training_name")
+    workaround_members = [code for code in workaround if code in EU_MEMBER_STATES]
+    scope = f"the {len(members)} EU member states"
+    if others:
+        scope += " and " + _listed(
+            [f"{code} ({OTHER_MODELS[code]})" for code in others]
+        )
+    all_members = (
+        ", all of them member states"
+        if workaround and workaround_members == workaround
+        else ""
+    )
+    return (
+        f"{len(countries)} country models: {scope}. "
+        f"{len(workaround)} entries are ok_real_config_workaround{all_members}; "
+        f"{len(training)} are ok_training_name: {_listed(training)}. "
+        f"So {len(workaround)} of {len(countries)} country models, and "
+        f"{len(workaround_members)} of {len(members)} member states, failed under "
+        "the training-data name and ran under a real dataset configuration name, "
+        "with the bundled training rows as input."
+    )
 
 
 def test_header_notes_match_the_entries() -> None:
     payload = json.loads(MATRIX.read_text())
     countries = payload["countries"]
-    note = payload["note_counts"]
-    statuses = [entry["status"] for entry in countries.values()]
-    workaround = statuses.count("ok_real_config_workaround")
-    training = sorted(
-        code
-        for code, entry in countries.items()
-        if entry["status"] == "ok_training_name"
-    )
-    members = sorted(code for code in countries if code in EU_MEMBER_STATES)
-    others = sorted(code for code in countries if code not in EU_MEMBER_STATES)
-    workaround_members = sum(
-        1
-        for code in members
-        if countries[code]["status"] == "ok_real_config_workaround"
-    )
-    assert members == sorted(EU_MEMBER_STATES)
-    total = str(len(countries))
-    assert _clauses(
-        NUMBER
-        + r" country models: the (\d+) EU member states(?: and ([A-Z ,and]+))?\b",
-        note,
-    ) == [(total, str(len(members)), _listed(others) if others else None)]
-    assert _clauses(NUMBER + r" entries are ok_real_config_workaround\b", note) == [
-        (str(workaround),)
-    ]
-    all_members = "all of them member states" in note
-    assert all_members == (0 < workaround_members == workaround)
-    assert _clauses(NUMBER + r" are ok_training_name: ([^.]+)\.", note) == [
-        (str(len(training)), _listed(training))
-    ]
-    assert _clauses(NUMBER + r" of (\d+) country models\b", note) == [
-        (str(workaround), total)
-    ]
-    assert _clauses(NUMBER + r" of (\d+) member states\b", note) == [
-        (str(workaround_members), str(len(members)))
-    ]
+    members = {code for code in countries if code in EU_MEMBER_STATES}
+    assert members == EU_MEMBER_STATES
+    assert payload["note_counts"] == _count_summary(countries)
     if "SL" in countries:
-        assert "Simpleland" in payload["note_sl"]
+        identity, _, _ = payload["note_sl"].partition(";")
+        assert identity == (
+            "SL is Simpleland, the sample country model that EUROMOD provides by "
+            "default"
+        )
