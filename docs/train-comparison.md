@@ -99,14 +99,22 @@ uv run scripts/train_comparison.py render \
   --suite-runs <work-dir>/alignment/suite-runs
 ```
 
-Time, measured on one developer machine under load: the first alignment run
-compiles every program file of both commits (146 files; 20 to 25 minutes). A
-later run with `--cache-dir` reuses unchanged artifacts. One Georgia replay
-takes about 10 seconds per side.
+Time, measured on one developer machine under load (4 compile jobs): the first
+alignment run compiled all 146 program files in about 28 minutes. With
+`--cache-dir`, a later run for another train took 30 to 35 seconds in all,
+including the Georgia replay on both commits (about 10 seconds a side).
 
 One limit of the counts: for an intermediate output the replay writes counts
 and no case rows. One case that newly agrees and one that newly differs on
 that output leave its count equal, and nothing here can see that.
+
+`render` binds each report to its suite, its commit and a clean tree. It does
+not check that the two sides used one registry commit and one concept table;
+`run` gives that by construction. Do not mix the reports of two runs.
+
+The "cases matched" line reads `summary.comparison_count`, which is a case
+count in the SNAP QC replay. In the population comparison shape it is not; no
+suite of that shape is runnable today.
 
 ## One change to the alignment executor
 

@@ -328,6 +328,8 @@ def test_executed_suites_must_be_the_runnable_expected_suites(tmp_path):
     assert summary["error"]["cause"] == "alignment_report_unreadable"
     summary = tc.build_summary(alignment_report(executions=[]), runs)
     assert summary["error"]["cause"] == "alignment_report_unreadable"
+    summary = tc.build_summary(alignment_report(executions=[execution(), execution()]), runs)
+    assert summary["error"]["cause"] == "alignment_report_unreadable"
 
 
 def test_executed_status_needs_live_evidence(tmp_path):
@@ -554,3 +556,15 @@ def test_markdown_says_when_no_program_reaches_the_train(tmp_path):
     assert "No program file under `programs/` reaches a file of this train" in text
     reached = tc.render_markdown(tc.build_summary(alignment_report(), runs))
     assert "No program file under `programs/` reaches a file of this train" not in reached
+
+
+def test_candidate_that_compares_no_case_is_lower_not_an_error(tmp_path):
+    """A train that breaks the benefit for every case is the worst result,
+    not a summary that "could not be built"."""
+    runs = write_runs(
+        tmp_path,
+        suite_report(BASE, {BENEFIT: 10}),
+        suite_report(TRAIN, {SHELTER: 0}, cases=0, case_matched=0, errors=10),
+    )
+    summary = tc.build_summary(alignment_report(), runs)
+    assert summary["result"] == tc.RESULT_LOWERED

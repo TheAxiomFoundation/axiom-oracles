@@ -154,9 +154,6 @@ def case_agreement(report: Mapping[str, Any], where: str) -> dict[str, int]:
         raise TrainComparisonError(
             "suite_report_shape_unsupported", f"{where}: more matched cases than cases"
         )
-    if cases == 0:
-        # "0 of 0 on both sides" must never read as unchanged agreement.
-        raise TrainComparisonError("suite_compared_no_case", f"{where}: no case was compared")
     return {"cases": cases, "matched": matched, "errors": errors}
 
 
@@ -243,6 +240,12 @@ def suite_delta(
         "base": case_agreement(base, f"{suite} (base)"),
         "candidate": case_agreement(candidate, f"{suite} (candidate)"),
     }
+    if cases["base"]["cases"] == 0:
+        # "0 of 0" on the base must never read as unchanged agreement. A
+        # candidate that compares no case while the base does is "lower".
+        raise TrainComparisonError(
+            "suite_compared_no_case", f"{suite} (base): no case was compared"
+        )
     outputs = []
     # Base order first, then outputs only the candidate compares.
     for concept in [*before, *(c for c in after if c not in before)]:
@@ -438,7 +441,11 @@ def _fill(
         for row in (executions if isinstance(executions, list) else [])
         if isinstance(row, Mapping)
     }
-    if sorted(by_suite, key=str) != expected["runnable"]:
+    if (
+        not isinstance(executions, list)
+        or len(executions) != len(expected["runnable"])
+        or sorted(by_suite, key=str) != expected["runnable"]
+    ):
         raise TrainComparisonError(
             "alignment_report_unreadable",
             "the alignment report does not hold one execution for each runnable suite",
@@ -521,7 +528,9 @@ def _case_comparison_lines(comparison: Mapping[str, Any] | None) -> list[str]:
         return []
     return [
         f"Case-by-case comparison of the alignment report: `{comparison['status']}`; "
-        f"newly mismatched {comparison['newly_mismatched']}, newly errored "
+        f"newly mismatched {comparison['newly_mismatched']}, newly mismatched outputs in "
+        f"cases that already differed "
+        f"{comparison['newly_mismatched_outputs_in_mismatched_cases']}, newly errored "
         f"{comparison['newly_errored']}, newly matched {comparison['newly_matched']}, "
         f"regressions without a disposition {comparison['undispositioned_regressions']}.",
         "",
