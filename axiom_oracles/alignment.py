@@ -2300,6 +2300,10 @@ class RunComparisonExecutor:
             if source.exists() and not target.exists():
                 target.symlink_to(source, target_is_directory=True)
         env["HOME"] = str(home)
+        # The SNAP QC replay takes its tree from this variable, not from
+        # $HOME. Set per side: a value inherited from the caller would make
+        # both sides replay one tree.
+        env["AXIOM_SNAP_QC_RULESPEC_ROOT"] = str(home / "rulespec-us")
         return env
 
     def run(self, suite: str, side: str) -> Mapping[str, Any]:
