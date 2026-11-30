@@ -56,15 +56,24 @@ training-data name runs, and — when it does not — which real dataset
 ## 4. The dataset-name gating workaround
 
 Many country spines gate content on real dataset names
-(`Run_Cond IsUsedDatabase` with patterns like `be_20??_??_????_??_??`);
-the engine skips registering gated income lists while still compiling the
-identically gated formulas that reference them, so runs under the bundled
-training name abort at parameter preparation
-(ec-jrc/JRC-EUROMOD-software-source-code#4). In the 2026-07-02 probe of
-EUROMOD_RELEASES_J2.0+, 21 of the 28 country models, all of them EU member
-states, failed under the training-data name and ran under a real dataset
-configuration name; a 2026-07-02 comment on the issue reports the same error
-class for all 21. The adapter absorbs it:
+(`Run_Cond IsUsedDatabase` with patterns like `be_20??_??_????_??_??`).
+Upstream issue
+[ec-jrc/JRC-EUROMOD-software-source-code#4](https://github.com/ec-jrc/JRC-EUROMOD-software-source-code/issues/4)
+reports that, in the engine binaries shipped with the `euromod` connector
+and with EUROMOD_RELEASES_J2.0+ (engine v3.8.6), runs under the bundled
+training name abort at parameter preparation. The issue attributes the
+abort to the engine skipping registration of gated income lists while still
+compiling the identically gated formulas that reference them. For the
+published v3.6.2 source, a
+[2026-07-06 comment](https://github.com/ec-jrc/JRC-EUROMOD-software-source-code/issues/4#issuecomment-4892818379)
+on the issue reports that it registers income lists unconditionally, and
+that an engine built from it ran `AT_2025` on `AT_training_data` without
+errors.
+In the 2026-07-02 probe of EUROMOD_RELEASES_J2.0+, 21 of the 28 country
+models, all of them EU member states, failed under the training-data name and
+ran under a real dataset configuration name; a
+[2026-07-02 comment](https://github.com/ec-jrc/JRC-EUROMOD-software-source-code/issues/4#issuecomment-4866884648)
+on the issue reports the same error class for all 21. The adapter absorbs it:
 
 ```python
 EuromodPlatformRunner(

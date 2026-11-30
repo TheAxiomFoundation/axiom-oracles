@@ -20,13 +20,46 @@ KNOWN_STATUSES = {
     "load_error",
 }
 
+# The EU member states in EUROMOD's country codes (Greece is EL).
+EU_MEMBER_STATES = frozenset(
+    {
+        "AT",
+        "BE",
+        "BG",
+        "CY",
+        "CZ",
+        "DE",
+        "DK",
+        "EE",
+        "EL",
+        "ES",
+        "FI",
+        "FR",
+        "HR",
+        "HU",
+        "IE",
+        "IT",
+        "LT",
+        "LU",
+        "LV",
+        "MT",
+        "NL",
+        "PL",
+        "PT",
+        "RO",
+        "SE",
+        "SI",
+        "SK",
+    }
+)
+
 
 def test_matrix_parses_with_provenance_and_valid_statuses() -> None:
     payload = json.loads(MATRIX.read_text())
     assert payload["model_release"].startswith("EUROMOD_RELEASES_")
     assert payload["probed"]
     countries = payload["countries"]
-    assert len(countries) >= 27  # every EU member state (plus variants)
+    assert len(countries) >= 27  # the 27 EU member states plus non-members such as SL
     for code, entry in countries.items():
         assert len(code) == 2 and code.isupper()
         assert entry["status"] in KNOWN_STATUSES
@@ -68,9 +101,23 @@ def test_header_notes_match_the_entries() -> None:
         for code, entry in countries.items()
         if entry["status"] == "ok_training_name"
     )
-    assert f"{len(countries)} country models" in note
+    members = sorted(code for code in countries if code in EU_MEMBER_STATES)
+    others = sorted(code for code in countries if code not in EU_MEMBER_STATES)
+    workaround_members = sum(
+        1
+        for code in members
+        if countries[code]["status"] == "ok_real_config_workaround"
+    )
+    assert members == sorted(EU_MEMBER_STATES)
+    models = f"{len(countries)} country models: the {len(members)} EU member states"
+    if others:
+        models += f" and {_listed(others)}"
+    assert models in note
     assert f"{workaround} entries are ok_real_config_workaround" in note
+    all_members = "all of them member states" in note
+    assert all_members == (0 < workaround_members == workaround)
     assert f"{len(training)} are ok_training_name: {_listed(training)}." in note
     assert f"{workaround} of {len(countries)} country models" in note
+    assert f"{workaround_members} of {len(members)} member states" in note
     if "SL" in countries:
         assert "Simpleland" in payload["note_sl"]
