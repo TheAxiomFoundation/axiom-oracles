@@ -14,12 +14,20 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
 from pathlib import Path
 
+import pytest
+
+from axiom_oracles.bridges import repo_routing
 from axiom_oracles.bridges.coverage import (
     build_policyengine_coverage_report,
 )
-from axiom_oracles.bridges.repo_routing import iter_jurisdiction_content_dirs
+from axiom_oracles.bridges.repo_routing import (
+    JurisdictionContentScan,
+    iter_jurisdiction_content_dirs,
+    iter_jurisdiction_content_scans,
+)
 
 # An output with no registry mapping stays ``unmapped`` regardless of layout,
 # which keeps these assertions independent of the packaged mapping registry.
@@ -358,8 +366,9 @@ def test_wrapper_around_a_checkout_holding_a_same_named_crate(tmp_path):
 def test_checkout_with_jurisdiction_dirs_skips_a_same_named_child(tmp_path):
     """A same-named directory inside a checkout is never a second checkout.
 
-    Even when it holds YAML, the checkout's own jurisdiction directories decide
-    what the report scans.
+    Even when it holds a RuleSpec module, the root's own module under ``nz/``
+    makes the root the checkout, so the report never reads the same-named
+    directory.
     """
     root = tmp_path / "rulespec-nz"
     _write(root / "nz" / "acts" / "example.yaml", _NZ_RULESPEC)
@@ -367,6 +376,293 @@ def test_checkout_with_jurisdiction_dirs_skips_a_same_named_child(tmp_path):
     _write(root / "rulespec-nz" / "fixtures" / "stray.yaml", _NZ_RULESPEC)
 
     assert iter_jurisdiction_content_dirs(root) == [("nz", root / "nz")]
+
+    report = build_policyengine_coverage_report(root)
+
+    assert [item["legal_id"] for item in report["items"]] == [
+        "nz:acts/example#nz_example_amount"
+    ]
+
+
+def test_empty_gitless_checkout_with_a_crate_routes_to_its_jurisdiction_dir(
+    tmp_path,
+):
+    """With no module anywhere and no Git metadata, ``nz/`` keeps the root."""
+    root = tmp_path / "rulespec-nz"
+    (root / "nz").mkdir(parents=True)
+    _write_rust_crate(root / "rulespec-nz")
+
+    assert iter_jurisdiction_content_dirs(root) == [("nz", root / "nz")]
+
+
+_NZ_ORIGIN = "https://github.com/TheAxiomFoundation/rulespec-nz.git"
+
+
+@pytest.fixture
+def isolated_git(tmp_path, monkeypatch):
+    """Run Git, in these helpers and in the router, without user or system config."""
+    home = tmp_path / "git-home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE"):
+        monkeypatch.delenv(name, raising=False)
+
+
+def _git_checkout(path: Path, origin: str | None = None) -> Path:
+    """Make ``path`` the root of its own Git worktree, with ``origin`` if given."""
+    env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    path.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        ["git", "init", "-q", str(path)], check=True, capture_output=True, env=env
+    )
+    if origin is not None:
+        subprocess.run(
+            ["git", "-C", str(path), "remote", "add", "origin", origin],
+            check=True,
+            capture_output=True,
+            env=env,
+        )
+    return path
+
+
+def test_empty_outer_jurisdiction_dir_does_not_hide_an_inner_git_checkout(
+    tmp_path, isolated_git
+):
+    """An empty ``nz/`` in the wrapper does not make the wrapper a checkout.
+
+    Git finds that the inner ``rulespec-nz`` is its own worktree root and the
+    wrapper is not, so only the inner checkout's ``nz/`` is scanned.
+    """
+    workspace = tmp_path / "rulespec-nz"
+    (workspace / "nz").mkdir(parents=True)
+    checkout = _git_checkout(workspace / "rulespec-nz", _NZ_ORIGIN)
+    _write(checkout / "nz" / "acts" / "example.yaml", _NZ_RULESPEC)
+
+    assert iter_jurisdiction_content_dirs(workspace) == [("nz", checkout / "nz")]
+
+    report = build_policyengine_coverage_report(workspace)
+
+    assert report["total_outputs"] == 1
+    assert [item["legal_id"] for item in report["items"]] == [
+        "nz:acts/example#nz_example_amount"
+    ]
+
+
+def test_empty_git_checkout_in_a_wrapper_does_not_rescan_its_sibling(
+    tmp_path, isolated_git
+):
+    """An empty inner checkout keeps the wrapper out of the scan.
+
+    The wrapper holds the empty Git checkout and a ``rulespec-us`` sibling.
+    Git finds that the inner directory is the checkout, so the sibling's
+    output is counted once, under ``us``, and no ``nz`` output appears.
+    """
+    workspace = tmp_path / "rulespec-nz"
+    checkout = _git_checkout(workspace / "rulespec-nz", _NZ_ORIGIN)
+    sibling = workspace / "rulespec-us"
+    _write(sibling / "us" / "statutes" / "26" / "9999.yaml", _UNMAPPED_US_RULESPEC)
+
+    assert iter_jurisdiction_content_dirs(workspace) == [
+        ("nz", checkout),
+        ("us", sibling / "us"),
+    ]
+
+    report = build_policyengine_coverage_report(workspace)
+
+    ids = [item["legal_id"] for item in report["items"]]
+    assert ids == ["us:statutes/26/9999#brand_new_state_helper_xyz"]
+    assert not any(legal_id.startswith("nz:") for legal_id in ids)
+
+
+def test_git_checkout_keeps_its_crate_out_when_it_holds_no_module(
+    tmp_path, isolated_git
+):
+    """Git, not content, keeps the crate of an empty checkout out of the scan.
+
+    The checkout holds only an empty ``nz/``, and its crate holds a RuleSpec
+    fixture, so content alone would take the crate for the checkout. Git
+    places the crate in the root's own worktree, so the root stays the
+    checkout and the fixture is never counted.
+    """
+    root = _git_checkout(tmp_path / "rulespec-nz", _NZ_ORIGIN)
+    (root / "nz").mkdir()
+    _write_rust_crate(root / "rulespec-nz")
+    _write(root / "rulespec-nz" / "tests" / "fixtures" / "f.yaml", _NZ_RULESPEC)
+
+    assert iter_jurisdiction_content_dirs(root) == [("nz", root / "nz")]
+
+    report = build_policyengine_coverage_report(root)
+
+    assert report["total_outputs"] == 0
+
+
+def test_inner_git_checkout_beats_a_stale_outer_module(tmp_path, isolated_git):
+    """Git, not content, picks the inner checkout over a stale outer module.
+
+    The wrapper's own ``nz/`` holds a module, so content alone would make the
+    wrapper the checkout. Git finds that the inner ``rulespec-nz`` is its own
+    worktree root and the wrapper is not, so only the inner checkout's
+    ``nz/`` is scanned.
+    """
+    workspace = tmp_path / "rulespec-nz"
+    _write(
+        workspace / "nz" / "acts" / "stale.yaml",
+        _NZ_RULESPEC.replace("nz_example_amount", "nz_stale"),
+    )
+    checkout = _git_checkout(workspace / "rulespec-nz", _NZ_ORIGIN)
+    _write(checkout / "nz" / "acts" / "example.yaml", _NZ_RULESPEC)
+
+    assert iter_jurisdiction_content_dirs(workspace) == [("nz", checkout / "nz")]
+
+    report = build_policyengine_coverage_report(workspace)
+
+    assert [item["legal_id"] for item in report["items"]] == [
+        "nz:acts/example#nz_example_amount"
+    ]
+
+
+def test_partially_migrated_checkout_skips_a_same_named_fixture_tree(tmp_path):
+    """A same-named fixture tree in a partially migrated checkout stays out.
+
+    The federal module at the root makes the root the checkout, so its
+    ``rulespec-us/`` directory is not a checkout of its own, and the walk of
+    the root skips it as well as ``us-al/``.
+    """
+    root = tmp_path / "rulespec-us"
+    _write(root / "statutes" / "26" / "9999.yaml", _UNMAPPED_US_RULESPEC)
+    _write(root / "us-al" / "policies" / "dhr" / "poe.yaml", _UNMAPPED_US_RULESPEC)
+    _write(root / "rulespec-us" / "fixtures" / "stray.yaml", _UNMAPPED_US_RULESPEC)
+
+    assert iter_jurisdiction_content_scans(root) == [
+        JurisdictionContentScan("us-al", root / "us-al", ()),
+        JurisdictionContentScan("us", root, (root / "rulespec-us", root / "us-al")),
+    ]
+
+    report = build_policyengine_coverage_report(root)
+
+    ids = [item["legal_id"] for item in report["items"]]
+    assert ids == [
+        "us-al:policies/dhr/poe#brand_new_state_helper_xyz",
+        "us:statutes/26/9999#brand_new_state_helper_xyz",
+    ]
+    assert not any("rulespec-us/fixtures" in legal_id for legal_id in ids)
+
+
+def test_renamed_git_checkout_keeps_its_crate_out(tmp_path, isolated_git):
+    """A renamed checkout's crate, named after its origin, is part of it.
+
+    ``rulespec-nz-clean.abcd`` has origin ``rulespec-nz``, so its
+    ``rulespec-nz/`` directory is same-named, and Git places it in the
+    checkout's own worktree. The crate's RuleSpec fixture is never counted.
+    """
+    root = _git_checkout(tmp_path / "rulespec-nz-clean.abcd", _NZ_ORIGIN)
+    _write(root / "nz" / "acts" / "example.yaml", _NZ_RULESPEC)
+    _write_rust_crate(root / "rulespec-nz")
+    _write(root / "rulespec-nz" / "fixtures" / "stray.yaml", _NZ_RULESPEC)
+
+    assert iter_jurisdiction_content_dirs(root) == [("nz", root / "nz")]
+
+    report = build_policyengine_coverage_report(root)
+
+    assert [item["legal_id"] for item in report["items"]] == [
+        "nz:acts/example#nz_example_amount"
+    ]
+    assert {item["repo"] for item in report["items"]} == {"rulespec-nz"}
+
+
+def test_outer_dir_named_like_an_inner_checkout_counts_each_output_once(
+    tmp_path, isolated_git
+):
+    """A ``rulespec-nz`` directory around a renamed clone does not rescan it.
+
+    The outer directory has no same-named child, so it stays a candidate
+    under the ``nz`` prefix, but its walk skips the clone, which is a
+    checkout of its own.
+    """
+    workspace = tmp_path / "rulespec-nz"
+    clone = _git_checkout(workspace / "rulespec-nz-clean.abcd", _NZ_ORIGIN)
+    _write(clone / "nz" / "acts" / "example.yaml", _NZ_RULESPEC)
+    _write_rust_crate(clone / "rulespec-nz")
+    _write(clone / "rulespec-nz" / "fixtures" / "stray.yaml", _NZ_RULESPEC)
+
+    assert iter_jurisdiction_content_dirs(workspace) == [
+        ("nz", workspace),
+        ("nz", clone / "nz"),
+    ]
+
+    report = build_policyengine_coverage_report(workspace)
+
+    assert [item["legal_id"] for item in report["items"]] == [
+        "nz:acts/example#nz_example_amount"
+    ]
+
+
+@pytest.mark.parametrize(
+    "decoy",
+    [
+        ".github/workflows/ci.yml",
+        "ci.yml",
+        "lint.yaml",
+        "config.yaml/",
+        "us-al-fixtures/",
+    ],
+)
+def test_same_named_child_without_a_module_is_not_content(tmp_path, decoy):
+    """A same-named child that holds no RuleSpec module does not hide the root.
+
+    CI YAML, YAML with a top-level ``rules:`` key but no
+    ``format: rulespec/v1``, a directory named ``config.yaml`` and an empty
+    jurisdiction-looking directory are not modules, so the legacy root's own
+    module makes the root the checkout.
+    """
+    root = tmp_path / "rulespec-us-al"
+    _write(root / "policies" / "dhr" / "poe.yaml", _UNMAPPED_US_RULESPEC)
+    child = root / "rulespec-us-al"
+    if decoy.endswith("/"):
+        (child / decoy).mkdir(parents=True)
+    elif decoy == "lint.yaml":
+        _write(child / decoy, "rules:\n  - id: no-print\n    pattern: print(...)\n")
+    else:
+        _write(child / decoy, "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n")
+
+    assert not repo_routing._holds_rulespec_module(child)
+    assert iter_jurisdiction_content_dirs(root) == [("us-al", root)]
+
+    report = build_policyengine_coverage_report(root)
+
+    assert [item["legal_id"] for item in report["items"]] == [
+        "us-al:policies/dhr/poe#brand_new_state_helper_xyz"
+    ]
+
+
+def test_module_probe_skips_build_dirs_and_stops_at_the_first_module(
+    tmp_path, monkeypatch
+):
+    """The content probe never enters ``target/`` and stops at the first module."""
+    crate = tmp_path / "rulespec-nz"
+    _write_rust_crate(crate)
+    _write(crate / "target" / "debug" / "fixture.yaml", _NZ_RULESPEC)
+    _write(crate / "node_modules" / "pkg" / "fixture.yaml", _NZ_RULESPEC)
+    _write(crate / ".cache" / "fixture.yaml", _NZ_RULESPEC)
+
+    assert not repo_routing._holds_rulespec_module(crate)
+
+    _write(crate / "a" / "first.yaml", _NZ_RULESPEC)
+    _write(crate / "b" / "second.yaml", _NZ_RULESPEC)
+    visited: set[Path] = set()
+    real_walk = os.walk
+
+    def recording_walk(top, *args, **kwargs):
+        for entry in real_walk(top, *args, **kwargs):
+            visited.add(Path(entry[0]))
+            yield entry
+
+    monkeypatch.setattr(os, "walk", recording_walk)
+
+    assert repo_routing._holds_rulespec_module(crate)
+    assert visited == {crate, crate / "a"}
 
 
 def test_direct_legacy_root_is_enumerated(tmp_path):

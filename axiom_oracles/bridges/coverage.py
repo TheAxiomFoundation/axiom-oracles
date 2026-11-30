@@ -15,8 +15,7 @@ import yaml
 
 from .repo_routing import (
     canonical_rulespec_repo_name,
-    iter_jurisdiction_content_dirs,
-    jurisdiction_subdir_names,
+    iter_jurisdiction_content_scans,
     legacy_checkout_name,
 )
 
@@ -863,22 +862,27 @@ def _iter_policyengine_coverage_items(
     # ``<prefix>:...`` portion of each output's legal ID, so a file at
     # ``<rulespec-us>/us-al/policies/X.yaml`` yields ``us-al:policies/X#name``
     # in either layout instead of a jurisdiction-doubled ``us:us-al/...`` ID.
-    for prefix, content_dir in iter_jurisdiction_content_dirs(root):
+    for scan in iter_jurisdiction_content_scans(root):
+        prefix, content_dir = scan.prefix, scan.content_dir
         repo_name = canonical_rulespec_repo_name(content_dir) or legacy_checkout_name(
             prefix
         )
-        # In a partially migrated monorepo a country root can be both the
-        # content_dir for the country prefix and the parent of sibling
-        # jurisdiction directories; skip those sibling subtrees here so each
-        # output is attributed to exactly one (prefix, content_dir) pair.
-        nested_subdirs = jurisdiction_subdir_names(content_dir)
+        # The router names the subtrees this walk must skip so each output is
+        # attributed to exactly one (prefix, content_dir) pair: in a partially
+        # migrated monorepo, the sibling jurisdiction directories of a country
+        # root; a same-named directory that belongs to the checkout, such as a
+        # build crate or fixture tree; and any other checkout or content root
+        # that lies inside this one.
+        skip_parts = [
+            skip_dir.relative_to(content_dir).parts for skip_dir in scan.skip_dirs
+        ]
         for rulespec_file in sorted(content_dir.rglob("*.y*ml")):
             if rulespec_file.name.endswith(".test.yaml"):
                 continue
             rel_parts = rulespec_file.relative_to(content_dir).parts
             if "_axiom" in rel_parts:
                 continue
-            if rel_parts and rel_parts[0] in nested_subdirs:
+            if any(rel_parts[: len(parts)] == parts for parts in skip_parts):
                 continue
             payload = _load_rulespec_payload(rulespec_file)
             if not payload:
