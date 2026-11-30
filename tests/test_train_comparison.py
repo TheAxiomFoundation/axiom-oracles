@@ -543,3 +543,14 @@ def test_cli_run_refuses_a_used_work_directory(tmp_path):
                 "--compose-binary", "c", "--engine-binary", "e", "--work-dir", str(tmp_path),
             ]
         )
+
+
+def test_markdown_says_when_no_program_reaches_the_train(tmp_path):
+    runs = write_runs(tmp_path, suite_report(BASE, {BENEFIT: 10}), suite_report(TRAIN, {BENEFIT: 10}))
+    report = alignment_report()
+    for row in report["reach"]:
+        row["reaching_programs"] = []
+    text = tc.render_markdown(tc.build_summary(report, runs))
+    assert "No composed program reaches a file of this train" in text
+    reached = tc.render_markdown(tc.build_summary(alignment_report(), runs))
+    assert "No composed program reaches a file of this train" not in reached
