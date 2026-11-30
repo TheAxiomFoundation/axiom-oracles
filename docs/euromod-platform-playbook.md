@@ -7,9 +7,11 @@ the standing recipe for wiring the oracle when an Axiom country model
 (`rulespec-<cc>`) starts, so cross-engine validation exists from the first
 encoded module.
 
-The per-country readiness matrix for the current EUROMOD release lives at
-`axiom_oracles/data/euromod_country_readiness.json` (probed live, all 28
-country directories runnable). Regenerate it against a new release with
+The per-country readiness matrix lives at
+`axiom_oracles/data/euromod_country_readiness.json`. Its 2026-07-02 probe of
+EUROMOD_RELEASES_J2.0+ ran a three-household smoke test in all 28 country
+models: the 27 EU member states and SL (Simpleland, the sample country model
+that EUROMOD provides by default). Regenerate it against a new release with
 `scripts/probe_euromod_readiness.py`.
 
 ## 1. Get the model (no licensed microdata needed, ever)
@@ -54,13 +56,25 @@ training-data name runs, and — when it does not — which real dataset
 ## 4. The dataset-name gating workaround
 
 Many country spines gate content on real dataset names
-(`Run_Cond IsUsedDatabase` with patterns like `be_20??_??_????_??_??`);
-the engine skips registering gated income lists while still compiling the
-identically gated formulas that reference them, so runs under the bundled
-training name abort at parameter preparation
-(ec-jrc/JRC-EUROMOD-software-source-code#4). In the current EUROMOD
-release this affects 21 of 28 country directories. The adapter absorbs
-it:
+(`Run_Cond IsUsedDatabase` with patterns like `be_20??_??_????_??_??`).
+Upstream issue
+[ec-jrc/JRC-EUROMOD-software-source-code#4](https://github.com/ec-jrc/JRC-EUROMOD-software-source-code/issues/4)
+reports that Belgium's `BE_2025` and Austria's `AT_2025` abort at parameter
+preparation under their bundled training names, in the engine binaries
+shipped with the `euromod` connector and with EUROMOD_RELEASES_J2.0+ (engine
+v3.8.6). From `BE_2025`, the issue attributes the abort to the engine
+skipping registration of gated income lists while still compiling the
+identically gated formulas that reference them. For the published v3.6.2
+source, a
+[2026-07-06 comment](https://github.com/ec-jrc/JRC-EUROMOD-software-source-code/issues/4#issuecomment-4892818379)
+on the issue reports that it registers income lists unconditionally, and
+that an engine built from it ran `AT_2025` on `AT_training_data` without
+errors.
+In the 2026-07-02 probe of EUROMOD_RELEASES_J2.0+, 21 of the 28 country
+models, all of them EU member states, failed under the training-data name and
+ran under a real dataset configuration name; a
+[2026-07-02 comment](https://github.com/ec-jrc/JRC-EUROMOD-software-source-code/issues/4#issuecomment-4866884648)
+on the issue reports the same error class for all 21. The adapter absorbs it:
 
 ```python
 EuromodPlatformRunner(
