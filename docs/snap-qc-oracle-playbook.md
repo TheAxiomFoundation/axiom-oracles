@@ -255,13 +255,19 @@ PDF p.18). Demonstration-state components
 - The host has answered HTTP 403 to clients that do not look like a browser.
   The loader's lazily imported `requests` call names itself
   `axiom-oracles-snap-qc/1 (+https://axiom.org)`, sends no referer and does
-  not pose as a browser. It streams the response, so it has the status before
-  it reads the body. It follows the host's redirects, as `requests` does by
-  default, and sends each hop the same label and no referer. When the
-  response it ends on has status 401, 403 or 429, the download stops with
-  `SnapQcDownloadRefused` before it reads the body or keeps or extracts
-  anything, and it retries nothing. The error names the pinned posting and,
-  apart from it, the URL that answered. The remedy is a stored copy of the
+  not pose as a browser. It follows the host's redirects, as `requests` does
+  by default, and sends each hop the same label and no referer. `requests`
+  streams every hop but reads the body of each redirect response before it
+  sends the next request, so only the final response's body stays unread
+  until the loader has its status. When the final response has status 401,
+  403 or 429, the download stops with `SnapQcDownloadRefused` before it reads
+  that body or keeps or extracts anything, and it retries nothing. The error
+  message names the pinned posting and, when `requests` followed a redirect,
+  the URL that answered. It prints each URL as its scheme, host, port and
+  path, without userinfo, path parameters after `;`, query or fragment, since
+  a redirect can carry credentials or a session identifier there. A token
+  inside a plain path segment still prints, and the error's `response_url`
+  holds the full URL. The remedy is a stored copy of the
   pinned zip: put it at `ARCHIVE/<zip sha256>.zip` and run
   `uv run scripts/snap_qc_replay.py fetch-puf --fiscal-year {YYYY}
   --archive-dir ARCHIVE --data-dir=<dir>`, which checks the zip against the
@@ -274,22 +280,29 @@ PDF p.18). Demonstration-state components
 - In CI, the replay lane keeps the pinned zip in `puf-archive` and caches
   that directory under `puf_cache_key`. A `fetch-puf` step downloads the
   posting whenever the directory holds no zip that matches the pin: in the
-  prepare job when the cache missed, and in any job whose restored zip fails
-  its sha256 check, even on a cache hit, since `fetch-puf` deletes that zip
-  and downloads the posting. The replay legs and the live-tests job stop at
-  their restore step on a cache miss. While the host refuses the loader,
-  each step that downloads fails with `SnapQcDownloadRefused`. A later
-  download that succeeds fills an empty archive directory, and a prepare job
-  that then succeeds after a cache miss saves that directory under the key.
-  A cache hit is never saved again, so an entry whose zip fails its check
-  sends every run's fetch steps to the host until the entry is deleted or
-  evicted, or a re-pin changes the key.
+  prepare job when the cache missed, and in any job that runs with a
+  restored zip that fails its sha256 check, even on a cache hit, since
+  `fetch-puf` deletes that zip and downloads the posting. The replay legs and
+  the live-tests job need the prepare job, so they run only after its
+  `fetch-puf` step succeeded, and they stop at their restore step on a cache
+  miss. While the host refuses the loader, each step that downloads fails
+  with `SnapQcDownloadRefused`; when the prepare job's step fails, the replay
+  legs and the live-tests job do not run. A later download that succeeds
+  fills an empty archive directory, and a prepare job that then succeeds
+  after a cache miss saves that directory under the key. A cache hit is
+  never saved again, so an entry whose zip fails its check stays until it is
+  deleted or evicted, or a re-pin changes the key. Until then, each
+  `fetch-puf` step that runs with that entry restored tries the posting: the
+  prepare job's on every run, and the replay legs' and the live-tests job's
+  only when the prepare job's download succeeded.
 - When the `data_dir` argument or `AXIOM_SNAP_QC_DATA_DIR` names a
   directory, the loader reads that directory
   and stops with an error when the directory lacks the CSV; it never falls back
-  to the default cache or downloads. With neither set, it reads
-  `~/.cache/axiom-oracles/snap-qc/` and downloads into it when the cache lacks
-  the CSV. It looks in that cache for the CSV only, never for a zip. It checks
+  to the default cache or downloads. With neither set, for a year whose pin
+  records `csv_sha256`, it reads `~/.cache/axiom-oracles/snap-qc/` and
+  downloads into it when the cache lacks the CSV; for FY2023, whose pin
+  records none, it stops before it looks in the cache. It looks in that
+  cache for the CSV only, never for a zip. It checks
   the zip after a download and the CSV on every load.
   Loaders that start together on an empty default cache take turns on a lock
   file beside the CSV, `.qc_pub_fy{YYYY}.csv.lock`: the first downloads the

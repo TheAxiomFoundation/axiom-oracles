@@ -246,6 +246,9 @@ DOWNLOAD_USER_AGENT = "axiom-oracles-snap-qc/1 (+https://axiom.org)"
 #: HTTP statuses that mean the host refused the client, not that the file moved.
 _REFUSAL_STATUSES = frozenset({401, 403, 429})
 
+#: What a refusal message prints for a URL :func:`_url_for_message` cannot render.
+_UNPRINTABLE_URL = "<unprintable URL>"
+
 #: Default on-disk cache for downloaded PUFs.
 _CACHE_SUBPATH = Path(".cache/axiom-oracles/snap-qc")
 
@@ -292,11 +295,14 @@ class SnapQcDownloadRefused(RuntimeError):
     """A pinned download ended on HTTP 401, 403 or 429.
 
     ``status`` is the HTTP status, ``url`` the pinned posting and
-    ``response_url`` the URL that answered with that status. The two differ
-    when the host redirected the download. The loader raises it once it has
-    the status, before it reads the response body or keeps or extracts
-    anything. It retries nothing: the remedy is a stored copy of the pinned
-    zip.
+    ``response_url`` the full URL that answered with that status. The two
+    differ when the host redirected the download, and they can also differ in
+    spelling alone, since ``requests`` normalizes a URL before it sends it.
+    The message prints each URL without userinfo, path parameters, query or
+    fragment (see :func:`_url_for_message`). The loader raises it once it has
+    the final response's status, before it reads that response's body or
+    keeps or extracts anything. It retries nothing: the remedy is a stored
+    copy of the pinned zip.
     """
 
     def __init__(
@@ -730,15 +736,18 @@ def _verify_sha256(data: bytes, *, expected: str, source: str) -> None:
 def _fetch_verified_archive(pin: SnapQcPin) -> bytes:
     """Download a pinned PUF zip and return its bytes once they pass the pin.
 
-    The GET streams (``stream=True``), so the call has the status before it
-    reads any of the body. A refusal status (401, 403 or 429) raises
-    :class:`SnapQcDownloadRefused` without reading the body, so a refusal
-    whose body breaks off still reports its status and remedy. ``requests``
-    follows redirects and sends each hop the same label and no referer, so
-    the response can come from a URL other than the pin's; the refusal names
-    both. Any other error status raises from ``raise_for_status``. A success
-    reads the whole body and checks it against the pin's zip sha256. The
-    ``with`` block closes the response either way.
+    ``requests`` follows redirects and sends each hop the same label and no
+    referer. The GET streams (``stream=True``), and ``requests`` streams every
+    hop, but it reads the body of each redirect response before it sends the
+    next GET, so only the final response's body stays unread until the call
+    has its status. A refusal status (401, 403 or 429) raises
+    :class:`SnapQcDownloadRefused` without reading that body, so a refusal
+    whose body breaks off still reports its status and remedy. The final
+    response can come from a URL other than the pin's; when the response's
+    ``history`` records a redirect, the refusal names both. Any other error
+    status raises from ``raise_for_status``. A success reads the whole body
+    and checks it against the pin's zip sha256. The ``with`` block closes the
+    response either way.
 
     ``requests`` is imported lazily inside this function so the rest of the
     loader (and its tests) never require the dependency at import time and can
@@ -756,7 +765,9 @@ def _fetch_verified_archive(pin: SnapQcPin) -> bytes:
         status = response.status_code
         if status in _REFUSAL_STATUSES:
             raise SnapQcDownloadRefused(
-                _refused_message(pin, status, response.url),
+                _refused_message(
+                    pin, status, response.url, redirected=bool(response.history)
+                ),
                 url=pin.url,
                 response_url=response.url,
                 status=status,
@@ -767,25 +778,69 @@ def _fetch_verified_archive(pin: SnapQcPin) -> bytes:
     return payload
 
 
-def _refused_message(pin: SnapQcPin, status: int, response_url: str) -> str:
+def _url_for_message(url: object) -> tuple[str, str]:
+    """Return a URL's host and its ``scheme://host[:port]/path`` form for a message.
+
+    A redirect can carry credentials or a session identifier in its URL, and
+    a refusal message reaches stderr and CI logs. The form drops the userinfo
+    (``user:password@``), the query and the fragment, and cuts each path
+    segment at its first ``;``, where a server can put a session parameter.
+    It keeps the scheme, the host (an IPv6 address inside its brackets), the
+    port and the path as sent, percent escapes included, so a token inside a
+    plain path segment still prints. The call never raises: for a value that
+    is not a string, that ``urlsplit`` rejects, that has no scheme or host,
+    whose port is not a number from 0 to 65535, or that renders with a
+    character that is not printable, it returns :data:`_UNPRINTABLE_URL` as
+    both host and form.
+    """
+    unprintable = (_UNPRINTABLE_URL, _UNPRINTABLE_URL)
+    if not isinstance(url, str):
+        return unprintable
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname
+        port = parts.port
+    except ValueError:
+        return unprintable
+    if not parts.scheme or not host:
+        return unprintable
+    if ":" in host:
+        host = f"[{host}]"
+    netloc = host if port is None else f"{host}:{port}"
+    path = "/".join(segment.split(";", 1)[0] for segment in parts.path.split("/"))
+    shown = f"{parts.scheme}://{netloc}{path}"
+    if not shown.isprintable():
+        return unprintable
+    return host, shown
+
+
+def _refused_message(
+    pin: SnapQcPin, status: int, response_url: str, *, redirected: bool
+) -> str:
     """Explain a refused download and name the stored-copy remedies that work.
 
-    The message names the URL that answered apart from the pinned posting
-    when the two differ. It offers a directory that holds the CSV as a remedy
-    only for a pin that records ``csv_sha256``, because the loader refuses
-    every CSV for a year whose pin records none (:func:`require_csv_pin`).
+    ``redirected`` says whether ``requests`` followed a redirect to reach the
+    refusing response, which its ``history`` records. Only then does the
+    message say so and name the URL that answered apart from the pinned
+    posting, since ``requests`` can also respell a URL without a redirect (it
+    decodes ``%7E`` to ``~``, for example). The message prints each URL
+    through :func:`_url_for_message`. It offers a directory that holds the
+    CSV as a remedy only for a pin that records ``csv_sha256``, because the
+    loader refuses every CSV for a year whose pin records none
+    (:func:`require_csv_pin`).
     """
     year = pin.fiscal_year
-    responder = urlsplit(response_url).hostname or response_url
-    if response_url == pin.url:
+    responder, answered = _url_for_message(response_url)
+    posting = _url_for_message(pin.url)[1]
+    if not redirected:
         refusal = (
-            f"{responder} refused the FY{year} download of {pin.url} with "
+            f"{responder} refused the FY{year} download of {posting} with "
             f"HTTP {status}."
         )
     else:
         refusal = (
-            f"The FY{year} download of the pinned posting {pin.url} was "
-            f"redirected to {response_url}, and {responder} refused it with "
+            f"The FY{year} download of the pinned posting {posting} was "
+            f"redirected to {answered}, and {responder} refused it with "
             f"HTTP {status}."
         )
     remedy = (

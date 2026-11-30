@@ -719,6 +719,8 @@ class _StatusResponse:
         self.status_code = status_code
         self.url = url
         self.content = b""
+        # No redirect led here, so the history is empty, as in requests.
+        self.history = []
 
     def __enter__(self):
         return self
@@ -901,7 +903,8 @@ def _install_fake_transport(monkeypatch, answers):
 
     ``answers`` maps a URL to its ``(status, headers, body)`` answer. The
     transport records every prepared request it gets, one per redirect hop,
-    and raises KeyError for a URL it does not know. Sessions run with
+    and the ``stream`` argument ``requests`` passed with it, and returns the
+    two lists. It raises KeyError for a URL it does not know. Sessions run with
     ``trust_env`` off, so ``requests`` reads no proxy settings, netrc file or
     CA bundle from the environment, and no request leaves the process.
     ``requests`` is a declared dependency, so these tests import it rather
@@ -912,9 +915,11 @@ def _install_fake_transport(monkeypatch, answers):
     from requests.structures import CaseInsensitiveDict
 
     sent = []
+    streams = []
 
     def send(adapter, request, **kwargs):
         sent.append(request)
+        streams.append(kwargs.get("stream"))
         status, headers, body = answers[request.url]
         response = requests.Response()
         response.status_code = status
@@ -934,7 +939,7 @@ def _install_fake_transport(monkeypatch, answers):
     monkeypatch.setattr(requests.Session, "__init__", init)
     monkeypatch.setattr(HTTPAdapter, "send", send)
     monkeypatch.setitem(sys.modules, "requests", requests)
-    return sent
+    return sent, streams
 
 
 def test_a_refusal_whose_body_breaks_off_still_raises_the_refusal(
@@ -947,13 +952,14 @@ def test_a_refusal_whose_body_breaks_off_still_raises_the_refusal(
     broken = _TransportBody(
         error=requests.exceptions.ChunkedEncodingError("connection broken mid-body")
     )
-    sent = _install_fake_transport(monkeypatch, {pin.url: (403, {}, broken)})
+    sent, streams = _install_fake_transport(monkeypatch, {pin.url: (403, {}, broken)})
     archive_dir = tmp_path / "archive"
     data_dir = tmp_path / "data"
     with pytest.raises(snap_qc.SnapQcDownloadRefused) as excinfo:
         fetch_pinned_puf(2024, data_dir, archive_dir=archive_dir)
 
     assert [request.url for request in sent] == [pin.url]
+    assert streams == [True]
     # The refusal never touched the body, so the broken body could not hide it.
     assert broken.reads == 0
     assert excinfo.value.status == 403
@@ -976,7 +982,7 @@ def test_a_redirect_to_another_host_that_refuses_names_that_host(
     pin = _csv_pinned(_fixture_csv_text())
     monkeypatch.setitem(SNAP_QC_PINS, 2024, pin)
     refusal = _TransportBody(b"denied")
-    sent = _install_fake_transport(
+    sent, streams = _install_fake_transport(
         monkeypatch,
         {
             pin.url: (302, {"Location": _MIRROR_URL}, _TransportBody()),
@@ -988,10 +994,11 @@ def test_a_redirect_to_another_host_that_refuses_names_that_host(
     with pytest.raises(snap_qc.SnapQcDownloadRefused) as excinfo:
         fetch_pinned_puf(2024, data_dir, archive_dir=archive_dir)
 
-    # requests followed the redirect: one GET per hop, each under the label
-    # and with no referer.
+    # requests followed the redirect: one streamed GET per hop, each under the
+    # label and with no referer.
     assert [request.url for request in sent] == [pin.url, _MIRROR_URL]
     assert [request.method for request in sent] == ["GET", "GET"]
+    assert streams == [True, True]
     for request in sent:
         assert request.headers["User-Agent"] == snap_qc.DOWNLOAD_USER_AGENT
         assert "Referer" not in request.headers
@@ -1006,6 +1013,113 @@ def test_a_redirect_to_another_host_that_refuses_names_that_host(
     _assert_nothing_kept(archive_dir, data_dir)
 
 
+_SECRET_MIRROR_URL = (
+    "https://user:secret@mirror.example/path/file.zip"
+    "?session=SYNTHETICSESSION123#frag"
+)
+
+
+def test_a_redirected_refusal_prints_no_credentials_query_or_fragment(
+    tmp_path, monkeypatch
+) -> None:
+    # A redirect can carry credentials or a session id, and the message
+    # reaches stderr, so it prints the scheme, host and path alone. The
+    # exception keeps the full URL.
+    pin = _csv_pinned(_fixture_csv_text())
+    monkeypatch.setitem(SNAP_QC_PINS, 2024, pin)
+    sent, streams = _install_fake_transport(
+        monkeypatch,
+        {
+            pin.url: (302, {"Location": _SECRET_MIRROR_URL}, _TransportBody()),
+            _SECRET_MIRROR_URL: (403, {}, _TransportBody(b"denied")),
+        },
+    )
+    archive_dir = tmp_path / "archive"
+    data_dir = tmp_path / "data"
+    with pytest.raises(snap_qc.SnapQcDownloadRefused) as excinfo:
+        fetch_pinned_puf(2024, data_dir, archive_dir=archive_dir)
+
+    assert [request.url for request in sent] == [pin.url, _SECRET_MIRROR_URL]
+    assert streams == [True, True]
+    assert excinfo.value.status == 403
+    assert excinfo.value.url == pin.url
+    assert excinfo.value.response_url == _SECRET_MIRROR_URL
+    message = str(excinfo.value)
+    assert (
+        f"pinned posting {pin.url} was redirected to "
+        "https://mirror.example/path/file.zip, and mirror.example refused it "
+        "with HTTP 403."
+    ) in message
+    for hidden in ("user", "secret", "SYNTHETICSESSION123", "?", "#frag"):
+        assert hidden not in message
+    _assert_nothing_kept(archive_dir, data_dir)
+
+
+def test_a_respelled_url_without_a_redirect_is_not_called_a_redirect(
+    tmp_path, monkeypatch
+) -> None:
+    # requests decodes %7E to ~ before it sends the GET, so the response's URL
+    # differs from the pin's in spelling alone. Its history is empty, so the
+    # message reports a direct refusal.
+    pin = dataclasses.replace(
+        _csv_pinned(_fixture_csv_text()),
+        url="https://snapqcdata.net/sites/default/files/%7Earchive/qcfy2024_csv.zip",
+    )
+    respelled = pin.url.replace("%7E", "~")
+    monkeypatch.setitem(SNAP_QC_PINS, 2024, pin)
+    sent, streams = _install_fake_transport(
+        monkeypatch, {respelled: (403, {}, _TransportBody(b"denied"))}
+    )
+    archive_dir = tmp_path / "archive"
+    data_dir = tmp_path / "data"
+    with pytest.raises(snap_qc.SnapQcDownloadRefused) as excinfo:
+        fetch_pinned_puf(2024, data_dir, archive_dir=archive_dir)
+
+    assert [request.url for request in sent] == [respelled]
+    assert streams == [True]
+    assert excinfo.value.url == pin.url
+    assert excinfo.value.response_url == respelled
+    assert respelled != pin.url
+    message = str(excinfo.value)
+    assert (
+        f"snapqcdata.net refused the FY2024 download of {pin.url} with HTTP 403."
+        in message
+    )
+    assert "redirect" not in message
+    _assert_nothing_kept(archive_dir, data_dir)
+
+
+_NO_URL_FORM = (snap_qc._UNPRINTABLE_URL, snap_qc._UNPRINTABLE_URL)
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        pytest.param(
+            "https://h.example/a;jsessionid=X/f.zip;s=Y?q=1#f",
+            ("h.example", "https://h.example/a/f.zip"),
+            id="path-parameters",
+        ),
+        pytest.param(
+            "https://u:p@[2001:db8::1]:8443/p?q=1",
+            ("[2001:db8::1]", "https://[2001:db8::1]:8443/p"),
+            id="ipv6-host",
+        ),
+        pytest.param("https://h.example:99999/p", _NO_URL_FORM, id="port-range"),
+        pytest.param("https://h.example:http/p", _NO_URL_FORM, id="port-text"),
+        pytest.param("/relative/path", _NO_URL_FORM, id="no-scheme-or-host"),
+        pytest.param(None, _NO_URL_FORM, id="not-a-string"),
+    ],
+)
+def test_the_message_url_form_cuts_path_parameters_and_never_raises(
+    url, expected
+) -> None:
+    # The refusal message prints every URL through this helper, so it cuts
+    # each path segment at its first ";", keeps an IPv6 host's brackets and
+    # port, and gives the placeholder instead of raising.
+    assert snap_qc._url_for_message(url) == expected
+
+
 def test_a_redirected_download_streams_verifies_and_keeps_the_zip(
     tmp_path, monkeypatch
 ) -> None:
@@ -1017,7 +1131,7 @@ def test_a_redirected_download_streams_verifies_and_keeps_the_zip(
         csv_sha256=hashlib.sha256(csv_text.encode("utf-8")).hexdigest(),
     )
     monkeypatch.setitem(SNAP_QC_PINS, 2024, pin)
-    sent = _install_fake_transport(
+    sent, streams = _install_fake_transport(
         monkeypatch,
         {
             pin.url: (302, {"Location": _MIRROR_URL}, _TransportBody()),
@@ -1031,6 +1145,8 @@ def test_a_redirected_download_streams_verifies_and_keeps_the_zip(
     assert path.read_bytes() == csv_text.encode("utf-8")
     assert (archive_dir / f"{pin.sha256}.zip").read_bytes() == payload
     assert [request.url for request in sent] == [pin.url, _MIRROR_URL]
+    # requests passes the loader's stream=True to the send of each hop.
+    assert streams == [True, True]
     for request in sent:
         assert request.headers["User-Agent"] == snap_qc.DOWNLOAD_USER_AGENT
         assert "Referer" not in request.headers
