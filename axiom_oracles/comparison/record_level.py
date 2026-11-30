@@ -20,7 +20,9 @@ These writers apply the rule before they write:
   ``scripts/backfill_report_provenance.py``: their in-place rewrites empty a
   withheld report's rows;
 * ``scripts/bind_dispositions.py``: no ``pinned`` values or per-case
-  selectors in a withheld suite's tracked dispositions file;
+  selectors in the tracked dispositions file of a suite withheld by its
+  name, a config, an entry's case id, a dashboard copy (or a dashboard file
+  it cannot read), or the report it binds against;
 * ``scripts/generate_affected_map.py`` and the discover step of
   ``.github/workflows/comparisons.yml``: a withheld config is never
   dispatched to CI.
@@ -32,7 +34,11 @@ These checks apply it afterwards and fail closed, each over its own scope:
   suite names, while any case directory's name marks one);
 * ``--check`` of ``apply_dispositions.py`` fails while a withheld top-level
   dashboard report of a suite with a dispositions YAML still holds rows; it
-  does not read a suite without one;
+  does not read a suite without one, a report strict JSON rejects (behind a
+  byte-order mark, or truncated) or a report without a ``summary`` key, and
+  it does not apply the rule to a premerged-slim report, whose rows it
+  neither empties nor refuses (the tree guard below reads every one of these
+  that a JSON reader decodes);
 * ``--check`` of ``backfill_report_provenance.py`` fails while a withheld
   top-level dashboard report without a ``provenance`` block still holds
   rows; it does not read a stamped report;

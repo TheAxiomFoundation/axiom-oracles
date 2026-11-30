@@ -241,7 +241,7 @@ def test_other_populations_publish_records(name):
                               "path": "/data/override.h5", "sha256": "0" * 12}},
         {"provenance": {"dataset": {"country": "UK", "source": "unpinned", "revision": "2023"}}},
         # Without a loader source, a Populace path or repo still marks a UK block.
-        {"dataset_identity": {"country": "uk", "path": "/hub/populace/x.h5"}},
+        {"dataset_identity": {"country": "uk", "path": "/cache/populace/x.h5"}},
         {"provenance": {"dataset": {"repo_id": "policyengine/populace-uk-private"}}},
         {"dataset_identity": {"filename": "populace_uk_2023.h5"}},
         # Every row under a record-level key is read as a case row (verifier
@@ -1822,16 +1822,26 @@ def test_rule_docstring_names_exactly_the_files_that_apply_the_rule():
 
 
 def test_rule_docstring_states_the_scope_of_each_check(tmp_path, monkeypatch):
-    """Verifier probes p3x and b2: each --check covers only its own reports."""
+    """Verifier probes p3x, b2 and C1: each --check covers only its own reports."""
     doc = " ".join(_rule_doc().split())
     assert "fails while committed rows remain" not in doc
     assert "of a suite with a dispositions YAML still holds rows" in doc
     assert "without a ``provenance`` block still holds rows" in doc
     assert "does not read a stamped report" in doc
     assert "the one check that reads every report" in doc
-    for script in ("apply_dispositions.py", "backfill_report_provenance.py"):
-        text = " ".join((REPO / "scripts" / script).read_text().split())
-        assert "tree guard read" in text, script
+    apply_text = " ".join((REPO / "scripts" / "apply_dispositions.py").read_text().split())
+    backfill_text = " ".join(
+        (REPO / "scripts" / "backfill_report_provenance.py").read_text().split()
+    )
+    assert "tree guard read" in backfill_text
+    assert "the tree guard in ``scripts/oracle_data.py`` is the check that reads every report" in (
+        apply_text
+    )
+    # C1: both name the reports apply_dispositions --check skips.
+    for text in (doc, apply_text):
+        assert "report strict JSON rejects (behind a byte-order mark, or truncated)" in text
+        assert "report without a ``summary`` key" in text
+        assert "does not apply the rule to a premerged-slim report" in text
     # What the wording says: a withheld report with rows whose suite has no
     # dispositions YAML is not read by apply_dispositions --check.
     module = _load("apply_dispositions")
@@ -1842,6 +1852,29 @@ def test_rule_docstring_states_the_scope_of_each_check(tmp_path, monkeypatch):
     monkeypatch.setattr(module, "REPO_ROOT", tmp_path)
     monkeypatch.setattr(module, "DASHBOARD_DATA_DIR", data)
     assert module._merge_reports({}, check=True)[0] == []
+    # Nor, with a dispositions YAML, a premerged-slim withheld report with
+    # rows, or one without a summary key (verifier probes C1 and C1b).
+    dispositions = {"probe-efrs": {"suite": "probe-efrs", "entries": []}}
+    slim = {
+        **report,
+        "summary": {
+            **report["summary"],
+            "mismatch_count": 2,
+            "stored_mismatch_example_count": 1,
+            "dispositioned": {"explained_count": 0},
+        },
+    }
+    summaryless = {key: value for key, value in report.items() if key != "summary"}
+    for shape in (slim, summaryless):
+        (data / "probe-efrs.json").write_text(json.dumps(shape, indent=2, sort_keys=True) + "\n")
+        assert module._merge_reports(dispositions, check=True)[0] == []
+    assert module._is_premerged_slim_report(slim)
+    # Nor a report strict JSON rejects: behind a byte-order mark, or truncated
+    # (review probes C1c and C1f).
+    serialized = json.dumps(report, indent=2, sort_keys=True) + "\n"
+    for content in (b"\xef\xbb\xbf" + serialized.encode(), serialized[: len(serialized) // 2].encode()):
+        (data / "probe-efrs.json").write_bytes(content)
+        assert module._merge_reports(dispositions, check=True)[0] == []
 
 
 def test_rule_docstring_names_the_oracle_data_paths_the_guard_does_not_read():

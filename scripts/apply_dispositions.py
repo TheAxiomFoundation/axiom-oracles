@@ -23,8 +23,12 @@ dispositions file are left untouched.
 A report over a population whose individual records stay out of public data
 (``axiom_oracles.comparison.record_level``, e.g. the enhanced FRS) is
 rewritten with its aggregates only: every row list the rule names is emptied,
-and ``--check`` fails while a committed copy of a suite with a dispositions
-file still holds rows (``scripts/oracle_data.py``'s tree guard reads the rest).
+and ``--check`` fails while a committed top-level dashboard report of a suite
+with a dispositions file still holds rows. It reads no report strict JSON
+rejects (behind a byte-order mark, or truncated) and no report without a
+``summary`` key, and it does not apply the rule to a premerged-slim report
+(below), whose rows it neither empties nor refuses; the tree guard in
+``scripts/oracle_data.py`` is the check that reads every report.
 Reports that merged dispositions before trimming stored mismatch examples
 (premerged-slim) are validated against their bound source full report —
 aggregate block, row-level assignment digest, and retained-row annotations,

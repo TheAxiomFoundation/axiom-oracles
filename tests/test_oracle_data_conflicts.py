@@ -830,6 +830,94 @@ def test_guard_keeps_mirrors_without_case_selectors_or_of_published_suites(repo)
     assert data._withheld_record_problems(repo.checkout, "HEAD") == []
 
 
+# A bare list of rows with neutral case ids and values: only a name marks it.
+_LIST_ROWS = json.dumps([{"case_id": "person_1", "left": 0.0, "right": 1.0}]) + "\n"
+_LIST_MIRROR = json.dumps([{"id": "probe-entry", "mechanism": "probe", "cases": ["1"]}]) + "\n"
+
+
+@pytest.mark.parametrize(
+    ("files", "expected"),
+    [
+        # Verifier probe l1: under an FRS-named file.
+        pytest.param(
+            {f"{DATA_DIR}/probe-efrs.json": _LIST_ROWS},
+            [f"{DATA_DIR}/probe-efrs.json: non-empty list of a withheld population"],
+            id="list-file-name",
+        ),
+        # l2: under an FRS-named directory.
+        pytest.param(
+            {f"{DATA_DIR}/uk-efrs/probe.json": _LIST_ROWS},
+            [f"{DATA_DIR}/uk-efrs/probe.json: non-empty list of a withheld population"],
+            id="list-directory-name",
+        ),
+        # l4: a list-shaped mirror of a neutral suite whose row-free report is
+        # withheld by its payload.
+        pytest.param(
+            {
+                f"{DATA_DIR}/probe.json": _row_free_report("probe", dataset_identity=GB_OVERRIDE),
+                f"{MIRRORS}/probe.json": _LIST_MIRROR,
+            },
+            [f"{MIRRORS}/probe.json: unreadable disposition mirror of a withheld population"],
+            id="list-mirror-withheld-suite",
+        ),
+        # A list-shaped mirror of a neutral suite whose affected-map entry
+        # names an FRS config.
+        pytest.param(
+            {
+                f"{MIRRORS}/probe.json": _LIST_MIRROR,
+                "comparisons/affected_map.json": json.dumps(
+                    {
+                        "suites": [
+                            {
+                                "suite": "probe",
+                                "report": "probe.json",
+                                "source": "comparisons/probe-efrs.yaml",
+                            }
+                        ]
+                    }
+                )
+                + "\n",
+            },
+            [f"{MIRRORS}/probe.json: unreadable disposition mirror of a withheld population"],
+            id="list-mirror-affected-map-config",
+        ),
+        # Review probe l6: a list-shaped mirror under a neutral name whose
+        # entries select uk-efrs- case ids, as a dict mirror's would be refused.
+        pytest.param(
+            {
+                f"{MIRRORS}/probe.json": json.dumps(
+                    [{"id": "probe-entry", "mechanism": "probe", "cases": ["uk-efrs-person_1"]}]
+                )
+                + "\n",
+            },
+            [f"{MIRRORS}/probe.json: unreadable disposition mirror of a withheld population"],
+            id="list-mirror-efrs-case-ids",
+        ),
+        # Neutral controls: the same shapes under neutral names and a
+        # published suite, and an empty list under a withheld name.
+        pytest.param({f"{DATA_DIR}/probe.json": _LIST_ROWS}, [], id="list-neutral"),
+        pytest.param({f"{MIRRORS}/probe.json": _LIST_MIRROR}, [], id="list-mirror-neutral-case-ids"),
+        pytest.param({f"{DATA_DIR}/probe-efrs.json": "[]\n"}, [], id="empty-list-withheld-name"),
+        pytest.param(
+            {
+                f"{DATA_DIR}/probe-ecps.json": json.dumps(
+                    {"suite": "probe-ecps", "population": "enhanced-cps",
+                     "mismatches": [{"case_id": "ecps-1"}]}
+                )
+                + "\n",
+                f"{MIRRORS}/probe-ecps.json": _LIST_MIRROR,
+            },
+            [],
+            id="list-mirror-published-suite",
+        ),
+    ],
+)
+def test_guard_judges_list_documents_by_name_and_suite(repo, files, expected):
+    commit(repo.checkout, files)
+
+    assert data._withheld_record_problems(repo.checkout, "HEAD") == expected
+
+
 def _overview(root: Path, *, check: bool = False) -> None:
     result = subprocess.run(
         [

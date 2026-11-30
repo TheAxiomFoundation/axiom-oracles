@@ -652,7 +652,11 @@ def _withheld_mirror_problems(
     names, ``config_names``), or any case id the mirror selects marks a
     withheld population. The config's other fields are not read here (this
     guard imports only the standard library): the emitter applies the full
-    config rule.
+    config rule. A mirror that is not a mapping is refused outright when
+    this parser cannot clear it (``_UNCLEARED``, whatever its name), or when
+    its file name, a report or case artifact of its suite, its affected-map
+    entry, or a case id one of its list items selects (``cases``) marks a
+    withheld population.
     """
     rule = _record_level()
     paths = sorted(
@@ -666,7 +670,23 @@ def _withheld_mirror_problems(
         mirror = mirrors[path]
         stem = path[len(DISPOSITIONS_DATA) :].removesuffix(".json")
         if not isinstance(mirror, dict):
-            if mirror is _UNCLEARED or rule.population_withholds_records(stem):
+            # A mirror that is no mapping is refused for a suite withheld by
+            # its file name (each directory and the file), elsewhere in the
+            # tree or by its affected-map report or config, or by a case id
+            # a list item's cases select, as a dict mirror would be.
+            listed = [
+                case_id
+                for item in (mirror if isinstance(mirror, list) else ())
+                if isinstance(item, dict) and isinstance(item.get("cases"), list)
+                for case_id in item["cases"]
+            ]
+            if (
+                mirror is _UNCLEARED
+                or rule.named_report_withholds_records({}, stem)
+                or stem in withheld_suites
+                or rule.named_report_withholds_records({}, *config_names.get(stem, ()))
+                or any(rule.case_row_withholds_records({"id": case_id}) for case_id in listed)
+            ):
                 problems.append(f"{path}: unreadable disposition mirror of a withheld population")
             continue
         suite = mirror.get("suite") if isinstance(mirror.get("suite"), str) else None
@@ -709,11 +729,17 @@ def _withheld_record_problems(root: Path, tree: str) -> list[str]:
       overview, the manifest, generated indexes): each document and each
       overview entry is classified by its payload, its suite and its file
       name (``named_report_withholds_records``) and refused when it is
-      withheld and holds rows under any ``RECORD_LEVEL_KEYS`` key; a bare
-      list of case rows is checked like a chunk;
+      withheld and holds rows under any ``RECORD_LEVEL_KEYS`` key; any
+      non-empty bare list is refused when one of its rows marks a withheld
+      population, as a chunk's rows do, or, whatever its items, when its
+      name (each directory and the file) does; unlike a case directory's
+      name, its directories are not compared with the suites and report
+      files withheld elsewhere in the tree;
     * disposition mirrors under ``dispositions/``
       (``_withheld_mirror_problems``): a withheld suite's mirror may hold no
-      per-case selector;
+      per-case selector, and one that is not a mapping is refused when its
+      suite is withheld, a case id its list items select marks a withheld
+      population, or this parser cannot clear it;
     * the manifest may not list a withheld report the tree does not hold.
 
     A withheld population (the enhanced FRS) may keep row-free aggregate
@@ -768,9 +794,18 @@ def _withheld_record_problems(root: Path, tree: str) -> list[str]:
                 report_problems.append(f"{path}: unreadable report of a withheld population")
             continue
         if isinstance(document, list):
-            # A bare list of case rows outside cases/ is checked like a chunk.
-            if any(rule.case_row_withholds_records(row) for row in document):
-                report_problems.append(f"{path}: case rows of a withheld population")
+            # Any non-empty bare list outside cases/ is refused when one of
+            # its rows marks a withheld population (as a chunk's rows do) or,
+            # whatever its items, when its name does: each directory and the
+            # file (scripts/check_record_level_artifacts.py refuses a list
+            # document by its file name too). Its directories are not
+            # compared with withheld_suites or withheld_reports, as a case
+            # directory's name is.
+            if document and (
+                rule.named_report_withholds_records({}, name)
+                or any(rule.case_row_withholds_records(row) for row in document)
+            ):
+                report_problems.append(f"{path}: non-empty list of a withheld population")
             continue
         if not isinstance(document, dict):
             continue
