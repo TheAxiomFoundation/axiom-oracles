@@ -8,15 +8,17 @@ import os
 import re
 from collections import Counter
 from dataclasses import dataclass, replace
+from fnmatch import fnmatch
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 import yaml
 
 from .repo_routing import (
+    JurisdictionContentScan,
     canonical_rulespec_repo_name,
-    iter_jurisdiction_content_scans,
     legacy_checkout_name,
+    route_jurisdiction_content,
 )
 
 from .registry import PolicyEngineMapping, load_policyengine_registry
@@ -851,8 +853,11 @@ def _iter_policyengine_coverage_items(
     root: Path,
     registry,
 ) -> list[PolicyEngineCoverageItem]:
-    items: list[PolicyEngineCoverageItem] = []
-    items.extend(_iter_program_spec_coverage_items(root, registry))
+    checkouts, scans = route_jurisdiction_content(root)
+    if not root.name.startswith("rulespec-"):
+        # Workspace roots can also hold program specs directly.
+        checkouts = [root, *checkouts]
+    items = _iter_program_spec_coverage_items(root, checkouts, registry)
     # Enumerate each jurisdiction's content root under the workspace, handling
     # both layouts: a legacy ``rulespec-<prefix>`` checkout contributes itself
     # under its prefix; a country monorepo ``rulespec-<country>`` contributes
@@ -862,28 +867,12 @@ def _iter_policyengine_coverage_items(
     # ``<prefix>:...`` portion of each output's legal ID, so a file at
     # ``<rulespec-us>/us-al/policies/X.yaml`` yields ``us-al:policies/X#name``
     # in either layout instead of a jurisdiction-doubled ``us:us-al/...`` ID.
-    for scan in iter_jurisdiction_content_scans(root):
+    for scan in scans:
         prefix, content_dir = scan.prefix, scan.content_dir
         repo_name = canonical_rulespec_repo_name(content_dir) or legacy_checkout_name(
             prefix
         )
-        # The router names the subtrees this walk must skip so each output is
-        # attributed to exactly one (prefix, content_dir) pair: in a partially
-        # migrated monorepo, the sibling jurisdiction directories of a country
-        # root; a same-named directory that belongs to the checkout, such as a
-        # build crate or fixture tree; and any other checkout or content root
-        # that lies inside this one.
-        skip_parts = [
-            skip_dir.relative_to(content_dir).parts for skip_dir in scan.skip_dirs
-        ]
-        for rulespec_file in sorted(content_dir.rglob("*.y*ml")):
-            if rulespec_file.name.endswith(".test.yaml"):
-                continue
-            rel_parts = rulespec_file.relative_to(content_dir).parts
-            if "_axiom" in rel_parts:
-                continue
-            if any(rel_parts[: len(parts)] == parts for parts in skip_parts):
-                continue
+        for rulespec_file in sorted(_iter_coverage_rule_files(scan)):
             payload = _load_rulespec_payload(rulespec_file)
             if not payload:
                 continue
@@ -933,6 +922,22 @@ def _iter_policyengine_coverage_items(
     return items
 
 
+def _iter_coverage_rule_files(scan: JurisdictionContentScan) -> Iterator[Path]:
+    skip_dirs = set(scan.skip_dirs)
+    for directory, dirnames, filenames in scan.content_dir.walk():
+        dirnames[:] = [
+            name
+            for name in dirnames
+            if name != "_axiom" and directory / name not in skip_dirs
+        ]
+        for name in filenames:
+            if not fnmatch(name, "*.y*ml") or name.endswith(".test.yaml"):
+                continue
+            path = directory / name
+            if not path.is_symlink() and path.is_file():
+                yield path
+
+
 def _apply_test_evidence_mappings(
     items: list[PolicyEngineCoverageItem],
     registry,
@@ -970,11 +975,12 @@ def _apply_test_evidence_mappings(
 
 def _iter_program_spec_coverage_items(
     root: Path,
+    checkouts: list[Path],
     registry,
 ) -> list[PolicyEngineCoverageItem]:
     """Enumerate outputs declared by monorepo-native ``programs/`` specs."""
     items: list[PolicyEngineCoverageItem] = []
-    for programs_dir, checkout_dir in _program_spec_dirs(root):
+    for programs_dir, checkout_dir in _program_spec_dirs(checkouts):
         repo_name = canonical_rulespec_repo_name(checkout_dir) or checkout_dir.name
         for spec_file in sorted(programs_dir.glob("*/*/*.y*ml")):
             items.extend(
@@ -988,25 +994,19 @@ def _iter_program_spec_coverage_items(
     return items
 
 
-def _program_spec_dirs(root: Path) -> list[tuple[Path, Path]]:
-    """Return ``(programs_dir, checkout_dir)`` pairs under a checkout/workspace."""
-    candidates: list[tuple[Path, Path]] = []
-    direct = root / "programs"
-    if direct.is_dir():
-        candidates.append((direct, root))
-    for checkout in sorted(root.glob("rulespec-*")):
-        programs_dir = checkout / "programs"
-        if programs_dir.is_dir():
-            candidates.append((programs_dir, checkout))
-
+def _program_spec_dirs(checkouts: list[Path]) -> list[tuple[Path, Path]]:
+    """Return ``(programs_dir, checkout_dir)`` pairs for routed checkouts."""
     seen: set[Path] = set()
     out: list[tuple[Path, Path]] = []
-    for programs_dir, checkout_dir in candidates:
+    for checkout in checkouts:
+        programs_dir = checkout / "programs"
+        if not programs_dir.is_dir():
+            continue
         resolved = programs_dir.resolve()
         if resolved in seen:
             continue
         seen.add(resolved)
-        out.append((programs_dir, checkout_dir))
+        out.append((programs_dir, checkout))
     return out
 
 
@@ -1833,7 +1833,7 @@ def _load_program_spec_payload(path: Path) -> dict[str, Any] | None:
 def _rulespec_test_output_counts(path: Path) -> Counter[str]:
     """Count canonical output IDs emitted by the companion `.test.yaml` file."""
     test_path = path.with_name(path.stem + ".test.yaml")
-    if not test_path.exists():
+    if test_path.is_symlink() or not test_path.exists():
         return Counter()
     try:
         payload = yaml.safe_load(test_path.read_text(encoding="utf-8")) or []

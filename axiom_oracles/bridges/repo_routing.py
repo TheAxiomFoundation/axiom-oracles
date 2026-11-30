@@ -20,11 +20,12 @@ hard cut; nothing called them.
 from __future__ import annotations
 
 import os
-import re
 import subprocess
 from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
+
+import yaml
 
 #: Directory names the RuleSpec module probe never enters: Git metadata, CI
 #: configuration, virtual environments, caches, the ``_axiom`` sibling-checkout
@@ -48,11 +49,15 @@ _PROBE_PRUNED_DIR_NAMES = frozenset(
 #: How many leading bytes of a YAML file the module probe reads.
 _PROBE_READ_BYTES = 256 * 1024
 
-_TOP_LEVEL_RULESPEC_FORMAT = re.compile(
-    rb"^format[ \t]*:[ \t]*([\"']?)rulespec/v1\1[ \t]*(?:#[^\r\n]*)?\r?$",
-    re.MULTILINE,
-)
-_TOP_LEVEL_RULES_KEY = re.compile(rb"^rules[ \t]*:", re.MULTILINE)
+_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+# Git must discover the repository from the directory being probed.
+_GIT_DIRECTORY_OVERRIDES = {
+    "GIT_COMMON_DIR",
+    "GIT_DIR",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_WORK_TREE",
+}
 
 _ROOT_IS_WRAPPER = "wrapper"
 _CHILD_IS_PART = "part"
@@ -159,10 +164,8 @@ def iter_jurisdiction_content_dirs(workspace_root: Path) -> list[tuple[str, Path
     :func:`iter_jurisdiction_content_scans`, which also names the subtrees
     each walk must skip.
     """
-    return [
-        (scan.prefix, scan.content_dir)
-        for scan in iter_jurisdiction_content_scans(workspace_root)
-    ]
+    _, routed, _ = _route_content_dirs(Path(workspace_root))
+    return routed
 
 
 def iter_jurisdiction_content_scans(
@@ -176,10 +179,32 @@ def iter_jurisdiction_content_scans(
     directory that belongs to the root checkout. Each candidate contributes
     content roots as :func:`iter_jurisdiction_content_dirs` describes, in the
     same order, and each content root carries the subtrees a walk of it must
-    skip (see :class:`JurisdictionContentScan`), so every RuleSpec file is
-    read under at most one content root.
+    skip (see :class:`JurisdictionContentScan`).
     """
-    root = Path(workspace_root)
+    return route_jurisdiction_content(workspace_root)[1]
+
+
+def route_jurisdiction_content(
+    workspace_root: Path,
+) -> tuple[list[Path], list[JurisdictionContentScan]]:
+    """Return the checkout roots and the scans of their jurisdiction content."""
+    checkouts, routed, root_parts = _route_content_dirs(Path(workspace_root))
+    nested_candidates = {path.resolve() for path in checkouts}
+    nested_candidates.update(path.resolve() for _, path in routed)
+    scans = [
+        JurisdictionContentScan(
+            prefix,
+            content_dir,
+            _content_skip_dirs(content_dir, nested_candidates, root_parts),
+        )
+        for prefix, content_dir in routed
+    ]
+    return checkouts, scans
+
+
+def _route_content_dirs(
+    root: Path,
+) -> tuple[list[Path], list[tuple[str, Path]], tuple[Path, ...]]:
     root_is_checkout, root_parts = _route_workspace_root(root)
     candidate_checkouts = [root] if root_is_checkout else []
     for child in sorted(root.glob("rulespec-*")):
@@ -210,41 +235,33 @@ def iter_jurisdiction_content_scans(
         if suffix not in subdir_names:
             add(suffix, checkout)
 
-    nested_candidates = [
-        str(path.resolve())
-        for path in (
-            *checkouts,
-            *(content_dir for _, content_dir in routed),
-            *root_parts,
-        )
-    ]
-    return [
-        JurisdictionContentScan(
-            prefix,
-            content_dir,
-            _content_skip_dirs(content_dir, nested_candidates),
-        )
-        for prefix, content_dir in routed
-    ]
+    return checkouts, routed, root_parts
 
 
 def _content_skip_dirs(
     content_dir: Path,
-    nested_candidates: list[str],
+    nested_candidates: set[Path],
+    root_parts: tuple[Path, ...],
 ) -> tuple[Path, ...]:
     """Return the subtrees of ``content_dir`` that a walk of it must skip.
 
     These are the directories :func:`jurisdiction_subdir_names` finds in it
     and every path in ``nested_candidates`` (resolved checkouts, content
-    roots and same-named parts) that lies strictly inside it. Each is
-    returned as ``content_dir / <relative path>``.
+    roots) that lies strictly inside it. Excluded same-named parts are
+    skipped by their own paths so a symlink leaves its target available.
     """
     skips = {content_dir / name for name in jurisdiction_subdir_names(content_dir)}
-    base = str(content_dir.resolve())
-    inside = base.rstrip(os.sep) + os.sep
-    for candidate in nested_candidates:
-        if candidate.startswith(inside) and candidate != base:
-            skips.add(content_dir / candidate[len(inside) :])
+    base = content_dir.resolve()
+    skips.update(
+        content_dir / candidate.relative_to(base)
+        for candidate in nested_candidates
+        if candidate != base and candidate.is_relative_to(base)
+    )
+    skips.update(
+        part
+        for part in root_parts
+        if part != content_dir and part.is_relative_to(content_dir)
+    )
     return tuple(sorted(skips))
 
 
@@ -265,24 +282,29 @@ def _route_workspace_root(root: Path) -> tuple[bool, tuple[Path, ...]]:
     the root is a wrapper: the inner directory is a checkout and the root is
     not. When the root is its own worktree root and the inner directory lies
     in that worktree (the Rust crate at ``rulespec-nz/rulespec-nz``), the
-    inner directory is part of the root checkout. In every other case (no
-    Git metadata, both are worktree roots, or both sit in an unrelated
-    enclosing worktree) content decides, through
+    inner directory is part of the root checkout. When Git confirms a part,
+    other matching children remain candidates. When Git cannot decide,
+    content decides through
     :func:`_holds_rulespec_module`: the root is the checkout when it holds a
     RuleSpec module outside its ``rulespec-*`` directories; the inner
-    directory is the checkout when only it holds one; when neither holds
-    one, the root is the checkout only if it has jurisdiction directories.
+    directory is the checkout when only it holds one. If the probe finds
+    neither, jurisdiction directories can still establish the root. Without
+    those, keep both candidates so coverage can find modules with later
+    headers.
     """
     if not root.is_dir() or not root.name.startswith("rulespec-"):
         return False, ()
     nested = _same_named_children(root)
     if not nested:
         return True, ()
-    verdicts = {_git_nested_verdict(root, child) for child in nested}
-    if _ROOT_IS_WRAPPER in verdicts:
+    verdicts = {child: _git_nested_verdict(root, child) for child in nested}
+    if _ROOT_IS_WRAPPER in verdicts.values():
         return False, ()
-    if _CHILD_IS_PART in verdicts:
-        return True, nested
+    parts = tuple(
+        child for child, verdict in verdicts.items() if verdict == _CHILD_IS_PART
+    )
+    if parts:
+        return True, parts
     other_checkout_names = frozenset(child.name for child in root.glob("rulespec-*"))
     if _holds_rulespec_module(root, skip_names=other_checkout_names):
         return True, nested
@@ -290,7 +312,7 @@ def _route_workspace_root(root: Path) -> tuple[bool, tuple[Path, ...]]:
         return False, ()
     if jurisdiction_subdir_names(root):
         return True, nested
-    return False, ()
+    return True, ()
 
 
 def _same_named_children(root: Path) -> tuple[Path, ...]:
@@ -338,14 +360,13 @@ def _holds_rulespec_module(
 ) -> bool:
     """Return whether a directory holds a RuleSpec module, in one pruned walk.
 
-    The walk does not follow symlinked directories. It never enters a
+    The walk skips symlinked directories below its starting point. It also skips
     directory in ``_PROBE_PRUNED_DIR_NAMES``, a directory whose name starts
     with ``.``, or a top-level directory named in ``skip_names``, and it stops
-    at the first module. A module is a regular ``.yaml`` or ``.yml`` file,
-    other than a ``.test.yaml`` companion, whose first 256 KiB hold top-level
-    ``format: rulespec/v1`` and ``rules:`` keys. A directory name is never
-    evidence on its own: a jurisdiction-looking directory counts only through
-    a module inside it, and a directory called ``config.yaml`` is not a file.
+    at the first matching module header. The probe checks regular ``.yaml``
+    and ``.yml`` files, excluding symlinks and ``.test.yaml`` companions.
+    It reads at most 256 KiB to look for the top-level ``format: rulespec/v1``
+    and ``rules:`` entries in the first YAML document.
     """
     top = str(directory)
     for dirpath, dirnames, filenames in os.walk(top):
@@ -371,18 +392,51 @@ def _is_rulespec_module_file(path: str) -> bool:
     name = os.path.basename(path)
     if not name.endswith((".yaml", ".yml")) or name.endswith(".test.yaml"):
         return False
-    if not os.path.isfile(path):
+    if os.path.islink(path) or not os.path.isfile(path):
         return False
     try:
         with open(path, "rb") as handle:
             head = handle.read(_PROBE_READ_BYTES)
     except OSError:
         return False
-    if head.startswith(b"\xef\xbb\xbf"):
-        head = head[3:]
-    return bool(
-        _TOP_LEVEL_RULESPEC_FORMAT.search(head) and _TOP_LEVEL_RULES_KEY.search(head)
-    )
+    return _has_rulespec_header(head)
+
+
+def _has_rulespec_header(head: bytes) -> bool:
+    """Check the first YAML mapping for both header entries within the prefix."""
+    try:
+        events = yaml.parse(head, Loader=_YAML_LOADER)
+        next(events, None)  # Stream start
+        if not isinstance(next(events, None), yaml.DocumentStartEvent):
+            return False
+        if not isinstance(next(events, None), yaml.MappingStartEvent):
+            return False
+
+        depth = 0
+        at_key = True
+        key = None
+        has_format = has_rules = False
+        for event in events:
+            if isinstance(event, (yaml.MappingEndEvent, yaml.SequenceEndEvent)):
+                if depth == 0:
+                    return False
+                depth -= 1
+                continue
+            if depth == 0:
+                scalar = event.value if isinstance(event, yaml.ScalarEvent) else None
+                if at_key:
+                    key = scalar
+                    has_rules |= key == "rules"
+                elif key == "format":
+                    has_format = scalar == "rulespec/v1"
+                if has_format and has_rules:
+                    return True
+                at_key = not at_key
+            if isinstance(event, (yaml.MappingStartEvent, yaml.SequenceStartEvent)):
+                depth += 1
+    except yaml.YAMLError:
+        return False
+    return False
 
 
 def _is_jurisdiction_dir_name(name: str, suffix: str) -> bool:
@@ -443,6 +497,7 @@ def _git_worktree_root(directory: str) -> Path | None:
             capture_output=True,
             text=True,
             timeout=2,
+            env=_git_directory_env(),
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -467,6 +522,7 @@ def _git_origin_repo_name(root: str) -> str | None:
             capture_output=True,
             text=True,
             timeout=2,
+            env=_git_directory_env(),
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -477,3 +533,12 @@ def _git_origin_repo_name(root: str) -> str | None:
         return None
     name = remote.rsplit("/", 1)[-1]
     return name.removesuffix(".git") or None
+
+
+def _git_directory_env() -> dict[str, str]:
+    """Keep Git configuration while removing inherited checkout overrides."""
+    return {
+        name: value
+        for name, value in os.environ.items()
+        if name not in _GIT_DIRECTORY_OVERRIDES
+    }
