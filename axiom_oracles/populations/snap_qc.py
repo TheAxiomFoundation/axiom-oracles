@@ -177,6 +177,7 @@ from enum import Enum
 from pathlib import Path
 from types import MappingProxyType
 from typing import BinaryIO, Mapping
+from urllib.parse import urlsplit
 
 # ---------------------------------------------------------------------------
 # Pins
@@ -238,7 +239,8 @@ SNAP_QC_PINS: dict[int, SnapQcPin] = {
 #: browser's. ``snapqcdata.net`` has refused clients that do not look like a
 #: browser with HTTP 403. When it refuses this one, the download stops with
 #: :class:`SnapQcDownloadRefused`, which asks for a stored copy of the pinned
-#: zip. The loader tries no other identity and sends no referer.
+#: zip. The loader tries no other identity and sends no referer. ``requests``
+#: follows redirects, and each redirect hop gets the same label and no referer.
 DOWNLOAD_USER_AGENT = "axiom-oracles-snap-qc/1 (+https://axiom.org)"
 
 #: HTTP statuses that mean the host refused the client, not that the file moved.
@@ -287,16 +289,22 @@ class QcCsvVerificationError(RuntimeError):
 
 
 class SnapQcDownloadRefused(RuntimeError):
-    """``snapqcdata.net`` refused a pinned download (HTTP 401, 403 or 429).
+    """A pinned download ended on HTTP 401, 403 or 429.
 
-    ``status`` is the HTTP status and ``url`` the pinned posting. The loader
-    raises it before it keeps or extracts anything, and it retries nothing:
-    the remedy is a stored copy of the pinned zip.
+    ``status`` is the HTTP status, ``url`` the pinned posting and
+    ``response_url`` the URL that answered with that status. The two differ
+    when the host redirected the download. The loader raises it once it has
+    the status, before it reads the response body or keeps or extracts
+    anything. It retries nothing: the remedy is a stored copy of the pinned
+    zip.
     """
 
-    def __init__(self, message: str, *, url: str, status: int) -> None:
+    def __init__(
+        self, message: str, *, url: str, response_url: str, status: int
+    ) -> None:
         super().__init__(message)
         self.url = url
+        self.response_url = response_url
         self.status = status
 
 
@@ -722,6 +730,16 @@ def _verify_sha256(data: bytes, *, expected: str, source: str) -> None:
 def _fetch_verified_archive(pin: SnapQcPin) -> bytes:
     """Download a pinned PUF zip and return its bytes once they pass the pin.
 
+    The GET streams (``stream=True``), so the call has the status before it
+    reads any of the body. A refusal status (401, 403 or 429) raises
+    :class:`SnapQcDownloadRefused` without reading the body, so a refusal
+    whose body breaks off still reports its status and remedy. ``requests``
+    follows redirects and sends each hop the same label and no referer, so
+    the response can come from a URL other than the pin's; the refusal names
+    both. Any other error status raises from ``raise_for_status``. A success
+    reads the whole body and checks it against the pin's zip sha256. The
+    ``with`` block closes the response either way.
+
     ``requests`` is imported lazily inside this function so the rest of the
     loader (and its tests) never require the dependency at import time and can
     patch it through :mod:`sys.modules`, mirroring
@@ -729,35 +747,72 @@ def _fetch_verified_archive(pin: SnapQcPin) -> bytes:
     """
     import requests
 
-    response = requests.get(
+    with requests.get(
         pin.url,
         headers={"User-Agent": DOWNLOAD_USER_AGENT},
         timeout=300,
-    )
-    status = getattr(response, "status_code", None)
-    if status in _REFUSAL_STATUSES:
-        raise SnapQcDownloadRefused(
-            _refused_message(pin, status), url=pin.url, status=status
-        )
-    response.raise_for_status()
-    payload = response.content
+        stream=True,
+    ) as response:
+        status = response.status_code
+        if status in _REFUSAL_STATUSES:
+            raise SnapQcDownloadRefused(
+                _refused_message(pin, status, response.url),
+                url=pin.url,
+                response_url=response.url,
+                status=status,
+            )
+        response.raise_for_status()
+        payload = response.content
     _verify_sha256(payload, expected=pin.sha256, source=pin.url)
     return payload
 
 
-def _refused_message(pin: SnapQcPin, status: int) -> str:
-    """Explain a refused download and name the stored-copy remedies."""
+def _refused_message(pin: SnapQcPin, status: int, response_url: str) -> str:
+    """Explain a refused download and name the stored-copy remedies that work.
+
+    The message names the URL that answered apart from the pinned posting
+    when the two differ. It offers a directory that holds the CSV as a remedy
+    only for a pin that records ``csv_sha256``, because the loader refuses
+    every CSV for a year whose pin records none (:func:`require_csv_pin`).
+    """
+    year = pin.fiscal_year
+    responder = urlsplit(response_url).hostname or response_url
+    if response_url == pin.url:
+        refusal = (
+            f"{responder} refused the FY{year} download of {pin.url} with "
+            f"HTTP {status}."
+        )
+    else:
+        refusal = (
+            f"The FY{year} download of the pinned posting {pin.url} was "
+            f"redirected to {response_url}, and {responder} refused it with "
+            f"HTTP {status}."
+        )
+    remedy = (
+        "Use a stored copy of the pinned zip instead: put a zip whose sha256 is "
+        f"{pin.sha256} at ARCHIVE/{pin.sha256}.zip and run "
+        f"{_fetch_puf_command(year, None)} from the repository root."
+    )
+    if pin.csv_sha256 is None:
+        remedy += (
+            " That command checks the zip against the pin, extracts "
+            f"{_csv_name(year)} into DIR without a download and prints the "
+            f"CSV's sha256. The pin records no csv_sha256 for FY{year}, so the "
+            f"loader reads no FY{year} CSV until a maintainer records that hash "
+            "in SNAP_QC_PINS."
+        )
+    else:
+        remedy += (
+            " That command checks the zip against the pin and the extracted CSV "
+            "against the pin's csv_sha256, without a download. Then pass DIR "
+            f"as data_dir or set {DATA_DIR_ENV_VAR} to it. A directory that "
+            f"already holds a {_csv_name(year)} whose sha256 is "
+            f"{pin.csv_sha256} works the same way, with no fetch-puf run."
+        )
     return (
-        f"snapqcdata.net refused the FY{pin.fiscal_year} download of {pin.url} "
-        f"with HTTP {status}. SNAP QC downloads name themselves "
-        f"{DOWNLOAD_USER_AGENT!r} and do not pose as a browser, so the download "
-        "stops here and the loader retries nothing. Use a stored copy of the "
-        f"pinned zip instead: put a zip whose sha256 is {pin.sha256} at "
-        f"ARCHIVE/{pin.sha256}.zip and run "
-        f"{_fetch_puf_command(pin.fiscal_year, None)} from the repository "
-        "root, which checks that zip against the pin and extracts the CSV "
-        f"without a download. Or point {DATA_DIR_ENV_VAR} at a directory that "
-        f"already holds a qc_pub_fy{pin.fiscal_year}.csv matching the pin."
+        f"{refusal} SNAP QC downloads name themselves {DOWNLOAD_USER_AGENT!r} "
+        "and do not pose as a browser, so the download stops here and the "
+        f"loader retries nothing. {remedy}"
     )
 
 

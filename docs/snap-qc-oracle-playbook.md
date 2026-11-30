@@ -255,20 +255,42 @@ PDF p.18). Demonstration-state components
 - The host has answered HTTP 403 to clients that do not look like a browser.
   The loader's lazily imported `requests` call names itself
   `axiom-oracles-snap-qc/1 (+https://axiom.org)`, sends no referer and does
-  not pose as a browser. When the host answers 401, 403 or 429, the download
-  stops with `SnapQcDownloadRefused` before it keeps or extracts anything, and
-  it retries nothing. The remedy is a stored copy of the pinned zip: put it at
-  `ARCHIVE/<zip sha256>.zip` and run `uv run scripts/snap_qc_replay.py fetch-puf
-  --fiscal-year {YYYY} --archive-dir ARCHIVE --data-dir=<dir>`, which checks the
-  zip against the pin and downloads nothing. The replay lane keeps the pinned
-  zip in its Actions cache under `puf_cache_key`. If that entry expires while
-  the host refuses the loader, the lane fails at its fetch step until someone
-  puts a stored copy back in that cache. When the `data_dir` argument or
-  `AXIOM_SNAP_QC_DATA_DIR` names a directory, the loader reads that directory
+  not pose as a browser. It streams the response, so it has the status before
+  it reads the body. It follows the host's redirects, as `requests` does by
+  default, and sends each hop the same label and no referer. When the
+  response it ends on has status 401, 403 or 429, the download stops with
+  `SnapQcDownloadRefused` before it reads the body or keeps or extracts
+  anything, and it retries nothing. The error names the pinned posting and,
+  apart from it, the URL that answered. The remedy is a stored copy of the
+  pinned zip: put it at `ARCHIVE/<zip sha256>.zip` and run
+  `uv run scripts/snap_qc_replay.py fetch-puf --fiscal-year {YYYY}
+  --archive-dir ARCHIVE --data-dir=<dir>`, which checks the zip against the
+  pin and downloads nothing. For a year whose pin records `csv_sha256`, it
+  also checks the extracted CSV against that hash; pass `<dir>` as `data_dir`
+  or set `AXIOM_SNAP_QC_DATA_DIR` to it, and a directory that already holds
+  a matching CSV works as well. For FY2023, whose pin records none, it
+  prints the extracted CSV's sha256 to record as the pin's `csv_sha256`, and
+  the loader reads no FY2023 CSV until someone records it.
+- In CI, the replay lane keeps the pinned zip in `puf-archive` and caches
+  that directory under `puf_cache_key`. A `fetch-puf` step downloads the
+  posting whenever the directory holds no zip that matches the pin: in the
+  prepare job when the cache missed, and in any job whose restored zip fails
+  its sha256 check, even on a cache hit, since `fetch-puf` deletes that zip
+  and downloads the posting. The replay legs and the live-tests job stop at
+  their restore step on a cache miss. While the host refuses the loader,
+  each step that downloads fails with `SnapQcDownloadRefused`. A later
+  download that succeeds fills an empty archive directory, and a prepare job
+  that then succeeds after a cache miss saves that directory under the key.
+  A cache hit is never saved again, so an entry whose zip fails its check
+  sends every run's fetch steps to the host until the entry is deleted or
+  evicted, or a re-pin changes the key.
+- When the `data_dir` argument or `AXIOM_SNAP_QC_DATA_DIR` names a
+  directory, the loader reads that directory
   and stops with an error when the directory lacks the CSV; it never falls back
   to the default cache or downloads. With neither set, it reads
   `~/.cache/axiom-oracles/snap-qc/` and downloads into it when the cache lacks
-  the file. It checks the zip after a download and the CSV on every load.
+  the CSV. It looks in that cache for the CSV only, never for a zip. It checks
+  the zip after a download and the CSV on every load.
   Loaders that start together on an empty default cache take turns on a lock
   file beside the CSV, `.qc_pub_fy{YYYY}.csv.lock`: the first downloads the
   posting, and the others wait and then read the file it wrote. When that
