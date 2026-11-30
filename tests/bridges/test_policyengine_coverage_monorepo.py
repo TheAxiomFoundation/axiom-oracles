@@ -364,11 +364,9 @@ def test_wrapper_around_a_checkout_holding_a_same_named_crate(tmp_path):
 
 
 def test_checkout_with_jurisdiction_dirs_skips_a_same_named_child(tmp_path):
-    """A same-named directory inside a checkout is never a second checkout.
+    """A module under ``nz/`` wins the content probe for this Gitless layout.
 
-    Even when it holds a RuleSpec module, the root's own module under ``nz/``
-    makes the root the checkout, so the report never reads the same-named
-    directory.
+    The same-named directory holds a fixture that the report excludes.
     """
     root = tmp_path / "rulespec-nz"
     _write(root / "nz" / "acts" / "example.yaml", _NZ_RULESPEC)
@@ -570,6 +568,150 @@ def test_renamed_git_checkout_keeps_its_crate_out(tmp_path, isolated_git):
         "nz:acts/example#nz_example_amount"
     ]
     assert {item["repo"] for item in report["items"]} == {"rulespec-nz"}
+
+
+def test_renamed_checkout_keeps_an_independent_matching_worktree(
+    tmp_path, isolated_git
+):
+    root = _git_checkout(tmp_path / "rulespec-nz-local", _NZ_ORIGIN)
+    _write(root / "nz" / "example.yaml", _NZ_RULESPEC)
+    _write_rust_crate(root / root.name)
+    nested = _git_checkout(root / "rulespec-nz")
+    _write(nested / "independent.yaml", _NZ_RULESPEC)
+
+    assert iter_jurisdiction_content_dirs(root) == [
+        ("nz", root / "nz"),
+        ("nz", nested),
+    ]
+    report = build_policyengine_coverage_report(root)
+    assert [item["legal_id"] for item in report["items"]] == [
+        "nz:example#nz_example_amount",
+        "nz:independent#nz_example_amount",
+    ]
+
+
+def test_git_directory_override_does_not_hide_inner_checkout(
+    tmp_path, isolated_git, monkeypatch
+):
+    root = tmp_path / "rulespec-nz"
+    _write(root / "nz" / "stale.yaml", _NZ_RULESPEC)
+    nested = _git_checkout(root / "rulespec-nz")
+    _write(nested / "nz" / "example.yaml", _NZ_RULESPEC)
+    unrelated = _git_checkout(
+        tmp_path / "unrelated", "https://github.com/TheAxiomFoundation/rulespec-us.git"
+    )
+    monkeypatch.setenv("GIT_DIR", str(unrelated / ".git"))
+
+    assert iter_jurisdiction_content_dirs(root) == [("nz", nested / "nz")]
+    report = build_policyengine_coverage_report(root)
+    assert [item["legal_id"] for item in report["items"]] == [
+        "nz:example#nz_example_amount"
+    ]
+
+
+def test_same_named_symlink_keeps_real_content_in_the_scan(tmp_path, isolated_git):
+    root = _git_checkout(tmp_path / "rulespec-us")
+    statutes = root / "statutes"
+    _write(statutes / "federal.yaml", _UNMAPPED_US_RULESPEC)
+    _write(root / "us-al" / "state.yaml", _UNMAPPED_US_RULESPEC)
+    (root / root.name).symlink_to(statutes, target_is_directory=True)
+
+    report = build_policyengine_coverage_report(root)
+    assert [item["legal_id"] for item in report["items"]] == [
+        "us-al:state#brand_new_state_helper_xyz",
+        "us:statutes/federal#brand_new_state_helper_xyz",
+    ]
+
+
+def test_coverage_prunes_excluded_directories_and_file_aliases(
+    tmp_path, isolated_git, monkeypatch
+):
+    root = _git_checkout(tmp_path / "rulespec-us")
+    crate = root / root.name
+    stray = crate / "fixtures" / "stray.yaml"
+    state = root / "us-al" / "state.yaml"
+    _write(stray, _UNMAPPED_US_RULESPEC)
+    _write(state, _UNMAPPED_US_RULESPEC)
+    _write(root / "statutes" / "federal.yaml", _UNMAPPED_US_RULESPEC)
+    (root / "stray_alias.yaml").symlink_to(stray)
+    (root / "state_alias.yaml").symlink_to(state)
+
+    walk = Path.walk
+    visited = set()
+
+    def record_walk(path, *args, **kwargs):
+        for entry in walk(path, *args, **kwargs):
+            visited.add(entry[0])
+            yield entry
+
+    monkeypatch.setattr(Path, "walk", record_walk)
+    report = build_policyengine_coverage_report(root)
+
+    assert [item["legal_id"] for item in report["items"]] == [
+        "us-al:state#brand_new_state_helper_xyz",
+        "us:statutes/federal#brand_new_state_helper_xyz",
+    ]
+    assert root in visited
+    assert not any(directory.is_relative_to(crate) for directory in visited)
+
+
+def test_coverage_excludes_program_specs_in_a_same_named_crate(tmp_path, isolated_git):
+    root = _git_checkout(tmp_path / "rulespec-nz")
+    _write(root / "nz" / "example.yaml", _NZ_RULESPEC)
+    program_path = "programs/nz/example/current.yaml"
+    _write(root / program_path, "program: nz/example\noutputs: [real]\n")
+    _write(root / root.name / program_path, "program: nz/example\noutputs: [stray]\n")
+
+    report = build_policyengine_coverage_report(root)
+    assert [item["legal_id"] for item in report["items"]] == [
+        "nz:example#nz_example_amount",
+        "nz:programs/example/current#real",
+    ]
+
+
+def test_bounded_probe_keeps_an_ambiguous_root_with_a_late_header(tmp_path):
+    root = tmp_path / "rulespec-nz"
+    _write_rust_crate(root / root.name)
+    comment = "#" + (" " * (256 * 1024)) + "\n"
+    _write(root / "late.yaml", comment + _NZ_RULESPEC)
+
+    assert not repo_routing._holds_rulespec_module(root)
+    report = build_policyengine_coverage_report(root)
+    assert [item["legal_id"] for item in report["items"]] == [
+        "nz:late#nz_example_amount"
+    ]
+
+
+def test_probe_recognizes_quoted_top_level_yaml_keys(tmp_path):
+    root = tmp_path / "rulespec-nz"
+    _write(root / "quoted.yaml", _NZ_RULESPEC.replace("format:", '"format":'))
+
+    assert repo_routing._holds_rulespec_module(root)
+
+
+def test_probe_does_not_combine_top_level_keys_from_different_documents(tmp_path):
+    root = tmp_path / "rulespec-nz"
+    _write(root / "split.yaml", "format: rulespec/v1\n---\nrules: []\n")
+
+    assert not repo_routing._holds_rulespec_module(root)
+
+
+def test_enumerating_content_dirs_does_not_list_unreadable_content(
+    tmp_path, isolated_git, monkeypatch
+):
+    root = _git_checkout(tmp_path / "rulespec-nz", _NZ_ORIGIN)
+    content = root / "nz"
+    content.mkdir()
+    iterdir = Path.iterdir
+
+    def guarded_iterdir(path):
+        if path == content:
+            raise PermissionError(path)
+        return iterdir(path)
+
+    monkeypatch.setattr(Path, "iterdir", guarded_iterdir)
+
+    assert iter_jurisdiction_content_dirs(root) == [("nz", content)]
 
 
 def test_outer_dir_named_like_an_inner_checkout_counts_each_output_once(
