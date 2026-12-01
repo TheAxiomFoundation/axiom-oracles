@@ -1105,8 +1105,9 @@ def _fetch_puf_command(fiscal_year: int, data_dir: Path | None) -> str:
     launcher. It names ``data_dir`` by its absolute path, joined to the
     working directory of the process that builds the message when the
     caller gave a relative one, so the command reaches the same directory
-    from the repository root. If the working directory has been removed,
-    the command uses the path as given. It quotes that path for a POSIX
+    from the repository root. If the working directory cannot be read,
+    for example because it was removed or a directory above it denies
+    search, the command uses the path as given. It quotes that path for a POSIX
     shell and joins it to ``--data-dir=``, so a value that starts with ``-``
     stays the option's value. With ``data_dir`` None the command names the
     placeholder ``DIR``.
@@ -1114,7 +1115,7 @@ def _fetch_puf_command(fiscal_year: int, data_dir: Path | None) -> str:
     if data_dir is not None:
         try:
             data_dir = data_dir.absolute()
-        except FileNotFoundError:
+        except OSError:
             pass
     value = "DIR" if data_dir is None else shlex.quote(str(data_dir))
     return (

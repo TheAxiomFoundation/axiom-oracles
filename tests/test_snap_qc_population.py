@@ -2253,6 +2253,59 @@ def test_a_refresh_retries_a_leased_csv_without_reopening_its_name(
     assert [bool(flags & os.O_NONBLOCK) for flags in flags_seen] == [True, False]
 
 
+@pytest.mark.skipif(
+    not hasattr(os, "O_PATH") or not Path("/proc/self/fd").is_dir(),
+    reason="needs Linux O_PATH and procfs",
+)
+@pytest.mark.parametrize("swap", ["fifo", "symlink", "file"])
+def test_a_leased_csv_retry_refuses_a_name_swapped_before_it_pins_the_file(
+    tmp_path, monkeypatch, swap
+) -> None:
+    # The swap lands between the lstat after the leased open and the O_PATH
+    # open, so only the fstat of the O_PATH descriptor can stop the retry.
+    # Without that check the /proc reopen of a FIFO would wait for a reader,
+    # so the hook fails the test at any /proc open instead of letting it hang.
+    pin, payload, _ = _stub_verified_fetch(monkeypatch)
+    directory = tmp_path / "data"
+    earlier = _earlier_csv(directory)
+    saved = tmp_path / "checked.csv"
+    original = earlier.read_bytes()
+    real_open = os.open
+    opens: list[str] = []
+
+    def open_with_lease(path, flags, *args, **kwargs):
+        if str(path).startswith("/proc/self/fd/"):
+            opens.append("proc")
+            raise AssertionError("the retry reopened a descriptor for a swapped name")
+        if path == earlier and flags & os.O_NONBLOCK:
+            opens.append("nonblock")
+            raise BlockingIOError(errno.EWOULDBLOCK, "CSV is leased")
+        if path == earlier and flags & os.O_PATH:
+            opens.append("path")
+            earlier.rename(saved)
+            if swap == "fifo":
+                os.mkfifo(earlier)
+            elif swap == "symlink":
+                earlier.symlink_to(saved)
+            else:
+                earlier.write_bytes(original)
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", open_with_lease)
+    with pytest.raises(OSError, match="changed during the refresh"):
+        snap_qc._extract_qc_csv(pin, payload, directory)
+
+    assert opens == ["nonblock", "path"]
+    assert saved.read_bytes() == original
+    if swap == "fifo":
+        assert stat.S_ISFIFO(earlier.lstat().st_mode)
+    elif swap == "symlink":
+        assert earlier.is_symlink()
+    else:
+        assert earlier.read_bytes() == original
+        assert earlier.stat().st_ino != saved.stat().st_ino
+
+
 @pytest.mark.skipif(os.name != "posix", reason="needs POSIX hard links and symlinks")
 @pytest.mark.parametrize(
     "swap",
@@ -2436,15 +2489,24 @@ def _printed_data_dir(message: str) -> str:
     return value
 
 
+@pytest.mark.parametrize(
+    "cwd_error",
+    [
+        FileNotFoundError(errno.ENOENT, "working directory was removed"),
+        PermissionError(errno.EACCES, "a directory above it denies search"),
+        OSError(errno.ENAMETOOLONG, "working directory path too long"),
+    ],
+    ids=["removed", "unsearchable", "too-long"],
+)
 def test_a_missing_working_directory_keeps_the_csv_verification_error(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, cwd_error
 ) -> None:
     directory = tmp_path / "-QC data"
     earlier = _earlier_csv(directory)
     monkeypatch.chdir(tmp_path)
 
     def missing_cwd():
-        raise FileNotFoundError(errno.ENOENT, "working directory was removed")
+        raise cwd_error
 
     with monkeypatch.context() as patch:
         patch.setattr(os, "getcwd", missing_cwd)

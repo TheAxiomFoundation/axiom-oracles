@@ -52,8 +52,20 @@ _CO_STAGE_CONCEPTS = {
 _CONCEPTS = list(_CO_STAGE_CONCEPTS.values())
 
 
+def _co_csv_sha256() -> str:
+    """The pinned ``csv_sha256`` of the fiscal year co-snap-qc replays."""
+    from axiom_oracles.populations.snap_qc import require_csv_pin
+
+    config = replay.registered_suites()["co-snap-qc"]
+    return require_csv_pin(replay.fiscal_year(config)).csv_sha256
+
+
 def _exact_report(case_count: int = 3, *, binary: str = "/engine/bin") -> dict:
-    """A live, exact report in the shape snap_qc_compare._build_report emits."""
+    """A live, exact report in the shape snap_qc_compare._build_report emits.
+
+    Its ``summary.provenance.qc_csv`` names the CSV the loader read, as
+    ``_qc_csv_provenance`` writes it, with the suite's pinned hash.
+    """
     return {
         "schema_version": "axiom.comparison_report.v2",
         "suite": "co-snap-qc",
@@ -76,7 +88,14 @@ def _exact_report(case_count: int = 3, *, binary: str = "/engine/bin") -> dict:
             "mismatch_count": 0,
             "error_case_count": 0,
             "stages": [],
-            "provenance": {"axiom_binary": binary},
+            "provenance": {
+                "axiom_binary": binary,
+                "qc_csv": {
+                    "file": "qc_pub_fy2024.csv",
+                    "sha256": _co_csv_sha256(),
+                    "size_bytes": 1,
+                },
+            },
         },
         "mismatches": [],
         "errors": [],
@@ -651,6 +670,64 @@ def test_check_compares_report_csv_hash_to_the_suite_pin(tmp_path, capsys, match
         assert "QC CSV sha256" in out
         assert actual in out
         assert pin.csv_sha256 in out
+
+
+_ABSENT = object()
+
+
+@pytest.mark.parametrize(
+    "qc_csv",
+    [
+        pytest.param(_ABSENT, id="no-qc-csv-key"),
+        pytest.param(None, id="null"),
+        pytest.param({}, id="empty"),
+        pytest.param("renamed", id="renamed-key"),
+        pytest.param("upper", id="not-lowercase-hex"),
+        pytest.param("sha256", id="a-string"),
+    ],
+)
+def test_check_fails_a_live_report_that_records_no_csv_hash(tmp_path, capsys, qc_csv):
+    pin_sha = _co_csv_sha256()
+    report = _exact_report(
+        case_count=replay.committed_case_count(replay.registered_suites()["co-snap-qc"]) or 3
+    )
+    provenance = report["summary"]["provenance"]
+    if qc_csv is _ABSENT:
+        del provenance["qc_csv"]
+    elif qc_csv == "renamed":
+        provenance["qc_csv"] = {"sha_256": pin_sha}
+    elif qc_csv == "upper":
+        provenance["qc_csv"] = {"sha256": pin_sha.upper()}
+    else:
+        provenance["qc_csv"] = qc_csv
+    _write_report(tmp_path, report)
+
+    code = replay.main(["check", "co-snap-qc", "--report-dir", str(tmp_path)])
+
+    out = capsys.readouterr().out
+    assert code == 1, out
+    assert "the report records no QC CSV sha256 at summary.provenance.qc_csv.sha256" in out
+
+
+def test_check_adds_no_csv_hash_failure_to_a_re_emitted_report(tmp_path, capsys):
+    report = _exact_report()
+    del report["summary"]["provenance"]["qc_csv"]
+    report["provenance"]["reemitted_report"] = True
+    _write_report(tmp_path, report)
+
+    code = replay.main(["check", "co-snap-qc", "--report-dir", str(tmp_path)])
+
+    out = capsys.readouterr().out
+    assert code == 1, out
+    assert "re-emitted the committed report" in out
+    assert "QC CSV sha256" not in out
+
+
+def test_csv_hash_check_reports_a_year_without_a_csv_pin_as_a_failure():
+    failures = replay.qc_csv_hash_failures(_exact_report(), 2023)
+
+    assert len(failures) == 1
+    assert failures[0].startswith("the FY2023 QC CSV pin cannot be checked: ")
 
 
 def test_check_without_a_report_quotes_the_replay_error(tmp_path, capsys):

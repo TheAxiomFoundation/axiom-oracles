@@ -34,8 +34,9 @@ Subcommands:
   writing this report and no failure; at least one case, every one
   compared; zero benefit mismatches, error cases and error rows; every stage
   concept the suite's replay compares (benefit included) listed once, and
-  each compared on every case with no mismatch and no missing side; and the
-  expected rulespec-us SHA, engine binary and, when recorded, QC CSV hash.
+  each compared on every case with no mismatch and no missing side; the
+  expected rulespec-us SHA and engine binary; and a QC CSV hash equal to the
+  fiscal year's pinned ``csv_sha256``, which a live report must record.
   On failure it names the suite and every failed check, plus the first
   benefit-mismatch cases or the replay's exception. The report records no
   per-case rows for a stage that diverges while the benefit matches, so
@@ -561,9 +562,50 @@ def cmd_fetch_puf(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_check(args: argparse.Namespace) -> int:
-    from axiom_oracles.populations.snap_qc import require_csv_pin
+_SHA256_HEX = re.compile(r"[0-9a-f]{64}")
 
+
+def qc_csv_hash_failures(report: Mapping, year: int) -> list[str]:
+    """Return the failures for the QC CSV hash a live report records.
+
+    A live report records the CSV the loader read at
+    ``summary.provenance.qc_csv``, and its ``sha256`` must be a 64-hex string
+    equal to the FY ``year`` pin's ``csv_sha256``. So a replay that read some
+    other CSV fails, and so does a report that no longer records the hash. A
+    re-emitted report already fails in :func:`check_report`, so it gets no
+    second failure here. A pin that records no ``csv_sha256`` is a failure,
+    not a traceback.
+    """
+    from axiom_oracles.populations.snap_qc import QcCsvVerificationError, require_csv_pin
+
+    provenance = report.get("provenance")
+    if isinstance(provenance, Mapping) and provenance.get("reemitted_report"):
+        return []
+    summary = report.get("summary")
+    summary_provenance = summary.get("provenance") if isinstance(summary, Mapping) else None
+    qc_csv = (
+        summary_provenance.get("qc_csv") if isinstance(summary_provenance, Mapping) else None
+    )
+    actual = qc_csv.get("sha256") if isinstance(qc_csv, Mapping) else None
+    if not (isinstance(actual, str) and _SHA256_HEX.fullmatch(actual)):
+        found = "nothing" if actual is None else repr(actual)
+        return [
+            "the report records no QC CSV sha256 at "
+            f"summary.provenance.qc_csv.sha256 (found {found})"
+        ]
+    try:
+        expected = require_csv_pin(year).csv_sha256
+    except (ValueError, QcCsvVerificationError) as exc:
+        return [f"the FY{year} QC CSV pin cannot be checked: {exc}"]
+    if actual != expected:
+        return [
+            f"QC CSV sha256 {actual!r} does not match the FY{year} pin's "
+            f"csv_sha256 {expected}"
+        ]
+    return []
+
+
+def cmd_check(args: argparse.Namespace) -> int:
     registered = registered_suites()
     if args.suite not in registered:
         raise SystemExit(f"unknown {RUNNER_TYPE} suite {args.suite!r}")
@@ -606,17 +648,8 @@ def cmd_check(args: argparse.Namespace) -> int:
                 "the replay failed (this report may be from an earlier run): "
                 + (failure_excerpt(log_text).replace("\n", " ") if log_text else "no log")
             )
+        failures.extend(qc_csv_hash_failures(report, fiscal_year(config)))
         summary = report.get("summary") or {}
-        qc_csv = (summary.get("provenance") or {}).get("qc_csv") or {}
-        if "sha256" in qc_csv:
-            year = fiscal_year(config)
-            expected = require_csv_pin(year).csv_sha256
-            actual = qc_csv["sha256"]
-            if actual != expected:
-                failures.append(
-                    f"QC CSV sha256 {actual!r} does not match the FY{year} pin's "
-                    f"csv_sha256 {expected}"
-                )
         case_count = int(report.get("case_count") or 0)
         stage_mismatches = sum(
             int(agg.get("mismatch_count") or 0) for agg in report.get("aggregates") or []
