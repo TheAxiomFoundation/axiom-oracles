@@ -163,6 +163,7 @@ from __future__ import annotations
 
 import contextlib
 import csv
+import errno
 import hashlib
 import io
 import os
@@ -953,6 +954,10 @@ def _refresh_qc_csv(
     with no create and no truncate, with ``O_NOFOLLOW`` where the platform
     defines it, and with ``O_NONBLOCK`` where it defines that, so a FIFO put
     at the name after the lstat cannot hold the open until a reader arrives.
+    A Linux lease can make that open fail with ``EWOULDBLOCK``. When the name
+    still holds the checked regular file, the refresh pins the inode with an
+    ``O_PATH`` descriptor and retries through procfs without ``O_NONBLOCK``.
+    It checks the name again after waiting for the lease and before writing.
     When the open fails and the name no longer holds the file ``existing``
     records, the call raises :class:`OSError` saying the name changed. It
     then checks that the descriptor names a regular file with the device and
@@ -982,11 +987,9 @@ def _refresh_qc_csv(
     loader refuses.
     """
     flags = os.O_WRONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0)
-    nofollow = getattr(os, "O_NOFOLLOW", None)
-    if nofollow is not None:
-        flags |= nofollow
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
     nonblock = getattr(os, "O_NONBLOCK", 0)
-    flags |= nonblock
+    flags |= nofollow | nonblock
     changed = (
         f"The CSV name {destination} changed during the refresh: it no longer "
         "names the regular file the refresh checked, so the extraction wrote "
@@ -1011,23 +1014,49 @@ def _refresh_qc_csv(
         # symlink at the name, and O_NONBLOCK makes an open of a FIFO with no
         # reader fail at once instead of waiting; the fstat check below is
         # the guard on all platforms.
+        retried = False
         try:
             fd = os.open(destination, flags)
         except OSError as exc:
             try:
-                swapped = not _names_checked_file(os.lstat(destination), existing)
+                still_checked = _names_checked_file(os.lstat(destination), existing)
             except FileNotFoundError:
-                swapped = True
+                still_checked = False
             except OSError:
-                swapped = False
-            if swapped:
+                still_checked = None
+            if still_checked is False:
                 raise OSError(changed) from exc
-            raise
+            if not (
+                still_checked
+                and nonblock
+                and exc.errno == errno.EWOULDBLOCK
+                and hasattr(os, "O_PATH")
+            ):
+                raise
+            # O_PATH opens a swapped-in FIFO without waiting. Its descriptor
+            # keeps the checked inode available for the blocking open.
+            path_fd = os.open(destination, os.O_PATH | nofollow)
+            try:
+                if not _names_checked_file(os.fstat(path_fd), existing):
+                    raise OSError(changed)
+                fd = os.open(
+                    f"/proc/self/fd/{path_fd}", flags & ~(nonblock | nofollow)
+                )
+            finally:
+                os.close(path_fd)
+            retried = True
         try:
             opened = os.fstat(fd)
             if not _names_checked_file(opened, existing):
                 raise OSError(changed)
-            if nonblock:
+            if retried:
+                try:
+                    current = os.lstat(destination)
+                except FileNotFoundError as exc:
+                    raise OSError(changed) from exc
+                if not _names_checked_file(current, opened):
+                    raise OSError(changed)
+            elif nonblock:
                 # The descriptor names the checked regular file, so the
                 # writes below block as they would without the flag.
                 os.set_blocking(fd, True)
@@ -1221,13 +1250,19 @@ def _fetch_puf_command(fiscal_year: int, data_dir: Path | None) -> str:
     launcher. It names ``data_dir`` by its absolute path, joined to the
     working directory of the process that builds the message when the
     caller gave a relative one, so the command reaches the same directory
-    from the repository root. It does not resolve symlinks, so the command
-    names the directory as the caller did. It quotes that path for a POSIX
+    from the repository root. If the working directory cannot be read,
+    for example because it was removed or a directory above it denies
+    search, the command uses the path as given. It quotes that path for a POSIX
     shell and joins it to ``--data-dir=``, so a value that starts with ``-``
     stays the option's value. With ``data_dir`` None the command names the
     placeholder ``DIR``.
     """
-    value = "DIR" if data_dir is None else shlex.quote(str(data_dir.absolute()))
+    if data_dir is not None:
+        try:
+            data_dir = data_dir.absolute()
+        except OSError:
+            pass
+    value = "DIR" if data_dir is None else shlex.quote(str(data_dir))
     return (
         "uv run scripts/snap_qc_replay.py fetch-puf "
         f"--fiscal-year {fiscal_year} --archive-dir ARCHIVE --data-dir={value}"
