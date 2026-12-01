@@ -207,12 +207,12 @@
                 "corpus_citation_path": "be-bru/statute/ordonnance/2019/04/25/2019012118/article/16"
               },
               {
-                "article": null,
+                "article": "117.3",
                 "citation_scope": "rule",
                 "corpus_citation_path": "be-dg/statute/justel/decret-2018-04-23/2018202523/family-benefits-current/block-1"
               },
               {
-                "article": null,
+                "article": "17",
                 "citation_scope": "rule",
                 "corpus_citation_path": "be-dg/statute/moniteur/decret-2025-12-22/2026001207/program-decree-2025-ii-family-benefits/block-1"
               },
@@ -247,6 +247,7 @@
             },
             "rulespec_be": "be/statutes/family_benefits/birth_allowance.yaml:159"
           },
+          "input_direction": "shared_scenario_input",
           "kind": "supplied_input",
           "reason": null,
           "status": "bound"
@@ -264,12 +265,12 @@
                 "corpus_citation_path": "be-bru/statute/ordonnance/2019/04/25/2019012118/article/16"
               },
               {
-                "article": null,
+                "article": "117.3",
                 "citation_scope": "rule",
                 "corpus_citation_path": "be-dg/statute/justel/decret-2018-04-23/2018202523/family-benefits-current/block-1"
               },
               {
-                "article": null,
+                "article": "17",
                 "citation_scope": "rule",
                 "corpus_citation_path": "be-dg/statute/moniteur/decret-2025-12-22/2026001207/program-decree-2025-ii-family-benefits/block-1"
               },
@@ -288,7 +289,7 @@
             "unit": "count",
             "value": null
           },
-          "conversion": "Pass the Brussels, Flanders and Wallonia region codes through.",
+          "conversion": "Pass the region code through: Brussels (1), Flanders (2), Wallonia (3), German-speaking Community (4).",
           "euromod": {
             "function": null,
             "identifier": "drgn1",
@@ -304,6 +305,7 @@
             },
             "rulespec_be": "be/statutes/family_benefits/birth_allowance.yaml:159"
           },
+          "input_direction": "shared_scenario_input",
           "kind": "supplied_input",
           "reason": null,
           "status": "bound"
@@ -320,12 +322,12 @@
                 "corpus_citation_path": "be-bru/statute/ordonnance/2019/04/25/2019012118/article/16"
               },
               {
-                "article": null,
+                "article": "117.3",
                 "citation_scope": "rule",
                 "corpus_citation_path": "be-dg/statute/justel/decret-2018-04-23/2018202523/family-benefits-current/block-1"
               },
               {
-                "article": null,
+                "article": "17",
                 "citation_scope": "rule",
                 "corpus_citation_path": "be-dg/statute/moniteur/decret-2025-12-22/2026001207/program-decree-2025-ii-family-benefits/block-1"
               },
@@ -431,6 +433,7 @@
             },
             "rulespec_be": "be/statutes/education/study_allowance_routing.yaml:44"
           },
+          "input_direction": "shared_scenario_input",
           "kind": "supplied_input",
           "reason": null,
           "status": "bound"
@@ -582,6 +585,7 @@
             },
             "rulespec_be": "be/regulations/health_insurance/maternity/indemnity_rates.yaml:205"
           },
+          "input_direction": "euromod_readback",
           "kind": "supplied_input",
           "reason": null,
           "status": "bound"
@@ -732,6 +736,7 @@
             },
             "rulespec_be": "be/regulations/health_insurance/birth_leave/indemnity_rates.yaml:86"
           },
+          "input_direction": "euromod_readback",
           "kind": "supplied_input",
           "reason": null,
           "status": "bound"
@@ -983,6 +988,7 @@
             },
             "rulespec_be": "be/regulations/unemployment/benefit_amount.yaml:868"
           },
+          "input_direction": "euromod_readback",
           "kind": "supplied_input",
           "reason": "The pinned RuleSpec rule has no effective version in the 2025 model year.",
           "status": "candidate"
@@ -1090,6 +1096,7 @@
             },
             "rulespec_be": "be-vlg/regulations/employment/jobbonus.yaml:150"
           },
+          "input_direction": "euromod_readback",
           "kind": "supplied_input",
           "reason": null,
           "status": "bound"
@@ -1511,7 +1518,8 @@
           },
           "evidence": {
             "axiom_oracles": {
-              "identifier": "conformance/be.yaml:491"
+              "identifier": "conformance/be.yaml:491",
+              "identifier_scope": "policy_note"
             },
             "rulespec_be": null
           },
@@ -1545,7 +1553,7 @@
             "unit": "EUR",
             "value": null
           },
-          "conversion": "Use the annualized EUROMOD output.",
+          "conversion": "Use the annualized value read back from EUROMOD.",
           "euromod": {
             "function": null,
             "identifier": "yiy_s",
@@ -1561,6 +1569,7 @@
             },
             "rulespec_be": "be/statutes/income_tax/movable_withholding/rates.yaml:105"
           },
+          "input_direction": "euromod_readback",
           "kind": "supplied_input",
           "reason": null,
           "status": "bound"
@@ -1666,7 +1675,7 @@
             "unit": "EUR",
             "value": null
           },
-          "conversion": "Use the annualized EUROMOD output.",
+          "conversion": "Use the annualized value read back from EUROMOD.",
           "euromod": {
             "function": null,
             "identifier": "tinna_s",
@@ -1682,6 +1691,7 @@
             },
             "rulespec_be": "be/statutes/income_tax/individual/regional_surcharge.yaml:84"
           },
+          "input_direction": "euromod_readback",
           "kind": "supplied_input",
           "reason": null,
           "status": "bound"
@@ -1708,7 +1718,7 @@
             "unit": "EUR",
             "value": null
           },
-          "conversion": "Use the annualized EUROMOD output.",
+          "conversion": "Use the annualized value read back from EUROMOD.",
           "euromod": {
             "function": null,
             "identifier": "tinrg_s",
@@ -1724,6 +1734,7 @@
             },
             "rulespec_be": "be/statutes/income_tax/individual/regional_surcharge.yaml:84"
           },
+          "input_direction": "euromod_readback",
           "kind": "supplied_input",
           "reason": null,
           "status": "bound"
@@ -1766,6 +1777,7 @@
             },
             "rulespec_be": "be/statutes/income_tax/individual/regional_surcharge.yaml:73"
           },
+          "input_direction": "euromod_readback",
           "kind": "supplied_input",
           "reason": null,
           "status": "bound"
@@ -1792,7 +1804,7 @@
             "unit": "EUR",
             "value": null
           },
-          "conversion": "Use the annualized EUROMOD output.",
+          "conversion": "Use the annualized value read back from EUROMOD.",
           "euromod": {
             "function": null,
             "identifier": "tintcly_s",
@@ -1808,6 +1820,7 @@
             },
             "rulespec_be": "be/statutes/income_tax/individual/regional_surcharge.yaml:73"
           },
+          "input_direction": "euromod_readback",
           "kind": "supplied_input",
           "reason": null,
           "status": "bound"
@@ -1897,7 +1910,8 @@
           },
           "evidence": {
             "axiom_oracles": {
-              "identifier": "axiom_oracles/suites/be_regional_local_capital.py:50"
+              "identifier": "axiom_oracles/suites/be_regional_local_capital.py:50",
+              "identifier_scope": "module_header_comment"
             },
             "rulespec_be": "be/statutes/income_tax/individual/regional_surcharge.yaml:108"
           },
@@ -1944,7 +1958,8 @@
           },
           "evidence": {
             "axiom_oracles": {
-              "identifier": "axiom_oracles/suites/be_regional_local_capital.py:50"
+              "identifier": "axiom_oracles/suites/be_regional_local_capital.py:50",
+              "identifier_scope": "module_header_comment"
             },
             "rulespec_be": "be/statutes/income_tax/individual/regional_surcharge.yaml:108"
           },
@@ -1991,7 +2006,8 @@
           },
           "evidence": {
             "axiom_oracles": {
-              "identifier": "axiom_oracles/suites/be_regional_local_capital.py:51"
+              "identifier": "axiom_oracles/suites/be_regional_local_capital.py:51",
+              "identifier_scope": "module_header_comment"
             },
             "rulespec_be": "be/statutes/income_tax/individual/regional_surcharge.yaml:108"
           },
@@ -2045,7 +2061,7 @@
             "unit": "EUR",
             "value": null
           },
-          "conversion": "Use the annualized EUROMOD output.",
+          "conversion": "Use the post-uprating EUROMOD input value, annualized.",
           "euromod": {
             "function": null,
             "identifier": "bhl",
@@ -2057,10 +2073,11 @@
           },
           "evidence": {
             "axiom_oracles": {
-              "identifier": "comparisons/be-replacement-income-pit.yaml:10"
+              "identifier": "axiom_oracles/suites/be_worker.py:660"
             },
             "rulespec_be": "be/statutes/income_tax/individual/pensioner_pit_oracle_pipeline.yaml:297"
           },
+          "input_direction": "euromod_readback",
           "kind": "supplied_input",
           "reason": null,
           "status": "bound"
@@ -2082,7 +2099,7 @@
             "unit": "EUR",
             "value": null
           },
-          "conversion": "Use the annualized EUROMOD output.",
+          "conversion": "Use the post-uprating EUROMOD input value, annualized.",
           "euromod": {
             "function": null,
             "identifier": "bun",
@@ -2094,10 +2111,11 @@
           },
           "evidence": {
             "axiom_oracles": {
-              "identifier": "comparisons/be-replacement-income-pit.yaml:10"
+              "identifier": "axiom_oracles/suites/be_worker.py:657"
             },
             "rulespec_be": "be/statutes/income_tax/individual/pensioner_pit_oracle_pipeline.yaml:286"
           },
+          "input_direction": "euromod_readback",
           "kind": "supplied_input",
           "reason": null,
           "status": "bound"
@@ -2124,7 +2142,7 @@
             "unit": "EUR",
             "value": null
           },
-          "conversion": "Use the annualized EUROMOD output.",
+          "conversion": "Use the annualized value read back from EUROMOD.",
           "euromod": {
             "function": null,
             "identifier": "yem",
@@ -2140,6 +2158,7 @@
             },
             "rulespec_be": "be/statutes/income_tax/individual/pilot_worker_oracle_pipeline.yaml:692"
           },
+          "input_direction": "euromod_readback",
           "kind": "supplied_input",
           "reason": null,
           "status": "bound"
@@ -2434,7 +2453,7 @@
           },
           "evidence": {
             "axiom_oracles": {
-              "identifier": "axiom_oracles/suites/be_regional_local_capital.py:5"
+              "identifier": "axiom_oracles/suites/be_regional_local_capital.py:137"
             },
             "rulespec_be": "be/statutes/income_tax/individual/pilot_worker_oracle_pipeline.yaml:850"
           },
@@ -2711,7 +2730,7 @@
             "unit": "EUR",
             "value": null
           },
-          "conversion": "Use the annualized EUROMOD output.",
+          "conversion": "Use the annualized value read back from EUROMOD.",
           "euromod": {
             "function": null,
             "identifier": "tinna_s",
@@ -2727,6 +2746,7 @@
             },
             "rulespec_be": "be/statutes/income_tax/individual/regional_surcharge.yaml:27"
           },
+          "input_direction": "euromod_readback",
           "kind": "supplied_input",
           "reason": null,
           "status": "bound"
@@ -2796,7 +2816,8 @@
           },
           "evidence": {
             "axiom_oracles": {
-              "identifier": "axiom_oracles/suites/be_regional_local_capital.py:43"
+              "identifier": "axiom_oracles/suites/be_regional_local_capital.py:43",
+              "identifier_scope": "module_header_comment"
             },
             "rulespec_be": "be/statutes/income_tax/individual/regional_surcharge.yaml:51"
           },
@@ -2833,7 +2854,8 @@
           },
           "evidence": {
             "axiom_oracles": {
-              "identifier": "axiom_oracles/suites/be_regional_local_capital.py:44"
+              "identifier": "axiom_oracles/suites/be_regional_local_capital.py:44",
+              "identifier_scope": "module_header_comment"
             },
             "rulespec_be": "be/statutes/income_tax/individual/regional_surcharge.yaml:51"
           },
@@ -2858,7 +2880,7 @@
             "unit": "fraction",
             "value": null
           },
-          "conversion": null,
+          "conversion": "Supply the regional scenario rate as a decimal fraction.",
           "euromod": {
             "function": null,
             "identifier": "$tinreg_Rate1",
@@ -2870,7 +2892,8 @@
           },
           "evidence": {
             "axiom_oracles": {
-              "identifier": "axiom_oracles/suites/be_regional_local_capital.py:44"
+              "identifier": "axiom_oracles/suites/be_regional_local_capital.py:44",
+              "identifier_scope": "module_header_comment"
             },
             "rulespec_be": "be/statutes/income_tax/individual/regional_surcharge.yaml:51"
           },
@@ -2929,7 +2952,7 @@
             "unit": "EUR",
             "value": null
           },
-          "conversion": "Use the annualized EUROMOD output.",
+          "conversion": "Use the annualized value read back from EUROMOD.",
           "euromod": {
             "function": null,
             "identifier": "yem",
@@ -2945,6 +2968,7 @@
             },
             "rulespec_be": "be/statutes/income_tax/individual/pilot_worker_oracle_pipeline.yaml:692"
           },
+          "input_direction": "euromod_readback",
           "kind": "supplied_input",
           "reason": null,
           "status": "bound"
@@ -3124,6 +3148,7 @@
             },
             "rulespec_be": "be/statutes/property_tax/cadastral_income_indexation.yaml:52"
           },
+          "input_direction": "shared_scenario_input",
           "kind": "supplied_input",
           "reason": null,
           "status": "bound"
@@ -3161,6 +3186,7 @@
             },
             "rulespec_be": "be-vlg/statutes/property_tax/immovable_withholding.yaml:211"
           },
+          "input_direction": "euromod_readback",
           "kind": "supplied_input",
           "reason": null,
           "status": "bound"
@@ -3198,6 +3224,7 @@
             },
             "rulespec_be": "be/statutes/property_tax/immovable_withholding.yaml:108"
           },
+          "input_direction": "euromod_readback",
           "kind": "supplied_input",
           "reason": null,
           "status": "bound"
@@ -3381,7 +3408,7 @@
             "unit": "EUR",
             "value": null
           },
-          "conversion": "Use the annualized EUROMOD output.",
+          "conversion": "Use the annualized value read back from EUROMOD.",
           "euromod": {
             "function": null,
             "identifier": "yem",
@@ -3397,6 +3424,7 @@
             },
             "rulespec_be": "be/regulations/social_security/workers/employee_contributions.yaml:23"
           },
+          "input_direction": "euromod_readback",
           "kind": "supplied_input",
           "reason": null,
           "status": "bound"
@@ -3418,7 +3446,7 @@
             "unit": "EUR",
             "value": null
           },
-          "conversion": "Use the annualized EUROMOD output.",
+          "conversion": "Use the annualized value read back from EUROMOD.",
           "euromod": {
             "function": null,
             "identifier": "yemeq_s",
@@ -3434,6 +3462,7 @@
             },
             "rulespec_be": "be/regulations/social_security/workers/work_bonus.yaml:54"
           },
+          "input_direction": "euromod_readback",
           "kind": "supplied_input",
           "reason": null,
           "status": "bound"
@@ -3723,7 +3752,7 @@
             "unit": "EUR",
             "value": null
           },
-          "conversion": "Use the annualized EUROMOD output.",
+          "conversion": "Use the annualized value read back from EUROMOD.",
           "euromod": {
             "function": null,
             "identifier": "il_taxabley",
@@ -3739,6 +3768,7 @@
             },
             "rulespec_be": "be/statutes/social_security/special_contribution.yaml:641"
           },
+          "input_direction": "euromod_readback",
           "kind": "supplied_input",
           "reason": null,
           "status": "bound"
@@ -3825,7 +3855,7 @@
             "unit": "EUR",
             "value": null
           },
-          "conversion": "Use the annualized EUROMOD output.",
+          "conversion": "Use the annualized value read back from EUROMOD.",
           "euromod": {
             "function": null,
             "identifier": "yem",
@@ -3841,6 +3871,7 @@
             },
             "rulespec_be": "be/regulations/social_security/workers/employer_contributions.yaml:226"
           },
+          "input_direction": "euromod_readback",
           "kind": "supplied_input",
           "reason": null,
           "status": "bound"
@@ -4169,6 +4200,7 @@
             },
             "rulespec_be": "be/statutes/social_security/non_labour_income_contributions.yaml:505"
           },
+          "input_direction": "shared_scenario_input",
           "kind": "supplied_input",
           "reason": null,
           "status": "bound"
@@ -4283,7 +4315,8 @@
           },
           "evidence": {
             "axiom_oracles": {
-              "identifier": "axiom_oracles/suites/be_pensioner_contributions.py:17"
+              "identifier": "axiom_oracles/suites/be_pensioner_contributions.py:17",
+              "identifier_scope": "suite_docstring"
             },
             "rulespec_be": "be/statutes/social_security/non_labour_income_contributions.yaml:37"
           },
@@ -4319,7 +4352,8 @@
           },
           "evidence": {
             "axiom_oracles": {
-              "identifier": "axiom_oracles/suites/be_pensioner_contributions.py:15"
+              "identifier": "axiom_oracles/suites/be_pensioner_contributions.py:15",
+              "identifier_scope": "suite_docstring"
             },
             "rulespec_be": "be/statutes/social_security/non_labour_income_contributions.yaml:351"
           },
@@ -4355,7 +4389,8 @@
           },
           "evidence": {
             "axiom_oracles": {
-              "identifier": "axiom_oracles/suites/be_pensioner_contributions.py:15"
+              "identifier": "axiom_oracles/suites/be_pensioner_contributions.py:15",
+              "identifier_scope": "suite_docstring"
             },
             "rulespec_be": "be/statutes/social_security/non_labour_income_contributions.yaml:368"
           },
@@ -4423,7 +4458,7 @@
             "unit": "EUR",
             "value": null
           },
-          "conversion": "Use the annualized EUROMOD output.",
+          "conversion": "Use the annualized value read back from EUROMOD.",
           "euromod": {
             "function": null,
             "identifier": "yse",
@@ -4439,6 +4474,7 @@
             },
             "rulespec_be": "be/regulations/social_security/self_employed/contributions.yaml:257"
           },
+          "input_direction": "euromod_readback",
           "kind": "supplied_input",
           "reason": null,
           "status": "bound"
@@ -4500,7 +4536,7 @@
             "unit": "fraction",
             "value": 0.205
           },
-          "conversion": null,
+          "conversion": "Compare decimal fractions.",
           "euromod": {
             "function": "SchedCalc: SIC self-employed: main activity before retirement age and not receiving pension",
             "identifier": "$tscse_StdRate1",

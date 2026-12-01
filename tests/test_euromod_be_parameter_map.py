@@ -11,6 +11,7 @@ import subprocess
 import pytest
 import yaml
 
+from axiom_oracles.suites.be_family_benefits import be_family_birth_allowance_cases
 from scripts import build_euromod_be_parameter_map as builder
 
 
@@ -223,7 +224,19 @@ concepts:
         name: tintcly_s
         scope: {{geoid: BE}}
 """,
-            builder.ISSUES: '{"identifier": "$tinfe_Red_Rate_LW", "other": "$tinfe_Red_Rate_VLW"}\n',
+            builder.ISSUES: json.dumps(
+                {
+                    "entries": [
+                        {
+                            "id": "euromod-be-2025-pit-work-bonus-credit-uncapped-ab",
+                            "euromod_xml_observed_formula": {
+                                "pit_credit_formula": "$tinfe_Red_Rate_LW + $tinfe_Red_Rate_VLW"
+                            },
+                        }
+                    ]
+                },
+                indent=2,
+            ),
         },
     )
     module, _ = builder.rule_path(concept)
@@ -276,8 +289,8 @@ def synthetic_module(*rules, corpus="be/example/article/1"):
     )
 
 
-def synthetic_parameter_rows(tmp_path, *rules):
-    concept = f"be:example#{rules[0]['name']}"
+def synthetic_parameter_rows(tmp_path, *rules, module="be:example"):
+    concept = f"{module}#{rules[0]['name']}"
     oracle, rulespec = tmp_path / "oracle", tmp_path / "rulespec"
     commit_fixture(oracle, {builder.ISSUES: '{"identifier": "$synthetic_rate"}\n'})
     path, _ = builder.rule_path(concept)
@@ -328,6 +341,95 @@ def test_articles_belong_to_the_individual_proof_sources(tmp_path):
         proof["corpus_citation_path"]: proof["article"]
         for proof in row["axiom"]["proof"]
     } == {sheet: None, law: "147"}
+
+
+def test_birth_allowance_freeze_articles_belong_to_their_sources_and_rule(tmp_path):
+    name = "belgium_family_benefits_birth_allowance_amount"
+    freeze = "be-dg/statute/justel/decret-2018-04-23/2018202523/family-benefits-current/block-1"
+    amendment = "be-dg/statute/moniteur/decret-2025-12-22/2026001207/program-decree-2025-ii-family-benefits/block-1"
+    unknown = "be-dg/example/guidance/block-1"
+    rule = synthetic_parameter(name, {"effective_from": "2025-01-01", "formula": "1"})
+    rule["metadata"] = {
+        "proof": {
+            "atoms": [
+                {
+                    "path": "versions[0].formula",
+                    "source": {"corpus_citation_path": corpus},
+                }
+                for corpus in (amendment, freeze, unknown)
+            ]
+        }
+    }
+    (row,) = synthetic_parameter_rows(tmp_path, rule, module=builder.BIRTH)
+    assert {
+        proof["corpus_citation_path"]: proof["article"]
+        for proof in row["axiom"]["proof"]
+        if proof["citation_scope"] == "rule"
+    } == {freeze: "117.3", amendment: "17", unknown: None}
+    for corpus in (freeze, amendment):
+        assert builder.citation(corpus, "rule", "unrelated_rule")["article"] is None
+
+
+def test_birth_allowance_region_conversion_matches_both_suite_routes():
+    policy = next(p for p in document()["policies"] if p["policy"] == "bchba_be")
+    row = next(r for r in policy["rows"] if r["euromod"]["identifier"] == "drgn1")
+    codes = {int(code) for code in re.findall(r"\((\d+)\)", row["conversion"])}
+    cases = be_family_birth_allowance_cases()
+    euromod_codes = {
+        person["drgn1"] for case in cases for person in case.metadata["euromod_inputs"]
+    }
+    input_name = f"{builder.BIRTH}#input.{row['axiom']['input']}"
+    axiom_codes = {case.metadata["axiom_inputs"][input_name] for case in cases}
+    assert codes == euromod_codes == axiom_codes
+
+
+def test_supplied_inputs_record_direction_and_post_uprating_conversion():
+    shared = {
+        ("bchba_be", "dag"),
+        ("bchba_be", "drgn1"),
+        ("bed_be", "drgn1"),
+        ("tprhm_be", "khooo"),
+        ("tscpe_be", "poa"),
+    }
+    seen_shared = set()
+    replacement = {}
+    for policy in document()["policies"]:
+        for row in policy["rows"]:
+            if row["kind"] != "supplied_input":
+                assert "input_direction" not in row
+                continue
+            key = (policy["policy"], row["euromod"]["identifier"])
+            if key in shared:
+                assert row["input_direction"] == "shared_scenario_input"
+                seen_shared.add(key)
+            else:
+                assert row["input_direction"] == "euromod_readback"
+            if key in {("tinna_be", "bun"), ("tinna_be", "bhl")}:
+                replacement[key[1]] = row["conversion"]
+    assert seen_shared == shared
+    assert replacement == {
+        "bun": "Use the post-uprating EUROMOD input value, annualized.",
+        "bhl": "Use the post-uprating EUROMOD input value, annualized.",
+    }
+
+
+def test_multi_article_pages_resolve_by_rule_without_page_defaults():
+    page_181 = f"{builder.CIR}/page-181"
+    page_687 = f"{builder.CIR}/page-687"
+    known = {
+        (page_181, "belgium_pit_article_130_first_bracket_rate"): "130",
+        (page_181, "belgium_pit_base_tax_free_amount"): "131",
+        (page_687, "belgium_pit_local_additions_base_state_plus_regional"): "466",
+        (
+            page_687,
+            "belgium_pit_pilot_article_468_agglomeration_additional_tax_rate_cap",
+        ): "468",
+    }
+    for (path, name), article in known.items():
+        assert builder.citation(path, "rule", name)["article"] == article
+    for path in (page_181, page_687):
+        assert builder.citation(path, "rule", "unrelated_rule")["article"] is None
+        assert builder.citation(path, "module")["article"] is None
 
 
 def test_missing_comparison_association_rejected(tmp_path):
@@ -387,7 +489,7 @@ def test_function_anchor_cannot_be_taken_from_the_next_function(tmp_path):
     commit_fixture(
         oracle,
         {
-            binding.source[0]: """\
+            binding.source: """\
 def _single_worker_pit_case():
     return {"different": 1}
 
@@ -398,6 +500,77 @@ def _single_worker_forfait_case():
     )
     with pytest.raises(ValueError, match="cannot find.*yem"):
         builder.oracle_evidence(builder.Snapshot(oracle), binding)
+
+
+@pytest.mark.parametrize("decoy", ['# {"yem": 1}', """'{"yem": 1}'"""])
+def test_executable_anchor_ignores_comments_and_prose(tmp_path, decoy):
+    binding = next(
+        item
+        for item in builder.EXTRA_BINDINGS
+        if item.policy == "tinna_be" and item.identifier == "yem"
+    )
+    oracle = tmp_path / "oracle"
+    commit_fixture(
+        oracle,
+        {
+            "axiom_oracles/suites/be_worker.py": (
+                f"def _single_worker_pit_case():\n    {decoy}\n"
+                '    return {"yem_copy": 1}\n'
+            )
+        },
+    )
+    with pytest.raises(ValueError, match="cannot find.*yem"):
+        builder.oracle_evidence(builder.Snapshot(oracle), binding)
+
+
+def test_issue_anchor_uses_exact_parameter_key_in_the_observed_fields(tmp_path):
+    identifier = "tscer_CompLess20_rate"
+    binding = builder.parameter("tscer_be", "be:example#rate", identifier)
+    oracle = tmp_path / "oracle"
+    ledger = json.dumps(
+        {
+            "entries": [
+                {"id": "other", "summary": f"{identifier}_copy"},
+                {
+                    "id": "euromod-be-2025-employer-ssc-company-closing-fund-rates",
+                    "summary": f"A prose reference to {identifier}",
+                    "statutory_evidence": {
+                        "euromod_xml_observed_parameters": {
+                            f"{identifier}_copy": "0%",
+                            identifier: "1%",
+                        }
+                    },
+                },
+            ]
+        },
+        indent=2,
+    )
+    commit_fixture(oracle, {builder.ISSUES: ledger})
+    evidence = builder.oracle_evidence(builder.Snapshot(oracle), binding)
+    number = int(evidence["identifier"].rsplit(":", 1)[1])
+    assert ledger.splitlines()[number - 1].strip() == f'"{identifier}": "1%"'
+
+
+def test_policy_prose_anchor_records_its_scope(tmp_path):
+    identifier = "$tinfe_ChildRed_Amt"
+    binding = builder.parameter("tinfe_be", None, identifier, source=builder.UNIVERSE)
+    oracle = tmp_path / "oracle"
+    commit_fixture(
+        oracle,
+        {
+            builder.UNIVERSE: f"""\
+policies:
+  - id: be:tinfe_be
+    oracle_policy_name: tinfe_be
+    unrelated: {identifier}
+    note: Synthetic mention of {identifier}
+"""
+        },
+    )
+    assert builder.oracle_evidence(builder.Snapshot(oracle), binding) == {
+        "identifier": f"{builder.UNIVERSE}:5",
+        "identifier_scope": "policy_note",
+    }
 
 
 def test_parameter_refuses_transitive_change_inside_its_interval(tmp_path):

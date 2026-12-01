@@ -3,8 +3,10 @@
 
 A binding identifies a comparison surface, including slices with known oracle
 residuals. Parity is assessed separately. Fixed values come from RuleSpec
-parameters. Computed outputs and supplied inputs have no fixed value. A candidate is an
-identified hypothesis awaiting evidence about the live function or its scope.
+parameters. Computed outputs and supplied inputs have no fixed value. Supplied
+inputs either come from a shared scenario or are read back from EUROMOD.
+A candidate is an identified hypothesis awaiting evidence about the live
+function or its scope.
 An unbound row lacks a committed identifier or evidence for a counterpart.
 Dates are inclusive resolved bounds, with an open end represented by null.
 """
@@ -17,11 +19,13 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 from functools import cache
+from io import StringIO
 import json
 import operator
 from pathlib import Path
 import re
 import subprocess
+import tokenize
 
 import yaml
 
@@ -31,6 +35,7 @@ OUTPUT = Path("axiom_oracles/data/euromod_be_parameter_map.json")
 UNIVERSE = "conformance/be.yaml"
 MAPPINGS = "axiom_oracles/config/concept_mappings.yaml"
 ISSUES = "axiom_oracles/data/euromod_issues.json"
+STUDY_COMPARISON = "comparisons/be-study-allowance.yaml"
 START, END = date(2025, 1, 1), date(2025, 12, 31)
 VERSION_PATH = re.compile(r"versions\[(\d+)\]")
 ONE_DAY = timedelta(days=1)
@@ -72,30 +77,63 @@ JOBBONUS_ORDER = (
     "be-vlg/regulation/codex-vlaanderen/jobbonus/implementation-order-2025/block-6"
 )
 WORK_BONUS_DECREE = "be/regulation/arrete/2000/01/17/2000022082/article/1"
+BIRTH_AMOUNT_RULE = "belgium_family_benefits_birth_allowance_amount"
+DG_FREEZE = (
+    "be-dg/statute/justel/decret-2018-04-23/2018202523/family-benefits-current/block-1"
+)
+DG_AMENDMENT = "be-dg/statute/moniteur/decret-2025-12-22/2026001207/program-decree-2025-ii-family-benefits/block-1"
+PIT_BRACKETS = (
+    "first_bracket_upper_threshold",
+    "second_bracket_upper_threshold",
+    "third_bracket_upper_threshold",
+    "first_bracket_rate",
+    "second_bracket_rate",
+    "third_bracket_rate",
+    "top_bracket_rate",
+)
 
-# RuleSpec references for sources indexed by page, block, or chunk.
+# RuleSpec references for single-article sources indexed by page, block, or chunk.
 CORPUS_ARTICLES = {
     f"{CIR}/page-73": "23",
     f"{CIR}/page-121": "51",
     f"{CIR}/page-122": "51",
-    f"{CIR}/page-181": "130",
     f"{CIR}/page-253": "147",
     f"{CIR}/page-446": "255",
     f"{CIR}/page-461": "269",
     f"{CIR}/page-515": "289ter/1",
-    f"{CIR}/page-687": "466",
     f"{CIR}/page-721": "518",
     "be-vlg/regulation/codex-vlaanderen/social-protection/implementation-order-2025/chunk-26": "68",
     "be-vlg/statute/codex-vlaanderen/social-protection/decree-2018-05-18/block-23": "45",
 }
 # Some source blocks contain multiple articles, identified by the citing rule.
 RULE_CORPUS_ARTICLES = {
+    # The German-speaking Community amounts module identifies the freeze and
+    # its amendment in the two blocks used by the birth-allowance route.
+    (DG_FREEZE, BIRTH_AMOUNT_RULE): "117.3",
+    (DG_AMENDMENT, BIRTH_AMOUNT_RULE): "17",
     (f"{CIR}/page-161", "belgium_pit_article_87_88_spouse_imputation_cap"): "87",
+    **{
+        (f"{CIR}/page-181", f"belgium_pit_{prefix}article_130_{suffix}"): "130"
+        for prefix in ("", "pilot_")
+        for suffix in (*PIT_BRACKETS, "base_tax")
+    },
+    (f"{CIR}/page-181", "belgium_pit_base_tax_free_amount"): "131",
+    (f"{CIR}/page-181", "belgium_pit_taxpayer_disability_tax_free_increase"): "131",
+    (f"{CIR}/page-181", "belgium_pit_pilot_base_tax_free_amount"): "131",
     (f"{CIR}/page-686", "belgium_pit_local_municipal_additional_tax"): "465",
     (
         f"{CIR}/page-686",
         "belgium_immovable_withholding_additional_centimes_rate",
     ): "464/1",
+    (f"{CIR}/page-687", "belgium_pit_local_additions_base_state_plus_regional"): "466",
+    (
+        f"{CIR}/page-687",
+        "belgium_pit_article_468_agglomeration_additional_tax_rate_cap",
+    ): "468",
+    (
+        f"{CIR}/page-687",
+        "belgium_pit_pilot_article_468_agglomeration_additional_tax_rate_cap",
+    ): "468",
     (JOBBONUS_ORDER, "flanders_jobbonus_2025_fixed_top_up"): "2/2",
     **{
         (JOBBONUS_ORDER, f"flanders_jobbonus_2025_{suffix}"): "2/1"
@@ -116,13 +154,14 @@ class Binding:
     role: str
     concept: str | None
     identifier: str | None
-    source: tuple[str, str] | None = None
+    source: str | None = None
     conversion: str | None = None
     reason: str | None = None
     function: str | None = None
     input_name: str | None = None
     unit: str | None = None
     source_function: str | None = None
+    input_direction: str | None = None
 
 
 # Shared or adapter-derived outputs need an explicit policy owner. The
@@ -142,9 +181,7 @@ EXPECTED_OUTPUTS = {
         f"{CHILD}#belgium_child_benefit_brussels_2025_same_age_children_annual_household_amount_with_social_supplement",
         f"{CHILD}#belgium_child_benefit_wallonia_2025_annual_amount_with_social_supplement",
     ),
-    ("bchba_be", "bchba_s"): (
-        f"{BIRTH}#belgium_family_benefits_birth_allowance_amount",
-    ),
+    ("bchba_be", "bchba_s"): (f"{BIRTH}#{BIRTH_AMOUNT_RULE}",),
     ("bed_be", "bed_s"): (f"{STUDY}#belgium_study_allowance_annual_amount",),
     ("bmact_be", "bmact_s"): (
         f"{MATERNITY}#belgium_maternity_article_216_rest_period_amount",
@@ -223,7 +260,11 @@ OUTPUT_CONVERSIONS = {
     "tscee_net_s": "Subtract the work-bonus reduction from gross SSC and multiply by 12.",
 }
 MONTHLY_OUTPUT = "Multiply the monthly EUROMOD output by 12."
-ANNUALIZED_INPUT = "Use the annualized EUROMOD output."
+ANNUALIZED_INPUT = "Use the annualized value read back from EUROMOD."
+POST_UPRATING_INPUT = "Use the post-uprating EUROMOD input value, annualized."
+EUROMOD_READBACK = "euromod_readback"
+SHARED_SCENARIO_INPUT = "shared_scenario_input"
+REGIONAL_RATE = "Supply the regional scenario rate as a decimal fraction."
 NO_PARAMETER = (
     "The committed evidence names no EUROMOD parameter for this RuleSpec rule."
 )
@@ -297,7 +338,7 @@ SUPPORTING_PROOFS = {
     "belgium_maternity_article_216_first_30_days_remuneration_base": (
         f"{MATERNITY}#belgium_maternity_article_216_first_30_days_uncapped_worker_rate",
     ),
-    "belgium_family_benefits_birth_allowance_amount": (BIRTH,),
+    BIRTH_AMOUNT_RULE: (BIRTH,),
     "belgium_study_allowance_annual_amount": (STUDY,),
     "belgium_special_social_security_article_108_annual_contribution": (
         f"{SPECIAL_SSC}#belgium_special_social_security_article_108_first_threshold",
@@ -352,20 +393,36 @@ SUPPORTING_PROOFS = {
 
 
 def parameter(policy, concept, identifier=None, *, source=ISSUES, **kwargs):
-    evidence = (source, identifier) if identifier else None
-    return Binding(policy, "parameter", concept, identifier, evidence, **kwargs)
+    return Binding(
+        policy,
+        "parameter",
+        concept,
+        identifier,
+        source if identifier else None,
+        **kwargs,
+    )
 
 
-def supplied(policy, suite, concept, input_name, identifier, conversion, **kwargs):
-    source = (f"axiom_oracles/suites/be_{suite}.py", f'"{identifier}":')
+def supplied(
+    policy,
+    suite,
+    concept,
+    input_name,
+    identifier,
+    conversion,
+    *,
+    input_direction=EUROMOD_READBACK,
+    **kwargs,
+):
     return Binding(
         policy,
         "input",
         concept,
         identifier,
-        source,
+        f"axiom_oracles/suites/be_{suite}.py",
         conversion,
         input_name=input_name,
+        input_direction=input_direction,
         **kwargs,
     )
 
@@ -396,6 +453,7 @@ EXTRA_BINDINGS = (
         "tscse_be",
         f"{SELF_EMPLOYED}#belgium_self_employed_article_12_first_rate",
         "$tscse_StdRate1",
+        conversion="Compare decimal fractions.",
         function="SchedCalc: SIC self-employed: main activity before retirement age and not receiving pension",
         reason="The issue ledger supersedes the static constant finding with a live result that follows the statutory rate. Confirm which constant the live function uses.",
     ),
@@ -466,7 +524,7 @@ EXTRA_BINDINGS = (
             source="axiom_oracles/suites/be_regional_local_capital.py",
             input_name="belgium_pit_regional_additional_tax_rate",
             unit="fraction",
-            conversion="Supply the regional scenario rate as a decimal fraction.",
+            conversion=REGIONAL_RATE,
         )
         for identifier in ("$tinreg_BXL_Rate", "$tinreg_Wal_Rate")
     ),
@@ -477,6 +535,7 @@ EXTRA_BINDINGS = (
         source="axiom_oracles/suites/be_regional_local_capital.py",
         input_name="belgium_pit_regional_additional_tax_rate",
         unit="fraction",
+        conversion=REGIONAL_RATE,
         reason="The suite supplies one flat Flemish scenario rate. The first bracket's scope is unspecified in the committed evidence.",
     ),
     *(
@@ -505,14 +564,14 @@ EXTRA_BINDINGS = (
         for policy, case in (("tinna_be", "pit"), ("tintace_be", "forfait"))
     ),
     *(
-        Binding(
+        supplied(
             "tinna_be",
-            "input",
+            "worker",
             f"{PENSIONER_PIT}#{rule}",
+            input_name,
             identifier,
-            ("comparisons/be-replacement-income-pit.yaml", "INPUT bun/bhl"),
-            ANNUALIZED_INPUT,
-            input_name=input_name,
+            POST_UPRATING_INPUT,
+            source_function="_replacement_income_pit_case",
         )
         for identifier, rule, input_name in (
             (
@@ -532,7 +591,7 @@ EXTRA_BINDINGS = (
             "bed_be",
             None,
             identifier,
-            source="comparisons/be-study-allowance.yaml",
+            source=STUDY_COMPARISON,
             reason="The suite overrides model take-up. The statutory study-allowance route has no take-up parameter.",
         )
         for identifier in ("$bed_FlTakeUp", "$bed_FrTakeUp")
@@ -549,12 +608,10 @@ EXTRA_BINDINGS = (
         "output",
         f"{PIT}#belgium_pit_pilot_reduced_state_tax_after_autonomy_factor",
         "tinna_s",
-        (
-            "axiom_oracles/suites/be_regional_local_capital.py",
-            "federal reduced State tax",
-        ),
+        "axiom_oracles/suites/be_regional_local_capital.py",
         MONTHLY_OUTPUT,
         reason="The regional suite identifies and consumes the reduced State tax. The committed comparisons use it as an input bridge without an independent paired output.",
+        source_function="_regional_surcharge_case",
     ),
     supplied(
         "tscee_be",
@@ -662,6 +719,7 @@ EXTRA_BINDINGS = (
         "belgium_cadastral_income_non_indexed",
         "khooo",
         "Use annual cadastral income as supplied.",
+        input_direction=SHARED_SCENARIO_INPUT,
         source_function="_euromod_property_owner_input",
     ),
     supplied(
@@ -729,26 +787,29 @@ EXTRA_BINDINGS = (
         "belgium_study_allowance_region",
         "drgn1",
         "Pass the Flanders and Wallonia region codes through.",
+        input_direction=SHARED_SCENARIO_INPUT,
         unit="count",
         source_function="_euromod_household_inputs",
     ),
     supplied(
         "bchba_be",
         "family_benefits",
-        f"{BIRTH}#belgium_family_benefits_birth_allowance_amount",
+        f"{BIRTH}#{BIRTH_AMOUNT_RULE}",
         "belgium_family_benefits_birth_allowance_child_age_years",
         "dag",
         "Use age in years.",
+        input_direction=SHARED_SCENARIO_INPUT,
         unit="count",
         source_function="_euromod_person_row",
     ),
     supplied(
         "bchba_be",
         "family_benefits",
-        f"{BIRTH}#belgium_family_benefits_birth_allowance_amount",
+        f"{BIRTH}#{BIRTH_AMOUNT_RULE}",
         "belgium_family_benefits_birth_allowance_region",
         "drgn1",
-        "Pass the Brussels, Flanders and Wallonia region codes through.",
+        "Pass the region code through: Brussels (1), Flanders (2), Wallonia (3), German-speaking Community (4).",
+        input_direction=SHARED_SCENARIO_INPUT,
         unit="count",
         source_function="_euromod_person_row",
     ),
@@ -759,6 +820,7 @@ EXTRA_BINDINGS = (
         "belgium_pension_solidarity_monthly_gross_legal_pensions",
         "poa",
         "Use monthly old-age pension as supplied.",
+        input_direction=SHARED_SCENARIO_INPUT,
         source_function="_euromod_input",
     ),
 )
@@ -775,15 +837,7 @@ DEFERRED_PARAMETERS = {
     "tinfe_be": (f"{PIT}#belgium_pit_pilot_article_289ter1_work_bonus_credit_ceiling",),
     "tinna_be": tuple(
         f"be:statutes/income_tax/individual/rate_scale#belgium_pit_article_130_{name}"
-        for name in (
-            "first_bracket_upper_threshold",
-            "second_bracket_upper_threshold",
-            "third_bracket_upper_threshold",
-            "first_bracket_rate",
-            "second_bracket_rate",
-            "third_bracket_rate",
-            "top_bracket_rate",
-        )
+        for name in PIT_BRACKETS
     ),
     "tscee_be": tuple(
         f"{WORKER_RATE}#belgium_article_38_section_2_ordinary_worker_{leg}_rate"
@@ -842,20 +896,6 @@ class Snapshot:
             for node in ast.parse(self.read(path)).body
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
         }
-
-    def line(self, path: str, anchor: str, *, start=1, end=None) -> tuple[int, str]:
-        for number, line in enumerate(
-            self.read(path).splitlines()[start - 1 : end], start
-        ):
-            if anchor in line:
-                return number, line
-        raise ValueError(
-            f"{path}: cannot find {anchor!r} in lines {start}–{end or 'EOF'}"
-        )
-
-    def evidence(self, path: str, anchor: str, *, start=1) -> str:
-        number, _ = self.line(path, anchor, start=start)
-        return f"{path}:{number}"
 
 
 def binding_output_rows(oracle: Snapshot, policies: dict):
@@ -1068,70 +1108,179 @@ def rule_unit(rule: dict) -> str:
     }[rule["dtype"]]
 
 
-def yaml_entry(node: yaml.Node, key: str) -> yaml.Node:
-    for name, value in node.value:
-        if name.value == key:
-            return value
-    raise ValueError(f"Missing YAML key {key!r}")
+def yaml_entry(node: yaml.Node, *keys: str) -> yaml.Node:
+    for key in keys:
+        for name, value in node.value:
+            if name.value == key:
+                node = value
+                break
+        else:
+            raise ValueError(f"Missing YAML key {key!r}")
+    return node
+
+
+def yaml_record(sequence: yaml.Node, key: str, value: str) -> yaml.Node:
+    for entry in sequence.value:
+        if yaml_entry(entry, key).value == value:
+            return entry
+    raise ValueError(f"Missing YAML record with {key} = {value!r}")
+
+
+def contains_identifier(text: str, identifier: str) -> bool:
+    return re.search(rf"(?<![\w$]){re.escape(identifier)}(?![\w$])", text) is not None
+
+
+def token_line(lines, path: str, identifier: str) -> int:
+    for number, line in lines:
+        if contains_identifier(line, identifier):
+            return number
+    raise ValueError(f"{path}: cannot find identifier {identifier!r}")
+
+
+def scalar_token_line(
+    oracle: Snapshot, path: str, node: yaml.ScalarNode, identifier: str
+) -> int:
+    start, end = node.start_mark, node.end_mark
+    # Use the raw scalar's line numbers, excluding surrounding YAML syntax.
+    lines = oracle.read(path)[start.index : end.index].splitlines()
+    return token_line(enumerate(lines, start.line + 1), path, identifier)
+
+
+def suite_evidence(oracle: Snapshot, binding: Binding) -> dict:
+    path, identifier = binding.source, binding.identifier
+    functions = oracle.functions(path)
+    if binding.source_function is None:
+        first_function = min(node.lineno for node in functions.values())
+        comments = (
+            (token.start[0], token.string)
+            for token in tokenize.generate_tokens(StringIO(oracle.read(path)).readline)
+            if token.type == tokenize.COMMENT and token.start[0] < first_function
+        )
+        number = token_line(comments, path, identifier)
+        return {
+            "identifier": f"{path}:{number}",
+            "identifier_scope": "module_header_comment",
+        }
+
+    function = functions.get(binding.source_function)
+    if function is None:
+        raise ValueError(f"{path}: missing function {binding.source_function}")
+    if binding.role == "parameter":
+        if ast.get_docstring(function, clean=False) is None:
+            raise ValueError(f"{path}: missing docstring in {function.name}")
+        docstring = function.body[0]
+        lines = oracle.read(path).splitlines()[
+            docstring.lineno - 1 : docstring.end_lineno
+        ]
+        number = token_line(enumerate(lines, docstring.lineno), path, identifier)
+        return {"identifier": f"{path}:{number}", "identifier_scope": "suite_docstring"}
+
+    keys = []
+    for node in ast.walk(function):
+        if isinstance(node, ast.Dict):
+            keys.extend(node.keys)
+        elif isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Store):
+            keys.append(node.slice)
+    matches = [
+        key.lineno
+        for key in keys
+        if isinstance(key, ast.Constant) and key.value == identifier
+    ]
+    if not matches:
+        raise ValueError(
+            f"{path}:{function.name}: cannot find mapping key {identifier!r}"
+        )
+    return {"identifier": f"{path}:{min(matches)}"}
+
+
+# Use the ledger's observed fields to distinguish evidence from incidental mentions.
+ISSUE_RECORDS = {
+    "tprhm_be": "euromod-be-2025-cadastral-income-rounding",
+    "tscer_be": "euromod-be-2025-employer-ssc-company-closing-fund-rates",
+    "tinfe_be": "euromod-be-2025-pit-work-bonus-credit-uncapped-ab",
+    "tscse_be": "euromod-be-2025-self-employed-main-rate",
+}
+
+
+def issue_evidence(oracle: Snapshot, binding: Binding) -> dict:
+    identifier = binding.identifier
+    if binding.policy not in ISSUE_RECORDS:
+        number = token_line(
+            enumerate(oracle.read(ISSUES).splitlines(), 1), ISSUES, identifier
+        )
+        return {"identifier": f"{ISSUES}:{number}", "identifier_scope": "ledger_file"}
+
+    entries = yaml_entry(oracle.structure(ISSUES), "entries")
+    record = yaml_record(entries, "id", ISSUE_RECORDS[binding.policy])
+    if binding.policy == "tscer_be":
+        parameters = yaml_entry(
+            record, "statutory_evidence", "euromod_xml_observed_parameters"
+        )
+        for key, _ in parameters.value:
+            if key.value == identifier:
+                return {"identifier": f"{ISSUES}:{key.start_mark.line + 1}"}
+        raise ValueError(f"{ISSUES}: missing parameter key {identifier!r}")
+    if binding.policy == "tscse_be":
+        observed = yaml_entry(record, "observed_with")
+        function = yaml_entry(observed, "function")
+        if function.value != binding.function:
+            raise ValueError(f"{ISSUES}: missing function {binding.function!r}")
+        constant = yaml_entry(observed, "euromod_constant")
+        if constant.value.partition("=")[0].strip() != identifier:
+            raise ValueError(f"{ISSUES}: missing constant {identifier!r}")
+        return {
+            "identifier": f"{ISSUES}:{constant.start_mark.line + 1}",
+            "function": f"{ISSUES}:{function.start_mark.line + 1}",
+        }
+    field = {
+        "tinfe_be": ("euromod_xml_observed_formula", "pit_credit_formula"),
+        "tprhm_be": ("observed_with", "euromod_xml_observed_formula"),
+    }[binding.policy]
+    number = scalar_token_line(oracle, ISSUES, yaml_entry(record, *field), identifier)
+    return {"identifier": f"{ISSUES}:{number}"}
 
 
 def oracle_evidence(oracle: Snapshot, binding: Binding) -> dict:
-    if binding.identifier is None:
-        return {}
-
     identifier = binding.identifier
-    evidence = {}
-    if binding.source is None:
-        path = MAPPINGS
-        target = oracle.structure(path)
-        for key in ("concepts", binding.concept, "targets", "euromod", "name"):
-            target = yaml_entry(target, key)
+    if identifier is None:
+        return {}
+    path = binding.source
+    if path is None:
+        target = yaml_entry(
+            oracle.structure(MAPPINGS),
+            "concepts",
+            binding.concept,
+            "targets",
+            "euromod",
+            "name",
+        )
         if target.value != identifier:
-            raise ValueError(f"{path}: expected {identifier!r} in {binding.concept}")
-        number = target.start_mark.line + 1
-        line = oracle.read(path).splitlines()[number - 1]
-    else:
-        path, anchor = binding.source
-        start, end = 1, None
-        if binding.source_function:
-            function = oracle.functions(path).get(binding.source_function)
-            if function is None:
-                raise ValueError(f"{path}: missing function {binding.source_function}")
-            start, end = function.lineno, function.end_lineno
-        elif path.endswith(".py"):
-            # These anchors describe model constants in the module header.
-            end = min(node.lineno for node in oracle.functions(path).values()) - 1
-        elif binding.function:
-            entries = yaml_entry(oracle.structure(path), "entries").value
-            for entry in entries:
-                observed = {key.value: value for key, value in entry.value}.get(
-                    "observed_with"
-                )
-                if not isinstance(observed, yaml.MappingNode):
-                    continue
-                fields = {key.value: value for key, value in observed.value}
-                function = fields.get("function")
-                if function is not None and function.value == binding.function:
-                    evidence["function"] = f"{path}:{function.start_mark.line + 1}"
-                    constant = yaml_entry(observed, "euromod_constant")
-                    start = end = constant.start_mark.line + 1
-                    break
-            else:
-                raise ValueError(f"{path}: missing function {binding.function!r}")
-        elif path == UNIVERSE:
-            policies = yaml_entry(oracle.structure(path), "policies").value
-            policy = next(
-                node
-                for node in policies
-                if yaml_entry(node, "oracle_policy_name").value == binding.policy
+            raise ValueError(
+                f"{MAPPINGS}: expected {identifier!r} in {binding.concept}"
             )
-            start, end = policy.start_mark.line + 1, policy.end_mark.line
-        number, line = oracle.line(path, anchor, start=start, end=end)
-
-    if not re.search(r"(?<![\w$])" + re.escape(identifier) + r"(?![\w$])", line):
-        raise ValueError(f"{path}:{number}: missing identifier {identifier!r}")
-    evidence["identifier"] = f"{path}:{number}"
-    return evidence
+        return {"identifier": f"{MAPPINGS}:{target.start_mark.line + 1}"}
+    if path.endswith(".py"):
+        return suite_evidence(oracle, binding)
+    if path == ISSUES:
+        return issue_evidence(oracle, binding)
+    if path == STUDY_COMPARISON:
+        overrides = yaml_entry(
+            oracle.structure(path), "runner", "parameters", "euromod_constant_overrides"
+        )
+        names = {
+            entry.partition("=")[0].strip() for entry in overrides.value.split(",")
+        }
+        if identifier not in names:
+            raise ValueError(f"{path}: missing override {identifier!r}")
+        number = scalar_token_line(oracle, path, overrides, identifier)
+        return {"identifier": f"{path}:{number}"}
+    if path == UNIVERSE:
+        policies = yaml_entry(oracle.structure(path), "policies")
+        policy = yaml_record(policies, "oracle_policy_name", binding.policy)
+        note = yaml_entry(policy, "note")
+        number = scalar_token_line(oracle, path, note, identifier)
+        return {"identifier": f"{path}:{number}", "identifier_scope": "policy_note"}
+    raise ValueError(f"Unsupported EUROMOD evidence source: {path}")
 
 
 def make_rows(
@@ -1151,6 +1300,8 @@ def make_rows(
         "conversion": binding.conversion,
         "evidence": {"axiom_oracles": evidence, "rulespec_be": None},
     }
+    if binding.input_direction is not None:
+        row["input_direction"] = binding.input_direction
     if binding.concept is None:
         yield {
             **row,
@@ -1161,12 +1312,8 @@ def make_rows(
         return
 
     path, name, rule = get_rule(rulespec, binding.concept)
-    # The anchor includes the exact rule name and works with either indent style.
-    line = next(
-        i
-        for i, text in enumerate(rulespec.read(path).splitlines(), 1)
-        if text.strip() == f"- name: {name}"
-    )
+    rule_node = yaml_record(yaml_entry(rulespec.structure(path), "rules"), "name", name)
+    line = yaml_entry(rule_node, "name").start_mark.line + 1
     row["evidence"]["rulespec_be"] = f"{path}:{line}"
     versions = list(version_rows(rule))
     overlap = [
@@ -1180,7 +1327,9 @@ def make_rows(
     for index, version, start, end in selected:
         on = max(start, START) if overlap else start
         value = None
-        if binding.input_name and binding.input_name not in str(version["formula"]):
+        if binding.input_name and not contains_identifier(
+            str(version["formula"]), binding.input_name
+        ):
             raise ValueError(
                 f"{path}:{line}: {name} does not read {binding.input_name}"
             )
@@ -1221,6 +1370,7 @@ def make_rows(
 def build(oracle_root: Path, rulespec_root: Path) -> dict:
     oracle, rulespec = Snapshot(oracle_root), Snapshot(rulespec_root)
     manifest = oracle.yaml(UNIVERSE)
+    policy_nodes = yaml_entry(oracle.structure(UNIVERSE), "policies")
     identity = {key: manifest["oracle"][key] for key in ("model", "release", "system")}
     policies = {
         policy["oracle_policy_name"]: policy
@@ -1254,13 +1404,15 @@ def build(oracle_root: Path, rulespec_root: Path) -> dict:
                     oracle, rulespec, parameter(code, None, reason=reason), identity
                 )
             )
+        policy_node = yaml_record(policy_nodes, "id", policy["id"])
+        id_line = yaml_entry(policy_node, "id").start_mark.line + 1
         headers.append(
             {
                 "id": policy["id"],
                 "policy": code,
                 "oracle_switch": policy["oracle_switch"],
                 "suite": policy.get("suite"),
-                "evidence": oracle.evidence(UNIVERSE, f"- id: {policy['id']}"),
+                "evidence": f"{UNIVERSE}:{id_line}",
                 "rows": sorted(rows, key=row_order),
             }
         )
