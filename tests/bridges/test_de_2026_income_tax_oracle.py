@@ -46,10 +46,9 @@ def test_de_2026_exact_mapping_precedes_broad_state_fallback() -> None:
     assert exact is not None
     assert exact.match_type == "exact"
     assert exact.mapping_type == "direct_variable"
-    assert broad_fallback is not None
-    assert broad_fallback.match_type == "prefix"
-    assert broad_fallback.mapping_type == "not_comparable"
-    assert broad_fallback.candidate_priority == "P4"
+    # The jurisdiction-wide "us-xx:" fallback was split by program (2026-12):
+    # this output is now unmapped, so rulespec-us declares it pending.
+    assert broad_fallback is None
 
 
 def test_de_2026_stale_final_output_has_no_exact_liability_claim() -> None:
@@ -59,8 +58,6 @@ def test_de_2026_stale_final_output_has_no_exact_liability_claim() -> None:
         country="us",
     )
 
-    assert stale is not None
-    assert stale.match_type == "prefix"
-    assert stale.mapping_type == "not_comparable"
-    assert stale.candidate_priority == "P4"
-    assert stale.policyengine_variable is None
+    # The jurisdiction-wide "us-xx:" fallback was split by program (2026-12):
+    # this output is now unmapped, so rulespec-us declares it pending.
+    assert stale is None
