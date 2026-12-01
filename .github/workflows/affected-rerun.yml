@@ -297,7 +297,7 @@ jobs:
         run: |
           ln -sfn "$AXIOM_ENCODE_REPO" "$HOME/axiom-encode"
           ln -sfn "$AXIOM_RULES_REPO" "$HOME/axiom-rules"
-          python3 scripts/run_comparison.py ${{ matrix.name }} --summary
+          python3 scripts/run_comparison.py ${{ matrix.name }} --summary --public-ci
 
       - name: Pack refreshed report for the publish job
         id: pack
@@ -314,8 +314,18 @@ jobs:
             echo "bundle=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Upload refreshed-report bundle
+      - name: Check the packed bundle before upload
+        id: bundle-publication
         if: steps.pack.outputs.bundle == 'true'
+        working-directory: axiom-oracles
+        env:
+          SUITE: ${{ matrix.name }}
+        run: >-
+          python3 scripts/check_record_level_artifacts.py
+          --bundle "$RUNNER_TEMP/refreshed/$SUITE"
+
+      - name: Upload refreshed-report bundle
+        if: steps.bundle-publication.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: refreshed-${{ matrix.name }}

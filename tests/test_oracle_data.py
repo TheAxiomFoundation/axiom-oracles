@@ -26,6 +26,10 @@ KPI_SUMMARY = "dashboard/public/data/rule_verification_summary.json"
 RATCHET = "conformance/ratchet.yaml"
 
 
+def _document(label: str) -> str:
+    return json.dumps(label) + "\n"
+
+
 def git(root: Path, *args: str, check: bool = True) -> str:
     result = subprocess.run(
         ["git", *args], cwd=root, capture_output=True, text=True, check=False
@@ -59,7 +63,7 @@ def commit(root: Path, changes: dict[str, str | None]) -> str:
 
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
-    # These deliberately tiny non-JSON files isolate Git transport, merge,
+    # These tiny synthetic files isolate Git transport, merge,
     # and checkout guards. Snapshot bindings and freshness gates are exercised
     # without these substitutions in test_oracle_data_snapshots.py.
     monkeypatch.setattr(data, "_verify_snapshot", lambda *_args: [])
@@ -76,9 +80,9 @@ def repo(tmp_path, monkeypatch):
         seed,
         {
             "source.py": "original source\n",
-            REPORT: "original data\n",
-            KPI: "original kpi\n",
-            KPI_SUMMARY: "original summary\n",
+            REPORT: _document("original data"),
+            KPI: _document("original kpi"),
+            KPI_SUMMARY: _document("original summary"),
             RATCHET: "human baseline\n",
         },
     )
@@ -126,15 +130,15 @@ def test_prepare_bootstraps_missing_data_branch_without_moving_main(repo):
 
 
 def test_prepare_reuses_data_tip_when_source_has_not_moved(repo):
-    tip = seed_data(repo, {REPORT: "published data\n"})
+    tip = seed_data(repo, {REPORT: _document("published data")})
     baseline = data.prepare(repo.checkout)
     assert baseline == tip
-    assert (repo.checkout / REPORT).read_text() == "published data\n"
+    assert (repo.checkout / REPORT).read_text() == _document("published data")
     assert remote_main(repo) == repo.main
 
 
 def test_prepare_merges_current_main_source_and_human_data_edits(repo):
-    tip = seed_data(repo, {REPORT: "published data\n"})
+    tip = seed_data(repo, {REPORT: _document("published data")})
     main = advance_main(
         repo, {"source.py": "current source\n", RATCHET: "human revision\n"}
     )
@@ -145,12 +149,12 @@ def test_prepare_merges_current_main_source_and_human_data_edits(repo):
     ]
     assert (repo.checkout / "source.py").read_text() == "current source\n"
     assert (repo.checkout / RATCHET).read_text() == "human revision\n"
-    assert (repo.checkout / REPORT).read_text() == "published data\n"
+    assert (repo.checkout / REPORT).read_text() == _document("published data")
     assert remote_main(repo) == main
 
 
 def test_prepare_fetches_latest_main_on_each_attempt(repo):
-    seed_data(repo, {REPORT: "published data\n"})
+    seed_data(repo, {REPORT: _document("published data")})
     data.prepare(repo.checkout)
     latest = advance_main(repo, {"source.py": "new main source\n"})
     baseline = data.prepare(repo.checkout)
@@ -160,7 +164,7 @@ def test_prepare_fetches_latest_main_on_each_attempt(repo):
 
 
 def test_prepare_conflict_leaves_worktree_and_head_unchanged(repo):
-    seed_data(repo, {REPORT: "bot revision\n"})
+    seed_data(repo, {REPORT: _document("bot revision")})
     advance_main(repo, {REPORT: "human revision\n"})
     (repo.checkout / "source.py").write_text("local changes\n")
     status = git(repo.checkout, "status", "--porcelain")
@@ -178,12 +182,12 @@ def test_materialize_missing_branch_preserves_checkout(repo):
 
 
 def test_materialize_updates_only_data_and_preserves_index_source_and_head(repo):
-    seed_data(repo, {REPORT: "published data\n", "source.py": "data branch source\n"})
+    seed_data(repo, {REPORT: _document("published data"), "source.py": "data branch source\n"})
     (repo.checkout / "source.py").write_text("local source edit\n")
     git(repo.checkout, "add", "source.py")
     before_index = git(repo.checkout, "write-tree")
     assert data.materialize(repo.checkout) == [REPORT]
-    assert (repo.checkout / REPORT).read_text() == "published data\n"
+    assert (repo.checkout / REPORT).read_text() == _document("published data")
     assert (repo.checkout / "source.py").read_text() == "local source edit\n"
     assert git(repo.checkout, "write-tree") == before_index
     assert git(repo.checkout, "rev-parse", "HEAD") == repo.main
@@ -191,7 +195,7 @@ def test_materialize_updates_only_data_and_preserves_index_source_and_head(repo)
 
 
 def test_materialize_does_not_replace_human_main_changes_in_broad_scope(repo):
-    seed_data(repo, {REPORT: "published data\n"})
+    seed_data(repo, {REPORT: _document("published data")})
     main = advance_main(repo, {RATCHET: "human revision\n"})
     git(repo.checkout, "fetch", "origin", data.MAIN_REF)
     git(repo.checkout, "reset", "--hard", "FETCH_HEAD")
@@ -202,30 +206,30 @@ def test_materialize_does_not_replace_human_main_changes_in_broad_scope(repo):
 
 def test_materialize_handles_new_paths_and_deletions_without_staging(repo):
     new = "dashboard/public/data/new.json"
-    seed_data(repo, {REPORT: None, new: "new report\n"})
+    seed_data(repo, {REPORT: None, new: _document("new report")})
     assert set(data.materialize(repo.checkout)) == {REPORT, new}
     assert not (repo.checkout / REPORT).exists()
-    assert (repo.checkout / new).read_text() == "new report\n"
+    assert (repo.checkout / new).read_text() == _document("new report")
     assert git(repo.checkout, "diff", "--cached", "--name-only") == ""
 
 
 def test_materialize_conflict_leaves_checkout_unchanged(repo):
-    seed_data(repo, {REPORT: "published data\n"})
-    commit(repo.checkout, {REPORT: "human report edit\n"})
+    seed_data(repo, {REPORT: _document("published data")})
+    commit(repo.checkout, {REPORT: _document("human report edit")})
     before_head = git(repo.checkout, "rev-parse", "HEAD")
     with pytest.raises(data.DataError, match="merge failed"):
         data.materialize(repo.checkout)
     assert git(repo.checkout, "rev-parse", "HEAD") == before_head
-    assert (repo.checkout / REPORT).read_text() == "human report edit\n"
+    assert (repo.checkout / REPORT).read_text() == _document("human report edit")
     assert git(repo.checkout, "status", "--porcelain") == ""
 
 
 def test_materialize_ignores_committed_source_only_conflict(repo):
-    seed_data(repo, {REPORT: "published data\n", "source.py": "new upstream source\n"})
+    seed_data(repo, {REPORT: _document("published data"), "source.py": "new upstream source\n"})
     source = commit(repo.checkout, {"source.py": "feature source\n"})
     before_index = git(repo.checkout, "write-tree")
     assert data.materialize(repo.checkout) == [REPORT]
-    assert (repo.checkout / REPORT).read_text() == "published data\n"
+    assert (repo.checkout / REPORT).read_text() == _document("published data")
     assert (repo.checkout / "source.py").read_text() == "feature source\n"
     assert git(repo.checkout, "rev-parse", "HEAD") == source
     assert git(repo.checkout, "write-tree") == before_index
@@ -233,10 +237,10 @@ def test_materialize_ignores_committed_source_only_conflict(repo):
 
 @pytest.mark.parametrize("edit", ["modified", "deleted", "mode"])
 def test_materialize_refuses_uncommitted_data_edits(repo, edit):
-    seed_data(repo, {REPORT: "published data\n"})
+    seed_data(repo, {REPORT: _document("published data")})
     path = repo.checkout / REPORT
     if edit == "modified":
-        path.write_text("local generated data\n")
+        path.write_text(_document("local generated data"))
     elif edit == "deleted":
         path.unlink()
     else:
@@ -247,7 +251,7 @@ def test_materialize_refuses_uncommitted_data_edits(repo, edit):
     assert git(repo.checkout, "status", "--porcelain") == status
     assert git(repo.checkout, "rev-parse", "HEAD") == repo.main
     if edit == "modified":
-        assert path.read_text() == "local generated data\n"
+        assert path.read_text() == _document("local generated data")
     elif edit == "deleted":
         assert not path.exists()
     else:
@@ -255,64 +259,64 @@ def test_materialize_refuses_uncommitted_data_edits(repo, edit):
 
 
 def test_materialize_refuses_staged_data_even_when_matching_remote(repo):
-    seed_data(repo, {REPORT: "published data\n"})
-    (repo.checkout / REPORT).write_text("published data\n")
+    seed_data(repo, {REPORT: _document("published data")})
+    (repo.checkout / REPORT).write_text(_document("published data"))
     git(repo.checkout, "add", REPORT)
     before_index = git(repo.checkout, "write-tree")
     with pytest.raises(data.DataError, match="staged data"):
         data.materialize(repo.checkout)
     assert git(repo.checkout, "write-tree") == before_index
-    assert (repo.checkout / REPORT).read_text() == "published data\n"
+    assert (repo.checkout / REPORT).read_text() == _document("published data")
     assert git(repo.checkout, "rev-parse", "HEAD") == repo.main
 
 
 def test_materialize_refuses_untracked_data_collision_before_any_restore(repo):
     new = "dashboard/public/data/new.json"
-    seed_data(repo, {REPORT: "published data\n", new: "published addition\n"})
-    (repo.checkout / new).write_text("local generated addition\n")
+    seed_data(repo, {REPORT: _document("published data"), new: _document("published addition")})
+    (repo.checkout / new).write_text(_document("local generated addition"))
     with pytest.raises(data.DataError, match="local data edits"):
         data.materialize(repo.checkout)
-    assert (repo.checkout / new).read_text() == "local generated addition\n"
-    assert (repo.checkout / REPORT).read_text() == "original data\n"
+    assert (repo.checkout / new).read_text() == _document("local generated addition")
+    assert (repo.checkout / REPORT).read_text() == _document("original data")
     assert git(repo.checkout, "diff", "--cached", "--name-only") == ""
 
 
 def test_materialize_accepts_matching_target_and_remembers_it_for_next_update(repo):
-    seed_data(repo, {REPORT: "published data\n"})
-    (repo.checkout / REPORT).write_text("published data\n")
+    seed_data(repo, {REPORT: _document("published data")})
+    (repo.checkout / REPORT).write_text(_document("published data"))
     assert data.materialize(repo.checkout) == [REPORT]
     assert data.materialize(repo.checkout) == [REPORT]
     state = json.loads(data._state_path(repo.checkout).read_text())
     assert state[REPORT]["oid"] == git(repo.checkout, "hash-object", REPORT)
     assert state[REPORT]["mode"] == "100644"
-    advance_data(repo, {REPORT: "new published data\n"})
+    advance_data(repo, {REPORT: _document("new published data")})
     assert data.materialize(repo.checkout) == [REPORT]
-    assert (repo.checkout / REPORT).read_text() == "new published data\n"
+    assert (repo.checkout / REPORT).read_text() == _document("new published data")
     assert git(repo.checkout, "rev-parse", "HEAD") == repo.main
 
 
 def test_materialize_refuses_edits_to_previously_materialized_data(repo):
-    seed_data(repo, {REPORT: "published data\n"})
+    seed_data(repo, {REPORT: _document("published data")})
     data.materialize(repo.checkout)
-    (repo.checkout / REPORT).write_text("new local generated data\n")
-    advance_data(repo, {REPORT: "new published data\n"})
+    (repo.checkout / REPORT).write_text(_document("new local generated data"))
+    advance_data(repo, {REPORT: _document("new published data")})
     with pytest.raises(data.DataError, match="local data edits"):
         data.materialize(repo.checkout)
-    assert (repo.checkout / REPORT).read_text() == "new local generated data\n"
+    assert (repo.checkout / REPORT).read_text() == _document("new local generated data")
 
 
 def test_materialize_reverts_prior_materialized_data_to_head(repo):
-    seed_data(repo, {REPORT: "published data\n"})
+    seed_data(repo, {REPORT: _document("published data")})
     data.materialize(repo.checkout)
-    advance_data(repo, {REPORT: "original data\n"})
+    advance_data(repo, {REPORT: _document("original data")})
     assert data.materialize(repo.checkout) == [REPORT]
-    assert (repo.checkout / REPORT).read_text() == "original data\n"
+    assert (repo.checkout / REPORT).read_text() == _document("original data")
     assert git(repo.checkout, "status", "--porcelain") == ""
 
 
 def test_materialize_deletes_a_previously_materialized_untracked_addition(repo):
     new = "dashboard/public/data/new.json"
-    seed_data(repo, {new: "published addition\n"})
+    seed_data(repo, {new: _document("published addition")})
     data.materialize(repo.checkout)
     assert (repo.checkout / new).exists()
     assert git(repo.checkout, "ls-files", new) == ""
@@ -323,7 +327,7 @@ def test_materialize_deletes_a_previously_materialized_untracked_addition(repo):
 
 
 def test_materialization_metadata_is_local_to_each_worktree(repo):
-    seed_data(repo, {REPORT: "published data\n"})
+    seed_data(repo, {REPORT: _document("published data")})
     second = repo.checkout.parent / "second-worktree"
     git(repo.checkout, "worktree", "add", "--detach", str(second), repo.main)
     data.materialize(repo.checkout)
@@ -332,7 +336,7 @@ def test_materialization_metadata_is_local_to_each_worktree(repo):
     data.materialize(second)
     assert data._state_path(second).is_file()
     assert data._state_path(second) != data._state_path(repo.checkout)
-    assert (second / REPORT).read_text() == "published data\n"
+    assert (second / REPORT).read_text() == _document("published data")
 
 
 def test_materialize_baseline_keeps_current_source_and_pins_published_data(repo):
@@ -340,11 +344,11 @@ def test_materialize_baseline_keeps_current_source_and_pins_published_data(repo)
     # an older source commit. A baseline must not silently replace that source.
     latest = advance_main(repo, {"source.py": "newer source\n"})
     git(repo.seed, "checkout", "-B", "oracle-data", latest)
-    tip = commit(repo.seed, {REPORT: "published data\n"})
+    tip = commit(repo.seed, {REPORT: _document("published data")})
     git(repo.seed, "push", "origin", "HEAD:refs/heads/oracle-data")
     assert data.materialize(repo.checkout, baseline=True) == [REPORT]
     assert (repo.checkout / "source.py").read_text() == "original source\n"
-    assert (repo.checkout / REPORT).read_text() == "published data\n"
+    assert (repo.checkout / REPORT).read_text() == _document("published data")
     assert git(repo.checkout, "status", "--porcelain") == ""
     parents = git(repo.checkout, "show", "-s", "--format=%P", "HEAD").split()
     assert parents == [repo.main, tip]
@@ -368,7 +372,7 @@ def test_baseline_refuses_tracked_source_edits_without_changing_checkout(
     if published and not git(
         repo.origin, "show-ref", "--verify", data.DATA_REF, check=False
     ):
-        seed_data(repo, {REPORT: "published data\n"})
+        seed_data(repo, {REPORT: _document("published data")})
     if edits in ("unstaged", "both"):
         (repo.checkout / "source.py").write_text(edit + "\n")
     if edits in ("staged", "both"):
@@ -409,16 +413,16 @@ def test_baseline_records_published_ancestry_even_without_data_delta(repo):
 
 
 def test_materialize_fetches_new_data_after_previous_read(repo):
-    seed_data(repo, {REPORT: "first data\n"})
+    seed_data(repo, {REPORT: _document("first data")})
     data.materialize(repo.checkout)
-    advance_data(repo, {REPORT: "second data\n"})
+    advance_data(repo, {REPORT: _document("second data")})
     data.materialize(repo.checkout)
-    assert (repo.checkout / REPORT).read_text() == "second data\n"
+    assert (repo.checkout / REPORT).read_text() == _document("second data")
     assert git(repo.checkout, "rev-parse", "HEAD") == repo.main
 
 
 def test_materialize_cli_from_dashboard_uses_repository_relative_paths(repo):
-    tip = seed_data(repo, {REPORT: "published data\n"})
+    tip = seed_data(repo, {REPORT: _document("published data")})
     # This subprocess cannot inherit the fixture's isolated reader verifier.
     # Give its tiny file set a genuine binding instead.
     advance_data(
@@ -439,7 +443,7 @@ def test_materialize_cli_from_dashboard_uses_repository_relative_paths(repo):
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert (repo.checkout / REPORT).read_text() == "published data\n"
+    assert (repo.checkout / REPORT).read_text() == _document("published data")
     assert git(repo.checkout, "write-tree") == before_index
     assert git(repo.checkout, "rev-parse", "HEAD") == repo.main
     assert not (repo.checkout / "dashboard/dashboard").exists()
@@ -464,11 +468,11 @@ def test_checkout_optout_avoids_network_but_does_not_disable_prepare(repo, monke
 
 def test_publish_bootstraps_data_branch_and_leaves_main_unchanged(repo):
     data.prepare(repo.checkout)
-    (repo.checkout / KPI).write_text("refreshed kpi\n")
+    (repo.checkout / KPI).write_text(_document("refreshed kpi"))
     assert data.publish(repo.checkout, group="kpi", message="data: refresh KPI")
     published = git(repo.origin, "rev-parse", data.DATA_REF)
-    assert git(repo.origin, "show", f"{published}:{KPI}") == "refreshed kpi"
-    assert git(repo.origin, "show", f"{published}:{REPORT}") == "original data"
+    assert git(repo.origin, "show", f"{published}:{KPI}") == json.dumps("refreshed kpi")
+    assert git(repo.origin, "show", f"{published}:{REPORT}") == json.dumps("original data")
     assert remote_main(repo) == repo.main
 
 
@@ -481,9 +485,9 @@ def test_publish_noop_makes_no_commit_or_branch(repo):
 
 
 def test_publish_scope_preserves_unstaged_source_edits(repo):
-    tip = seed_data(repo, {REPORT: "first data\n"})
+    tip = seed_data(repo, {REPORT: _document("first data")})
     data.prepare(repo.checkout)
-    (repo.checkout / REPORT).write_text("refreshed data\n")
+    (repo.checkout / REPORT).write_text(_document("refreshed data"))
     (repo.checkout / "source.py").write_text("local source edit\n")
     assert data.publish(
         repo.checkout, group="dashboard", message="data: refresh report"
@@ -498,7 +502,7 @@ def test_publish_rejects_staged_files_outside_scope_without_changing_index(repo)
     data.prepare(repo.checkout)
     (repo.checkout / "source.py").write_text("staged source\n")
     git(repo.checkout, "add", "source.py")
-    (repo.checkout / KPI).write_text("refreshed kpi\n")
+    (repo.checkout / KPI).write_text(_document("refreshed kpi"))
     before_index = git(repo.checkout, "write-tree")
     with pytest.raises(data.DataError, match="outside the publication group"):
         data.publish(repo.checkout, group="kpi", message="data: refresh KPI")
@@ -509,13 +513,13 @@ def test_publish_rejects_staged_files_outside_scope_without_changing_index(repo)
 
 @pytest.mark.parametrize("branch", ["main", "oracle-data"])
 def test_publish_rejects_advanced_source_or_data_before_staging(repo, branch):
-    seed_data(repo, {REPORT: "first data\n"})
+    seed_data(repo, {REPORT: _document("first data")})
     baseline = data.prepare(repo.checkout)
-    (repo.checkout / KPI).write_text("refreshed kpi\n")
+    (repo.checkout / KPI).write_text(_document("refreshed kpi"))
     if branch == "main":
         advance_main(repo, {"source.py": "new source\n"})
     else:
-        advance_data(repo, {REPORT: "concurrent data\n"})
+        advance_data(repo, {REPORT: _document("concurrent data")})
     before_main = remote_main(repo)
     with pytest.raises(data.DataError, match="advanced"):
         data.publish(repo.checkout, group="kpi", message="data: refresh KPI")
@@ -527,19 +531,19 @@ def test_publish_rejects_advanced_source_or_data_before_staging(repo, branch):
 def test_publish_accepts_prepared_local_data_branch(repo):
     data.prepare(repo.checkout)
     git(repo.checkout, "switch", "-C", data.DATA_BRANCH)
-    (repo.checkout / REPORT).write_text("refreshed data\n")
+    (repo.checkout / REPORT).write_text(_document("refreshed data"))
     assert data.publish(
         repo.checkout, group="dashboard", message="data: refresh report"
     )
     assert git(repo.checkout, "symbolic-ref", "HEAD") == data.DATA_REF
-    assert git(repo.origin, "show", f"{data.DATA_REF}:{REPORT}") == "refreshed data"
+    assert git(repo.origin, "show", f"{data.DATA_REF}:{REPORT}") == json.dumps("refreshed data")
     assert remote_main(repo) == repo.main
 
 
 @pytest.mark.parametrize("branch", ["main", "master", "review"])
 def test_publish_refuses_other_attached_checkout(repo, branch):
     git(repo.checkout, "switch", "-C", branch)
-    (repo.checkout / KPI).write_text("refreshed kpi\n")
+    (repo.checkout / KPI).write_text(_document("refreshed kpi"))
     with pytest.raises(data.DataError, match="detached baseline"):
         data.publish(repo.checkout, group="kpi", message="data: refresh KPI")
     assert git(repo.checkout, "rev-parse", "HEAD") == repo.main
@@ -579,8 +583,8 @@ def test_materialize_rejects_every_parent_symlink_before_any_restore(
     seed_data(
         repo,
         {
-            earlier: "published closure\n",
-            REPORT: None if operation == "delete" else "published replacement\n",
+            earlier: _document("published closure"),
+            REPORT: None if operation == "delete" else _document("published replacement"),
         },
     )
     outside = repo.checkout.parent / "external-directory"
@@ -592,7 +596,7 @@ def test_materialize_rejects_every_parent_symlink_before_any_restore(
     with pytest.raises(data.DataError):
         data.materialize(repo.checkout, baseline=baseline)
 
-    assert external_report.read_text() == "original data\n"
+    assert external_report.read_text() == _document("original data")
     assert (repo.checkout / parent).is_symlink()
     assert not (repo.checkout / earlier).exists(), (
         "a path was restored before parent validation"
@@ -602,9 +606,9 @@ def test_materialize_rejects_every_parent_symlink_before_any_restore(
 
 
 def test_materialize_rejects_final_file_symlink_even_with_matching_target_bytes(repo):
-    seed_data(repo, {REPORT: None, "closure/de/summary.json": "published closure\n"})
+    seed_data(repo, {REPORT: None, "closure/de/summary.json": _document("published closure")})
     external_report = repo.checkout.parent / "external-report.json"
-    external_report.write_text("original data\n")
+    external_report.write_text(_document("original data"))
     (repo.checkout / REPORT).unlink()
     (repo.checkout / REPORT).symlink_to(external_report)
 
@@ -612,7 +616,7 @@ def test_materialize_rejects_final_file_symlink_even_with_matching_target_bytes(
         data.materialize(repo.checkout)
 
     assert (repo.checkout / REPORT).is_symlink()
-    assert external_report.read_text() == "original data\n"
+    assert external_report.read_text() == _document("original data")
     assert not (repo.checkout / "closure/de/summary.json").exists()
 
 
@@ -620,7 +624,7 @@ def test_materialize_rejects_final_file_symlink_even_with_matching_target_bytes(
     "changed", [False, True], ids=["identical", "similarity-detected"]
 )
 def test_materialize_removes_old_path_for_report_rename(repo, changed):
-    original = "".join(f'"row-{i}": "original report value",\n' for i in range(30))
+    original = json.dumps({f"row-{i}": "original report value" for i in range(30)}, indent=2)
     repo.main = advance_main(repo, {REPORT: original})
     git(repo.checkout, "fetch", "origin", data.MAIN_REF)
     git(repo.checkout, "reset", "--hard", "FETCH_HEAD")
@@ -665,7 +669,7 @@ def test_reader_excludes_authored_conformance_inputs(
     repo.main = advance_main(repo, {authored: "initial authored input\n"})
     git(repo.checkout, "fetch", "origin", data.MAIN_REF)
     git(repo.checkout, "reset", "--hard", "FETCH_HEAD")
-    seed_data(repo, {REPORT: "first published data\n"})
+    seed_data(repo, {REPORT: _document("first published data")})
     advance_main(
         repo,
         {
@@ -674,7 +678,7 @@ def test_reader_excludes_authored_conformance_inputs(
         },
     )
     data.prepare(repo.seed)
-    commit(repo.seed, {REPORT: "latest published data\n"})
+    commit(repo.seed, {REPORT: _document("latest published data")})
     git(repo.seed, "push", "origin", "HEAD:refs/heads/oracle-data")
     git(repo.seed, "checkout", "main")
     expected = (
@@ -687,7 +691,7 @@ def test_reader_excludes_authored_conformance_inputs(
 
     assert data.materialize(repo.checkout, baseline=baseline) == [REPORT]
 
-    assert (repo.checkout / REPORT).read_text() == "latest published data\n"
+    assert (repo.checkout / REPORT).read_text() == _document("latest published data")
     assert (repo.checkout / authored).read_text() == expected
     assert git(repo.checkout, "show", f":{authored}") == expected.strip()
     assert (repo.checkout / "source.py").read_text() == "original source\n"
@@ -713,7 +717,7 @@ def test_reader_still_materializes_generated_conformance_artifacts(repo, baselin
     ]
     seed_data(
         repo,
-        {path: f"published generated artifact {i}\n" for i, path in enumerate(paths)},
+        {path: _document(f"published generated artifact {i}") for i, path in enumerate(paths)},
     )
     before_index = git(repo.checkout, "write-tree")
 
@@ -722,7 +726,7 @@ def test_reader_still_materializes_generated_conformance_artifacts(repo, baselin
     for i, path in enumerate(paths):
         assert (
             repo.checkout / path
-        ).read_text() == f"published generated artifact {i}\n"
+        ).read_text() == _document(f"published generated artifact {i}")
     assert (repo.checkout / RATCHET).read_text() == "human baseline\n"
     assert (repo.checkout / "source.py").read_text() == "original source\n"
     if baseline:
@@ -739,7 +743,7 @@ def test_missing_branch_after_materialization_restores_head_and_removes_addition
     new = "dashboard/public/data/new.json"
     seed_data(
         repo,
-        {REPORT: "previously published data\n", KPI: None, new: "published addition\n"},
+        {REPORT: _document("previously published data"), KPI: None, new: _document("published addition")},
     )
     data.materialize(repo.checkout)
     git(repo.seed, "push", "origin", ":refs/heads/oracle-data")
@@ -754,8 +758,8 @@ def test_missing_branch_after_materialization_restores_head_and_removes_addition
         ):
             data.materialize(repo.checkout, baseline=True)
         assert git(repo.checkout, "status", "--porcelain") == before_status
-        assert (repo.checkout / REPORT).read_text() == "previously published data\n"
-        assert (repo.checkout / new).read_text() == "published addition\n"
+        assert (repo.checkout / REPORT).read_text() == _document("previously published data")
+        assert (repo.checkout / new).read_text() == _document("published addition")
         assert not (repo.checkout / KPI).exists()
         assert git(repo.checkout, "write-tree") == before_index
         assert git(repo.checkout, "rev-parse", "HEAD") == repo.main
@@ -768,8 +772,8 @@ def test_missing_branch_after_materialization_restores_head_and_removes_addition
             new,
         }
 
-    assert (repo.checkout / REPORT).read_text() == "original data\n"
-    assert (repo.checkout / KPI).read_text() == "original kpi\n"
+    assert (repo.checkout / REPORT).read_text() == _document("original data")
+    assert (repo.checkout / KPI).read_text() == _document("original kpi")
     assert not (repo.checkout / new).exists()
     assert git(repo.checkout, "write-tree") == before_index
     assert git(repo.checkout, "rev-parse", "HEAD") == repo.main
@@ -784,11 +788,11 @@ def test_missing_branch_recovery_refuses_local_edits_before_restoring_any_path(
     new = "dashboard/public/data/new.json"
     seed_data(
         repo,
-        {REPORT: "previously published data\n", KPI: None, new: "published addition\n"},
+        {REPORT: _document("previously published data"), KPI: None, new: _document("published addition")},
     )
     data.materialize(repo.checkout)
     git(repo.seed, "push", "origin", ":refs/heads/oracle-data")
-    (repo.checkout / REPORT).write_text("local generated data\n")
+    (repo.checkout / REPORT).write_text(_document("local generated data"))
     if staged:
         git(repo.checkout, "add", REPORT)
     before_index = git(repo.checkout, "write-tree")
@@ -799,9 +803,9 @@ def test_missing_branch_recovery_refuses_local_edits_before_restoring_any_path(
     ):
         data.materialize(repo.checkout)
 
-    assert (repo.checkout / REPORT).read_text() == "local generated data\n"
+    assert (repo.checkout / REPORT).read_text() == _document("local generated data")
     assert not (repo.checkout / KPI).exists()
-    assert (repo.checkout / new).read_text() == "published addition\n"
+    assert (repo.checkout / new).read_text() == _document("published addition")
     assert git(repo.checkout, "write-tree") == before_index
     assert git(repo.checkout, "status", "--porcelain") == before_status
     assert git(repo.checkout, "rev-parse", "HEAD") == repo.main
@@ -810,10 +814,10 @@ def test_missing_branch_recovery_refuses_local_edits_before_restoring_any_path(
 def test_late_push_rejection_keeps_generated_edits_visible_to_unattended_guard(
     repo, monkeypatch
 ):
-    seed_data(repo, {REPORT: "first published data\n"})
+    seed_data(repo, {REPORT: _document("first published data")})
     baseline = data.prepare(repo.checkout)
     git(repo.checkout, "switch", "-C", data.DATA_BRANCH)
-    (repo.checkout / KPI).write_text("new generated kpi\n")
+    (repo.checkout / KPI).write_text(_document("new generated kpi"))
     (repo.checkout / "source.py").write_text("local source edit\n")
     original_git = data._git
     raced = False
@@ -822,7 +826,7 @@ def test_late_push_rejection_keeps_generated_edits_visible_to_unattended_guard(
         nonlocal raced
         if args and args[0] == "push" and not raced:
             raced = True
-            advance_data(repo, {REPORT: "concurrent published data\n"})
+            advance_data(repo, {REPORT: _document("concurrent published data")})
         return original_git(root, *args, **kwargs)
 
     monkeypatch.setattr(data, "_git", git_with_race)
@@ -831,11 +835,11 @@ def test_late_push_rejection_keeps_generated_edits_visible_to_unattended_guard(
 
     assert raced
     assert git(repo.checkout, "rev-parse", "HEAD") == baseline
-    assert (repo.checkout / KPI).read_text() == "new generated kpi\n"
+    assert (repo.checkout / KPI).read_text() == _document("new generated kpi")
     assert (repo.checkout / "source.py").read_text() == "local source edit\n"
     assert git(repo.checkout, "diff", "--cached", "--name-only") == KPI
-    assert git(repo.checkout, "show", f":{KPI}") == "new generated kpi"
-    assert git(repo.origin, "show", f"{data.DATA_REF}:{KPI}") == "original kpi"
+    assert git(repo.checkout, "show", f":{KPI}") == json.dumps("new generated kpi")
+    assert git(repo.origin, "show", f"{data.DATA_REF}:{KPI}") == json.dumps("original kpi")
     assert remote_main(repo) == repo.main
 
     # Run the actual unattended preflight against the retained generated edit.
@@ -849,3 +853,32 @@ def test_late_push_rejection_keeps_generated_edits_visible_to_unattended_guard(
     )
     assert result.returncode == 1
     assert "refusing unattended regen with local tracked changes" in result.stdout
+
+
+def test_materialize_refuses_withheld_checkout_when_data_branch_is_absent(repo):
+    commit(repo.checkout, {REPORT: '{"population":"enhanced-frs","mismatches":[{"id":"1"}]}'})
+    with pytest.raises(data.DataError, match="publication refused"):
+        data.materialize(repo.checkout)
+
+
+def test_python_publisher_checks_the_committed_tree_before_attempting_a_push(repo, monkeypatch):
+    baseline = data.prepare(repo.checkout)
+    (repo.checkout / REPORT).write_text(_document("safe candidate"))
+    hook = repo.checkout / ".git/hooks/pre-commit"
+    hook.write_text(
+        "#!/bin/sh\n"
+        f"""printf '%s' '{{"population":"enhanced-frs","mismatches":[{{"id":"1"}}]}}' > {REPORT}\n"""
+        f"git add -- {REPORT}\n"
+    )
+    hook.chmod(0o755)
+    real_git = data._git
+
+    def refuse_push(root, *args, **kwargs):
+        if args[0] == "push":
+            pytest.fail("publisher reached the push with an unchecked commit")
+        return real_git(root, *args, **kwargs)
+
+    monkeypatch.setattr(data, "_git", refuse_push)
+    with pytest.raises(data.DataError, match="publication refused"):
+        data.publish(repo.checkout, group="dashboard", message="fixture")
+    assert git(repo.checkout, "rev-parse", "HEAD") == baseline

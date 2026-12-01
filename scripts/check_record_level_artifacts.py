@@ -1,41 +1,22 @@
 #!/usr/bin/env python3
 """Keep a withheld population's reports out of a CI workflow artifact.
 
-The comparisons workflow (``.github/workflows/comparisons.yml``) uploads each
-leg's ``reports/*<suite>*.json`` as a workflow artifact, which a public
-repository serves to anyone. A config the record-level rule
-(``axiom_oracles/comparison/record_level.py``) withholds never reaches the
-matrix, but a report can first be classified as withheld when it runs.
-
-Run just before that upload, this checks every file in ``<directory>`` whose
-name matches ``<pattern>``, hidden files included. A file is withheld when
-the rule withholds it by its file name, its suite or its content
-(``named_report_withholds_records``; a list document by its case rows), or
-when it cannot be read as JSON or the rule fails on it, so the rule cannot
-clear it. A matching directory is withheld whole (the upload takes every file
-below it), and so is any matching symbolic link (the upload follows it): the
-link itself is removed, never what it points at. Each withheld entry is
-deleted and named in a ``::error::`` annotation, and the script exits 1, so
-the leg fails and a withheld population running in CI is visible. Other
-files are left on disk.
-
-The upload runs only when this step succeeded
-(``steps.record-level-artifacts.outcome == 'success'``), so a leg that
-withheld a file uploads nothing, and neither does a leg whose check
-crashed, ran out of memory or was killed before it reached every file.
-
-The rule is loaded by path: it imports only the standard library, and so
-does this script.
+The weekly comparisons workflow checks its selected full reports and removes
+refused entries. The affected-rerun and SNAP QC workflows check their entire
+staged directories, including the packed copies that predate regeneration.
+The weekly upload requires ``steps.record-level-artifacts.outcome == 'success'``
+even when the comparison fails.
 
 Usage:
     python3 scripts/check_record_level_artifacts.py <directory> <pattern>
+    python3 scripts/check_record_level_artifacts.py --bundle <directory>
+    python3 scripts/check_record_level_artifacts.py --replay <directory>
 """
 
 from __future__ import annotations
 
 import fnmatch
 import importlib.util
-import json
 import os
 import shutil
 import sys
@@ -55,34 +36,14 @@ def _load_rule():
 
 
 def withheld_reason(rule, path: Path) -> str | None:
-    """Why ``path`` may not be uploaded, or None when it may.
-
-    Fails closed: any error reading, parsing or classifying the file (a
-    ``RecursionError`` from deep nesting, a ``MemoryError``, a shape the rule
-    does not expect) withholds it. The reason never carries the error's text,
-    which could quote the file.
-    """
-
+    """Classify the exact report file selected by the weekly artifact glob."""
     try:
-        document = json.loads(path.read_bytes())
-    except Exception:
-        return "it cannot be read as JSON, so the record-level rule cannot clear it"
-    try:
-        return _classify(rule, path, document)
+        problems = rule.staged_publication_problems(
+            path.parent, members=[path], full_reports=True
+        )
     except Exception:
         return "the record-level rule could not classify it, so it cannot clear it"
-
-
-def _classify(rule, path: Path, document: object) -> str | None:
-    if isinstance(document, list):
-        if any(rule.case_row_withholds_records(row) for row in document):
-            return "its case rows belong to a population whose records stay out of public data"
-        if rule.population_withholds_records(path.name.removesuffix(".json")):
-            return "its name marks a population whose records stay out of public data"
-        return None
-    if rule.named_report_withholds_records(document, path.name):
-        return "it reports on a population whose records stay out of public data"
-    return None
+    return "; ".join(problems) if problems else None
 
 
 def check(directory: Path, pattern: str) -> list[tuple[Path, str]]:
@@ -90,6 +51,8 @@ def check(directory: Path, pattern: str) -> list[tuple[Path, str]]:
 
     rule = _load_rule()
     withheld = []
+    if directory.is_symlink():
+        return [(directory, "the upload directory is a symbolic link")]
     try:
         names = sorted(os.listdir(directory))
     except FileNotFoundError:
@@ -118,11 +81,20 @@ def main(argv: list[str] | None = None) -> int:
     if len(args) != 2:
         print(__doc__, file=sys.stderr)
         return 2
+    if args[0] in ("--bundle", "--replay"):
+        rule = _load_rule()
+        problems = rule.staged_publication_problems(
+            Path(args[1]), dashboard_prefix="files/dashboard/public/data/",
+            full_reports=args[0] == "--replay", require_report=args[0] == "--replay",
+        )
+        for problem in problems:
+            print(f"::error::record-level publication refused: {problem} ({RULE})")
+        return int(bool(problems))
     directory, pattern = Path(args[0]), args[1]
     withheld = check(directory, pattern)
     for path, reason in withheld:
         print(
-            f"::error file={path}::removed {path} from the workflow artifact: "
+            f"::error file={path}::refused {path} in the workflow artifact: "
             f"{reason} ({RULE}); a suite over such a population must not run in CI"
         )
     print(

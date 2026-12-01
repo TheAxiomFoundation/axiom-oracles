@@ -49,13 +49,10 @@ such a file, with or without ``--check``, naming only entry ids: before it
 reads a report when the suite's name, a comparison config that names it, or
 an entry's case id or ``case_id_prefix`` (``uk-efrs-``) marks the suite; and
 before it computes a binding when the rule withholds a report of the suite it
-read (every dashboard copy of the suite, and the ``--report`` file or the
-source a slim copy's pointer names), judged by its payload, its ``suite`` and
-its path inside the repository, as given and with symlinks resolved (only
-its file name outside it). Dashboard copies are the ``.json`` files the tree
-guard in ``scripts/oracle_data.py`` reads as reports (every one under
-``dashboard/public/data`` outside ``cases/`` and ``dispositions/``), decoded
-as it decodes them: invalid UTF-8 replaced and a byte-order mark dropped. A
+read (every dashboard copy of the suite and its source pointer, plus any
+--report file), judged by its payload, suite and both the lexical and resolved
+paths. Dashboard copies here come from JSON files under dashboard/public/data
+outside the case and disposition folders and use the publication decoder. A
 file there that no JSON reader decodes, or that cannot be read, may be any
 suite's copy, so it counts as withheld.
 ``case_id_prefix`` selectors, whose bindings are digests, stay allowed.
@@ -69,7 +66,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import sys
 from pathlib import Path
@@ -93,16 +89,13 @@ from axiom_oracles.comparison.record_level import (  # noqa: E402
     config_withholds_records,
     named_report_withholds_records,
     population_withholds_records,
+    UNREADABLE_JSON,
+    publication_document,
 )
 from scripts.apply_dispositions import _resolve_source_pointer  # noqa: E402
 from scripts.emit_disposition_artifacts import (  # noqa: E402
     _config_index,
     _selector_case_ids,
-)
-from scripts.oracle_data import (  # noqa: E402
-    _UNCLEARED,
-    _UNREADABLE,
-    _lenient_document,
 )
 
 DISPOSITIONS_DIR = REPO_ROOT / "dispositions"
@@ -144,12 +137,14 @@ def bound_report_withholds_records(path: Path, report: object) -> bool:
     checkout's own directory name is never read.
     """
 
-    names = [_repository_name(Path(os.path.abspath(path)), Path(os.path.abspath(REPO_ROOT)))]
+    lexical = path if path.is_absolute() else Path.cwd() / path
+    if named_report_withholds_records(report, _repository_name(lexical, REPO_ROOT.absolute())):
+        return True
     try:
-        names.append(_repository_name(path.resolve(), REPO_ROOT.resolve()))
-    except OSError:
-        pass
-    return named_report_withholds_records(report, *names)
+        resolved_name = _repository_name(path.resolve(), REPO_ROOT.resolve())
+    except (OSError, RuntimeError):
+        return True
+    return named_report_withholds_records({}, resolved_name)
 
 
 def _repository_name(path: Path, root: Path) -> str:
@@ -206,10 +201,7 @@ def _dashboard_documents() -> list[tuple[Path, object]]:
 
     These are the ``.json`` files under the dashboard data directory outside
     ``cases/`` and ``dispositions/``, parsed strictly and, failing that, as a
-    browser decodes them (``scripts/oracle_data.py``, ``_lenient_document``:
-    invalid UTF-8 replaced, a byte-order mark dropped). A file that cannot be
-    read, that no JSON reader decodes, or that only this parser's limits stop
-    is ``None``.
+    browser decodes them. A read or parse failure is ``UNREADABLE_JSON``.
     """
 
     documents: list[tuple[Path, object]] = []
@@ -220,63 +212,45 @@ def _dashboard_documents() -> list[tuple[Path, object]]:
         try:
             content = path.read_bytes()
         except OSError:
-            documents.append((path, None))
+            documents.append((path, UNREADABLE_JSON))
             continue
-        try:
-            document = json.loads(content)
-        except (ValueError, RecursionError):
-            document = _lenient_document(content)
-        if document is _UNREADABLE or document is _UNCLEARED:
-            document = None
-        documents.append((path, document))
+        documents.append((path, publication_document(content)))
     return documents
 
 
-def _dashboard_copies(suite: str) -> list[tuple[Path, dict | None]]:
+def _dashboard_copies(suite: str) -> list[tuple[Path, object]]:
     """Every dashboard document whose ``suite`` is ``suite``, and every unreadable one.
 
-    A file this helper cannot read (``None``) may be a copy of any suite, so
+    A file this helper cannot read may be a copy of any suite, so
     ``main`` counts it as withheld.
     """
 
     return [
         (path, document)
         for path, document in _dashboard_documents()
-        if document is None
+        if document is UNREADABLE_JSON
         or (isinstance(document, dict) and document.get("suite") == suite)
     ]
 
 
 def _resolve_full_report(
     suite: str, explicit: Path | None
-) -> tuple[Path, dict, list[tuple[Path, dict | None]]]:
+) -> tuple[Path, dict, list[tuple[Path, object]]]:
     """The FULL report, and every report of the suite read on the way to it.
 
-    Those are every dashboard copy of the suite (with ``None`` for each
-    dashboard file this helper cannot read), and the ``--report`` file or the
-    source a slim copy's pointer names, at the pointer's path as given and at
-    its resolved path.
+    This includes matching dashboard copies and their source pointers even
+    when ``--report`` selects an explicit report.
     """
 
     copies = _dashboard_copies(suite)
-    if explicit is not None:
-        path = explicit if explicit.is_absolute() else REPO_ROOT / explicit
-        report = json.loads(path.read_text())
-        if report.get("suite") != suite:
-            raise SystemExit(f"{path} is not a {suite} report")
-        if not _is_full(report):
-            raise SystemExit(
-                f"{path} is not FULL (stored mismatch rows != mismatch_count)"
-            )
-        return path, report, [(path, report), *copies]
     candidates: list[tuple[Path, dict]] = []
     sources: list[tuple[Path, dict]] = []
     for path, report in copies:
-        if report is None:
+        if report is UNREADABLE_JSON:
             continue
-        if _is_full(report):
+        full_copy = _is_full(report)
+        if full_copy:
             candidates.append((path, report))
-            continue
         block = (report.get("summary") or {}).get("dispositioned") or {}
         pointer = block.get("source_report") if isinstance(block, dict) else None
         if pointer is not None:
@@ -290,11 +264,22 @@ def _resolve_full_report(
             )
             if source is None:
                 raise SystemExit("\n".join(problems))
-            candidates.append(source)
+            if not full_copy:
+                candidates.append(source)
             # _resolve_source_pointer returns the resolved path; the pointer's
             # path as given is judged too, so a link under an FRS name to a
             # neutral report (or through such a directory) counts.
             sources.extend([source, (REPO_ROOT / pointer["path"], source[1])])
+    if explicit is not None:
+        path = explicit if explicit.is_absolute() else REPO_ROOT / explicit
+        report = json.loads(path.read_text())
+        if report.get("suite") != suite:
+            raise SystemExit(f"{path} is not a {suite} report")
+        if not _is_full(report):
+            raise SystemExit(
+                f"{path} is not FULL (stored mismatch rows != mismatch_count)"
+            )
+        return path, report, [(path, report), *copies, *sources]
     if len(candidates) != 1:
         found = ", ".join(str(path.relative_to(REPO_ROOT)) for path, _ in candidates)
         raise SystemExit(
@@ -451,7 +436,7 @@ def main(argv: list[str] | None = None) -> int:
     # rows the rule recognises, or a dashboard file this helper cannot read,
     # which may be any suite's copy.
     if per_case and any(
-        read_report is None or bound_report_withholds_records(read_path, read_report)
+        read_report is UNREADABLE_JSON or bound_report_withholds_records(read_path, read_report)
         for read_path, read_report in read
     ):
         _refuse_per_case_entries(path, args.suite, per_case)

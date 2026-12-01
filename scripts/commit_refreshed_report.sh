@@ -551,7 +551,7 @@ PY
 
 # publish <bundles-dir> <branch>: apply every bundle on the tip, commit once.
 publish() {
-  local src="$1" target="$2" bundle work label subject attempt i path
+  local src="$1" target="$2" bundle work label subject attempt i path candidate
 
   bundles=()
   if [ -d "$src" ]; then
@@ -811,7 +811,11 @@ the published snapshot passes CI's staleness gates.
 Committed by scripts/commit_refreshed_report.sh; the ratchet is never
 re-pinned here."
 
-    if git push origin "HEAD:refs/heads/oracle-data"; then
+    # A staged file or commit hook can change the tree after snapshot.
+    # Check the committed bytes and push that exact commit.
+    candidate="$(git rev-parse HEAD)"
+    "$PYTHON" scripts/oracle_data.py check-tree "$candidate"
+    if git push origin "$candidate:refs/heads/oracle-data"; then
       push_landed=1
       break
     fi

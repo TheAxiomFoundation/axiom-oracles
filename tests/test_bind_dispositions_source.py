@@ -558,3 +558,43 @@ def test_committed_withheld_dispositions_hold_only_prefix_selectors():
     assert "uk-tax-benefits-efrs" in withheld
     # Published suites keep their case_id entries (no false positives).
     assert published_with_pins > 0
+
+
+@pytest.mark.parametrize(
+    ("pointer", "source", "extra_directory"),
+    [
+        ("reports/uk-efrs/../source.json", "reports/source.json", "reports/uk-efrs"),
+        ("reports/alias.json", "reports/uk-efrs/source.json", None),
+    ],
+    ids=["lexical-dot-dot", "resolved-target"],
+)
+def test_explicit_bind_checks_matching_slim_copy_source(tmp_path, monkeypatch, pointer, source,
+                                                     extra_directory):
+    _, ledger = _withheld_repo(
+        tmp_path, monkeypatch, "probe", [_entry(case_id="neutral-1")],
+        rows=[_row("neutral-1")], report_file=source,
+        slim_file="dashboard/public/data/probe.json", pointer_path=pointer,
+        links={pointer: source} if extra_directory is None else {},
+        extra_files={
+            "reports/explicit.json": {
+                "suite": "probe", "engines": {"left": "axiom", "right": "policyengine"},
+                "summary": {"mismatch_count": 1}, "mismatches": [_row("neutral-1")],
+            },
+        },
+    )
+    if extra_directory:
+        (ledger.parents[1] / extra_directory).mkdir()
+    before = ledger.read_bytes()
+    with pytest.raises(SystemExit, match="individual records stay out"):
+        bind_dispositions.main(["probe", "--report", "reports/explicit.json"])
+    assert ledger.read_bytes() == before
+
+
+def test_bind_accepts_a_readable_json_null_in_dashboard_data(tmp_path, monkeypatch):
+    _, ledger = _withheld_repo(
+        tmp_path, monkeypatch, "probe", [_entry(case_id="neutral-1")],
+        rows=[_row("neutral-1")], extra_files={"dashboard/public/data/scalar.json": None},
+    )
+
+    assert bind_dispositions.main(["probe"]) == 0
+    assert "pinned" in yaml.safe_load(ledger.read_text())["entries"][0]

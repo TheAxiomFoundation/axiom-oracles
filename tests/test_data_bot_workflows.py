@@ -784,4 +784,41 @@ def test_dashboard_wrapper_runs_in_checkouts_and_uploaded_projects(tmp_path, sce
     if scenario in {"checkout", "project-python", "failed-read"}:
         assert log.read_text().splitlines() == [str(root), str(helper), "materialize"]
     else:
-        assert not log.exists(), "CI and uploaded builds must not need Python or Git"
+        assert log.read_text().splitlines() == [
+            str(root), str(scripts / "record_level.py"), str(dashboard / "public/data"),
+        ]
+
+
+@pytest.mark.parametrize("mode", ["checkout", "bundled"])
+def test_dashboard_build_checks_the_data_it_will_serve(tmp_path, monkeypatch, mode):
+    import json
+    import shutil
+    import subprocess
+
+    root = tmp_path / "source"
+    dashboard = root / "dashboard"
+    scripts = dashboard / "scripts"
+    scripts.mkdir(parents=True)
+    for file in ("materialize-data.mjs", "record_level.py"):
+        shutil.copy2(ROOT / "dashboard/scripts" / file, scripts / file)
+    if mode == "checkout":
+        (root / ".git").mkdir()
+        helper = root / "scripts/oracle_data.py"
+        helper.parent.mkdir()
+        helper.write_text("raise SystemExit('checkout must never fetch')\n")
+        monkeypatch.setenv("AXIOM_ORACLES_DATA_SOURCE", "checkout")
+    else:
+        monkeypatch.delenv("AXIOM_ORACLES_DATA_SOURCE", raising=False)
+    data = dashboard / "public/data"
+    data.mkdir(parents=True)
+    (data / "aggregate.json").write_text('{"population":"enhanced-frs","mismatches":[]}')
+    (data / "ecps.json").write_text('{"population":"enhanced-cps","cases":[{"id":"1"}]}')
+    cmd = ["node", str(scripts / "materialize-data.mjs")]
+    assert subprocess.run(cmd, cwd=dashboard, capture_output=True).returncode == 0
+
+    (data / "local.json").write_text(json.dumps({
+        "population": "enhanced-frs", "mismatches": [{"id": "neutral-1"}],
+    }))
+    result = subprocess.run(cmd, cwd=dashboard, capture_output=True, text=True)
+    assert result.returncode == 1
+    assert "local.json" in result.stderr

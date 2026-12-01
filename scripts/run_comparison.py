@@ -55,6 +55,7 @@ if str(REPO_ROOT) not in sys.path:
 from axiom_oracles import pinned_artifacts  # noqa: E402
 from axiom_oracles.comparison.record_level import (  # noqa: E402
     config_withholds_records,
+    named_report_withholds_records,
     population_withholds_records,
     report_withholds_records,
 )
@@ -576,6 +577,11 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--public-ci",
+        action="store_true",
+        help="Refuse withheld suites before running in a public workflow",
+    )
+    parser.add_argument(
         "--from-report",
         type=Path,
         default=None,
@@ -629,9 +635,14 @@ def main() -> int:
         parser.error("name is required (or pass --list)")
 
     if args.sanity:
+        if args.public_ci:
+            parser.error("--public-ci is only for registered comparison runs")
         return _run_sanity(args.name)
 
     config = _load_comparison(args.name)
+    config_withheld = config_withholds_records(config) or population_withholds_records(args.name)
+    if args.public_ci and config_withheld:
+        raise SystemExit(f"{args.name}: public CI cannot run a withheld suite")
     if args.from_report is not None:
         return _republish_from_report(config, args.from_report, summary=args.summary)
     _verify_declared_pins(config)
@@ -648,7 +659,11 @@ def main() -> int:
     basename = config["artifacts"]["report_basename"]
     sample = config["runner"]["parameters"].get("sample_size", "all")
     output = args.output_dir / f"{basename}-{sample}-{today}.json"
-    config_withheld = config_withholds_records(config)
+    source_names = _source_report_names(output)
+    config_withheld |= named_report_withholds_records({}, *source_names)
+    if args.public_ci and config_withheld:
+        raise SystemExit(f"{args.name}: public CI cannot run with a withheld report name")
+    staging_root = _private_staging_root(output)
     if config_withheld:
         # Before anything runs: the full report may go only to the private
         # reports/ directory, written at the path this returns.
@@ -669,7 +684,7 @@ def main() -> int:
     # followed by the runner's write) and is re-verified as this user's
     # regular file immediately before publication (#448 review rounds 3 and
     # 4; #709 review round 2).
-    staging_dir = Path(tempfile.mkdtemp(prefix="axiom-oracles-run-"))
+    staging_dir = Path(tempfile.mkdtemp(prefix="axiom-oracles-run-", dir=staging_root))
     staging_fd, staging_name = tempfile.mkstemp(
         dir=staging_dir, prefix=f".{output.name}.run-", suffix=".tmp"
     )
@@ -729,9 +744,11 @@ def main() -> int:
             str(config["runner"]["parameters"].get("left", "")),
             str(config["runner"]["parameters"].get("right", "")),
         }
-        _stamp_report_provenance(
+        source_withheld = _stamp_report_provenance(
             staging,
             provenance,
+            source_withheld=config_withheld,
+            source_names=source_names,
             require_engine_versions=(
                 runner_type == "axiom-oracles-compare"
                 and "policyengine" in compared_engines
@@ -749,7 +766,7 @@ def main() -> int:
         # report, the canonical record and the dashboard copy all follow this
         # point, and none of them is written for a withheld population except
         # the dated report as a private file under reports/.
-        withheld = config_withheld or report_withholds_records(
+        withheld = config_withheld or bool(source_withheld) or report_withholds_records(
             {"provenance": provenance}
         )
         staged_report = None
@@ -764,7 +781,7 @@ def main() -> int:
             # report only ever written privately is not parsed here; CI
             # classifies it again before uploading it as an artifact.
             staged_report = json.loads(staging.read_text())
-            withheld = report_withholds_records(staged_report)
+            withheld = named_report_withholds_records(staged_report, *source_names)
         adapted = None
         if dashboard_target and not withheld:
             adapted = _adapt_raw_to_v2(
@@ -780,6 +797,8 @@ def main() -> int:
         if withheld:
             adapted = None
             output = _refuse_public_record_destinations(config, output)
+            if not source_withheld:
+                _stamp_report_provenance(staging, provenance, source_withheld=True)
 
         # Publish the report and its dashboard copy as a pair under an
         # exclusive same-directory lock, so two same-day runs cannot
@@ -843,11 +862,39 @@ def main() -> int:
         receipt_output.with_name(receipt_output.name + ".lock").unlink(missing_ok=True)
         shutil.rmtree(staging_dir, ignore_errors=True)
 
-    if args.summary:
+    if args.summary and not (args.public_ci and withheld):
         _print_summary(output)
         _print_coverage_warnings(config)
 
     return 0
+
+
+def _source_report_names(path: Path) -> tuple[str, ...]:
+    """Keep lexical and resolved source identities, excluding the checkout name."""
+    lexical = path.absolute()
+    resolved = path.resolve()
+    names = []
+    for candidate, root in ((lexical, REPO_ROOT.absolute()), (resolved, REPO_ROOT.resolve())):
+        names.append(
+            candidate.relative_to(root).as_posix() if candidate.is_relative_to(root)
+            else candidate.name
+        )
+    return tuple(names)
+
+
+def _private_staging_root(output: Path) -> Path:
+    """Keep all runner scratch bytes outside the checkout and workflow upload roots."""
+    root = Path(tempfile.gettempdir()).resolve()
+    exposed = [REPO_ROOT.resolve(), output.parent.resolve()]
+    workspace = os.environ.get("GITHUB_WORKSPACE")
+    if workspace:
+        exposed.append(Path(workspace).resolve())
+    runner_temp = os.environ.get("RUNNER_TEMP")
+    if runner_temp:
+        exposed.append((Path(runner_temp) / "refreshed").resolve())
+    if any(root.is_relative_to(path) for path in exposed):
+        raise SystemExit("runner staging root overlaps a publication or upload directory")
+    return root
 
 
 def _republish_from_report(config: dict, source: Path, *, summary: bool) -> int:
@@ -899,6 +946,7 @@ def _republish_from_report(config: dict, source: Path, *, summary: bool) -> int:
             f"--from-report {source} is a symlink; name the report under "
             f"{reports_dir} itself"
         )
+    source_names = _source_report_names(source)
     source = source.resolve()
     if reports_dir not in source.parents:
         raise SystemExit(
@@ -931,7 +979,7 @@ def _republish_from_report(config: dict, source: Path, *, summary: bool) -> int:
                 f"--from-report {source} is a re-emission, not a real run; "
                 "there is nothing to republish"
             )
-        if report_withholds_records(raw):
+        if named_report_withholds_records(raw, *source_names):
             raise SystemExit(
                 f"--from-report {source} is over a population whose individual "
                 "records stay out of public data (axiom_oracles.comparison."
@@ -1780,7 +1828,9 @@ def _stamp_report_provenance(
     *,
     require_engine_versions: bool = False,
     preserve_runner_provenance: bool = False,
-) -> None:
+    source_withheld: bool = False,
+    source_names: tuple[str, ...] = (),
+) -> bool:
     """Add ``provenance`` to the reports/ JSON, preserving the file's own format.
 
     Different runners serialize their reports/ artifact differently (sorted vs
@@ -1801,17 +1851,18 @@ def _stamp_report_provenance(
     ``output`` must be this user's regular file, as the publisher requires
     of its staging path; anything else (a symlink, say) is refused with
     ``SystemExit`` before anything is read or written. A missing file is
-    left alone, as before.
+    left alone, as before. The source decision is captured before changing
+    identity fields and serialized alongside the stamped report.
     """
     if _own_regular_report(output) is None:
-        return
+        return source_withheld
     try:
         with open(output) as handle:  # read_text()'s defaults
             data = json.load(handle)
     except (OSError, json.JSONDecodeError):
-        return
+        return source_withheld
     if not isinstance(data, dict):
-        return
+        return source_withheld
     # Detect the format on the unedited parse, as the comparison against a
     # fresh parse of the original text did, before the edits below.
     sort_keys, indent = next(
@@ -1824,12 +1875,16 @@ def _stamp_report_provenance(
         (True, 2),
     )
     trailing = "\n" if _file_ends_with_newline(output) else ""
+    source_withheld |= named_report_withholds_records(data, *source_names)
     _apply_report_provenance(
         data,
         provenance,
         require_engine_versions=require_engine_versions,
         preserve_runner_provenance=preserve_runner_provenance,
     )
+    source_withheld |= report_withholds_records(data)
+    if source_withheld:
+        data["record_level_source_withheld"] = True
     _replace_report(
         output,
         lambda handle: (
@@ -1837,6 +1892,7 @@ def _stamp_report_provenance(
             handle.write(trailing),
         ),
     )
+    return source_withheld
 
 
 def _own_regular_report(output: Path) -> os.stat_result | None:

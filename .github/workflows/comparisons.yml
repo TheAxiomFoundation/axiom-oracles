@@ -79,7 +79,10 @@ jobs:
                   continue
               # Policy, not a config's ci routing: the rule keeps a withheld
               # population's suites out of the matrix whatever ci declares.
-              if record_level.config_withholds_records(config):
+              if (record_level.config_withholds_records(config)
+                  or record_level.population_withholds_records(path.stem)):
+                  if config.get("ci") != "manual":
+                      raise SystemExit(f"{path.name} must declare ci: manual for a withheld population")
                   withheld.add(path.stem)
                   continue
               if config.get("ci"):
@@ -249,7 +252,7 @@ jobs:
           # checked-out siblings so config paths resolve without per-CI edits.
           ln -sfn "$AXIOM_ENCODE_REPO" "$HOME/axiom-encode"
           ln -sfn "$AXIOM_RULES_REPO" "$HOME/axiom-rules"
-          python3 scripts/run_comparison.py ${{ matrix.name }} --summary
+          python3 scripts/run_comparison.py ${{ matrix.name }} --summary --public-ci
 
       - name: Summarize agreement
         if: always()

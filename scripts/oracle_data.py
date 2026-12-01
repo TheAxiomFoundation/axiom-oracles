@@ -34,8 +34,6 @@ SNAPSHOT_SCHEMA = "axiom.oracle_data_snapshot.v1"
 # The checkout this script runs from, whose shared record-level rule it applies.
 SOURCE_ROOT = Path(__file__).resolve().parents[1]
 DASHBOARD_DATA = "dashboard/public/data/"
-CASES_DATA = f"{DASHBOARD_DATA}cases/"
-DISPOSITIONS_DATA = f"{DASHBOARD_DATA}dispositions/"
 # Reader scope: only generated outputs of the publication chain. The publisher
 # carries full source history, including authored inputs beside these outputs;
 # readers must keep those inputs at their own source revision.
@@ -548,43 +546,16 @@ def _record_level():
     return module
 
 
-#: A blob no JSON reader decodes, even with replacement characters.
-_UNREADABLE = object()
-#: A blob a JSON reader could decode that this parser cannot (a number past
-#: Python's digit limit, nesting past its recursion limit): never cleared.
-_UNCLEARED = object()
-
-
-def _lenient_document(content: bytes) -> object:
-    """``content``, which failed a strict parse, decoded as a browser decodes it.
-
-    ``Response.json()`` replaces invalid UTF-8 and drops a byte-order mark
-    before it parses, so a blob that parses that way is a document like any
-    other: its rows are readable.
-    """
-    try:
-        text = content.decode(json.detect_encoding(content), "replace")
-        return json.loads(text.removeprefix("\ufeff"))
-    except json.JSONDecodeError:
-        return _UNREADABLE
-    except (ValueError, RecursionError):
-        return _UNCLEARED
-
-
 def _blob_documents(root: Path, oids: dict[str, str]) -> dict[str, object]:
-    """Each path's blob parsed as JSON, read through one ``git cat-file --batch``.
-
-    A blob that fails a strict parse is parsed as a browser decodes it
-    (``_lenient_document``): ``_UNREADABLE`` when no JSON reader decodes it,
-    ``_UNCLEARED`` when only this parser's limits stop it.
-    """
+    """Read and decode each distinct Git blob with one batch command."""
+    rule = _record_level()
     unique = list(dict.fromkeys(oids.values()))
     if not unique:
         return {}
     output = _git(
         root, "cat-file", "--batch", input=("\n".join(unique) + "\n").encode()
     ).stdout
-    contents: dict[str, bytes] = {}
+    parsed: dict[str, object] = {}
     offset = 0
     for oid in unique:
         end = output.index(b"\n", offset)
@@ -592,327 +563,63 @@ def _blob_documents(root: Path, oids: dict[str, str]) -> dict[str, object]:
         if len(header) != 3 or header[0] != oid or header[1] != "blob":
             raise DataError(f"cannot read data blob {oid}; checkout unchanged")
         size = int(header[2])
-        contents[oid] = output[end + 1 : end + 1 + size]
+        parsed[oid] = rule.publication_document(output[end + 1 : end + 1 + size])
         offset = end + 1 + size + 1
-    documents: dict[str, object] = {}
-    parsed: dict[str, object] = {}
-    for path, oid in oids.items():
-        if oid not in parsed:
-            try:
-                parsed[oid] = json.loads(contents[oid])
-            except (ValueError, RecursionError):
-                parsed[oid] = _lenient_document(contents[oid])
-        documents[path] = parsed[oid]
-    return documents
+    return {path: parsed[oid] for path, oid in oids.items()}
 
 
 AFFECTED_MAP_PATH = "comparisons/affected_map.json"
 
 
-def _affected_config_names(root: Path, tree: str) -> dict[str, list[object]]:
-    """suite -> its report file and source config names in ``tree``'s affected map."""
-    config_names: dict[str, list[object]] = {}
-    listing = _git(
-        root, "ls-tree", "-z", "--full-tree", tree, "--", AFFECTED_MAP_PATH
-    ).stdout.split(b"\0")
-    for entry in listing:
-        if entry:
-            header, _name = entry.split(b"\t", 1)
-            _mode, kind, oid = header.decode().split()
-            if kind != "blob":
-                continue
-            affected = _blob_documents(root, {AFFECTED_MAP_PATH: oid})[AFFECTED_MAP_PATH]
-            suites = affected.get("suites") if isinstance(affected, dict) else None
-            for item in suites if isinstance(suites, list) else ():
-                if isinstance(item, dict) and isinstance(item.get("suite"), str):
-                    config_names.setdefault(item["suite"], []).extend(
-                        [item.get("report"), item.get("source")]
-                    )
-    return config_names
-
-
-def _report_stem(name: object) -> object:
-    """A report file name without its directories or ``.json`` suffix."""
-    return name.rsplit("/", 1)[-1].removesuffix(".json") if isinstance(name, str) else None
-
-
-def _withheld_mirror_problems(
-    root: Path,
-    blobs: dict,
-    withheld_suites: set[str],
-    config_names: dict[str, list[object]],
-) -> list[str]:
-    """Disposition mirrors that ship per-case selectors for a withheld suite.
-
-    A mirror (``scripts/emit_disposition_artifacts.py``) for a withheld
-    suite may keep its explanations but no ``cases`` selector. The suite is
-    withheld when the mirror's file name or ``suite``, a report or case
-    artifact of that suite in the tree, the suite's entry in the tree's
-    ``comparisons/affected_map.json`` (its report file and source config
-    names, ``config_names``), or any case id the mirror selects marks a
-    withheld population. The config's other fields are not read here (this
-    guard imports only the standard library): the emitter applies the full
-    config rule. A mirror that is not a mapping is refused outright when
-    this parser cannot clear it (``_UNCLEARED``, whatever its name), or when
-    its file name, a report or case artifact of its suite, its affected-map
-    entry, or a case id one of its list items selects (``cases``) marks a
-    withheld population.
-    """
-    rule = _record_level()
-    paths = sorted(
-        path for path in blobs if path.startswith(DISPOSITIONS_DATA) and path.endswith(".json")
-    )
-    if not paths:
-        return []
-    mirrors = _blob_documents(root, {path: blobs[path]["oid"] for path in paths})
-    problems = []
-    for path in paths:
-        mirror = mirrors[path]
-        stem = path[len(DISPOSITIONS_DATA) :].removesuffix(".json")
-        if not isinstance(mirror, dict):
-            # A mirror that is no mapping is refused for a suite withheld by
-            # its file name (each directory and the file), elsewhere in the
-            # tree or by its affected-map report or config, or by a case id
-            # a list item's cases select, as a dict mirror would be.
-            listed = [
-                case_id
-                for item in (mirror if isinstance(mirror, list) else ())
-                if isinstance(item, dict) and isinstance(item.get("cases"), list)
-                for case_id in item["cases"]
-            ]
-            if (
-                mirror is _UNCLEARED
-                or rule.named_report_withholds_records({}, stem)
-                or stem in withheld_suites
-                or rule.named_report_withholds_records({}, *config_names.get(stem, ()))
-                or any(rule.case_row_withholds_records({"id": case_id}) for case_id in listed)
-            ):
-                problems.append(f"{path}: unreadable disposition mirror of a withheld population")
-            continue
-        suite = mirror.get("suite") if isinstance(mirror.get("suite"), str) else None
-        entries = mirror.get("entries")
-        selected = [
-            entry.get("cases")
-            for entry in (entries if isinstance(entries, list) else ())
-            if isinstance(entry, dict) and entry.get("cases")
-        ]
-        case_ids = [
-            case_id for cases in selected if isinstance(cases, list) for case_id in cases
-        ]
-        withheld = (
-            rule.named_report_withholds_records({}, stem, suite)
-            or bool({stem, suite} & withheld_suites)
-            or rule.named_report_withholds_records(
-                {}, *config_names.get(suite, ()), *config_names.get(stem, ())
-            )
-            or any(rule.case_row_withholds_records({"id": case_id}) for case_id in case_ids)
-        )
-        if withheld and selected:
-            problems.append(f"{path}: per-case selectors of a withheld population")
-    return problems
-
-
 def _withheld_record_problems(root: Path, tree: str) -> list[str]:
-    """Where ``tree``'s dashboard data would publish a withheld population's records.
-
-    Applies ``axiom_oracles.comparison.record_level`` to the tree's
-    ``dashboard/public/data``, parsing every JSON file there with no content
-    prefilter:
-
-    * case artifacts under ``cases/``: a directory whose name, index or any
-      chunk row marks a withheld population, or whose name, index ``suite``
-      or index ``source`` names a suite or report file the rule withholds
-      elsewhere in the tree (a report or overview entry, read first), or
-      whose suite's ``comparisons/affected_map.json`` entry names a withheld
-      report or config, is refused whole;
-    * every other JSON file outside ``dispositions/`` (reports, the
-      overview, the manifest, generated indexes): each document and each
-      overview entry is classified by its payload, its suite and its file
-      name (``named_report_withholds_records``) and refused when it is
-      withheld and holds rows under any ``RECORD_LEVEL_KEYS`` key; any
-      non-empty bare list is refused when one of its rows marks a withheld
-      population, as a chunk's rows do, or, whatever its items, when its
-      name (each directory and the file) does; unlike a case directory's
-      name, its directories are not compared with the suites and report
-      files withheld elsewhere in the tree;
-    * disposition mirrors under ``dispositions/``
-      (``_withheld_mirror_problems``): a withheld suite's mirror may hold no
-      per-case selector, and one that is not a mapping is refused when its
-      suite is withheld, a case id its list items select marks a withheld
-      population, or this parser cannot clear it;
-    * the manifest may not list a withheld report the tree does not hold.
-
-    A withheld population (the enhanced FRS) may keep row-free aggregate
-    reports. A ``.json`` blob that fails a strict parse is parsed as a
-    browser's ``Response.json()`` decodes it (invalid UTF-8 replaced, a
-    byte-order mark dropped) and classified like any other; one only this
-    parser's limits stop (digits, nesting) is refused whatever its name, its
-    case directory with it. A blob no JSON reader decodes even so is refused
-    only under a withheld name: the rule cannot read rows from it, nor can
-    the dashboard. Files that are not ``.json`` (``run_log_events.jsonl``)
-    are not read.
-    """
+    """Run the shared policy on the generated data blobs in the exact Git tree."""
     rule = _record_level()
     listing = _git(
-        root, "ls-tree", "-r", "-z", "--full-tree", tree, "--", DASHBOARD_DATA
+        root, "ls-tree", "-r", "-z", "--full-tree", tree, "--",
+        *(path.rstrip("/") for path in DATA_PATHS),
     ).stdout
-    blobs = {}
+    oids: dict[str, str] = {}
+    documents: dict[str, object] = {}
+    problems = []
     for entry in listing.split(b"\0"):
-        if entry:
-            header, name = entry.split(b"\t", 1)
-            mode, kind, oid = header.decode().split()
-            if kind == "blob":
-                blobs[name.decode()] = {"oid": oid, "mode": mode}
-    problems: list[str] = []
-    # Suites and report file names (stems) the rule withholds, for the case
-    # directories and disposition mirrors below.
-    withheld_suites: set[str] = set()
-    withheld_reports: set[str] = set()
-    report_problems: list[str] = []
-    # Every report JSON is parsed: no content prefilter, so a neutral-named
-    # report the rule classifies only from its payload (a gb local-override
-    # dataset block, say) is read like any other. Disposition mirrors have a
-    # check of their own below.
-    reports = sorted(
-        path
-        for path in blobs
-        if path.endswith(".json")
-        and not path.startswith((CASES_DATA, DISPOSITIONS_DATA))
+        if not entry:
+            continue
+        header, raw_name = entry.split(b"\t", 1)
+        mode, kind, oid = header.decode().split()
+        name = raw_name.decode()
+        if kind != "blob" or mode not in ("100644", "100755"):
+            problems.append(f"{name}: not a regular publication file")
+        elif rule.is_json_path(name):
+            oids[name] = oid
+        else:
+            documents[name] = None
+    documents.update(_blob_documents(root, oids))
+    return problems + rule.publication_problems(
+        documents, affected_map=documents.get(AFFECTED_MAP_PATH)
     )
-    documents = _blob_documents(root, {path: blobs[path]["oid"] for path in reports})
-    for path in reports:
-        document = documents[path]
-        name = path[len(DASHBOARD_DATA) :]
-        if document is _UNCLEARED:
-            report_problems.append(f"{path}: JSON the record-level rule cannot parse to clear")
-            continue
-        if document is _UNREADABLE:
-            # Bytes no JSON reader decodes, even with replacement characters,
-            # hold no report the dashboard can read; under a withheld name
-            # they fail closed.
-            if rule.population_withholds_records(name.removesuffix(".json")):
-                report_problems.append(f"{path}: unreadable report of a withheld population")
-            continue
-        if isinstance(document, list):
-            # Any non-empty bare list outside cases/ is refused when one of
-            # its rows marks a withheld population (as a chunk's rows do) or,
-            # whatever its items, when its name does: each directory and the
-            # file (scripts/check_record_level_artifacts.py refuses a list
-            # document by its file name too). Its directories are not
-            # compared with withheld_suites or withheld_reports, as a case
-            # directory's name is.
-            if document and (
-                rule.named_report_withholds_records({}, name)
-                or any(rule.case_row_withholds_records(row) for row in document)
-            ):
-                report_problems.append(f"{path}: non-empty list of a withheld population")
-            continue
-        if not isinstance(document, dict):
-            continue
-        # The overview bundles one entry per report: check each entry too.
-        bundled = document.get("reports")
-        entries = [document, *(bundled if isinstance(bundled, list) else [])]
-        for report in entries:
-            if not isinstance(report, dict):
-                continue
-            if report is document:
-                file = name
-                label = path
-            else:
-                file = report.get("file")
-                label = f"{path} entry {file}"
-            withheld = rule.named_report_withholds_records(report, file)
-            if withheld:
-                if isinstance(file, str):
-                    withheld_reports.add(_report_stem(file))
-                if isinstance(report.get("suite"), str):
-                    withheld_suites.add(report["suite"])
-            rows = [key for key in rule.RECORD_LEVEL_KEYS if report.get(key)]
-            if withheld and rows:
-                report_problems.append(
-                    f"{label}: record-level {', '.join(rows)} of a withheld population"
-                )
-    # Case chunks and their indexes are read, whatever their directory is
-    # called: a directory is withheld when its name, its index (suite,
-    # source label, population fields) or any chunk row (case id, metadata,
-    # population fields) marks a withheld population; when its name, index
-    # suite or index source names a suite or report file withheld above; or
-    # when that suite's affected-map report or config is withheld. Then
-    # every file in it is refused.
-    config_names = _affected_config_names(root, tree)
-    case_paths = sorted(path for path in blobs if path.startswith(CASES_DATA))
-    case_documents = _blob_documents(
-        root, {path: blobs[path]["oid"] for path in case_paths if path.endswith(".json")}
+
+
+def _guard_staged_dashboard(root: Path) -> None:
+    """Check the on-disk data the dashboard will serve, including local edits."""
+    _refuse_publication_problems(
+        _record_level().staged_dashboard_problems(root / DASHBOARD_DATA, root / AFFECTED_MAP_PATH)
     )
-    by_directory: dict[str, list[str]] = {}
-    for path in case_paths:
-        by_directory.setdefault(path[len(CASES_DATA) :].split("/", 1)[0], []).append(path)
-    for directory, paths in sorted(by_directory.items()):
-        suites = {directory}
-        names: set[object] = {directory}
-        withheld = rule.population_withholds_records(directory)
-        for path in paths:
-            document = case_documents.get(path)
-            if isinstance(document, dict):
-                suites.add(document.get("suite"))
-                names.update([document.get("suite"), _report_stem(document.get("source"))])
-                withheld = withheld or rule.named_report_withholds_records(
-                    document, document.get("source")
-                )
-            elif isinstance(document, list):
-                withheld = withheld or any(
-                    rule.case_row_withholds_records(row) for row in document
-                )
-            elif document is _UNCLEARED:
-                withheld = True
-        suites = {suite for suite in suites if isinstance(suite, str)}
-        names = {name for name in names if isinstance(name, str)}
-        withheld = (
-            withheld
-            or bool(names & (withheld_suites | withheld_reports))
-            or any(
-                rule.named_report_withholds_records({}, *config_names.get(suite, ()))
-                for suite in suites
-            )
-        )
-        if withheld:
-            withheld_suites.update(suites)
-            problems.extend(f"{path}: case artifacts of a withheld population" for path in paths)
-    problems.extend(report_problems)
-    problems.extend(_withheld_mirror_problems(root, blobs, withheld_suites, config_names))
-    # A manifest entry naming a withheld report must have a row-free report
-    # behind it (checked above): a merge must not re-list a withdrawn one.
-    # A malformed manifest is refused by the snapshot binding instead.
-    manifest = documents.get(MANIFEST_PATH)
-    listed = manifest.get("reports") if isinstance(manifest, dict) else []
-    problems.extend(
-        f"{MANIFEST_PATH} lists {name}, a withheld population's report the tree does not hold"
-        for name in (listed if isinstance(listed, list) else [])
-        if isinstance(name, str)
-        and rule.population_withholds_records(name.removesuffix(".json"))
-        and f"{DASHBOARD_DATA}{name}" not in blobs
-    )
-    return problems
 
 
 def _guard_withheld_records(root: Path, tree: str) -> None:
-    """Refuse ``tree`` when its dashboard data holds a withheld population's rows.
-
-    Reads what ``_withheld_record_problems`` reads: the ``.json`` blobs under
-    ``dashboard/public/data`` in ``tree`` and ``comparisons/affected_map.json``,
-    not the other ``DATA_PATHS`` and not the working tree. Callers run it
-    before they change checkout files or commit: ``prepare`` and
-    ``materialize`` (only when the oracle-data branch exists, so there is
-    published data to merge), ``publish`` on its exact candidate, and
-    ``write_snapshot`` before it binds one.
+    """Gate generated data (including dashboard/public/data and its
+    comparisons/affected_map.json identity map) in ``prepare``,
+    ``materialize``, ``write_snapshot``, ``publish``, and ``check-tree``.
     """
-    problems = _withheld_record_problems(root, tree)
+    _refuse_publication_problems(_withheld_record_problems(root, tree))
+
+
+def _refuse_publication_problems(problems: list[str]) -> None:
     if problems:
         raise DataError(
-            "the data tree would publish individual records of a population "
+            "the data tree could publish individual records of a population "
             "whose records stay out of public data "
-            "(axiom_oracles/comparison/record_level.py); this command changed "
-            "no checkout file and published nothing: " + "; ".join(problems)
+            "(axiom_oracles/comparison/record_level.py); publication refused: " + "; ".join(problems)
         )
 
 
@@ -931,9 +638,6 @@ def write_snapshot(root: Path | None = None) -> None:
             "cannot inspect snapshot ignore rules; refusing snapshot binding"
         )
     tree = _publication_tree(root, DATA_PATHS)
-    # commit_refreshed_report.sh copies bundle files after prepare and pushes
-    # without publish(); its `snapshot` call here is the guard on what it
-    # pushes. publish() runs the guard on its own candidate.
     _guard_withheld_records(root, tree)
     document = _snapshot_document(root, tree)
     untracked = _git(root, "ls-files", "--others", "-z", "--", *DATA_PATHS).stdout
@@ -1447,9 +1151,10 @@ def materialize(root: Path | None = None, *, baseline: bool = False) -> list[str
     gates must reconcile it before publication. Consumer reads verify the
     exact published binding before changing any checkout bytes.
     """
-    if os.environ.get("AXIOM_ORACLES_DATA_SOURCE") == "checkout":
-        return []
     root = _repository(root)
+    if os.environ.get("AXIOM_ORACLES_DATA_SOURCE") == "checkout":
+        _guard_staged_dashboard(root)
+        return []
     source = _sha(root, "HEAD")
     data = _fetch(root, DATA_REF, optional=True)
     # A disappeared branch also removes the last overlay. Reconcile recorded
@@ -1459,10 +1164,8 @@ def materialize(root: Path | None = None, *, baseline: bool = False) -> list[str
         if data is None
         else _reader_merge_tree(root, source, data, producer=baseline)
     )
-    if data is not None:
-        # Before any checkout byte changes: published data must never bring
-        # withheld records into a reader or producer checkout.
-        _guard_withheld_records(root, tree)
+    # Guard before any checkout byte changes, including a fallback to HEAD.
+    _guard_withheld_records(root, tree)
     if (
         not baseline
         and data is not None
@@ -1541,6 +1244,7 @@ def materialize(root: Path | None = None, *, baseline: bool = False) -> list[str
             "and use a clean disposable checkout before materialize --baseline"
         )
     if not paths and not baseline:
+        _guard_staged_dashboard(root)
         return []
     if baseline:
         # A data branch can contain newer main source. Restrict its merged
@@ -1561,6 +1265,7 @@ def materialize(root: Path | None = None, *, baseline: bool = False) -> list[str
         raise DataError("materialized bytes differ from the prepared snapshot binding")
     previous.update(desired)
     _write_state(root, previous)
+    _guard_staged_dashboard(root)
     return paths
 
 
@@ -1616,7 +1321,8 @@ def publish(
     result = _git(root, "diff", "--cached", "--quiet", check=False)
     if result.returncode == 0:
         if bootstrap and data is None:
-            _git(root, "push", "origin", f"HEAD:{DATA_REF}")
+            _guard_withheld_records(root, head)
+            _git(root, "push", "origin", f"{head}:{DATA_REF}")
             return True
         return False
     if result.returncode != 1:
@@ -1630,7 +1336,9 @@ def publish(
     )
     _git(root, "commit", "-m", message, env=env)
     try:
-        _git(root, "push", "origin", f"HEAD:{DATA_REF}")
+        candidate = _sha(root, "HEAD")
+        _guard_withheld_records(root, candidate)
+        _git(root, "push", "origin", f"{candidate}:{DATA_REF}")
     except DataError:
         # Keep the failed publication visible to unattended runs' staged-edit
         # guard. A clean unpublished commit could otherwise be reset away by
@@ -1667,6 +1375,8 @@ def main() -> int:
         action="store_true",
         help="prepare an unverified producer baseline (requires a clean tracked checkout)",
     )
+    check = commands.add_parser("check-tree", help="gate the exact Git tree before publication")
+    check.add_argument("tree")
     write = commands.add_parser(
         "publish", help="commit prepared data to oracle-data only"
     )
@@ -1689,6 +1399,9 @@ def main() -> int:
             print("recorded generated content identities")
         elif args.command == "materialize":
             print(f"materialized {len(materialize(baseline=args.baseline))} data files")
+        elif args.command == "check-tree":
+            root = _repository(None)
+            _guard_withheld_records(root, _sha(root, args.tree))
         else:
             print(
                 "published oracle-data"

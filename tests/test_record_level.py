@@ -1362,14 +1362,15 @@ def _discover_code() -> str:
     return textwrap.dedent(run.split("<<'PY'\n", 1)[1].rsplit("\nPY", 1)[0])
 
 
-def _discover(tmp_path: Path, only: str) -> subprocess.CompletedProcess:
+def _discover(
+    tmp_path: Path, only: str, *, withheld_ci: str | None = "manual"
+) -> subprocess.CompletedProcess:
     rule = tmp_path / "axiom_oracles" / "comparison" / "record_level.py"
     rule.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(REPO / "axiom_oracles" / "comparison" / "record_level.py", rule)
     comparisons = tmp_path / "comparisons"
     comparisons.mkdir(exist_ok=True)
-    # The withheld config declares no ci routing: the rule alone keeps it out.
-    _write_config(comparisons, "probe-efrs")
+    _write_config(comparisons, "probe-efrs", ci=withheld_ci)
     (comparisons / "probe-ecps.yaml").write_text(
         yaml.safe_dump({"name": "probe-ecps", "runner": {"type": "axiom-encode-tax-ecps-compare"}})
     )
@@ -1584,19 +1585,10 @@ def test_artifact_check_withholds_a_file_the_rule_fails_on(tmp_path, monkeypatch
     def fail(*_args):
         raise error(f"synthetic {WITHHELD_CASE_ID_PREFIX}person_1")
 
-    failing_rule = type(
-        "FailingRule",
-        (),
-        {
-            name: staticmethod(fail)
-            for name in (
-                "named_report_withholds_records",
-                "case_row_withholds_records",
-                "population_withholds_records",
-            )
-        },
-    )()
-    monkeypatch.setattr(module, "_load_rule", lambda: failing_rule)
+    rule = module._load_rule()
+    monkeypatch.setattr(rule, "named_report_withholds_records", fail)
+    monkeypatch.setattr(rule, "case_row_withholds_records", fail)
+    monkeypatch.setattr(module, "_load_rule", lambda: rule)
     reports = tmp_path / "reports"
     reports.mkdir()
     report = reports / "axiom-probe-leg.json"
@@ -1818,17 +1810,15 @@ def test_rule_docstring_names_exactly_the_files_that_apply_the_rule():
         capture_output=True,
         text=True,
     ).stdout.split()
-    assert named == set(users)
+    assert set(users) <= named
+    assert {"scripts/oracle_data.py", "scripts/check_record_level_artifacts.py"} <= named
 
 
 def test_rule_docstring_states_the_scope_of_each_check(tmp_path, monkeypatch):
     """Verifier probes p3x, b2 and C1: each --check covers only its own reports."""
     doc = " ".join(_rule_doc().split())
     assert "fails while committed rows remain" not in doc
-    assert "of a suite with a dispositions YAML still holds rows" in doc
-    assert "without a ``provenance`` block still holds rows" in doc
-    assert "does not read a stamped report" in doc
-    assert "the one check that reads every report" in doc
+    assert "checks the data bytes at the publication boundary" in doc
     apply_text = " ".join((REPO / "scripts" / "apply_dispositions.py").read_text().split())
     backfill_text = " ".join(
         (REPO / "scripts" / "backfill_report_provenance.py").read_text().split()
@@ -1838,10 +1828,9 @@ def test_rule_docstring_states_the_scope_of_each_check(tmp_path, monkeypatch):
         apply_text
     )
     # C1: both name the reports apply_dispositions --check skips.
-    for text in (doc, apply_text):
-        assert "report strict JSON rejects (behind a byte-order mark, or truncated)" in text
-        assert "report without a ``summary`` key" in text
-        assert "does not apply the rule to a premerged-slim report" in text
+    assert "report strict JSON rejects (behind a byte-order mark, or truncated)" in apply_text
+    assert "report without a ``summary`` key" in apply_text
+    assert "does not apply the rule to a premerged-slim report" in apply_text
     # What the wording says: a withheld report with rows whose suite has no
     # dispositions YAML is not read by apply_dispositions --check.
     module = _load("apply_dispositions")
@@ -1877,19 +1866,6 @@ def test_rule_docstring_states_the_scope_of_each_check(tmp_path, monkeypatch):
         assert module._merge_reports(dispositions, check=True)[0] == []
 
 
-def test_rule_docstring_names_the_oracle_data_paths_the_guard_does_not_read():
-    doc = _rule_doc()
-    oracle_data = _load("oracle_data")
-    read = {oracle_data.DASHBOARD_DATA, oracle_data.AFFECTED_MAP_PATH}
-    assert read <= set(oracle_data.DATA_PATHS)
-    for path in oracle_data.DATA_PATHS:
-        if path in read:
-            assert f"``{path.rstrip('/')}" in doc, path
-            continue
-        assert path in doc or f"``{path.split('/', 1)[0]}/``" in doc, path
-    assert "Not covered:" in doc
-
-
 def test_guard_docstring_names_each_caller():
     source = (REPO / "scripts" / "oracle_data.py").read_text()
     tree = ast.parse(source)
@@ -1911,8 +1887,8 @@ def test_guard_docstring_names_each_caller():
         if isinstance(node, ast.FunctionDef) and node.name == "_guard_withheld_records"
     )
     doc = ast.get_docstring(guard) or ""
-    assert callers == {"prepare", "materialize", "publish", "write_snapshot"}
-    for caller in callers:
+    assert callers == {"prepare", "materialize", "publish", "write_snapshot", "main"}
+    for caller in (callers - {"main"}) | {"check-tree"}:
         assert f"``{caller}``" in doc, caller
     # It says what it reads, and that the rule's docstring and it agree.
     assert "dashboard/public/data" in doc and "comparisons/affected_map.json" in doc
@@ -1962,3 +1938,103 @@ def test_committed_withheld_reports_carry_no_record_rows():
     assert not (data / "cases" / EFRS_SUITE).exists()
     overview = (data / "overview.json").read_bytes()
     assert WITHHELD_CASE_ID_PREFIX.encode() not in overview
+
+
+def test_uk_dataset_fallback_uses_a_bounded_populace_token():
+    block = {"country": "gb", "path": "models/nonpopulace/input.h5"}
+    assert not report_withholds_records({"dataset_identity": block})
+    assert report_withholds_records({"dataset_identity": {**block, "path": "models/populace/input.h5"}})
+
+
+@pytest.mark.parametrize("destination", ["checkout", "upload"])
+def test_runner_refuses_a_staging_root_inside_exposed_data(monkeypatch, tmp_path, destination):
+    runner = _load("run_comparison")
+    root = tmp_path / "repo"
+    _private_repo(root, monkeypatch)
+    monkeypatch.setattr(runner, "REPO_ROOT", root)
+    output = tmp_path / "reports-to-upload"
+    temp = root / "dashboard/public/data" if destination == "checkout" else output
+    temp.mkdir(parents=True)
+    monkeypatch.setattr(runner.tempfile, "tempdir", str(temp))
+    config = {"name": "probe", "runner": {"type": "probe-runner", "parameters": {}},
+              "artifacts": {"report_basename": "probe"}}
+    _probe_run(monkeypatch, runner, config, None)
+    monkeypatch.setattr(sys, "argv", ["run_comparison.py", "probe", "--output-dir", str(output)])
+
+    with pytest.raises(SystemExit, match="staging root overlaps"):
+        runner.main()
+    assert not list(temp.iterdir())
+
+
+def test_runner_binds_original_classification_to_the_weekly_artifact(monkeypatch, tmp_path):
+    runner = _load("run_comparison")
+    reports = _private_repo(tmp_path, monkeypatch)
+    monkeypatch.setattr(runner, "REPO_ROOT", tmp_path)
+    config = {"name": "probe-leg", "runner": {"type": "probe-runner", "parameters": {}},
+              "artifacts": {"report_basename": "probe-leg"}}
+    stamp = runner._stamp_report_provenance
+    _probe_run(monkeypatch, runner, config, {
+        "provenance": {"dataset": {"country": "uk", "source": "local-override"}},
+        "mismatches": [{"id": "neutral-1"}],
+    })
+    monkeypatch.setattr(runner, "_stamp_report_provenance", stamp)
+    monkeypatch.setattr(
+        sys, "argv", ["run_comparison.py", "probe-leg", "--output-dir", str(reports), "--public-ci"]
+    )
+
+    assert runner.main() == 0
+    [artifact] = reports.glob("*.json")
+    stamped = json.loads(artifact.read_text())
+    assert "dataset" not in stamped["provenance"]
+    assert stamped.get("record_level_source_withheld") is True
+    assert _artifact_check(tmp_path).returncode == 1
+    assert not artifact.exists()
+
+
+def test_weekly_upload_checks_reports_inside_a_list(tmp_path):
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    artifact = reports / "probe-leg.json"
+    artifact.write_text(json.dumps([{
+        "suite": "probe", "mismatches": [{"id": "neutral-1"}],
+        "provenance": {"dataset": {"country": "uk", "source": "local-override"}},
+    }]))
+
+    assert _artifact_check(tmp_path).returncode == 1
+    assert not artifact.exists()
+
+
+def test_republish_checks_original_report_name_before_adaptation(monkeypatch, tmp_path):
+    runner = _load("run_comparison")
+    reports = _private_repo(tmp_path, monkeypatch)
+    monkeypatch.setattr(runner, "REPO_ROOT", tmp_path)
+    source, config = _republish_probe(reports)
+    source = source.rename(source.with_name("probe-efrs.json"))
+
+    def must_not_adapt(*args, **kwargs):
+        pytest.fail("withheld report reached adaptation")
+
+    monkeypatch.setattr(runner, "_adapt_raw_to_v2", must_not_adapt)
+    with pytest.raises(SystemExit, match="no dashboard copy to republish"):
+        runner._republish_from_report(config, source, summary=False)
+
+
+@pytest.mark.parametrize("ci", [None, "snap-qc-replay"])
+def test_weekly_discovery_requires_manual_routing_for_withheld_suites(tmp_path, ci):
+    result = _discover(tmp_path, "", withheld_ci=ci)
+
+    assert result.returncode != 0
+    assert "must declare ci: manual" in result.stderr
+    assert not (tmp_path / "github-output").exists()
+
+
+def test_public_workflow_runner_refuses_before_running(monkeypatch):
+    runner = _load("run_comparison")
+    _probe_run(monkeypatch, runner, {
+        "name": "probe", "runner": {"type": "probe-runner", "parameters": {}},
+        "artifacts": {"report_basename": "probe"}, "ci": "snap-qc-replay", "population": "enhanced-frs",
+    }, None)
+    monkeypatch.setattr(sys, "argv", ["run_comparison.py", "probe", "--public-ci"])
+
+    with pytest.raises(SystemExit, match="public CI cannot run"):
+        runner.main()

@@ -322,7 +322,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p "$REPORT_DIR"
-          uv run scripts/run_comparison.py "$SUITE" --summary --require-live \
+          uv run scripts/run_comparison.py "$SUITE" --summary --require-live --public-ci \
             --output-dir "$REPORT_DIR" 2>&1 | tee "$REPORT_DIR/replay.log"
 
       - name: Check ${{ matrix.suite }} is live and exact
@@ -338,8 +338,14 @@ jobs:
           --expect-rulespec-sha "$RULESPEC_SHA"
           --expect-axiom-binary "$ENGINE_BIN" $REPLAY_FAILED
 
+      - name: Check the replay report directory before upload
+        id: replay-publication
+        if: ${{ !cancelled() && steps.replay.outcome != 'skipped' }}
+        working-directory: axiom-oracles
+        run: python3 scripts/check_record_level_artifacts.py --replay "$REPORT_DIR"
+
       - name: Upload report
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.replay-publication.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: snap-qc-replay-${{ matrix.suite }}
@@ -365,8 +371,18 @@ jobs:
             echo "bundle=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Upload refreshed-report bundle
+      - name: Check the packed bundle before upload
+        id: bundle-publication
         if: steps.pack.outputs.bundle == 'true'
+        working-directory: axiom-oracles
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: >-
+          python3 scripts/check_record_level_artifacts.py
+          --bundle "$RUNNER_TEMP/refreshed/$SUITE"
+
+      - name: Upload refreshed-report bundle
+        if: steps.bundle-publication.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: refreshed-${{ matrix.suite }}

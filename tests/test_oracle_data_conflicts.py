@@ -569,15 +569,21 @@ _HUGE_NUMBER = b"9" * 5000  # past Python's integer digit limit; JSON.parse read
         ),
         pytest.param(
             {f"{NEUTRAL_CASES}/chunk-0.json": b'[{"id": "1", "n": ' + _HUGE_NUMBER + b"}]"},
-            [f"{NEUTRAL_CASES}/chunk-0.json: case artifacts of a withheld population"],
+            [
+                f"{NEUTRAL_CASES}/chunk-0.json: JSON the record-level rule cannot parse to clear",
+                f"{NEUTRAL_CASES}/chunk-0.json: case artifacts of a withheld population",
+            ],
             id="case-chunk-huge-number",
         ),
-        # Bytes no JSON reader decodes stay admitted under a neutral name
-        # (the dashboard cannot read them either), refused under a withheld one.
-        pytest.param({f"{DATA_DIR}/probe.json": b"placeholder text\n"}, [], id="plain-text"),
+        # Even a neutral name must not clear an unreadable publication file.
+        pytest.param(
+            {f"{DATA_DIR}/probe.json": b"placeholder text\n"},
+            [f"{DATA_DIR}/probe.json: JSON the record-level rule cannot parse to clear"],
+            id="plain-text",
+        ),
         pytest.param(
             {f"{DATA_DIR}/probe-efrs.json": b"placeholder text\n"},
-            [f"{DATA_DIR}/probe-efrs.json: unreadable report of a withheld population"],
+            [f"{DATA_DIR}/probe-efrs.json: JSON the record-level rule cannot parse to clear"],
             id="plain-text-withheld-name",
         ),
     ],
@@ -1066,3 +1072,32 @@ def test_real_rollout_refresh_survives_an_ordinary_add_suite_pr(tmp_path, monkey
     _overview(checkout, check=True)
     data._verify_snapshot(checkout, git(origin, "rev-parse", data.DATA_REF))
     assert git(origin, "rev-parse", data.MAIN_REF) == main
+
+
+@pytest.mark.parametrize(
+    ("relative", "payload"),
+    [
+        ("dispositions/probe.json", {"population": "enhanced-frs", "mismatches": [{"id": "1"}]}),
+        ("dispositions/nested/probe.json", [{"population": "enhanced-frs",
+                                            "mismatches": [{"id": "1"}]}]),
+        ("cases/probe/nested/chunk-0.json", [{"suite": "probe-efrs",
+                                              "mismatches": [{"id": "1"}]}]),
+    ],
+)
+def test_tree_runs_the_report_pass_in_special_directories(repo, relative, payload):
+    path = f"{DATA_DIR}/{relative}"
+    commit(repo.checkout, {path: json.dumps(payload)})
+
+    assert f"{path}: record-level mismatches of a withheld population" in (
+        data._withheld_record_problems(repo.checkout, "HEAD")
+    )
+
+
+@pytest.mark.parametrize("chunk", ["nested/chunk-efrs.json", "nested/uk-frs/chunk-0.json"])
+def test_tree_classifies_the_entire_case_path(repo, chunk):
+    path = f"{NEUTRAL_CASES}/{chunk}"
+    commit(repo.checkout, {path: '[{"id":"neutral-1"}]'})
+
+    assert data._withheld_record_problems(repo.checkout, "HEAD") == [
+        f"{path}: case artifacts of a withheld population"
+    ]

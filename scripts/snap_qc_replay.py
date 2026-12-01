@@ -65,6 +65,11 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from axiom_oracles.comparison.record_level import (  # noqa: E402
+    config_withholds_records,
+    population_withholds_records,
+)
+
 COMPARISONS_DIR = REPO_ROOT / "comparisons"
 DASHBOARD_DATA_DIR = REPO_ROOT / "dashboard" / "public" / "data"
 RUNNER_TYPE = "snap-qc-compare"
@@ -183,6 +188,11 @@ def select_suites(
     """
     registered = registered_suites() if registered is None else registered
     errors = classification_errors(registered)
+    errors.extend(
+        f"{name}: a withheld suite must declare ci: manual and cannot run in SNAP QC replay"
+        for name, config in sorted(registered.items())
+        if config_withholds_records(config) or population_withholds_records(name)
+    )
     unknown = sorted(set(only) - set(registered))
     if unknown:
         errors.append(

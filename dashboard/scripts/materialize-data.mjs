@@ -3,30 +3,29 @@ import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// CI and offline builds validate the data already present in their checkout.
-if (process.env.AXIOM_ORACLES_DATA_SOURCE === "checkout") {
-  process.exit(0);
-}
-
-const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const scripts = dirname(fileURLToPath(import.meta.url));
+const repositoryRoot = resolve(scripts, "../..");
 const helper = join(repositoryRoot, "scripts", "oracle_data.py");
+const projectPython = join(repositoryRoot, ".venv", "bin", "python");
+const python = existsSync(projectPython) ? projectPython : "python3";
+const materialize =
+  process.env.AXIOM_ORACLES_DATA_SOURCE !== "checkout" &&
+  existsSync(helper) &&
+  existsSync(join(repositoryRoot, ".git"));
+const args = materialize
+  ? [helper, "materialize"]
+  : [
+      join(scripts, "record_level.py"),
+      join(scripts, "../public/data"),
+      "--affected-map",
+      join(repositoryRoot, "comparisons/affected_map.json"),
+    ];
 
-// Dashboard uploads and archives carry public/data without the surrounding
-// source repository or Python tooling. Keep their bundled snapshot usable.
-if (!existsSync(helper) || !existsSync(join(repositoryRoot, ".git"))) {
-  console.log("Using bundled oracle data; source Git checkout is unavailable.");
-} else {
-  const projectPython = join(repositoryRoot, ".venv", "bin", "python");
-  const python = existsSync(projectPython) ? projectPython : "python3";
-  try {
-    execFileSync(python, [helper, "materialize"], {
-      cwd: repositoryRoot,
-      stdio: "inherit",
-    });
-  } catch (error) {
-    if (!Number.isInteger(error.status)) {
-      console.error(`Unable to materialize oracle data: ${error.message}`);
-    }
-    process.exit(Number.isInteger(error.status) ? error.status : 1);
+try {
+  execFileSync(python, args, { cwd: repositoryRoot, stdio: "inherit" });
+} catch (error) {
+  if (!Number.isInteger(error.status)) {
+    console.error(`Unable to check oracle data before serving it: ${error.message}`);
   }
+  process.exit(Number.isInteger(error.status) ? error.status : 1);
 }
