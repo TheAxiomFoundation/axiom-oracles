@@ -27,14 +27,6 @@ RULESPEC_TEST_SHA256 = (
 HELD_BLOCK_SHA256 = (
     "f87efa7d69f023c9ea9a3d6c17a2365d0259dd3926ae9bcb325ac65c30e2ce6f"
 )
-FALLBACK_BLOCK_SHA256 = (
-    "ddd27d33e34c93be2750aae0ff47afb6ccec7bf291737f3bfcb58ed07e55ca7b"
-)
-FALLBACK_RATIONALE = (
-    "PolicyEngine-US does not model AR agency policy manuals or state "
-    "regulations at output granularity; comparable state outputs carry exact "
-    "mappings which take precedence over this prefix."
-)
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -162,15 +154,12 @@ def test_arkansas_exact_mapping_precedes_unchanged_jurisdiction_fallback() -> No
             f"{MODULE}#{output}",
             country="us",
         )
-        assert broad is not None
-        assert broad.legal_id == "us-ar:"
-        assert broad.match_type == "prefix"
-        assert broad.mapping_type == "not_comparable"
-        assert broad.candidate_priority == "P4"
-        assert broad.rationale == FALLBACK_RATIONALE
+        # The jurisdiction-wide "us-xx:" fallback was split by program (2026-12):
+        # this output is now unmapped, so rulespec-us declares it pending.
+        assert broad is None
 
 
-def test_arkansas_held_and_fallback_blocks_remain_byte_identical() -> None:
+def test_arkansas_held_block_remains_byte_identical_without_fallback() -> None:
     source = (
         REPO_ROOT / "axiom_oracles/bridges/mappings/us.yaml"
     ).read_text()
@@ -183,20 +172,15 @@ def test_arkansas_held_and_fallback_blocks_remain_byte_identical() -> None:
         "one bounded",
         held_start,
     )
-    fallback_start = source.index('  - legal_id_prefix: "us-ar:"')
-    fallback_end = source.index(
-        "\n\n  - legal_id_prefix:",
-        fallback_start + 1,
-    )
 
     assert (
         hashlib.sha256(source[held_start:held_end].encode()).hexdigest()
         == HELD_BLOCK_SHA256
     )
-    assert (
-        hashlib.sha256(source[fallback_start:fallback_end].encode()).hexdigest()
-        == FALLBACK_BLOCK_SHA256
-    )
+    # The jurisdiction-wide "us-ar:" fallback was split by program (2026-12)
+    # and no Arkansas directory kept a narrower prefix.
+    assert 'legal_id_prefix: "us-ar:"' not in source
+    assert 'legal_id_prefix: "us-ar:' not in source
 
 
 @pytest.mark.parametrize("program", [None, "tax"])

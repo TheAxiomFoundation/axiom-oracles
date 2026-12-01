@@ -170,11 +170,9 @@ def test_california_exact_records_override_broad_state_p4_fallback() -> None:
     assert exact is not None
     assert exact.match_type == "exact"
     assert exact.mapping_type == "direct_variable"
-    assert fallback is not None
-    assert fallback.legal_id == "us-ca:"
-    assert fallback.match_type == "prefix"
-    assert fallback.mapping_type == "not_comparable"
-    assert fallback.candidate_priority == "P4"
+    # The jurisdiction-wide "us-xx:" fallback was split by program (2026-12):
+    # this output is now unmapped, so rulespec-us declares it pending.
+    assert fallback is None
 
 
 @pytest.mark.parametrize("program", [None, "tax"])
