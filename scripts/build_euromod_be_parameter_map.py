@@ -2,9 +2,11 @@
 """Build the BE_2025 crosswalk from committed comparison and RuleSpec evidence.
 
 A binding identifies a comparison surface, including slices with known oracle
-residuals. It does not attest parity. Values are RuleSpec parameter values;
-computed outputs and supplied inputs have no fixed value. Dates are the
-encoded RuleSpec bounds, with an open end represented by null.
+residuals. Parity is assessed separately. Fixed values come from RuleSpec
+parameters. Computed outputs and supplied inputs have no fixed value. A candidate is an
+identified hypothesis awaiting evidence about the live function or its scope.
+An unbound row lacks a committed identifier or evidence for a counterpart.
+Dates are inclusive resolved bounds, with an open end represented by null.
 """
 
 from __future__ import annotations
@@ -12,7 +14,7 @@ from __future__ import annotations
 import argparse
 import ast
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from functools import cache
 import json
@@ -31,10 +33,8 @@ MAPPINGS = "axiom_oracles/config/concept_mappings.yaml"
 ISSUES = "axiom_oracles/data/euromod_issues.json"
 START, END = date(2025, 1, 1), date(2025, 12, 31)
 VERSION_PATH = re.compile(r"versions\[(\d+)\]")
-ARTICLE = re.compile(
-    r"\b(?:art\.|articles?)\s+(\d+(?:[./-]\d+)*(?:bis|ter|quater|er)?(?:/\d+)?)",
-    re.IGNORECASE,
-)
+ONE_DAY = timedelta(days=1)
+ARTICLE_PATH = re.compile(r"/article[/-]([^/]+)(?:/|$)")
 OPERATORS = {
     ast.Add: operator.add,
     ast.Sub: operator.sub,
@@ -62,7 +62,50 @@ MATERNITY = "be:regulations/health_insurance/maternity/indemnity_rates"
 BIRTH_LEAVE = "be:regulations/health_insurance/birth_leave/indemnity_rates"
 JOBBONUS = "be-vlg:regulations/employment/jobbonus"
 UNEMPLOYMENT = "be:regulations/unemployment/benefit_amount"
+UNEMPLOYMENT_MINIMUM = "be:regulations/unemployment/minimum_daily_amounts"
 UNEMPLOYMENT_PILOT = "be:regulations/unemployment/pilot_oracle_pipeline"
+SOCIAL_PROTECTION = (
+    "be-vlg:regulations/social_security/flemish_social_protection/premium"
+)
+CIR = "be/statute/fisconetplus/cir92/revenus-2025"
+JOBBONUS_ORDER = (
+    "be-vlg/regulation/codex-vlaanderen/jobbonus/implementation-order-2025/block-6"
+)
+WORK_BONUS_DECREE = "be/regulation/arrete/2000/01/17/2000022082/article/1"
+
+# RuleSpec references for sources indexed by page, block, or chunk.
+CORPUS_ARTICLES = {
+    f"{CIR}/page-73": "23",
+    f"{CIR}/page-121": "51",
+    f"{CIR}/page-122": "51",
+    f"{CIR}/page-181": "130",
+    f"{CIR}/page-253": "147",
+    f"{CIR}/page-446": "255",
+    f"{CIR}/page-461": "269",
+    f"{CIR}/page-515": "289ter/1",
+    f"{CIR}/page-687": "466",
+    f"{CIR}/page-721": "518",
+    "be-vlg/regulation/codex-vlaanderen/social-protection/implementation-order-2025/chunk-26": "68",
+    "be-vlg/statute/codex-vlaanderen/social-protection/decree-2018-05-18/block-23": "45",
+}
+# Some source blocks contain multiple articles, identified by the citing rule.
+RULE_CORPUS_ARTICLES = {
+    (f"{CIR}/page-161", "belgium_pit_article_87_88_spouse_imputation_cap"): "87",
+    (f"{CIR}/page-686", "belgium_pit_local_municipal_additional_tax"): "465",
+    (
+        f"{CIR}/page-686",
+        "belgium_immovable_withholding_additional_centimes_rate",
+    ): "464/1",
+    (JOBBONUS_ORDER, "flanders_jobbonus_2025_fixed_top_up"): "2/2",
+    **{
+        (JOBBONUS_ORDER, f"flanders_jobbonus_2025_{suffix}"): "2/1"
+        for suffix in (
+            "lower_monthly_gross_wage_threshold",
+            "upper_monthly_gross_wage_threshold",
+            "maximum_annual_full_time_amount",
+        )
+    },
+}
 SOCIAL_INTEGRATION = "be:statutes/social_integration/minimum_income_amounts"
 CAPITAL = "be:statutes/income_tax/movable_withholding/rates"
 
@@ -79,7 +122,7 @@ class Binding:
     function: str | None = None
     input_name: str | None = None
     unit: str | None = None
-    source_after: str | None = None
+    source_function: str | None = None
 
 
 # Shared or adapter-derived outputs need an explicit policy owner. The
@@ -90,6 +133,88 @@ OUTPUT_POLICIES = {
     "tin_s": "tinna_be",
     "tscee_net_s": "tscee_be",
     "khooo_s": "tprhm_be",
+}
+# Current comparison associations must survive changes to concept_mappings.yaml.
+EXPECTED_OUTPUTS = {
+    ("bch_be", "bch_s"): (
+        f"{CHILD}#belgium_family_benefits_child_benefit_base_2025_annual_amount",
+        f"{CHILD}#belgium_child_benefit_brussels_2025_annual_amount_with_social_supplement",
+        f"{CHILD}#belgium_child_benefit_brussels_2025_same_age_children_annual_household_amount_with_social_supplement",
+        f"{CHILD}#belgium_child_benefit_wallonia_2025_annual_amount_with_social_supplement",
+    ),
+    ("bchba_be", "bchba_s"): (
+        f"{BIRTH}#belgium_family_benefits_birth_allowance_amount",
+    ),
+    ("bed_be", "bed_s"): (f"{STUDY}#belgium_study_allowance_annual_amount",),
+    ("bmact_be", "bmact_s"): (
+        f"{MATERNITY}#belgium_maternity_article_216_rest_period_amount",
+    ),
+    ("bpact_be", "bpact_s"): (
+        f"{BIRTH_LEAVE}#belgium_birth_leave_total_compensation_amount",
+    ),
+    ("bsa_be", "bsa_s"): (
+        "be:statutes/social_integration/payable_amount#belgium_social_integration_income_support_annual_amount",
+    ),
+    ("bsaoa_be", "bsaoa_s"): (
+        "be:statutes/income_guarantee_for_elderly/payable_amount#belgium_grapa_income_guarantee_for_elderly_annual_amount",
+    ),
+    ("bun_be", "bun_s"): (
+        f"{UNEMPLOYMENT_PILOT}#belgium_unemployment_ordinary_pilot_monthly_payable_amount",
+    ),
+    ("bwkrg_be", "bwkrg_s"): (f"{JOBBONUS}#flanders_jobbonus_annual_amount",),
+    ("tci_be", "tci_s"): (
+        f"{SOCIAL_PROTECTION}#flanders_social_protection_annual_premium",
+    ),
+    ("tinfe_be", "tintcly_s"): (
+        f"{PIT}#belgium_pit_pilot_article_289ter1_low_wage_work_bonus_credit",
+    ),
+    ("tinkt_be", "tinkt_s"): (f"{CAPITAL}#belgium_capital_income_separate_tax",),
+    ("tinmu_be", "tinmu_s"): (
+        f"{REGIONAL_PIT}#belgium_pit_local_municipal_additional_tax",
+    ),
+    ("tinna_be", "tin_s"): (
+        f"{PIT}#belgium_pit_pilot_federal_and_local_tax_before_withholding",
+        "be:statutes/income_tax/individual/couple_pit_oracle_pipeline#belgium_pit_couple_federal_and_local_tax_before_withholding",
+        f"{PENSIONER_PIT}#belgium_pit_pensioner_federal_and_local_tax_before_withholding",
+        "be:statutes/income_tax/individual/self_employed_oracle_pipeline#belgium_pit_self_employment_federal_regional_and_local_tax_before_withholding",
+    ),
+    ("tinna_be", "tintcri_s"): (
+        f"{PENSIONER_PIT}#belgium_pit_pensioner_replacement_reduction_after_limits",
+        f"{PENSIONER_PIT}#belgium_pit_replacement_unemployment_reduction_after_limits",
+        f"{PENSIONER_PIT}#belgium_pit_replacement_sickness_invalidity_reduction_after_limits",
+    ),
+    ("tinrg_be", "tinrg_s"): (f"{REGIONAL_PIT}#belgium_pit_regional_additional_tax",),
+    ("tintace_be", "tintace_s"): (
+        f"{PIT}#belgium_pit_pilot_worker_forfait_professional_expenses",
+    ),
+    ("tprhm_be", "khooo_s"): (
+        f"{CADASTRAL}#belgium_immovable_withholding_taxable_cadastral_income_from_unindexed",
+    ),
+    ("tprhm_be", "tprhm_s"): (
+        "be:statutes/property_tax/gross_withholding_and_supplied_centimes#belgium_immovable_withholding_gross_tax_after_supplied_local_centimes",
+    ),
+    ("tscee_be", "tscee_net_s"): (
+        f"{EMPLOYEE}#belgium_employee_social_security_ordinary_worker_contribution",
+    ),
+    ("tscee_be", "tscee_s"): (
+        f"{EMPLOYEE}#belgium_employee_social_security_article_38_contribution_before_reductions",
+    ),
+    ("tscee_be", "tsceerd_s"): (
+        f"{WORK_BONUS}#belgium_worker_work_bonus_full_year_equal_monthly_total_reduction",
+    ),
+    ("tsceesp_be", "tsceesp_s"): (
+        f"{SPECIAL_SSC}#belgium_special_social_security_article_108_annual_contribution",
+    ),
+    ("tscer_be", "tscer_s"): (
+        f"{EMPLOYER}#belgium_employer_social_security_ordinary_worker_contribution",
+    ),
+    ("tscpe_be", "tscpe_s"): (
+        f"{PENSIONER_PIT}#belgium_pit_pensioner_annual_social_withholding",
+        f"{PENSION}#belgium_pensioner_total_annual_health_and_solidarity_withholding",
+    ),
+    ("tscse_be", "tscse_s"): (
+        f"{SELF_EMPLOYED}#belgium_self_employed_selected_annual_social_contribution",
+    ),
 }
 OUTPUT_CONVERSIONS = {
     "bun_s": "Multiply the stored amount by 12 to recover one month's benefit.",
@@ -107,9 +232,8 @@ MISSING_PARAMETERS = (
 )
 
 # Composed rules can lack proof atoms of their own. These references identify
-# upstream rules that supply a relevant proof. The output still cites its own
-# module and rule as the binding evidence.
-OUTPUT_PROOFS = {
+# supporting rules or modules. The row keeps its own rule as binding evidence.
+SUPPORTING_PROOFS = {
     "belgium_pit_pilot_federal_and_local_tax_before_withholding": (
         f"{PIT}#belgium_pit_pilot_article_130_first_bracket_rate",
         f"{PIT}#belgium_pit_pilot_article_289ter1_work_bonus_a_rate",
@@ -129,7 +253,20 @@ OUTPUT_PROOFS = {
         f"{PIT}#belgium_pit_pilot_article_5_2_state_tax_share_after_autonomy_factor",
     ),
     "belgium_pit_local_supplied_fiscal_expenditure_reduction_amount": (
-        f"{REGIONAL_PIT}#belgium_pit_local_municipal_additional_tax",
+        f"{REGIONAL_PIT}#belgium_pit_local_additions_base_state_plus_regional",
+    ),
+    "belgium_pit_local_municipal_additional_tax": (
+        f"{REGIONAL_PIT}#belgium_pit_local_additions_base_state_plus_regional",
+    ),
+    "belgium_unemployment_ordinary_pilot_monthly_payable_amount": (
+        f"{UNEMPLOYMENT}#belgium_unemployment_article_114_first_three_months_replacement_rate",
+        f"{UNEMPLOYMENT_MINIMUM}#belgium_unemployment_minimum_isolated_first_six_months_daily_amount",
+    ),
+    "belgium_worker_work_bonus_full_year_equal_monthly_reference_annual_remuneration": (
+        (
+            f"{WORK_BONUS}#belgium_worker_work_bonus_full_year_equal_monthly_total_reduction",
+            WORK_BONUS_DECREE,
+        ),
     ),
     "belgium_unemployment_article_111_capped_average_daily_wage": (
         f"{UNEMPLOYMENT}#belgium_unemployment_article_111_wage_cap_a1",
@@ -139,7 +276,7 @@ OUTPUT_PROOFS = {
         f"{CADASTRAL}#belgium_cadastral_income_index_coefficient",
     ),
     "flanders_social_protection_annual_premium": (
-        "be-vlg:regulations/social_security/flemish_social_protection/premium#flanders_social_protection_article_68_2025_health_index_ratio",
+        f"{SOCIAL_PROTECTION}#flanders_social_protection_article_68_2025_health_index_ratio",
     ),
     "belgium_employer_social_security_ordinary_worker_contribution": (
         f"{EMPLOYER}#belgium_employer_social_security_ordinary_worker_basic_rate_after_tax_shift",
@@ -190,7 +327,6 @@ OUTPUT_PROOFS = {
         f"{CHILD}#belgium_child_benefit_wallonia_article_13_2025_low_income_monthly_social_supplement",
     ),
     "belgium_capital_income_separate_tax": (
-        CAPITAL,
         f"{CAPITAL}#belgium_movable_withholding_general_rate",
     ),
     "belgium_pit_pilot_worker_forfait_professional_expenses": (
@@ -204,6 +340,9 @@ OUTPUT_PROOFS = {
     ),
     "belgium_maternity_article_216_rest_period_amount": (
         f"{MATERNITY}#belgium_maternity_article_216_after_30_days_rate",
+    ),
+    "flanders_jobbonus_annual_full_time_amount_before_proration": (
+        f"{JOBBONUS}#flanders_jobbonus_2025_maximum_annual_full_time_amount",
     ),
     "flanders_jobbonus_annual_amount": (
         JOBBONUS,
@@ -304,6 +443,7 @@ EXTRA_BINDINGS = (
             f"{PENSION}#belgium_health_insurance_article_191_isolated_health_floor_{bound}_monthly",
             f"$tscpe_lim{number}",
             source="axiom_oracles/suites/be_pensioner_contributions.py",
+            source_function="be_pensioner_contributions_cases",
             conversion="Compare monthly thresholds.",
             unit="EUR/month",
         )
@@ -314,6 +454,7 @@ EXTRA_BINDINGS = (
         f"{PENSION}#belgium_pension_solidarity_article_68_isolated_first_threshold_base",
         "$tscpe_SolDepChild_lim1",
         source="axiom_oracles/suites/be_pensioner_contributions.py",
+        source_function="be_pensioner_contributions_cases",
         conversion="Compare monthly thresholds for an isolated beneficiary.",
         unit="EUR/month",
     ),
@@ -359,7 +500,7 @@ EXTRA_BINDINGS = (
             "belgium_pit_article_23_worker_remuneration",
             "yem",
             ANNUALIZED_INPUT,
-            source_after=f"def _single_worker_{case}_case(",
+            source_function=f"_single_worker_{case}_case",
         )
         for policy, case in (("tinna_be", "pit"), ("tintace_be", "forfait"))
     ),
@@ -422,7 +563,7 @@ EXTRA_BINDINGS = (
         "belgium_employee_social_security_contribution_base",
         "yem",
         ANNUALIZED_INPUT,
-        source_after="def _single_worker_ssc_case(",
+        source_function="_single_worker_ssc_case",
     ),
     supplied(
         "tscee_be",
@@ -431,7 +572,7 @@ EXTRA_BINDINGS = (
         "belgium_worker_work_bonus_supplied_reference_annual_remuneration",
         "yemeq_s",
         ANNUALIZED_INPUT,
-        source_after="def _single_worker_ssc_case(",
+        source_function="_single_worker_ssc_case",
     ),
     supplied(
         "tscer_be",
@@ -440,7 +581,7 @@ EXTRA_BINDINGS = (
         "belgium_employer_social_security_contribution_base",
         "yem",
         ANNUALIZED_INPUT,
-        source_after="def _single_worker_employer_ssc_case(",
+        source_function="_single_worker_employer_ssc_case",
     ),
     supplied(
         "tscse_be",
@@ -449,6 +590,7 @@ EXTRA_BINDINGS = (
         "belgium_self_employed_gross_professional_income",
         "yse",
         ANNUALIZED_INPUT,
+        source_function="_self_employed_case",
     ),
     supplied(
         "tsceesp_be",
@@ -457,6 +599,7 @@ EXTRA_BINDINGS = (
         "belgium_special_social_security_article_107_household_income",
         "il_taxabley",
         ANNUALIZED_INPUT,
+        source_function="_special_contribution_case",
     ),
     supplied(
         "tinrg_be",
@@ -465,6 +608,7 @@ EXTRA_BINDINGS = (
         "belgium_pit_regional_reduced_state_tax_supplied_amount",
         "tinna_s",
         ANNUALIZED_INPUT,
+        source_function="_regional_surcharge_case",
     ),
     supplied(
         "tinmu_be",
@@ -473,7 +617,7 @@ EXTRA_BINDINGS = (
         "belgium_pit_regional_reduced_state_tax_supplied_amount",
         "tinna_s",
         ANNUALIZED_INPUT,
-        source_after="def _local_municipal_case(",
+        source_function="_local_municipal_case",
     ),
     supplied(
         "tinmu_be",
@@ -482,6 +626,7 @@ EXTRA_BINDINGS = (
         "belgium_pit_regional_supplied_additional_tax_amount",
         "tinrg_s",
         ANNUALIZED_INPUT,
+        source_function="_local_municipal_case",
     ),
     supplied(
         "tinmu_be",
@@ -490,6 +635,7 @@ EXTRA_BINDINGS = (
         "belgium_pit_local_supplied_low_wage_work_bonus_reduction_amount",
         "tintcly_s",
         ANNUALIZED_INPUT,
+        source_function="_local_municipal_case",
     ),
     supplied(
         "tinmu_be",
@@ -497,7 +643,8 @@ EXTRA_BINDINGS = (
         f"{REGIONAL_PIT}#belgium_pit_local_supplied_fiscal_expenditure_reduction_amount",
         "belgium_pit_local_supplied_childcare_reduction_amount",
         "tintcch_s",
-        "Use the annualized EUROMOD fiscal reduction as a supplied amount.",
+        "Supply the annualized low-tax dependent-child reduction to reconcile the municipal tax base.",
+        source_function="_local_municipal_case",
     ),
     supplied(
         "tinkt_be",
@@ -506,6 +653,7 @@ EXTRA_BINDINGS = (
         "belgium_capital_income_taxable_movable_income",
         "yiy_s",
         ANNUALIZED_INPUT,
+        source_function="_capital_income_tax_case",
     ),
     supplied(
         "tprhm_be",
@@ -514,6 +662,7 @@ EXTRA_BINDINGS = (
         "belgium_cadastral_income_non_indexed",
         "khooo",
         "Use annual cadastral income as supplied.",
+        source_function="_euromod_property_owner_input",
     ),
     supplied(
         "tprhm_be",
@@ -522,6 +671,7 @@ EXTRA_BINDINGS = (
         "belgium_immovable_withholding_taxable_cadastral_income",
         "khooo_s",
         "Use the annual EUROMOD output.",
+        source_function="_property_tax_case",
     ),
     supplied(
         "tprhm_be",
@@ -530,6 +680,7 @@ EXTRA_BINDINGS = (
         "flanders_immovable_withholding_taxable_cadastral_income",
         "khooo_s",
         "Use the annual EUROMOD output.",
+        source_function="_property_tax_case",
     ),
     supplied(
         "bmact_be",
@@ -539,6 +690,7 @@ EXTRA_BINDINGS = (
         "yem",
         "Divide the annualized EUROMOD output by 312 working days.",
         unit="EUR/day",
+        source_function="_maternity_leave_case",
     ),
     supplied(
         "bpact_be",
@@ -548,6 +700,7 @@ EXTRA_BINDINGS = (
         "yem",
         "Divide the annualized EUROMOD output by 312 working days.",
         unit="EUR/day",
+        source_function="_birth_leave_case",
     ),
     supplied(
         "bwkrg_be",
@@ -557,6 +710,7 @@ EXTRA_BINDINGS = (
         "yemeq_s",
         "Divide the annualized EUROMOD output by 12.",
         unit="EUR/month",
+        source_function="_jobbonus_case",
     ),
     supplied(
         "bun_be",
@@ -566,6 +720,7 @@ EXTRA_BINDINGS = (
         "yempv_s",
         "Divide the annualized EUROMOD output by 312 compensable days.",
         unit="EUR/day",
+        source_function="_single_ordinary_first_month_case",
     ),
     supplied(
         "bed_be",
@@ -575,6 +730,7 @@ EXTRA_BINDINGS = (
         "drgn1",
         "Pass the Flanders and Wallonia region codes through.",
         unit="count",
+        source_function="_euromod_household_inputs",
     ),
     supplied(
         "bchba_be",
@@ -584,6 +740,7 @@ EXTRA_BINDINGS = (
         "dag",
         "Use age in years.",
         unit="count",
+        source_function="_euromod_person_row",
     ),
     supplied(
         "bchba_be",
@@ -593,6 +750,7 @@ EXTRA_BINDINGS = (
         "drgn1",
         "Pass the Brussels, Flanders and Wallonia region codes through.",
         unit="count",
+        source_function="_euromod_person_row",
     ),
     supplied(
         "tscpe_be",
@@ -601,6 +759,7 @@ EXTRA_BINDINGS = (
         "belgium_pension_solidarity_monthly_gross_legal_pensions",
         "poa",
         "Use monthly old-age pension as supplied.",
+        source_function="_euromod_input",
     ),
 )
 
@@ -672,11 +831,27 @@ class Snapshot:
     def yaml(self, path: str) -> dict:
         return yaml.safe_load(self.read(path))
 
-    def line(self, path: str, anchor: str, *, start=1) -> tuple[int, str]:
-        for number, line in enumerate(self.read(path).splitlines(), 1):
-            if number >= start and anchor in line:
+    @cache
+    def structure(self, path: str) -> yaml.Node:
+        return yaml.compose(self.read(path), Loader=yaml.SafeLoader)
+
+    @cache
+    def functions(self, path: str) -> dict:
+        return {
+            node.name: node
+            for node in ast.parse(self.read(path)).body
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        }
+
+    def line(self, path: str, anchor: str, *, start=1, end=None) -> tuple[int, str]:
+        for number, line in enumerate(
+            self.read(path).splitlines()[start - 1 : end], start
+        ):
+            if anchor in line:
                 return number, line
-        raise ValueError(f"{path}: cannot find {anchor!r}")
+        raise ValueError(
+            f"{path}: cannot find {anchor!r} in lines {start}–{end or 'EOF'}"
+        )
 
     def evidence(self, path: str, anchor: str, *, start=1) -> str:
         number, _ = self.line(path, anchor, start=start)
@@ -684,6 +859,7 @@ class Snapshot:
 
 
 def binding_output_rows(oracle: Snapshot, policies: dict):
+    found = set()
     for concept, entry in oracle.yaml(MAPPINGS)["concepts"].items():
         target = entry.get("targets", {}).get("euromod")
         if not isinstance(target, dict) or target.get("scope", {}).get("geoid") != "BE":
@@ -705,6 +881,7 @@ def binding_output_rows(oracle: Snapshot, policies: dict):
                 f"Select a policy for the shared output {identifier}: {owners}"
             )
         if policy in policies:
+            found.add((policy, identifier, concept))
             yield Binding(
                 policy,
                 "output",
@@ -713,6 +890,14 @@ def binding_output_rows(oracle: Snapshot, policies: dict):
                 conversion=OUTPUT_CONVERSIONS.get(identifier, MONTHLY_OUTPUT),
             )
 
+    for (policy, identifier), concepts in EXPECTED_OUTPUTS.items():
+        if policy in policies:
+            for concept in concepts:
+                if (policy, identifier, concept) not in found:
+                    raise ValueError(
+                        f"Missing comparison association: {policy}/{identifier} → {concept}"
+                    )
+
 
 def version_rows(rule: dict):
     versions = sorted(
@@ -720,17 +905,17 @@ def version_rows(rule: dict):
         for index, version in enumerate(rule["versions"])
     )
     for position, (start, index, version) in enumerate(versions):
-        end = (
-            date.fromisoformat(str(version["effective_to"]))
-            if version.get("effective_to")
-            else date.max
-        )
-        if end < start:
+        encoded_end = version.get("effective_to")
+        end = date.fromisoformat(str(encoded_end)) if encoded_end else None
+        if position + 1 < len(versions):
+            successor = versions[position + 1][0]
+            if successor == start:
+                raise ValueError(f"{rule['name']}: duplicate effective_from {start}")
+            superseded_end = successor - ONE_DAY
+            end = min(end, superseded_end) if end is not None else superseded_end
+        if end is not None and end < start:
             raise ValueError(f"{rule['name']}: effective_to precedes effective_from")
-        next_start = (
-            versions[position + 1][0] if position + 1 < len(versions) else date.max
-        )
-        yield index, version, start, end, next_start
+        yield index, version, start, end
 
 
 def rule_path(concept: str) -> tuple[str, str]:
@@ -746,33 +931,59 @@ def get_rule(snapshot: Snapshot, concept: str) -> tuple[str, str, dict]:
     raise ValueError(f"{path}: missing rule {name}")
 
 
-def number(node: ast.AST, rules: dict, on: date) -> Decimal:
+def number(node: ast.AST, resolve) -> Decimal:
     match node:
         case ast.Constant(value=value) if type(value) in (int, float):
             return Decimal(str(value))
         case ast.Name(id=name):
-            return parameter_value(rules[name], rules, on)
+            return resolve(name)
         case ast.BinOp(left=left, op=op, right=right) if type(op) in OPERATORS:
-            return OPERATORS[type(op)](
-                number(left, rules, on), number(right, rules, on)
-            )
+            return OPERATORS[type(op)](number(left, resolve), number(right, resolve))
         case ast.UnaryOp(op=ast.USub(), operand=operand):
-            return -number(operand, rules, on)
+            return -number(operand, resolve)
         case _:
             raise ValueError(
                 f"Unsupported RuleSpec parameter expression: {ast.unparse(node)}"
             )
 
 
-def parameter_value(rule: dict, rules: dict, on: date) -> Decimal:
-    if rule["kind"] != "parameter":
-        raise ValueError(f"{rule['name']}: expected a RuleSpec parameter")
-    for _, version, start, end, next_start in version_rows(rule):
-        if start <= on <= end and on < next_start:
-            return number(
-                ast.parse(str(version["formula"]).strip(), mode="eval").body, rules, on
+def active_version(rule: dict, on: date):
+    return next(
+        (row for row in version_rows(rule) if row[2] <= on <= (row[3] or date.max)),
+        None,
+    )
+
+
+def parameter_value(rule: dict, rules: dict, start: date, end: date | None) -> Decimal:
+    def evaluate(on: date) -> tuple[Decimal, date]:
+        through = end or date.max
+
+        @cache
+        def resolve(name: str) -> Decimal:
+            nonlocal through
+            parameter = rules[name]
+            if parameter["kind"] != "parameter":
+                raise ValueError(f"{name}: expected a RuleSpec parameter")
+            active = active_version(parameter, on)
+            if active is None:
+                raise ValueError(f"{name}: no parameter version for {on}")
+            _, version, _, resolved_end = active
+            through = min(through, resolved_end or date.max)
+            formula = ast.parse(str(version["formula"]).strip(), mode="eval").body
+            return number(formula, resolve)
+
+        value = resolve(rule["name"])
+        return value, through
+
+    value, through = evaluate(start)
+    while through < (end or date.max):
+        on = through + ONE_DAY
+        next_value, through = evaluate(on)
+        if next_value != value:
+            raise ValueError(
+                f"{rule['name']}: parameter value changes inside its interval on {on}"
             )
-    raise ValueError(f"{rule['name']}: no parameter version for {on}")
+    return value
 
 
 def proof_atoms(rule: dict, index: int):
@@ -784,46 +995,60 @@ def proof_atoms(rule: dict, index: int):
             yield atom["source"]["corpus_citation_path"]
 
 
-def citation(path: str, source: str) -> dict:
-    marker = re.search(r"/article[/-]([^/]+)", path)
-    if not marker:
-        marker = ARTICLE.search(source)
-    return {"article": marker[1] if marker else None, "corpus_citation_path": path}
+def citation(path: str, scope: str, rule_name: str = "") -> dict:
+    marker = ARTICLE_PATH.search(path)
+    article = (
+        marker[1]
+        if marker
+        else RULE_CORPUS_ARTICLES.get((path, rule_name), CORPUS_ARTICLES.get(path))
+    )
+    return {"article": article, "corpus_citation_path": path, "citation_scope": scope}
 
 
-def module_citation(snapshot: Snapshot, path: str) -> str:
-    return snapshot.yaml(path)["module"]["source_verification"]["corpus_citation_path"]
+def module_citation(snapshot: Snapshot, path: str, rule_name: str = "") -> dict:
+    corpus = snapshot.yaml(path)["module"]["source_verification"][
+        "corpus_citation_path"
+    ]
+    return citation(corpus, "module", rule_name)
 
 
 def legal_proof(
     snapshot: Snapshot, path: str, rule: dict, index: int, on: date
 ) -> list:
-    proof = [
-        citation(corpus, rule.get("source", "")) for corpus in proof_atoms(rule, index)
-    ]
-    for ref in OUTPUT_PROOFS.get(rule["name"], ()):
+    name = rule["name"]
+    proof = [citation(corpus, "rule", name) for corpus in proof_atoms(rule, index)]
+    for reference in SUPPORTING_PROOFS.get(name, ()):
+        ref, required_corpus = (
+            reference if isinstance(reference, tuple) else (reference, None)
+        )
         ref_path, ref_name = rule_path(ref)
-        if ref_name:
-            _, _, upstream = get_rule(snapshot, ref)
-            source = upstream.get("source", "")
-            for i, _, start, end, next_start in version_rows(upstream):
-                if start <= on <= end and on < next_start:
-                    paths = list(proof_atoms(upstream, i)) or [
-                        module_citation(snapshot, ref_path)
-                    ]
-                    proof.extend(citation(corpus, source) for corpus in paths)
-        else:
-            proof.append(
-                citation(module_citation(snapshot, ref_path), rule.get("source", ""))
-            )
+        if not ref_name:
+            proof.append(module_citation(snapshot, ref_path))
+            continue
+
+        _, _, upstream = get_rule(snapshot, ref)
+        active = active_version(upstream, on)
+        paths = list(proof_atoms(upstream, active[0])) if active else []
+        if required_corpus is not None:
+            if required_corpus not in paths:
+                raise ValueError(f"{ref}: missing proof from {required_corpus}")
+            paths = [required_corpus]
+        if paths:
+            proof.extend(citation(corpus, "rule", ref_name) for corpus in paths)
+        elif active:
+            proof.append(module_citation(snapshot, ref_path, ref_name))
     if not proof:
-        # Some compositions only cite their source at module level.
-        proof.append(citation(module_citation(snapshot, path), rule.get("source", "")))
-    unique = {(item["corpus_citation_path"], item["article"]): item for item in proof}
-    return sorted(
-        unique.values(),
-        key=lambda item: (item["corpus_citation_path"], item["article"] or ""),
-    )
+        proof.append(module_citation(snapshot, path, name))
+
+    # A rule-specific proof takes precedence when the module names it too.
+    unique = {}
+    for item in proof:
+        key = (item["corpus_citation_path"], item["article"])
+        if key not in unique or item["citation_scope"] == "rule":
+            unique[key] = item
+    return [
+        unique[key] for key in sorted(unique, key=lambda key: (key[0], key[1] or ""))
+    ]
 
 
 def rule_unit(rule: dict) -> str:
@@ -843,22 +1068,69 @@ def rule_unit(rule: dict) -> str:
     }[rule["dtype"]]
 
 
+def yaml_entry(node: yaml.Node, key: str) -> yaml.Node:
+    for name, value in node.value:
+        if name.value == key:
+            return value
+    raise ValueError(f"Missing YAML key {key!r}")
+
+
 def oracle_evidence(oracle: Snapshot, binding: Binding) -> dict:
+    if binding.identifier is None:
+        return {}
+
+    identifier = binding.identifier
     evidence = {}
-    if binding.identifier:
-        path, anchor = binding.source or (MAPPINGS, f"name: {binding.identifier}")
-        section = binding.source_after if binding.source else f"  {binding.concept}:"
-        start = oracle.line(path, section)[0] if section else 1
-        number, line = oracle.line(path, anchor, start=start)
-        if not re.search(
-            r"(?<![\w$])" + re.escape(binding.identifier) + r"(?![\w$])", line
-        ):
-            raise ValueError(
-                f"{path}:{number}: missing identifier {binding.identifier!r}"
+    if binding.source is None:
+        path = MAPPINGS
+        target = oracle.structure(path)
+        for key in ("concepts", binding.concept, "targets", "euromod", "name"):
+            target = yaml_entry(target, key)
+        if target.value != identifier:
+            raise ValueError(f"{path}: expected {identifier!r} in {binding.concept}")
+        number = target.start_mark.line + 1
+        line = oracle.read(path).splitlines()[number - 1]
+    else:
+        path, anchor = binding.source
+        start, end = 1, None
+        if binding.source_function:
+            function = oracle.functions(path).get(binding.source_function)
+            if function is None:
+                raise ValueError(f"{path}: missing function {binding.source_function}")
+            start, end = function.lineno, function.end_lineno
+        elif path.endswith(".py"):
+            # These anchors describe model constants in the module header.
+            end = min(node.lineno for node in oracle.functions(path).values()) - 1
+        elif binding.function:
+            entries = yaml_entry(oracle.structure(path), "entries").value
+            for entry in entries:
+                observed = {key.value: value for key, value in entry.value}.get(
+                    "observed_with"
+                )
+                if not isinstance(observed, yaml.MappingNode):
+                    continue
+                fields = {key.value: value for key, value in observed.value}
+                function = fields.get("function")
+                if function is not None and function.value == binding.function:
+                    evidence["function"] = f"{path}:{function.start_mark.line + 1}"
+                    constant = yaml_entry(observed, "euromod_constant")
+                    start = end = constant.start_mark.line + 1
+                    break
+            else:
+                raise ValueError(f"{path}: missing function {binding.function!r}")
+        elif path == UNIVERSE:
+            policies = yaml_entry(oracle.structure(path), "policies").value
+            policy = next(
+                node
+                for node in policies
+                if yaml_entry(node, "oracle_policy_name").value == binding.policy
             )
-        evidence["identifier"] = f"{path}:{number}"
-    if binding.function:
-        evidence["function"] = oracle.evidence(ISSUES, binding.function)
+            start, end = policy.start_mark.line + 1, policy.end_mark.line
+        number, line = oracle.line(path, anchor, start=start, end=end)
+
+    if not re.search(r"(?<![\w$])" + re.escape(identifier) + r"(?![\w$])", line):
+        raise ValueError(f"{path}:{number}: missing identifier {identifier!r}")
+    evidence["identifier"] = f"{path}:{number}"
     return evidence
 
 
@@ -883,6 +1155,7 @@ def make_rows(
         yield {
             **row,
             "status": "unbound",
+            "kind": "no_rulespec_counterpart",
             "reason": binding.reason or MISSING_PARAMETERS,
         }
         return
@@ -899,12 +1172,12 @@ def make_rows(
     overlap = [
         version
         for version in versions
-        if version[2] <= END and version[3] >= START and version[4] > START
+        if version[2] <= END and (version[3] or date.max) >= START
     ]
     # Preserve the evidenced association even if the pinned rule has drifted
     # outside the model year, and surface the date mismatch explicitly.
     selected = overlap or [next((v for v in versions if v[2] > END), versions[-1])]
-    for index, version, start, end, _ in selected:
+    for index, version, start, end in selected:
         on = max(start, START) if overlap else start
         value = None
         if binding.input_name and binding.input_name not in str(version["formula"]):
@@ -913,7 +1186,7 @@ def make_rows(
             )
         if binding.role == "parameter" and not binding.input_name:
             rules = {entry["name"]: entry for entry in rulespec.yaml(path)["rules"]}
-            decimal = parameter_value(rule, rules, on)
+            decimal = parameter_value(rule, rules, start, end)
             value = (
                 int(decimal)
                 if decimal == decimal.to_integral_value()
@@ -923,7 +1196,7 @@ def make_rows(
             "module": path,
             "rule_id": name,
             "effective_from": start.isoformat(),
-            "effective_to": end.isoformat() if version.get("effective_to") else None,
+            "effective_to": end.isoformat() if end is not None else None,
             "value": value,
             "unit": binding.unit or rule_unit(rule),
             "proof": legal_proof(rulespec, path, rule, index, on),
@@ -937,7 +1210,12 @@ def make_rows(
             reason = f"{reason} {date_reason}" if reason else date_reason
         if status == "bound" and reason:
             status = "candidate"
-        yield {**row, "axiom": axiom, "status": status, "reason": reason}
+        kind = {
+            "output": "comparison_output",
+            "input": "supplied_input",
+            "parameter": "supplied_rate" if binding.input_name else "fixed_parameter",
+        }[binding.role]
+        yield {**row, "axiom": axiom, "status": status, "kind": kind, "reason": reason}
 
 
 def build(oracle_root: Path, rulespec_root: Path) -> dict:
@@ -990,6 +1268,11 @@ def build(oracle_root: Path, rulespec_root: Path) -> dict:
         "schema": "axiom_oracles.euromod_be_parameter_map.v1",
         "oracle": identity,
         "rulespec_be_commit": rulespec.commit,
+        "status_definitions": {
+            "bound": "Committed evidence establishes the comparison association.",
+            "candidate": "An identified hypothesis awaits evidence about the live function or its scope.",
+            "unbound": "A committed identifier or evidence for an in-scope counterpart is missing.",
+        },
         "policies": headers,
     }
 
