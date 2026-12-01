@@ -49,16 +49,26 @@ jobs:
         # CI-runnable; the affected-rerun selector leaves those to the manual
         # lane for the same reason) or `ci: <lane>` (run by that lane's own
         # workflow, e.g. snap-qc-replay.yml, which provisions what these bare
-        # runners lack).
+        # runners lack). A suite over a population whose individual records
+        # stay out of public data (axiom_oracles/comparison/record_level.py)
+        # never runs here: each leg uploads its reports as an artifact.
         run: |
           python3 - <<'PY'
+          import importlib.util
           import json
           import os
           from pathlib import Path
           import yaml
+          # Load the shared rule by path: this job does not install the package.
+          spec = importlib.util.spec_from_file_location(
+              "record_level", "axiom_oracles/comparison/record_level.py"
+          )
+          record_level = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(record_level)
           only = os.environ.get("ONLY", "").strip()
           names = []
           routed = {}
+          withheld = set()
           for path in sorted(Path("comparisons").glob("*.yaml")):
               if path.name.endswith(".fixtures.yaml"):
                   continue
@@ -67,11 +77,26 @@ jobs:
                   continue
               if not (config.get("runner") or {}).get("type"):
                   continue
+              # Policy, not a config's ci routing: the rule keeps a withheld
+              # population's suites out of the matrix whatever ci declares.
+              if (record_level.config_withholds_records(config)
+                  or record_level.population_withholds_records(path.stem)):
+                  if config.get("ci") != "manual":
+                      raise SystemExit(f"{path.name} must declare ci: manual for a withheld population")
+                  withheld.add(path.stem)
+                  continue
               if config.get("ci"):
                   routed[path.stem] = config["ci"]
                   continue
               names.append(path.stem)
           if only:
+              if only in withheld:
+                  raise SystemExit(
+                      f"{only} runs over a population whose individual records "
+                      "stay out of public data "
+                      "(axiom_oracles/comparison/record_level.py), so CI never "
+                      "runs it; run it with a supervised run_comparison.py"
+                  )
               if only in routed:
                   route = routed[only]
                   hint = (
@@ -227,7 +252,7 @@ jobs:
           # checked-out siblings so config paths resolve without per-CI edits.
           ln -sfn "$AXIOM_ENCODE_REPO" "$HOME/axiom-encode"
           ln -sfn "$AXIOM_RULES_REPO" "$HOME/axiom-rules"
-          python3 scripts/run_comparison.py ${{ matrix.name }} --summary
+          python3 scripts/run_comparison.py ${{ matrix.name }} --summary --public-ci
 
       - name: Summarize agreement
         if: always()
@@ -263,8 +288,23 @@ jobs:
           " >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload report artifact
+      - name: Keep withheld records out of the report artifact
+        # The upload below serves these files to anyone who can read the
+        # run. The discover step keeps a withheld config out of the matrix;
+        # this catches a report classified as withheld only when it ran
+        # (axiom_oracles/comparison/record_level.py, loaded by path): each
+        # such file is deleted, named in an ::error::, and the leg fails.
+        # Same directory and pattern as the upload path.
+        id: record-level-artifacts
         if: always()
+        working-directory: axiom-oracles
+        run: python3 scripts/check_record_level_artifacts.py reports '*${{ matrix.name }}*.json'
+
+      - name: Upload report artifact
+        # Only after the check above succeeded: a leg that withheld a file,
+        # or whose check crashed or was killed before it reached every file,
+        # uploads nothing. A failed comparison still uploads its reports.
+        if: always() && steps.record-level-artifacts.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: report-${{ matrix.name }}

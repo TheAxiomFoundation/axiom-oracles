@@ -810,7 +810,9 @@ def test_publish_packs_only_a_live_exact_report_over_the_published_baseline():
     assert 'scripts/commit_refreshed_report.sh --pack "$RUNNER_TEMP/refreshed" "$SUITE"' in run
     assert "--publish" not in run and "git push" not in run
     assert steps[pack]["env"]["PYTHON"].endswith("/.venv/bin/python")
-    assert steps[upload]["if"] == "steps.pack.outputs.bundle == 'true'"
+    gate = next(step for step in steps if step.get("id") == "bundle-publication")
+    assert gate["if"] == "steps.pack.outputs.bundle == 'true'"
+    assert steps[upload]["if"] == "steps.bundle-publication.outcome == 'success'"
     assert steps[upload]["with"]["name"] == "refreshed-${{ matrix.suite }}"
     assert steps[upload]["with"]["path"] == "${{ runner.temp }}/refreshed/${{ matrix.suite }}/"
     assert steps[upload]["with"]["if-no-files-found"] == "error"
@@ -985,3 +987,12 @@ def test_workflow_never_commits():
     text = WORKFLOW.read_text()
     assert "git push" not in text
     assert "contents: write" not in text
+
+
+def test_snap_qc_selection_refuses_a_withheld_config_before_replay(tmp_path):
+    registered = replay.registered_suites()
+    suite = replay.REQUIRED_SUITES[0]
+    registered[suite] = {**registered[suite], "population": "enhanced-frs"}
+
+    with pytest.raises(SystemExit, match="withheld suite must declare ci: manual"):
+        replay.select_suites(tmp_path, only=[suite], registered=registered)

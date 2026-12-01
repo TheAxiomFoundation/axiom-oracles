@@ -257,17 +257,69 @@ def test_historical_unstamped_same_case_pairs_restore_registered_coverage(filena
     assert score_jurisdiction(universe, [report])[0].covered == 1
 
 
-@pytest.mark.parametrize(("output", "concept", "case_id", "oracle_value"), [
-    ("carers_allowance", "uk:policies/govuk/carers-allowance#carers_allowance_annual_amount", "uk-efrs-person_17164005", 4495.39990234375),
-    ("carer_support_payment", "uk:policies/govuk/carer-support-payment#carer_support_payment_annual_amount", "uk-efrs-person_18720006", 5103.7998046875),
+def _historical_efrs_report(concept, surface, native_output, label, oracle_value):
+    """A synthetic report in the unstamped shape the enhanced-FRS adapter wrote.
+
+    Enhanced-FRS rows are individual survey records and stay out of public data,
+    so this builds one synthetic case instead of reading a committed report. Like
+    the historical copies it has no attestation stamp, output bindings or
+    observed outputs: only the surface and the description's output name bind the
+    comparison.
+    """
+    parent = "uk:tax-benefits/efrs#amount"
+    row = {
+        "case_id": "uk-efrs-person_1", "concept": concept,
+        "description": f"{label} — output={native_output}",
+        "difference": 0.0 - oracle_value, "issue_url": None,
+        "kind": "amount_difference", "left": 0.0, "parent": parent,
+        "relative_tolerance": 2e-7, "right": oracle_value, "surface": surface,
+        "tolerance": 0.01,
+    }
+    return {
+        "schema_version": "axiom.comparison_report.v2.1",
+        "suite": "uk-tax-benefits-efrs", "population": "enhanced-frs",
+        "engines": {"left": "axiom", "right": "policyengine"},
+        "locales": ["UK"], "scope": {"geoid": "UK", "type": "country"},
+        "case_count": 10, "errors": [],
+        "concepts": [{
+            "category": "benefits", "comparison": "amount", "components": [],
+            "description": label, "id": concept, "parent": parent,
+            "tolerance": 0.01,
+        }],
+        "aggregates": [{
+            "category": "benefits", "comparison": "amount", "components": [],
+            "concept": concept, "description": label, "parent": parent,
+            "comparison_count": 10, "match_count": 9, "mismatch_count": 1,
+            "missing_both_count": 0, "missing_left_count": 0,
+            "missing_right_count": 0,
+        }],
+        "cases": [{
+            "case_id": "uk-efrs-person_1", "left_engine": "axiom",
+            "right_engine": "policyengine", "left_errors": [], "right_errors": [],
+            "match_rate": 0.0,
+            "metadata": {
+                "case_unit": "benefit_unit_or_person", "dataset": "enhanced_frs_2023_24",
+                "entity_id": "person_1", "population": "enhanced-frs",
+                "suite": "uk-tax-benefits-efrs",
+            },
+            "mismatches": [dict(row)],
+        }],
+        "mismatches": [dict(row)],
+        "summary": {
+            "comparison_count": 10, "match_count": 9, "mismatch_count": 1,
+            "error_count": 0, "errors_by_engine": {},
+        },
+    }
+
+
+@pytest.mark.parametrize(("output", "concept", "surface", "native_output", "label", "oracle_value"), [
+    ("carers_allowance", "uk:policies/govuk/carers-allowance#carers_allowance_annual_amount",
+     "carers-allowance-final", "carers_allowance_annual_amount", "UK Carer's Allowance annual amount", 1234.5),
+    ("carer_support_payment", "uk:policies/govuk/carer-support-payment#carer_support_payment_annual_amount",
+     "carer-support-payment-final", "carer_support_payment_annual_amount", "UK Carer Support Payment annual amount", 2345.5),
 ])
-def test_historical_efrs_final_output_pairs_bind_to_native_single_targets(output, concept, case_id, oracle_value):
-    report = json.loads((ROOT / "dashboard/public/data/axiom-policyengine-uk-tax-benefits-efrs.json").read_text())
-    assert "attestation" not in report
-    case = next(case for case in report["cases"] if case["case_id"] == case_id)
-    comparison = next(row for row in case["mismatches"] if row["concept"] == concept)
-    assert comparison["left"] == 0
-    assert comparison["right"] == oracle_value
+def test_historical_efrs_final_output_pairs_bind_to_native_single_targets(output, concept, surface, native_output, label, oracle_value):
+    report = _historical_efrs_report(concept, surface, native_output, label, oracle_value)
     # Native producer output specs bind these exact scalar finals to the oracle.
     assert attest(report, oracle="policyengine").binds((output,))
     oracle = OracleIdentity("policyengine-uk", "1", "UK", "UK", "policyengine")

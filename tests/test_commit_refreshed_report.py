@@ -1819,3 +1819,32 @@ def test_publish_rejects_a_bundle_path_outside_the_derived_trees(origin, tmp_pat
         assert result.returncode != 0, bad
         assert "outside the derived paths" in result.stderr, result.stderr
     assert _git(origin, "rev-parse", DATA_BRANCH) == tip
+
+
+def test_shell_publisher_checks_and_uses_the_commit_after_snapshot(tmp_path):
+    shell = (REPO_ROOT / SCRIPT).read_text()
+    committed = shell.index('candidate="$(git rev-parse HEAD)"')
+    check = shell.index('scripts/oracle_data.py check-tree "$candidate"')
+    push = shell.index('git push origin "$candidate:refs/heads/oracle-data"')
+    assert shell.index("scripts/oracle_data.py snapshot", shell.index("publish() {")) < (
+        shell.index("git commit --quiet", shell.index("publish() {"))
+    ) < committed < check < push
+
+    def local_git(*args):
+        return subprocess.run(
+            ["git", *args], cwd=tmp_path, capture_output=True, text=True, check=True,
+        ).stdout.strip()
+
+    local_git("init")
+    path = tmp_path / "dashboard/public/data/probe.json"
+    path.parent.mkdir(parents=True)
+    path.write_text('{"population":"enhanced-frs","mismatches":[{"id":"1"}]}')
+    local_git("add", ".")
+    local_git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+              "-c", "commit.gpgsign=false", "commit", "-m", "unchecked candidate")
+    result = subprocess.run(
+        [sys.executable, str(REPO_ROOT / "scripts/oracle_data.py"), "check-tree",
+         local_git("rev-parse", "HEAD")], cwd=tmp_path, capture_output=True, text=True,
+    )
+    assert result.returncode == 1
+    assert "record-level mismatches" in result.stderr

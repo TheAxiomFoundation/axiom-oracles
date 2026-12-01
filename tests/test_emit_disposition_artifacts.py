@@ -155,3 +155,49 @@ def test_display_block_ships_only_when_the_entry_sets_it(
         "cause": "comparison_setup",
     }
     assert module.main(["--check"]) == 0
+
+
+# --- Record-level rule (axiom_oracles/comparison/record_level.py) ----------------
+
+
+def _cases(output: Path, suite: str) -> list:
+    return [entry["cases"] for entry in json.loads((output / f"{suite}.json").read_text())["entries"]]
+
+
+def test_a_withheld_suites_mirror_ships_no_case_selectors(tmp_path, monkeypatch):
+    """Its name, its config or a selected case id marks the suite; aggregates stay."""
+    module, dispositions, output = _isolated_module(tmp_path, monkeypatch)
+    comparisons = tmp_path / "comparisons"
+    comparisons.mkdir()
+    monkeypatch.setattr(module, "COMPARISONS", comparisons)
+    # A neutral name whose own config runs over the enhanced FRS.
+    (comparisons / "probe-config.yaml").write_text(
+        "name: probe-config\npopulation: enhanced-frs\nrunner:\n  type: x\n"
+    )
+    # A config naming the suite through its dashboard block.
+    (comparisons / "probe-runner.yaml").write_text(
+        "name: probe-runner\nrunner:\n  type: axiom-encode-uk-efrs-compare\n"
+        "dashboard:\n  suite: probe-dashboard\n"
+    )
+    for suite in ("probe-efrs", "probe-config", "probe-dashboard", "probe-ids", "probe-ecps"):
+        _write_disposition(dispositions, suite, mechanism="probe")
+    ids = dispositions / "probe-ids.yaml"
+    ids.write_text(ids.read_text().replace("case_ids: [case-1]", "case_ids: [uk-efrs-person_1]"))
+
+    assert module.main([]) == 0
+
+    for suite in ("probe-efrs", "probe-config", "probe-dashboard", "probe-ids"):
+        assert _cases(output, suite) == [[]], suite
+        entry = json.loads((output / f"{suite}.json").read_text())["entries"][0]
+        assert entry["mechanism"] == "probe"
+        assert entry["arithmetic"] == [{"expression": "1 + 1", "equals": 2}]
+    assert "uk-efrs-" not in (output / "probe-ids.json").read_text()
+    # A published suite keeps its selectors.
+    assert _cases(output, "probe-ecps") == [["case-1"]]
+    assert module.main(["--check"]) == 0
+
+
+def test_committed_withheld_mirror_is_emitted_without_selectors():
+    module = _load_module()
+    assert module.suite_withholds_records("uk-tax-benefits-efrs", [])
+    assert not module.suite_withholds_records("al-snap-ecps", [])

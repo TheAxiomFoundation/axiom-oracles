@@ -281,6 +281,20 @@ def test_reconcile_has_scheduled_and_manual_recovery_for_missed_pushes():
     }
 
 
+def _copy_record_level_rule(seed: Path) -> None:
+    """Give a fixture checkout the record-level rule its oracle_data.py loads.
+
+    The copied CLI applies ``axiom_oracles/comparison/record_level.py`` from
+    its own checkout to every data tree it prepares, reads or binds, and
+    refuses when the file is missing.
+    """
+    import shutil
+
+    rule = Path("axiom_oracles/comparison/record_level.py")
+    (seed / rule).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(ROOT / rule, seed / rule)
+
+
 @pytest.fixture
 def scheduled_reconcile_case(tmp_path, monkeypatch):
     import shutil
@@ -305,6 +319,7 @@ def scheduled_reconcile_case(tmp_path, monkeypatch):
         "generate_affected_map.py",
     ):
         shutil.copy2(ROOT / "scripts" / name, case.seed / "scripts" / name)
+    _copy_record_level_rule(case.seed)
     (case.seed / "scripts/commit_refreshed_report.sh").write_text(
         "#!/usr/bin/env bash\nset -euo pipefail\n"
         'if [ "${SIMULATE_DERIVED_REFRESH:-0}" = 1 ]; then\n'
@@ -575,6 +590,7 @@ def test_reconcile_workflow_retries_a_source_only_main_race(tmp_path, monkeypatc
         "generate_affected_map.py",
     ):
         shutil.copy2(ROOT / "scripts" / name, case.seed / "scripts" / name)
+    _copy_record_level_rule(case.seed)
     (case.seed / "scripts/commit_refreshed_report.sh").write_text(
         "#!/usr/bin/env bash\nset -euo pipefail\n"
         'if [ "${SIMULATE_DERIVED_REFRESH:-0}" = 1 ]; then\n'
@@ -768,4 +784,41 @@ def test_dashboard_wrapper_runs_in_checkouts_and_uploaded_projects(tmp_path, sce
     if scenario in {"checkout", "project-python", "failed-read"}:
         assert log.read_text().splitlines() == [str(root), str(helper), "materialize"]
     else:
-        assert not log.exists(), "CI and uploaded builds must not need Python or Git"
+        assert log.read_text().splitlines() == [
+            str(root), str(scripts / "record_level.py"), str(dashboard / "public/data"),
+        ]
+
+
+@pytest.mark.parametrize("mode", ["checkout", "bundled"])
+def test_dashboard_build_checks_the_data_it_will_serve(tmp_path, monkeypatch, mode):
+    import json
+    import shutil
+    import subprocess
+
+    root = tmp_path / "source"
+    dashboard = root / "dashboard"
+    scripts = dashboard / "scripts"
+    scripts.mkdir(parents=True)
+    for file in ("materialize-data.mjs", "record_level.py"):
+        shutil.copy2(ROOT / "dashboard/scripts" / file, scripts / file)
+    if mode == "checkout":
+        (root / ".git").mkdir()
+        helper = root / "scripts/oracle_data.py"
+        helper.parent.mkdir()
+        helper.write_text("raise SystemExit('checkout must never fetch')\n")
+        monkeypatch.setenv("AXIOM_ORACLES_DATA_SOURCE", "checkout")
+    else:
+        monkeypatch.delenv("AXIOM_ORACLES_DATA_SOURCE", raising=False)
+    data = dashboard / "public/data"
+    data.mkdir(parents=True)
+    (data / "aggregate.json").write_text('{"population":"enhanced-frs","mismatches":[]}')
+    (data / "ecps.json").write_text('{"population":"enhanced-cps","cases":[{"id":"1"}]}')
+    cmd = ["node", str(scripts / "materialize-data.mjs")]
+    assert subprocess.run(cmd, cwd=dashboard, capture_output=True).returncode == 0
+
+    (data / "local.json").write_text(json.dumps({
+        "population": "enhanced-frs", "mismatches": [{"id": "neutral-1"}],
+    }))
+    result = subprocess.run(cmd, cwd=dashboard, capture_output=True, text=True)
+    assert result.returncode == 1
+    assert "local.json" in result.stderr

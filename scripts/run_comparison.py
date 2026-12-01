@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import errno
 import fcntl
 import fnmatch
 import hashlib
@@ -52,6 +53,12 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from axiom_oracles import pinned_artifacts  # noqa: E402
+from axiom_oracles.comparison.record_level import (  # noqa: E402
+    config_withholds_records,
+    named_report_withholds_records,
+    population_withholds_records,
+    report_withholds_records,
+)
 from axiom_oracles.provenance import (  # noqa: E402
     _git_env,
     _git_sha,
@@ -570,6 +577,11 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--public-ci",
+        action="store_true",
+        help="Refuse withheld suites before running in a public workflow",
+    )
+    parser.add_argument(
         "--from-report",
         type=Path,
         default=None,
@@ -608,6 +620,14 @@ def main() -> int:
                     f"{config['name']!r}; expected {path.stem!r} to match its "
                     "registry selector"
                 )
+            if config_withholds_records(config) and config.get("ci") != "manual":
+                # CI uploads every run's reports/ JSON as a workflow artifact,
+                # which a public repository serves to anyone.
+                raise SystemExit(
+                    f"comparison config {path.name!r} runs over a population "
+                    "whose individual records stay out of public data; it must "
+                    "declare `ci: manual` so no CI run uploads its records"
+                )
             print(f"{config['name']:24s}  {config.get('title', '')}")
         return 0
 
@@ -615,9 +635,14 @@ def main() -> int:
         parser.error("name is required (or pass --list)")
 
     if args.sanity:
+        if args.public_ci:
+            parser.error("--public-ci is only for registered comparison runs")
         return _run_sanity(args.name)
 
     config = _load_comparison(args.name)
+    config_withheld = config_withholds_records(config) or population_withholds_records(args.name)
+    if args.public_ci and config_withheld:
+        raise SystemExit(f"{args.name}: public CI cannot run a withheld suite")
     if args.from_report is not None:
         return _republish_from_report(config, args.from_report, summary=args.summary)
     _verify_declared_pins(config)
@@ -634,20 +659,34 @@ def main() -> int:
     basename = config["artifacts"]["report_basename"]
     sample = config["runner"]["parameters"].get("sample_size", "all")
     output = args.output_dir / f"{basename}-{sample}-{today}.json"
-    output.parent.mkdir(parents=True, exist_ok=True)
-    # Run-private staging file in the SAME directory (same filesystem, so the
-    # final publish is an atomic rename): the report stays private through
-    # provenance stamping and dashboard adaptation, so a concurrent run can
-    # no longer replace the report between write and stamp and get the other
-    # run's identity stamped onto its payload; the published path only ever
-    # holds a fully stamped report. The staging file is created EXCLUSIVELY
-    # under a randomized name (a PID-derived name is predictable: same-PID
-    # containers sharing the directory collide, and a pre-created symlink at
-    # a predictable path would be followed by the runner's write) and is
-    # re-verified as this user's regular file immediately before publication
-    # (#448 review rounds 3 and 4).
+    source_names = _source_report_names(output)
+    config_withheld |= named_report_withholds_records({}, *source_names)
+    if args.public_ci and config_withheld:
+        raise SystemExit(f"{args.name}: public CI cannot run with a withheld report name")
+    staging_root = _private_staging_root(output)
+    if config_withheld:
+        # Before anything runs: the full report may go only to the private
+        # reports/ directory, written at the path this returns.
+        output = _refuse_public_record_destinations(config, output)
+    else:
+        # Created up front so a bad destination fails before a long run.
+        # Nothing is written into it until the run is classified.
+        output.parent.mkdir(parents=True, exist_ok=True)
+    # Run-private staging file in a fresh private (0700) directory outside
+    # the repository: the report stays private through provenance stamping,
+    # dashboard adaptation and record-level classification, so a report
+    # first classified as withheld after execution never touches the
+    # requested output directory, and a concurrent run can no longer replace
+    # the report between write and stamp and get the other run's identity
+    # stamped onto its payload; the published path only ever holds a fully
+    # stamped report. The staging file is created EXCLUSIVELY under a
+    # randomized name (a pre-created symlink at a predictable path would be
+    # followed by the runner's write) and is re-verified as this user's
+    # regular file immediately before publication (#448 review rounds 3 and
+    # 4; #709 review round 2).
+    staging_dir = Path(tempfile.mkdtemp(prefix="axiom-oracles-run-", dir=staging_root))
     staging_fd, staging_name = tempfile.mkstemp(
-        dir=output.parent, prefix=f".{output.name}.run-", suffix=".tmp"
+        dir=staging_dir, prefix=f".{output.name}.run-", suffix=".tmp"
     )
     os.close(staging_fd)
     staging = Path(staging_name)
@@ -705,9 +744,11 @@ def main() -> int:
             str(config["runner"]["parameters"].get("left", "")),
             str(config["runner"]["parameters"].get("right", "")),
         }
-        _stamp_report_provenance(
+        source_withheld = _stamp_report_provenance(
             staging,
             provenance,
+            source_withheld=config_withheld,
+            source_names=source_names,
             require_engine_versions=(
                 runner_type == "axiom-oracles-compare"
                 and "policyengine" in compared_engines
@@ -715,11 +756,36 @@ def main() -> int:
             preserve_runner_provenance=(runner_type == "de-axiom-oracle-compare"),
         )
         dashboard_target = config.get("dashboard", {}).get("filename")
+        suite = config.get("dashboard", {}).get("suite", config["name"])
+        preserve_existing_versioned = bool(
+            config["runner"].get("_reemitted_report")
+        )
+        # A report can mark its population when its config does not. Check
+        # the config, the stamped provenance, the staged report and its
+        # dashboard adaptation before the first publication write: the dated
+        # report, the canonical record and the dashboard copy all follow this
+        # point, and none of them is written for a withheld population except
+        # the dated report as a private file under reports/.
+        withheld = config_withheld or bool(source_withheld) or report_withholds_records(
+            {"provenance": provenance}
+        )
+        staged_report = None
+        if not withheld and (
+            dashboard_target
+            or canonical_record is not None
+            or _private_report_problem(output) is not None
+        ):
+            # Parsed once, and only when a public or tracked write follows:
+            # a population run's report can be gigabytes. Checked before
+            # adaptation, which may reuse and change the parsed report. A
+            # report only ever written privately is not parsed here; CI
+            # classifies it again before uploading it as an artifact.
+            staged_report = json.loads(staging.read_text())
+            withheld = named_report_withholds_records(staged_report, *source_names)
         adapted = None
-        if dashboard_target:
-            suite = config.get("dashboard", {}).get("suite", config["name"])
-            adapted = _adapt_to_v2(
-                staging,
+        if dashboard_target and not withheld:
+            adapted = _adapt_raw_to_v2(
+                staged_report,
                 runner_type,
                 config,
                 suite=suite,
@@ -727,9 +793,12 @@ def main() -> int:
             adapted["provenance"] = _preserve_relation_binding_diagnostics(
                 provenance, adapted.get("provenance")
             )
-        preserve_existing_versioned = bool(
-            config["runner"].get("_reemitted_report")
-        )
+            withheld = report_withholds_records(adapted)
+        if withheld:
+            adapted = None
+            output = _refuse_public_record_destinations(config, output)
+            if not source_withheld:
+                _stamp_report_provenance(staging, provenance, source_withheld=True)
 
         # Publish the report and its dashboard copy as a pair under an
         # exclusive same-directory lock, so two same-day runs cannot
@@ -763,7 +832,7 @@ def main() -> int:
                     f"Preserved prior full report for skipped run: {output}"
                 )
             else:
-                os.replace(staging, output)
+                _publish_staged_report(staging, output)
                 print(f"Wrote: {output}")
             if canonical_record is not None:
                 if producer_native_canonical is not None:
@@ -773,7 +842,13 @@ def main() -> int:
                 else:
                     _write_canonical_record(output, canonical_record)
                 print(f"Wrote canonical record: {canonical_record}")
-            if dashboard_target and adapted is not None:
+            if dashboard_target and withheld:
+                # No dashboard copy, case chunks or manifest entry.
+                print(
+                    f"Withheld dashboard copy {dashboard_target} for {suite}: "
+                    "its population's individual records stay out of public data"
+                )
+            elif dashboard_target and adapted is not None:
                 _write_dashboard_report(
                     adapted,
                     dashboard_target,
@@ -785,12 +860,41 @@ def main() -> int:
         staging.unlink(missing_ok=True)
         receipt_output.unlink(missing_ok=True)
         receipt_output.with_name(receipt_output.name + ".lock").unlink(missing_ok=True)
+        shutil.rmtree(staging_dir, ignore_errors=True)
 
-    if args.summary:
+    if args.summary and not (args.public_ci and withheld):
         _print_summary(output)
         _print_coverage_warnings(config)
 
     return 0
+
+
+def _source_report_names(path: Path) -> tuple[str, ...]:
+    """Keep lexical and resolved source identities, excluding the checkout name."""
+    lexical = path.absolute()
+    resolved = path.resolve()
+    names = []
+    for candidate, root in ((lexical, REPO_ROOT.absolute()), (resolved, REPO_ROOT.resolve())):
+        names.append(
+            candidate.relative_to(root).as_posix() if candidate.is_relative_to(root)
+            else candidate.name
+        )
+    return tuple(names)
+
+
+def _private_staging_root(output: Path) -> Path:
+    """Keep all runner scratch bytes outside the checkout and workflow upload roots."""
+    root = Path(tempfile.gettempdir()).resolve()
+    exposed = [REPO_ROOT.resolve(), output.parent.resolve()]
+    workspace = os.environ.get("GITHUB_WORKSPACE")
+    if workspace:
+        exposed.append(Path(workspace).resolve())
+    runner_temp = os.environ.get("RUNNER_TEMP")
+    if runner_temp:
+        exposed.append((Path(runner_temp) / "refreshed").resolve())
+    if any(root.is_relative_to(path) for path in exposed):
+        raise SystemExit("runner staging root overlaps a publication or upload directory")
+    return root
 
 
 def _republish_from_report(config: dict, source: Path, *, summary: bool) -> int:
@@ -807,10 +911,43 @@ def _republish_from_report(config: dict, source: Path, *, summary: bool) -> int:
     publication, the lock a run takes to publish that report, and adapts the
     one snapshot it parsed. So a run that replaces the report meanwhile can
     never pair one run's results with another's provenance.
+
+    A suite over a population whose individual records stay out of public
+    data (``axiom_oracles.comparison.record_level``) has no dashboard copy to
+    republish. Its config is refused before anything is read or locked, and
+    a report that marks such a population is refused before anything is
+    written. Since any report may mark one until it is read, the report must
+    lie in a real (not symlinked) reports/ directory and must not itself be
+    a symlink: the lock taken beside it then stays private.
     """
     name = config["name"]
+    if config_withholds_records(config):
+        raise SystemExit(
+            f"--from-report: {name} runs over a population whose individual "
+            "records stay out of public data (axiom_oracles.comparison."
+            "record_level); it has no dashboard copy to republish"
+        )
+    # Until it is read, any report may be one the rule withholds, and the
+    # publication lock is written beside it: the report must lie in a real
+    # reports/ directory and not be a symlink, so neither the lock nor the
+    # read can be redirected through a link into public data.
+    reports_dir = _private_reports_dir()
+    if reports_dir is None:
+        raise SystemExit(
+            f"--from-report: {REPO_ROOT / 'reports'} is not a real directory "
+            "(missing, or a symlink); a report is republished only from there"
+        )
+    try:
+        source_is_link = stat.S_ISLNK(os.lstat(source).st_mode)
+    except OSError:
+        source_is_link = False
+    if source_is_link:
+        raise SystemExit(
+            f"--from-report {source} is a symlink; name the report under "
+            f"{reports_dir} itself"
+        )
+    source_names = _source_report_names(source)
     source = source.resolve()
-    reports_dir = (REPO_ROOT / "reports").resolve()
     if reports_dir not in source.parents:
         raise SystemExit(
             f"--from-report {source} must be under {reports_dir}: the "
@@ -842,8 +979,21 @@ def _republish_from_report(config: dict, source: Path, *, summary: bool) -> int:
                 f"--from-report {source} is a re-emission, not a real run; "
                 "there is nothing to republish"
             )
+        if named_report_withholds_records(raw, *source_names):
+            raise SystemExit(
+                f"--from-report {source} is over a population whose individual "
+                "records stay out of public data (axiom_oracles.comparison."
+                "record_level); it has no dashboard copy to republish"
+            )
         adapted = _adapt_raw_to_v2(raw, runner_type, config, suite=suite)
         adapted["provenance"] = provenance
+        if report_withholds_records(adapted):
+            raise SystemExit(
+                f"--from-report {source} adapts to a report over a population "
+                "whose individual records stay out of public data "
+                "(axiom_oracles.comparison.record_level); it has no dashboard "
+                "copy to republish"
+            )
         _write_dashboard_report(
             adapted,
             dashboard_target,
@@ -1693,7 +1843,9 @@ def _stamp_report_provenance(
     *,
     require_engine_versions: bool = False,
     preserve_runner_provenance: bool = False,
-) -> None:
+    source_withheld: bool = False,
+    source_names: tuple[str, ...] = (),
+) -> bool:
     """Add ``provenance`` to the reports/ JSON, preserving the file's own format.
 
     Different runners serialize their reports/ artifact differently (sorted vs
@@ -1714,17 +1866,18 @@ def _stamp_report_provenance(
     ``output`` must be this user's regular file, as the publisher requires
     of its staging path; anything else (a symlink, say) is refused with
     ``SystemExit`` before anything is read or written. A missing file is
-    left alone, as before.
+    left alone, as before. The source decision is captured before changing
+    identity fields and serialized alongside the stamped report.
     """
     if _own_regular_report(output) is None:
-        return
+        return source_withheld
     try:
         with open(output) as handle:  # read_text()'s defaults
             data = json.load(handle)
     except (OSError, json.JSONDecodeError):
-        return
+        return source_withheld
     if not isinstance(data, dict):
-        return
+        return source_withheld
     # Detect the format on the unedited parse, as the comparison against a
     # fresh parse of the original text did, before the edits below.
     sort_keys, indent = next(
@@ -1737,12 +1890,16 @@ def _stamp_report_provenance(
         (True, 2),
     )
     trailing = "\n" if _file_ends_with_newline(output) else ""
+    source_withheld |= named_report_withholds_records(data, *source_names)
     _apply_report_provenance(
         data,
         provenance,
         require_engine_versions=require_engine_versions,
         preserve_runner_provenance=preserve_runner_provenance,
     )
+    source_withheld |= report_withholds_records(data)
+    if source_withheld:
+        data["record_level_source_withheld"] = True
     _replace_report(
         output,
         lambda handle: (
@@ -1750,6 +1907,7 @@ def _stamp_report_provenance(
             handle.write(trailing),
         ),
     )
+    return source_withheld
 
 
 def _own_regular_report(output: Path) -> os.stat_result | None:
@@ -5349,6 +5507,14 @@ def _canonical_record_path(config: dict) -> Path | None:
     raw = (config.get("artifacts") or {}).get("canonical_record")
     if raw is None:
         return None
+    if config_withholds_records(config):
+        # The canonical record is the full report, rows included, under the
+        # tracked comparisons/ tree, so a survey population may not have one.
+        raise SystemExit(
+            "artifacts.canonical_record is not allowed for a comparison over a "
+            "population whose records stay unpublished "
+            "(axiom_oracles.comparison.record_level)"
+        )
     if not isinstance(raw, str) or not raw.strip() or Path(raw).is_absolute():
         raise SystemExit("artifacts.canonical_record must be a repo-relative path")
     target = (REPO_ROOT / raw).resolve()
@@ -5356,6 +5522,147 @@ def _canonical_record_path(config: dict) -> Path | None:
     if comparisons_root not in target.parents:
         raise SystemExit("artifacts.canonical_record must stay under comparisons/")
     return target
+
+
+def _private_reports_dir() -> Path | None:
+    """The repository's ``reports/`` when it is a real directory, else None.
+
+    ``REPO_ROOT`` is resolved, so ``reports`` is the one component left
+    between it and the directory. It must be a directory and not a symlink
+    (``lstat``): a write into it then cannot land anywhere else.
+    """
+
+    reports = REPO_ROOT.resolve() / "reports"
+    try:
+        info = os.lstat(reports)
+    except OSError:
+        return None
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+        return None
+    return reports
+
+
+def _git_says(*args: str) -> bool | None:
+    """True or False for a git query that exits 0 or 1, None when git cannot tell."""
+
+    try:
+        result = subprocess.run(
+            ["git", *args],
+            cwd=REPO_ROOT.resolve(),
+            capture_output=True,
+            check=False,
+        )
+    except OSError:
+        return None
+    return {0: True, 1: False}.get(result.returncode)
+
+
+def _private_report_problem(output: Path) -> str | None:
+    """Why ``output`` is not a private destination for a full report, or None.
+
+    Private means all of: ``REPO_ROOT/reports`` is a real directory
+    (``_private_reports_dir``); ``output`` is a ``.json`` file whose parent
+    directory resolves to it, so the file is a direct child; the file is not
+    a symlink (or anything but a regular file) when it exists, because
+    ``os.replace`` replaces the directory entry it names; and git reports
+    ``reports/<name>`` both untracked (``git ls-files --error-unmatch``) and
+    ignored (``git check-ignore``). Git must answer both: outside a work tree
+    nothing is private.
+    """
+
+    reports = _private_reports_dir()
+    if reports is None:
+        return f"{REPO_ROOT / 'reports'} is not a real directory (missing, or a symlink)"
+    if output.suffix != ".json":
+        return f"{output.name} is not a .json file"
+    try:
+        parent = output.parent.resolve()
+    except OSError as exc:
+        return f"cannot resolve {output.parent}: {exc}"
+    if parent != reports:
+        return f"{output} is not directly inside {reports}"
+    target = reports / output.name
+    try:
+        info = os.lstat(target)
+    except FileNotFoundError:
+        info = None
+    except OSError as exc:
+        return f"cannot inspect {target}: {exc}"
+    if info is not None and not stat.S_ISREG(info.st_mode):
+        return f"{target} exists and is not a regular file (a symlink?)"
+    relative = f"reports/{output.name}"
+    tracked = _git_says("ls-files", "--error-unmatch", "--", relative)
+    ignored = _git_says("check-ignore", "-q", "--", relative)
+    if tracked is None or ignored is None:
+        return f"git cannot confirm that {relative} is untracked and ignored"
+    if tracked:
+        return f"{relative} is tracked by git"
+    if not ignored:
+        return f"{relative} is not ignored by git"
+    return None
+
+
+def _refuse_public_record_destinations(config: dict, output: Path) -> Path:
+    """Keep a withheld population's full report off every public or tracked path.
+
+    The dated full report keeps every record row, so for a population whose
+    individual records stay out of public data
+    (``axiom_oracles.comparison.record_level``) it may only be written as an
+    untracked, git-ignored file directly inside a real ``reports/``
+    directory (``_private_report_problem``), and no canonical record under
+    the tracked ``comparisons/`` tree may be written at all. The dashboard
+    copy is withheld by ``_write_dashboard_report``. Exits before any such
+    write; otherwise returns the path to write, ``REPO_ROOT/reports/<name>``
+    itself rather than the path as given.
+    """
+
+    rule = (
+        "a comparison over a population whose individual records stay out of "
+        "public data (axiom_oracles.comparison.record_level)"
+    )
+    if (config.get("artifacts") or {}).get("canonical_record") is not None:
+        raise SystemExit(
+            f"artifacts.canonical_record is not allowed for {rule}: the "
+            "canonical record is the full report under the tracked comparisons/ tree"
+        )
+    problem = _private_report_problem(output)
+    if problem is not None:
+        raise SystemExit(
+            f"full report {output} is not a private destination ({problem}): "
+            f"{rule} writes its full report only as an untracked, git-ignored "
+            f"JSON file directly inside a real {REPO_ROOT / 'reports'} "
+            "directory; drop --output-dir"
+        )
+    reports = _private_reports_dir()
+    assert reports is not None  # checked by _private_report_problem
+    return reports / output.name
+
+
+def _publish_staged_report(staging: Path, output: Path) -> None:
+    """Move the private staging report to ``output`` atomically.
+
+    A rename when both lie on one filesystem; otherwise a copy into an
+    exclusive temporary file beside ``output``, renamed over it.
+    """
+
+    try:
+        os.replace(staging, output)
+        return
+    except OSError as exc:
+        if exc.errno != errno.EXDEV:
+            raise
+    descriptor, temporary = tempfile.mkstemp(
+        dir=output.parent, prefix=f".{output.name}.run-", suffix=".tmp"
+    )
+    try:
+        with os.fdopen(descriptor, "wb") as target, open(staging, "rb") as source:
+            shutil.copyfileobj(source, target, 1 << 20)
+        os.chmod(temporary, stat.S_IMODE(os.lstat(staging).st_mode))
+        os.replace(temporary, output)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
+    staging.unlink(missing_ok=True)
 
 
 def _write_canonical_record(source: Path, target: Path) -> None:
@@ -7179,8 +7486,30 @@ def _write_dashboard_report(
     report byte-for-byte unchanged, whether it came from a real run or was
     itself a re-emission. It publishes only the first copy, when none is
     committed.
+
+    A report over a population whose individual records stay out of public
+    data (``axiom_oracles.comparison.record_level``) publishes nothing here:
+    no dashboard copy and no case chunks. Its full report stays under the
+    ignored ``reports/`` directory. The report's own labels, its suite, the
+    dashboard filename and the dashboard suite each mark one, so an
+    unlabelled adapter output under a marked name fails closed here too.
+    ``main()`` and ``--from-report`` skip this call for a config the rule
+    withholds.
     """
 
+    if (
+        report_withholds_records(report)
+        or config_withholds_records({"dashboard": dashboard_config})
+        or any(
+            population_withholds_records(name)
+            for name in (filename, report.get("suite"))
+        )
+    ):
+        print(
+            f"Withheld dashboard copy {filename} for {report.get('suite')}: "
+            "its population's individual records stay out of public data"
+        )
+        return
     DASHBOARD_DATA_DIR.mkdir(parents=True, exist_ok=True)
     from axiom_oracles.comparison.report import strip_heavy_case_metadata
 

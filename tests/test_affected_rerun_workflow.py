@@ -14,11 +14,14 @@ import importlib.util
 import json
 import os
 import re
+import shlex
+import shutil
 import subprocess
 import sys
 import textwrap
 from pathlib import Path
 
+import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -192,3 +195,97 @@ def test_snap_qc_rollback_stops_the_route_before_reverting_the_whole_publish():
         "together",
     ):
         assert required in revert_publish
+
+
+@pytest.mark.parametrize(
+    ("workflow", "job", "gate_id", "action_name", "destination"),
+    [
+        ("affected-rerun.yml", "rerun", "bundle-publication", "Upload refreshed-report bundle",
+         "refreshed/probe"),
+        ("snap-qc-replay.yml", "replay", "bundle-publication", "Upload refreshed-report bundle",
+         "refreshed/probe"),
+        ("snap-qc-replay.yml", "replay", "replay-publication", "Upload report", "snap-qc-reports"),
+    ],
+    ids=["affected-rerun-pack", "snap-qc-pack", "snap-qc-replay"],
+)
+def test_workflow_gates_the_bytes_in_the_uploaded_directory(
+    tmp_path, workflow, job, gate_id, action_name, destination
+):
+    steps = _workflow(workflow)["jobs"][job]["steps"]
+    upload = next(step for step in steps if step.get("name") == action_name)
+    gate = next(step for step in steps if step.get("id") == gate_id)
+    assert steps.index(gate) == steps.index(upload) - 1
+    assert f"steps.{gate_id}.outcome == 'success'" in upload["if"]
+    assert gate["working-directory"] == "axiom-oracles"
+
+    staging = tmp_path / destination
+    if gate_id == "bundle-publication":
+        assert 'steps.pack.outputs.bundle' in gate["if"]
+        assert upload["with"]["path"].startswith("${{ runner.temp }}/refreshed/")
+        assert ' --bundle "$RUNNER_TEMP/refreshed/$SUITE"' in gate["run"]
+        checkout = tmp_path / "checkout"
+        (checkout / "scripts").mkdir(parents=True)
+        pack = checkout / "scripts/commit_refreshed_report.sh"
+        shutil.copy2(REPO_ROOT / "scripts/commit_refreshed_report.sh", pack)
+        relative = "dashboard/public/data/dispositions/probe.json"
+        original = checkout / relative
+        original.parent.mkdir(parents=True)
+        original.write_text("{}")
+        for git_args in (
+            ["init", "-q"],
+            ["add", "."],
+            ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+             "-c", "commit.gpgsign=false", "commit", "-qm", "fixture"],
+        ):
+            subprocess.run(["git", *git_args], cwd=checkout, check=True, capture_output=True)
+        python = tmp_path / "stub-python"
+        python.write_text(
+            "#!/bin/sh\n"
+            f'if [ "$1" = - ]; then exec {shlex.quote(sys.executable)} "$@"; fi\n'
+            'if [ "$1" = scripts/apply_dispositions.py ] && [ "$#" -eq 1 ]; then\n'
+            f"  printf '%s' '{{}}' > {relative}\n"
+            'fi\n'
+        )
+        python.chmod(0o755)
+        payload = staging / "files" / relative
+
+        def write_upload_data(content: str) -> None:
+            original.write_text(content)
+            command = [str(pack), "--pack", str(staging.parent), staging.name]
+            subprocess.run(command, cwd=checkout, env={**os.environ, "PYTHON": str(python)},
+                           check=True, capture_output=True)
+            assert original.read_text() == "{}"
+            assert payload.read_text() == content
+    else:
+        assert upload["with"]["path"] == destination + "/"
+        assert ' --replay "$REPORT_DIR"' in gate["run"]
+        payload = staging / "probe.json"
+        staging.mkdir(parents=True)
+        (staging / "replay.log").write_text("synthetic replay log\n")
+        write_upload_data = payload.write_text
+    write_upload_data('{"suite":"probe","population":"enhanced-cps","mismatches":[{"id":"1"}]}')
+    env = {**os.environ, "RUNNER_TEMP": str(tmp_path), "REPORT_DIR": str(staging), "SUITE": "probe"}
+    cmd = ["bash", "-e", "-c", gate["run"]]
+    assert subprocess.run(cmd, cwd=REPO_ROOT, env=env, capture_output=True).returncode == 0
+
+    write_upload_data('{"suite":"probe","population":"enhanced-frs","mismatches":[{"id":"1"}]}')
+    result = subprocess.run(cmd, cwd=REPO_ROOT, env=env, capture_output=True, text=True)
+    assert result.returncode == 1
+    assert payload.name in result.stdout
+    if gate_id == "replay-publication":
+        payload.unlink()
+        result = subprocess.run(cmd, cwd=REPO_ROOT, env=env, capture_output=True, text=True)
+        assert result.returncode == 1
+        assert "no comparison report" in result.stdout
+
+
+@pytest.mark.parametrize("workflow,job", [
+    ("affected-rerun.yml", "rerun"),
+    ("snap-qc-replay.yml", "replay"),
+    ("comparisons.yml", "compare"),
+])
+def test_public_workflow_passes_routing_guard_to_runner(workflow, job):
+    steps = _workflow(workflow)["jobs"][job]["steps"]
+    calls = [step["run"] for step in steps if "scripts/run_comparison.py" in step.get("run", "")]
+    assert calls
+    assert all("--public-ci" in call for call in calls)

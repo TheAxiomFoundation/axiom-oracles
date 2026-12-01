@@ -569,7 +569,9 @@ def test_uk_pe_council_tax_reduction_is_in_scope_on_this_pin():
 def test_uk_pe_covered_programs_name_a_live_pe_suite():
     """Every covered program points at a live PolicyEngine-UK suite.
 
-    Two are population EFRS suites (uk-tax-benefits-efrs, uk-universal-credit-efrs);
+    The two population EFRS suites (uk-tax-benefits-efrs, uk-universal-credit-efrs)
+    cover nothing: their individual survey records stay out of public data, so
+    no same-case pair of theirs is published;
     uk-council-tax-reduction is a synthetic pensioner case-grid comparing the
     SI 2012/2885 England pension-age scheme against PE-UK's council_tax_reduction
     (present from 2.89.2); uk-winter-fuel-payment-pe is a synthetic pensioner
@@ -596,6 +598,7 @@ def test_uk_pe_covered_programs_name_a_live_pe_suite():
     }
     assert covered_suites <= live_pe_suites
     assert covered_suites == live_pe_suites - {
+        "uk-tax-benefits-efrs",
         "uk-universal-credit-efrs",
     }
     # Outputs without a retained same-case pair stay in scope uncovered.
@@ -611,8 +614,11 @@ def test_uk_pe_covered_programs_name_a_live_pe_suite():
         assert by_name[program].suite is None, program
         assert by_name[program].in_scope, program
         assert "same-case" in by_name[program].note.lower(), program
+    # Their only same-case pairs were enhanced-FRS rows, now withheld.
     for program in ("dla", "carers_allowance", "carer_support_payment"):
-        assert by_name[program].suite == "uk-tax-benefits-efrs", program
+        assert by_name[program].suite is None, program
+        assert by_name[program].in_scope, program
+        assert "withheld from public data" in by_name[program].note, program
     for program in (
         "council_tax_reduction", "winter_fuel_allowance", "attendance_allowance",
         "tax_free_childcare",

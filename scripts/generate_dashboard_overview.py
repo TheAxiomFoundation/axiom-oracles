@@ -8,6 +8,15 @@ artifacts under /data/cases/<suite>/ and never falls back to the embedded
 rows). This bundle carries everything else (aggregates, summary,
 mismatches, concepts, engines, provenance) in ONE fetch.
 
+A report over a population whose individual records stay out of public data
+(``axiom_oracles.comparison.record_level``, e.g. the enhanced FRS), judged by
+its payload, its suite and its manifest name as the dashboard writer judges
+it (``named_report_withholds_records``), is bundled
+from an allowlist instead (``withheld_entry``): suite metadata, pins, and
+aggregate counts and rates, with its per-record rows (cases, mismatches,
+returned values and per-record errors) emptied and their error count kept.
+A field this script does not list never reaches the bundle for such a report.
+
 `--check` rebuilds the bundle from the committed reports and requires the
 committed overview to equal it exactly — content, not file sizes. A
 size-based check let a regenerated panel report with a byte-length-
@@ -24,8 +33,120 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from axiom_oracles.comparison.record_level import (  # noqa: E402
+    RECORD_LEVEL_KEYS,
+    named_report_withholds_records,
+)
+
 DATA = REPO_ROOT / "dashboard" / "public" / "data"
 OUT = DATA / "overview.json"
+
+#: Top-level fields a withheld report's entry keeps: suite metadata, pins
+#: (provenance, dataset identity) and aggregates. ``summary`` is filtered too.
+WITHHELD_ENTRY_FIELDS = frozenset(
+    {
+        "aggregates",
+        "case_count",
+        "concepts",
+        "dataset_identity",
+        "engines",
+        "locales",
+        "period",
+        "population",
+        "projection_notes",
+        "provenance",
+        "scenario_count",
+        "schema_version",
+        "scope",
+        "suite",
+        "summary",
+        "title",
+        "tolerance",
+        "validation_period",
+        "validation_year",
+    }
+)
+
+#: Summary fields a withheld report's entry keeps: counts and rates, and
+#: their breakdowns by concept, kind, scenario and engine.
+WITHHELD_SUMMARY_FIELDS = frozenset(
+    {
+        "alarms",
+        "comparison_count",
+        "error_case_count",
+        "error_count",
+        "errors_by_engine",
+        "known_policyengine_divergence_count",
+        "match_count",
+        "match_rate",
+        "mismatch_count",
+        "mismatches_by_concept",
+        "mismatches_by_kind",
+        "mismatches_by_scenario",
+        "sample_size",
+        "stored_mismatch_example_count",
+        "true_mismatch_count",
+        "unclassified_count",
+        "weighted",
+        "dispositioned",
+    }
+)
+
+#: Fields of a withheld report's ``summary.dispositioned`` block: its counts
+#: and rates, never its entry lists or the pointer to the unpublished report.
+WITHHELD_DISPOSITIONED_FIELDS = frozenset(
+    {
+        "counts",
+        "dispositions_file",
+        "explained_rate",
+        "raw_match_rate",
+        "schema_version",
+        "unexplained_count",
+    }
+)
+
+
+def _kept(block: object, fields: frozenset) -> object:
+    if not isinstance(block, dict):
+        return block
+    return {key: value for key, value in block.items() if key in fields}
+
+
+def withheld_entry(report: dict) -> dict:
+    """The overview entry of a report whose individual records stay unpublished.
+
+    It is built from the allowlists above, not by deleting known row keys,
+    so a field a writer adds later stays out until it is listed here. Each
+    per-record list the report carries besides ``cases`` (mismatches,
+    returned values, per-record errors) is kept as an empty list, so the
+    entry's shape is unchanged. When any of them held rows,
+    ``record_level_rows_withheld`` says so, and ``error_count`` keeps the
+    number of per-record errors when there were any.
+    """
+
+    entry = {key: report[key] for key in WITHHELD_ENTRY_FIELDS if key in report}
+    if "summary" in entry:
+        summary = _kept(entry["summary"], WITHHELD_SUMMARY_FIELDS)
+        if isinstance(summary, dict) and "dispositioned" in summary:
+            summary["dispositioned"] = _kept(
+                summary["dispositioned"], WITHHELD_DISPOSITIONED_FIELDS
+            )
+        entry["summary"] = summary
+    stripped = False
+    for key in RECORD_LEVEL_KEYS:
+        if key == "cases" or key not in report:
+            continue
+        entry[key] = []
+        stripped = stripped or bool(report[key])
+    if stripped:
+        entry["record_level_rows_withheld"] = True
+    errors = report.get("errors")
+    if isinstance(errors, list) and errors:
+        entry["error_count"] = len(errors)
+    return entry
 
 
 def build() -> dict:
@@ -38,7 +159,12 @@ def build() -> dict:
             continue
         payload = path.read_bytes()
         report = json.loads(payload)
-        report.pop("cases", None)
+        # The dashboard writer's inputs: payload, suite and file name. An
+        # FRS-named report without population metadata is withheld too.
+        if named_report_withholds_records(report, name):
+            report = withheld_entry(report)
+        else:
+            report.pop("cases", None)
         report["file"] = name
         reports.append(report)
         sources[name] = hashlib.sha256(payload).hexdigest()

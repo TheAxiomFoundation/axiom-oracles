@@ -14,6 +14,7 @@ import argparse
 import ast
 from fnmatch import fnmatchcase
 from functools import cache
+import importlib.util
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -30,6 +31,9 @@ MAIN_REF = "refs/heads/main"
 MANIFEST_PATH = "dashboard/public/data/manifest.json"
 SNAPSHOT_PATH = "dashboard/public/data/snapshot.json"
 SNAPSHOT_SCHEMA = "axiom.oracle_data_snapshot.v1"
+# The checkout this script runs from, whose shared record-level rule it applies.
+SOURCE_ROOT = Path(__file__).resolve().parents[1]
+DASHBOARD_DATA = "dashboard/public/data/"
 # Reader scope: only generated outputs of the publication chain. The publisher
 # carries full source history, including authored inputs beside these outputs;
 # readers must keep those inputs at their own source revision.
@@ -52,6 +56,9 @@ DATA_PATHS = (
     "comparisons/nz-treasury-incomeexplorer/single-person-attestations.json",
     "axiom_oracles/data/euromod_be_coverage.json",
 )
+# The shell publisher's derived_paths also stages these complete directories.
+# Keep the publication guard wider than the reader's generated-file overlay.
+PUBLICATION_PATHS = (*DATA_PATHS, "conformance/", "comparisons/de-worker-dual-oracle/")
 PUBLISH_GROUPS = {
     "all": DATA_PATHS,
     "dashboard": ("dashboard/public/data/",),
@@ -83,7 +90,7 @@ def _git(
 
 
 def _sha(root: Path, ref: str) -> str:
-    return _git(root, "rev-parse", "--verify", ref).stdout.decode().strip()
+    return _git(root, "rev-parse", "--verify", "--end-of-options", ref).stdout.decode().strip()
 
 
 def _repository(root: Path | None) -> Path:
@@ -170,39 +177,69 @@ def _regenerated_aggregates() -> tuple[str, ...]:
     )
 
 
+def _manifest_document(root: Path, identity: dict) -> dict:
+    if identity["oid"] is None:
+        return {"reports": []}
+    if identity["mode"] not in ("100644", "100755"):
+        raise DataError(
+            "report manifest must be a regular JSON file; checkout unchanged"
+        )
+    try:
+        doc = json.loads(_git(root, "cat-file", "blob", identity["oid"]).stdout)
+        if (
+            not isinstance(doc, dict)
+            or not isinstance(doc.get("reports"), list)
+            or any(not isinstance(entry, str) for entry in doc["reports"])
+        ):
+            raise ValueError("expected a reports list of file names")
+    except ValueError as exc:
+        raise DataError(
+            f"cannot union report manifest: {exc}; checkout unchanged"
+        ) from exc
+    return doc
+
+
+def _merge_bases(root: Path, source: str, data: str) -> list[str]:
+    result = _git(root, "merge-base", "--all", source, data, check=False)
+    if result.returncode not in (0, 1):
+        raise DataError("cannot inspect source/data merge bases; checkout unchanged")
+    return [line.decode() for line in result.stdout.splitlines() if line]
+
+
 def _manifest_union(
     root: Path, source: str, data: str, *, prefer_data: bool
 ) -> bytes | None:
+    """Merge the two report manifests three ways against their merge bases.
+
+    A report either side adds is kept, so no addition is lost whichever side
+    is preferred. A report that source removed since a merge base stays
+    removed: the data side listing it, as it did at that base, does not
+    re-list it. Only a data-side addition (a name no merge base lists) can
+    bring back a name source does not list. Without a merge base this is the
+    plain union.
+    """
     identities = [
         _tree_identities(root, ref, [MANIFEST_PATH])[MANIFEST_PATH]
         for ref in (source, data)
     ]
     if identities[0] == identities[1]:
         return None
-    documents = []
-    for identity in identities:
-        if identity["oid"] is None:
-            documents.append({"reports": []})
-            continue
-        if identity["mode"] not in ("100644", "100755"):
-            raise DataError(
-                "report manifest must be a regular JSON file; checkout unchanged"
-            )
-        try:
-            doc = json.loads(_git(root, "cat-file", "blob", identity["oid"]).stdout)
-            if (
-                not isinstance(doc, dict)
-                or not isinstance(doc.get("reports"), list)
-                or any(not isinstance(entry, str) for entry in doc["reports"])
-            ):
-                raise ValueError("expected a reports list of file names")
-        except ValueError as exc:
-            raise DataError(
-                f"cannot union report manifest: {exc}; checkout unchanged"
-            ) from exc
-        documents.append(doc)
+    documents = [_manifest_document(root, identity) for identity in identities]
+    source_reports = set(documents[0]["reports"])
+    withdrawn = set()
+    for base in _merge_bases(root, source, data):
+        base_identity = _tree_identities(root, base, [MANIFEST_PATH])[MANIFEST_PATH]
+        withdrawn.update(
+            name
+            for name in _manifest_document(root, base_identity)["reports"]
+            if name not in source_reports
+        )
     preferred, other = documents[::-1] if prefer_data else documents
-    preferred["reports"] = list(dict.fromkeys(preferred["reports"] + other["reports"]))
+    preferred["reports"] = [
+        name
+        for name in dict.fromkeys(preferred["reports"] + other["reports"])
+        if name not in withdrawn
+    ]
     return (json.dumps(preferred, indent=2) + "\n").encode()
 
 
@@ -490,6 +527,110 @@ def _verify_snapshot(root: Path, tree: str) -> list[str]:
     return [*document["files"], SNAPSHOT_PATH]
 
 
+@cache
+def _record_level():
+    """The shared record-level rule, loaded by path.
+
+    ``axiom_oracles/comparison/record_level.py`` imports only the standard
+    library; importing the package would pull in its runtime dependencies,
+    which dashboard readers of this script do not install.
+    """
+    path = SOURCE_ROOT / "axiom_oracles" / "comparison" / "record_level.py"
+    spec = importlib.util.spec_from_file_location("oracle_data_record_level", path)
+    if spec is None or spec.loader is None:
+        raise DataError(f"cannot load the record-level rule {path}; checkout unchanged")
+    module = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(module)
+    except (OSError, SyntaxError) as exc:
+        raise DataError(
+            f"cannot load the record-level rule {path}: {exc}; publication refused"
+        ) from exc
+    return module
+
+
+def _blob_documents(root: Path, oids: dict[str, str]) -> dict[str, object]:
+    """Read and decode each distinct Git blob with one batch command."""
+    rule = _record_level()
+    unique = list(dict.fromkeys(oids.values()))
+    if not unique:
+        return {}
+    output = _git(
+        root, "cat-file", "--batch", input=("\n".join(unique) + "\n").encode()
+    ).stdout
+    parsed: dict[str, object] = {}
+    offset = 0
+    for oid in unique:
+        end = output.index(b"\n", offset)
+        header = output[offset:end].decode().split()
+        if len(header) != 3 or header[0] != oid or header[1] != "blob":
+            raise DataError(f"cannot read data blob {oid}; checkout unchanged")
+        size = int(header[2])
+        parsed[oid] = rule.publication_document(output[end + 1 : end + 1 + size])
+        offset = end + 1 + size + 1
+    return {path: parsed[oid] for path, oid in oids.items()}
+
+
+AFFECTED_MAP_PATH = "comparisons/affected_map.json"
+
+
+def _withheld_record_problems(root: Path, tree: str) -> list[str]:
+    """Run the shared policy on publisher-staged paths in the exact Git tree."""
+    rule = _record_level()
+    listing = _git(
+        root, "ls-tree", "-r", "-z", "--full-tree", tree, "--",
+        *(path.rstrip("/") for path in PUBLICATION_PATHS),
+    ).stdout
+    oids: dict[str, str] = {}
+    documents: dict[str, object] = {}
+    problems = []
+    for entry in listing.split(b"\0"):
+        if not entry:
+            continue
+        header, raw_name = entry.split(b"\t", 1)
+        mode, kind, oid = header.decode().split()
+        try:
+            name = raw_name.decode()
+        except UnicodeDecodeError as exc:
+            raise DataError(
+                "cannot decode a publication tree path as UTF-8; publication refused"
+            ) from exc
+        if kind != "blob" or mode not in ("100644", "100755"):
+            problems.append(f"{name}: not a regular publication file")
+        elif rule.is_json_path(name):
+            oids[name] = oid
+        else:
+            documents[name] = None
+    documents.update(_blob_documents(root, oids))
+    return problems + rule.publication_problems(
+        documents, affected_map=documents.get(AFFECTED_MAP_PATH)
+    )
+
+
+def _guard_staged_dashboard(root: Path) -> None:
+    """Check the on-disk data the dashboard will serve, including local edits."""
+    _refuse_publication_problems(
+        _record_level().staged_dashboard_problems(root / DASHBOARD_DATA, root / AFFECTED_MAP_PATH)
+    )
+
+
+def _guard_withheld_records(root: Path, tree: str) -> None:
+    """Gate publisher-staged paths, including dashboard/public/data and the
+    comparisons/affected_map.json identity map, in ``prepare``,
+    ``materialize``, ``write_snapshot``, ``publish``, and ``check-tree``.
+    """
+    _refuse_publication_problems(_withheld_record_problems(root, tree))
+
+
+def _refuse_publication_problems(problems: list[str]) -> None:
+    if problems:
+        raise DataError(
+            "the data tree could publish individual records of a population "
+            "whose records stay out of public data "
+            "(axiom_oracles/comparison/record_level.py); publication refused: " + "; ".join(problems)
+        )
+
+
 def write_snapshot(root: Path | None = None) -> None:
     """Record generated identities after the caller's regeneration/check gates.
 
@@ -505,6 +646,7 @@ def write_snapshot(root: Path | None = None) -> None:
             "cannot inspect snapshot ignore rules; refusing snapshot binding"
         )
     tree = _publication_tree(root, DATA_PATHS)
+    _guard_withheld_records(root, tree)
     document = _snapshot_document(root, tree)
     untracked = _git(root, "ls-files", "--others", "-z", "--", *DATA_PATHS).stdout
     if any(
@@ -538,7 +680,7 @@ def _publication_tree(root: Path, scope: tuple[str, ...]) -> str:
             path
             for path in scope
             if os.path.lexists(root / path)
-            or any(name and _in_scope(name.decode(), (path,)) for name in tracked)
+            or any(name and _in_scope(os.fsdecode(name), (path,)) for name in tracked)
         ]
         if selected:
             _git(root, "add", "-A", "--", *selected, env=env)
@@ -996,6 +1138,7 @@ def prepare(root: Path | None = None, *, reconcile: bool = False) -> str:
         # before the automated publisher may bind or publish this merge.
         # Authored inputs outside DATA_PATHS always remain fail-closed.
         tree = _merge_tree(root, main, data, reconcile=reconcile)
+        _guard_withheld_records(root, tree)
         baseline = _composite_commit(root, tree, main, data)
     _checkout_baseline(root, baseline)
     return baseline
@@ -1016,9 +1159,10 @@ def materialize(root: Path | None = None, *, baseline: bool = False) -> list[str
     gates must reconcile it before publication. Consumer reads verify the
     exact published binding before changing any checkout bytes.
     """
-    if os.environ.get("AXIOM_ORACLES_DATA_SOURCE") == "checkout":
-        return []
     root = _repository(root)
+    if os.environ.get("AXIOM_ORACLES_DATA_SOURCE") == "checkout":
+        _guard_staged_dashboard(root)
+        return []
     source = _sha(root, "HEAD")
     data = _fetch(root, DATA_REF, optional=True)
     # A disappeared branch also removes the last overlay. Reconcile recorded
@@ -1028,6 +1172,8 @@ def materialize(root: Path | None = None, *, baseline: bool = False) -> list[str
         if data is None
         else _reader_merge_tree(root, source, data, producer=baseline)
     )
+    # Guard before any checkout byte changes, including a fallback to HEAD.
+    _guard_withheld_records(root, tree)
     if (
         not baseline
         and data is not None
@@ -1106,6 +1252,7 @@ def materialize(root: Path | None = None, *, baseline: bool = False) -> list[str
             "and use a clean disposable checkout before materialize --baseline"
         )
     if not paths and not baseline:
+        _guard_staged_dashboard(root)
         return []
     if baseline:
         # A data branch can contain newer main source. Restrict its merged
@@ -1126,6 +1273,7 @@ def materialize(root: Path | None = None, *, baseline: bool = False) -> list[str
         raise DataError("materialized bytes differ from the prepared snapshot binding")
     previous.update(desired)
     _write_state(root, previous)
+    _guard_staged_dashboard(root)
     return paths
 
 
@@ -1155,10 +1303,14 @@ def publish(
         raise DataError(
             "source or data advanced; prepare and regenerate before publishing"
         )
-    staged = _git(root, "diff", "--cached", "--name-only", "-z").stdout
-    if any(not _in_scope(p.decode(), scope) for p in staged.split(b"\0") if p):
+    staged = _git(root, "diff", "--cached", "--name-only", "--no-renames", "-z").stdout
+    if any(not _in_scope(os.fsdecode(p), scope) for p in staged.split(b"\0") if p):
         raise DataError("staged files outside the publication group; nothing committed")
     tree = _publication_tree(root, scope)
+    # The exact candidate, including in-place rewrites of committed reports
+    # (apply_dispositions.py, the generators): nothing it would publish may
+    # carry withheld records. Checked before the gates and the commit.
+    _guard_withheld_records(root, tree)
     _verify_publication(root, tree)
     # Verification may take several minutes. Recheck remote ancestry before
     # changing the caller's index or making the publication commit.
@@ -1177,7 +1329,8 @@ def publish(
     result = _git(root, "diff", "--cached", "--quiet", check=False)
     if result.returncode == 0:
         if bootstrap and data is None:
-            _git(root, "push", "origin", f"HEAD:{DATA_REF}")
+            _guard_withheld_records(root, head)
+            _git(root, "push", "origin", f"{head}:{DATA_REF}")
             return True
         return False
     if result.returncode != 1:
@@ -1191,7 +1344,16 @@ def publish(
     )
     _git(root, "commit", "-m", message, env=env)
     try:
-        _git(root, "push", "origin", f"HEAD:{DATA_REF}")
+        candidate = _sha(root, "HEAD")
+        changed = _git(
+            root, "diff", "--name-only", "--no-renames", "-z", f"{candidate}^1", candidate,
+        ).stdout
+        # The binding is staged by every group, including KPI-only publication.
+        commit_scope = (*scope, SNAPSHOT_PATH)
+        if any(not _in_scope(os.fsdecode(p), commit_scope) for p in changed.split(b"\0") if p):
+            raise DataError("committed files outside the publication group; publication refused")
+        _guard_withheld_records(root, candidate)
+        _git(root, "push", "origin", f"{candidate}:{DATA_REF}")
     except DataError:
         # Keep the failed publication visible to unattended runs' staged-edit
         # guard. A clean unpublished commit could otherwise be reset away by
@@ -1228,6 +1390,8 @@ def main() -> int:
         action="store_true",
         help="prepare an unverified producer baseline (requires a clean tracked checkout)",
     )
+    check = commands.add_parser("check-tree", help="gate a commit's exact tree before publication")
+    check.add_argument("commit")
     write = commands.add_parser(
         "publish", help="commit prepared data to oracle-data only"
     )
@@ -1250,6 +1414,16 @@ def main() -> int:
             print("recorded generated content identities")
         elif args.command == "materialize":
             print(f"materialized {len(materialize(baseline=args.baseline))} data files")
+        elif args.command == "check-tree":
+            root = _repository(None)
+            try:
+                # A tree path can end in literal ^{commit} characters. Peel
+                # the resolved object ID so Git treats the suffix as a type check.
+                object_id = _sha(root, args.commit)
+                candidate = _sha(root, f"{object_id}^{{commit}}")
+            except DataError as exc:
+                raise DataError("check-tree requires a commit revision") from exc
+            _guard_withheld_records(root, candidate)
         else:
             print(
                 "published oracle-data"

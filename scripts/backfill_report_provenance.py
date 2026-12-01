@@ -21,6 +21,13 @@ Every backfilled block is flagged ``backfilled: true`` so it is never mistaken
 for a real fresh run. Reports that already carry a ``provenance`` block are left
 untouched, so re-running is a no-op and a real run's stamp always wins.
 
+A report over a population whose individual records stay out of public data
+(``axiom_oracles/comparison/record_level.py``: by its payload, suite, file name
+or the suite's config) is written as ``apply_dispositions.py`` writes one: its
+aggregates kept, its row lists emptied. ``--check`` names the rule for such a
+report that has no ``provenance`` block and still holds rows; it does not read
+a stamped report (``scripts/oracle_data.py``'s tree guard reads every report).
+
 Usage:
     uv run scripts/backfill_report_provenance.py            # stamp in place
     uv run scripts/backfill_report_provenance.py --check    # CI: fail on drift
@@ -44,6 +51,12 @@ except ImportError:  # pragma: no cover
     sys.stderr.write("PyYAML is required (uv pip install pyyaml).\n")
     sys.exit(2)
 
+from axiom_oracles.comparison.record_level import (  # noqa: E402
+    RECORD_LEVEL_KEYS,
+    config_withholds_records,
+    named_report_withholds_records,
+    without_record_level_rows,
+)
 from axiom_oracles.provenance import (  # noqa: E402
     PROVENANCE_SCHEMA_VERSION,
     dataset_provenance_from_identity,
@@ -213,6 +226,7 @@ def main() -> int:
 
     stamped = 0
     missing: list[str] = []
+    withheld_rows: list[str] = []
     for path in sorted(DASHBOARD_DATA_DIR.glob("*.json")):
         try:
             report = json.loads(path.read_text())
@@ -223,16 +237,28 @@ def main() -> int:
         if isinstance(report.get("provenance"), dict):
             continue  # already stamped (real run or prior backfill)
         suite = report["suite"]
+        config = config_by_suite.get(suite)
         block = build_backfill_block(
             path,
             report,
             repos=repos_by_suite.get(suite, []),
-            config=config_by_suite.get(suite),
+            config=config,
         )
         rel = path.relative_to(REPO_ROOT)
+        # An in-place rewrite is a public writer too: as apply_dispositions.py
+        # does, a population whose individual records stay out of public
+        # data (axiom_oracles/comparison/record_level.py) keeps its
+        # aggregates and loses its row lists.
+        withheld = named_report_withholds_records(
+            report, path.name
+        ) or config_withholds_records(config)
         if args.check:
             missing.append(str(rel))
+            if withheld and any(report.get(key) for key in RECORD_LEVEL_KEYS):
+                withheld_rows.append(str(rel))
             continue
+        if withheld:
+            report = without_record_level_rows(report)
         report["provenance"] = block
         original_text = path.read_text()
         path.write_text(_serialize_like(original_text, report))
@@ -245,6 +271,13 @@ def main() -> int:
                 sys.stderr.write(
                     f"backfill check FAILED: {rel} has no provenance block; run "
                     "`uv run scripts/backfill_report_provenance.py`\n"
+                )
+            for rel in withheld_rows:
+                sys.stderr.write(
+                    f"backfill check FAILED: {rel} holds individual records of a "
+                    "population whose records stay out of public data "
+                    "(axiom_oracles/comparison/record_level.py); the backfill "
+                    "writes it with its row lists emptied\n"
                 )
             return 1
         print("All committed dashboard reports carry a provenance block")

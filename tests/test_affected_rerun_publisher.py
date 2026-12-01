@@ -73,7 +73,9 @@ def test_legs_upload_their_bundle_as_refreshed_suite():
     ]
     assert len(uploads) == 1
     upload = uploads[0]
-    assert upload["if"] == f"steps.{pack['id']}.outputs.bundle == 'true'"
+    gate = next(step for step in steps if step.get("id") == "bundle-publication")
+    assert gate["if"] == f"steps.{pack['id']}.outputs.bundle == 'true'"
+    assert upload["if"] == "steps.bundle-publication.outcome == 'success'"
     assert upload["with"]["name"] == "refreshed-${{ matrix.name }}"
     assert upload["with"]["path"] == "${{ runner.temp }}/refreshed/${{ matrix.name }}/"
     assert steps.index(pack) < steps.index(upload)
