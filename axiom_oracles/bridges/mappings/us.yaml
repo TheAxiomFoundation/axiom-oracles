@@ -36377,6 +36377,61 @@ prefixes:
     candidate_priority: P4
     rationale: 7 CFR part 275 encodes SNAP State agency performance reporting, quality-control, payment-error-rate, and Federal/State administrative liability rules. PolicyEngine-US models household SNAP eligibility and benefits, not FNS and State agency administrative reporting or liability determinations; comparable exact mappings should be added only if PolicyEngine later exposes matching targets.
 
+  # US import tariffs. PolicyEngine-US has no tariff schedule, customs duty
+  # or tariff incidence model, so no PolicyEngine variable or parameter is a
+  # target for these outputs. Their reference comparisons are the USITC/Yale
+  # tariff lanes (comparisons/us-tariff*.yaml), not PolicyEngine. Each prefix
+  # ends at a directory so it reaches only the tariff trees.
+
+  - legal_id_prefix: us:policies/cbp/us-tariff-schedule/
+    country: us
+    program: tariff
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: Generated HTSUS line-level tariff schedule outputs (general, special and column 2 rates, rate forms and line membership per chapter). PolicyEngine-US has no tariff schedule, customs duty or tariff incidence model, so it has no variable or parameter for any of these outputs.
+
+  - legal_id_prefix: us:policies/cbp/us-tariff-duty/
+    country: us
+    program: tariff
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: CBP customs duty composition and de minimis or postal entry outputs (duty per entry from line rates, overlays, customs value and entry date). PolicyEngine-US has no tariff schedule, customs duty or tariff incidence model, so it has no variable or parameter for any of these outputs.
+
+  - legal_id_prefix: us:policies/usitc/us-tariff-duty/
+    country: us
+    program: tariff
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: USITC HTS line rates and Chapter 99 additional-duty overlays (IEEPA, Section 122, Section 232, Section 301 and similar). PolicyEngine-US has no tariff schedule, customs duty or tariff incidence model, so it has no variable or parameter for any of these outputs.
+
+  - legal_id_prefix: us:policies/usitc/us-tariff-incidence/
+    country: us
+    program: tariff
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: Generated USITC Chapter 99 note membership outputs that state which HTS headings and lines an additional duty reaches. PolicyEngine-US has no tariff schedule, customs duty or tariff incidence model, so it has no variable or parameter for any of these outputs.
+
+  - legal_id_prefix: us:programs/us-tariff-schedule/
+    country: us
+    program: tariff
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: Program outputs of the per-chapter US tariff schedule compositions. PolicyEngine-US has no tariff schedule, customs duty or tariff incidence model, so it has no variable or parameter for any of these outputs.
+
+  - legal_id_prefix: us:programs/us-tariff-duty/
+    country: us
+    program: tariff
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: Program outputs of the US tariff duty composition. PolicyEngine-US has no tariff schedule, customs duty or tariff incidence model, so it has no variable or parameter for any of these outputs.
+
+  - legal_id_prefix: us:statutes/19/1321#
+    country: us
+    program: tariff
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: 19 U.S.C. 1321 customs de minimis outputs (minimum exemption and disregard amounts, duty-free admission and collection-waiver predicates, and civil penalty caps for the privilege). PolicyEngine-US has no tariff schedule, customs duty or tariff incidence model, so it has no variable or parameter for any of these outputs.
+
   # State agency policy manuals and regulations are not modeled by
   # PolicyEngine-US except where an exact mapping above says otherwise;
   # exact entries take precedence over these jurisdiction-wide prefixes.
