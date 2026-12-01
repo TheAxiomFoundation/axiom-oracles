@@ -6678,9 +6678,10 @@
       "version": "0.1.2",
       "working_tree": "clean"
     },
-    "generated_at": "2026-11-28T18:39:28Z",
+    "generated_at": "2026-12-01T07:03:21Z",
     "generated_by": "scripts/run_comparison.py::az-snap-qc",
     "oracle": {
+      "csv_sha256": "e871a8e9caca0be72e2003b09bdf71e1d020984b52289d2b74c4c6b88c4f793b",
       "fiscal_year": 2024,
       "name": "snap-qc",
       "sha256": "b8b29b8593f78aa51c48332c47d2d92fa5bbecf5346570acb45e26f2d9ebd2b5",
@@ -6690,7 +6691,7 @@
       {
         "dirty": false,
         "repo": "TheAxiomFoundation/rulespec-us",
-        "sha": "475bff3308d583be03062c924f75e1f0bae01281",
+        "sha": "564fdfef38e35b99f4f0b808b22d6a47f7466d37",
         "sha_toplevel": "/home/runner/work/axiom-oracles/axiom-oracles/rulespec-us",
         "worktree_toplevel": "/home/runner/work/axiom-oracles/axiom-oracles/rulespec-us"
       }
@@ -6833,9 +6834,15 @@
       "period_rationale": "Evaluated at the nominal month 2026-01: the Colorado SNAP chain module versions are snapshot-dated to 2025-10-01, so a true FY 2024 period cannot select them until the parameter-set inversion in TheAxiomFoundation/rulespec-us#759 lands.",
       "pins": {
         "archive_member": "qc_pub_fy2024.csv",
+        "csv_sha256": "e871a8e9caca0be72e2003b09bdf71e1d020984b52289d2b74c4c6b88c4f793b",
         "fiscal_year": 2024,
         "sha256": "b8b29b8593f78aa51c48332c47d2d92fa5bbecf5346570acb45e26f2d9ebd2b5",
         "url": "https://snapqcdata.net/sites/default/files/2026-08/qcfy2024_csv.zip"
+      },
+      "qc_csv": {
+        "file": "qc_pub_fy2024.csv",
+        "sha256": "e871a8e9caca0be72e2003b09bdf71e1d020984b52289d2b74c4c6b88c4f793b",
+        "size_bytes": 92163623
       },
       "rulespec_root": "/home/runner/work/axiom-oracles/axiom-oracles/rulespec-us"
     },
