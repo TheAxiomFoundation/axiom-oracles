@@ -36432,6 +36432,129 @@ prefixes:
     candidate_priority: P4
     rationale: 19 U.S.C. 1321 customs de minimis outputs (minimum exemption and disregard amounts, duty-free admission and collection-waiver predicates, and civil penalty caps for the privilege). PolicyEngine-US has no tariff schedule, customs duty or tariff incidence model, so it has no variable or parameter for any of these outputs.
 
+  # Banking and consumer-financial regulation. PolicyEngine-US has no model
+  # of these rules. Each prefix ends at a file ("#") or a directory ("/").
+  # Housing-finance and housing-assistance sections of title 12 (FHA
+  # mortgage insurance, rent supplements, counseling) are left out.
+
+  - legal_id_prefix: us:statutes/12/1463#
+    country: us
+    program: banking
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: 12 U.S.C. 1463 savings association supervision outputs. PolicyEngine-US models household taxes and benefits, not banking, deposit insurance, financial-institution or consumer-financial regulation, so it has no variable or parameter for any of these outputs.
+
+  - legal_id_prefix: us:statutes/12/1467a#
+    country: us
+    program: banking
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: 12 U.S.C. 1467a savings and loan holding company outputs. PolicyEngine-US models household taxes and benefits, not banking, deposit insurance, financial-institution or consumer-financial regulation, so it has no variable or parameter for any of these outputs.
+
+  - legal_id_prefix: us:statutes/12/1467b#
+    country: us
+    program: banking
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: 12 U.S.C. 1467b savings association tying-arrangement outputs. PolicyEngine-US models household taxes and benefits, not banking, deposit insurance, financial-institution or consumer-financial regulation, so it has no variable or parameter for any of these outputs.
+
+  - legal_id_prefix: us:statutes/12/1712a#
+    country: us
+    program: banking
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: 12 U.S.C. 1712a mortgage-lending dollar-amount adjustment outputs. PolicyEngine-US models household taxes and benefits, not banking, deposit insurance, financial-institution or consumer-financial regulation, so it has no variable or parameter for any of these outputs.
+
+  - legal_id_prefix: us:statutes/12/1761b#
+    country: us
+    program: banking
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: 12 U.S.C. 1761b federal credit union board and committee outputs. PolicyEngine-US models household taxes and benefits, not banking, deposit insurance, financial-institution or consumer-financial regulation, so it has no variable or parameter for any of these outputs.
+
+  - legal_id_prefix: us:statutes/12/1820#
+    country: us
+    program: banking
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: 12 U.S.C. 1820 FDIC administration and examination outputs. PolicyEngine-US models household taxes and benefits, not banking, deposit insurance, financial-institution or consumer-financial regulation, so it has no variable or parameter for any of these outputs.
+
+  - legal_id_prefix: us:statutes/12/1823#
+    country: us
+    program: banking
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: 12 U.S.C. 1823 FDIC deposit insurance fund and resolution outputs. PolicyEngine-US models household taxes and benefits, not banking, deposit insurance, financial-institution or consumer-financial regulation, so it has no variable or parameter for any of these outputs.
+
+  - legal_id_prefix: us:statutes/12/1831f#
+    country: us
+    program: banking
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: 12 U.S.C. 1831f brokered-deposit outputs. PolicyEngine-US models household taxes and benefits, not banking, deposit insurance, financial-institution or consumer-financial regulation, so it has no variable or parameter for any of these outputs.
+
+  - legal_id_prefix: us:statutes/12/1842#
+    country: us
+    program: banking
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: 12 U.S.C. 1842 bank holding company acquisition outputs. PolicyEngine-US models household taxes and benefits, not banking, deposit insurance, financial-institution or consumer-financial regulation, so it has no variable or parameter for any of these outputs.
+
+  - legal_id_prefix: us:statutes/12/1852#
+    country: us
+    program: banking
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: 12 U.S.C. 1852 financial company concentration-limit outputs. PolicyEngine-US models household taxes and benefits, not banking, deposit insurance, financial-institution or consumer-financial regulation, so it has no variable or parameter for any of these outputs.
+
+  - legal_id_prefix: us:statutes/12/2903#
+    country: us
+    program: banking
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: 12 U.S.C. 2903 Community Reinvestment Act rating outputs. PolicyEngine-US models household taxes and benefits, not banking, deposit insurance, financial-institution or consumer-financial regulation, so it has no variable or parameter for any of these outputs.
+
+  - legal_id_prefix: us:statutes/12/3338#
+    country: us
+    program: banking
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: 12 U.S.C. 3338 real estate appraiser certification and licensing outputs. PolicyEngine-US models household taxes and benefits, not banking, deposit insurance, financial-institution or consumer-financial regulation, so it has no variable or parameter for any of these outputs.
+
+  - legal_id_prefix: us:statutes/12/3342#
+    country: us
+    program: banking
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: 12 U.S.C. 3342 federally related transaction appraisal outputs. PolicyEngine-US models household taxes and benefits, not banking, deposit insurance, financial-institution or consumer-financial regulation, so it has no variable or parameter for any of these outputs.
+
+  - legal_id_prefix: us:statutes/12/3350#
+    country: us
+    program: banking
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: 12 U.S.C. 3350 appraisal definition and threshold outputs. PolicyEngine-US models household taxes and benefits, not banking, deposit insurance, financial-institution or consumer-financial regulation, so it has no variable or parameter for any of these outputs.
+
+  - legal_id_prefix: us:statutes/12/375b#
+    country: us
+    program: banking
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: 12 U.S.C. 375b insider-lending limit outputs. PolicyEngine-US models household taxes and benefits, not banking, deposit insurance, financial-institution or consumer-financial regulation, so it has no variable or parameter for any of these outputs.
+
+  - legal_id_prefix: us:regulations/12-cfr/1005/
+    country: us
+    program: banking
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: 12 CFR part 1005 (Regulation E) electronic fund transfer liability and error-resolution outputs. PolicyEngine-US models household taxes and benefits, not banking, deposit insurance, financial-institution or consumer-financial regulation, so it has no variable or parameter for any of these outputs.
+
+  - legal_id_prefix: us:regulations/12-cfr/1006/
+    country: us
+    program: banking
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: 12 CFR part 1006 (Regulation F) debt collection outputs. PolicyEngine-US models household taxes and benefits, not banking, deposit insurance, financial-institution or consumer-financial regulation, so it has no variable or parameter for any of these outputs.
   # State agency policy manuals and regulations are not modeled by
   # PolicyEngine-US except where an exact mapping above says otherwise;
   # exact entries take precedence over these jurisdiction-wide prefixes.

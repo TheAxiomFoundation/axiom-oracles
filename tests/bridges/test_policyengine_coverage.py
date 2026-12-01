@@ -3651,6 +3651,70 @@ def test_policyengine_coverage_classifies_us_tariff_prefixes(tmp_path):
             assert item["mapping_type"] is None, legal_id
 
 
+_BANKING_STATUTE_SECTIONS = (
+    "1463",
+    "1467a",
+    "1467b",
+    "1712a",
+    "1761b",
+    "1820",
+    "1823",
+    "1831f",
+    "1842",
+    "1852",
+    "2903",
+    "3338",
+    "3342",
+    "3350",
+    "375b",
+)
+# Title 12 housing sections (FHA insurance, rent supplements, counseling) and
+# sections that share a string prefix with a classified one stay unmapped.
+_UNCLASSIFIED_TITLE_12 = (
+    "us/statutes/12/1701s.yaml",
+    "us/statutes/12/1703.yaml",
+    "us/statutes/12/1715l.yaml",
+    "us/statutes/12/1467.yaml",
+    "us/statutes/12/18231.yaml",
+    "us/statutes/12/1463/a.yaml",
+    "us/regulations/12-cfr/1002/4.yaml",
+    "us/regulations/12-cfr/10050/1.yaml",
+)
+
+
+def test_policyengine_coverage_classifies_banking_prefixes(tmp_path):
+    root = tmp_path / "rulespec-us"
+    classified = [
+        f"us/statutes/12/{section}.yaml" for section in _BANKING_STATUTE_SECTIONS
+    ]
+    classified += [
+        "us/regulations/12-cfr/1005/6.yaml",
+        "us/regulations/12-cfr/1005/11.yaml",
+        "us/regulations/12-cfr/1006/38.yaml",
+    ]
+    for relative in (*classified, *_UNCLASSIFIED_TITLE_12):
+        _write_rulespec_file(root / relative, _TARIFF_RULESPEC)
+
+    report = build_policyengine_coverage_report(tmp_path)
+
+    items_by_id = {item["legal_id"]: item for item in report["items"]}
+
+    def legal_id(relative: str) -> str:
+        path = Path(relative).with_suffix("").relative_to("us").as_posix()
+        return f"us:{path}#line_general_rate"
+
+    assert set(items_by_id) == {
+        legal_id(relative) for relative in (*classified, *_UNCLASSIFIED_TITLE_12)
+    }
+    for relative in classified:
+        item = items_by_id[legal_id(relative)]
+        assert item["status"] == "known_not_comparable", relative
+        assert item["program"] == "banking", relative
+        assert "not banking, deposit insurance" in str(item["rationale"]), relative
+    for relative in _UNCLASSIFIED_TITLE_12:
+        assert items_by_id[legal_id(relative)]["status"] == "unmapped", relative
+
+
 def test_policyengine_coverage_classifies_conclusive_agency_determinations(
     tmp_path,
 ):
