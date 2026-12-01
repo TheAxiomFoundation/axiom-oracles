@@ -56,6 +56,9 @@ DATA_PATHS = (
     "comparisons/nz-treasury-incomeexplorer/single-person-attestations.json",
     "axiom_oracles/data/euromod_be_coverage.json",
 )
+# The shell publisher's derived_paths also stages these complete directories.
+# Keep the publication guard wider than the reader's generated-file overlay.
+PUBLICATION_PATHS = (*DATA_PATHS, "conformance/", "comparisons/de-worker-dual-oracle/")
 PUBLISH_GROUPS = {
     "all": DATA_PATHS,
     "dashboard": ("dashboard/public/data/",),
@@ -87,7 +90,7 @@ def _git(
 
 
 def _sha(root: Path, ref: str) -> str:
-    return _git(root, "rev-parse", "--verify", ref).stdout.decode().strip()
+    return _git(root, "rev-parse", "--verify", "--end-of-options", ref).stdout.decode().strip()
 
 
 def _repository(root: Path | None) -> Path:
@@ -539,9 +542,9 @@ def _record_level():
     module = importlib.util.module_from_spec(spec)
     try:
         spec.loader.exec_module(module)
-    except OSError as exc:
+    except (OSError, SyntaxError) as exc:
         raise DataError(
-            f"cannot load the record-level rule {path}: {exc}; checkout unchanged"
+            f"cannot load the record-level rule {path}: {exc}; publication refused"
         ) from exc
     return module
 
@@ -572,11 +575,11 @@ AFFECTED_MAP_PATH = "comparisons/affected_map.json"
 
 
 def _withheld_record_problems(root: Path, tree: str) -> list[str]:
-    """Run the shared policy on the generated data blobs in the exact Git tree."""
+    """Run the shared policy on publisher-staged paths in the exact Git tree."""
     rule = _record_level()
     listing = _git(
         root, "ls-tree", "-r", "-z", "--full-tree", tree, "--",
-        *(path.rstrip("/") for path in DATA_PATHS),
+        *(path.rstrip("/") for path in PUBLICATION_PATHS),
     ).stdout
     oids: dict[str, str] = {}
     documents: dict[str, object] = {}
@@ -586,7 +589,12 @@ def _withheld_record_problems(root: Path, tree: str) -> list[str]:
             continue
         header, raw_name = entry.split(b"\t", 1)
         mode, kind, oid = header.decode().split()
-        name = raw_name.decode()
+        try:
+            name = raw_name.decode()
+        except UnicodeDecodeError as exc:
+            raise DataError(
+                "cannot decode a publication tree path as UTF-8; publication refused"
+            ) from exc
         if kind != "blob" or mode not in ("100644", "100755"):
             problems.append(f"{name}: not a regular publication file")
         elif rule.is_json_path(name):
@@ -607,8 +615,8 @@ def _guard_staged_dashboard(root: Path) -> None:
 
 
 def _guard_withheld_records(root: Path, tree: str) -> None:
-    """Gate generated data (including dashboard/public/data and its
-    comparisons/affected_map.json identity map) in ``prepare``,
+    """Gate publisher-staged paths, including dashboard/public/data and the
+    comparisons/affected_map.json identity map, in ``prepare``,
     ``materialize``, ``write_snapshot``, ``publish``, and ``check-tree``.
     """
     _refuse_publication_problems(_withheld_record_problems(root, tree))
@@ -672,7 +680,7 @@ def _publication_tree(root: Path, scope: tuple[str, ...]) -> str:
             path
             for path in scope
             if os.path.lexists(root / path)
-            or any(name and _in_scope(name.decode(), (path,)) for name in tracked)
+            or any(name and _in_scope(os.fsdecode(name), (path,)) for name in tracked)
         ]
         if selected:
             _git(root, "add", "-A", "--", *selected, env=env)
@@ -1295,8 +1303,8 @@ def publish(
         raise DataError(
             "source or data advanced; prepare and regenerate before publishing"
         )
-    staged = _git(root, "diff", "--cached", "--name-only", "-z").stdout
-    if any(not _in_scope(p.decode(), scope) for p in staged.split(b"\0") if p):
+    staged = _git(root, "diff", "--cached", "--name-only", "--no-renames", "-z").stdout
+    if any(not _in_scope(os.fsdecode(p), scope) for p in staged.split(b"\0") if p):
         raise DataError("staged files outside the publication group; nothing committed")
     tree = _publication_tree(root, scope)
     # The exact candidate, including in-place rewrites of committed reports
@@ -1337,6 +1345,13 @@ def publish(
     _git(root, "commit", "-m", message, env=env)
     try:
         candidate = _sha(root, "HEAD")
+        changed = _git(
+            root, "diff", "--name-only", "--no-renames", "-z", f"{candidate}^1", candidate,
+        ).stdout
+        # The binding is staged by every group, including KPI-only publication.
+        commit_scope = (*scope, SNAPSHOT_PATH)
+        if any(not _in_scope(os.fsdecode(p), commit_scope) for p in changed.split(b"\0") if p):
+            raise DataError("committed files outside the publication group; publication refused")
         _guard_withheld_records(root, candidate)
         _git(root, "push", "origin", f"{candidate}:{DATA_REF}")
     except DataError:
@@ -1375,8 +1390,8 @@ def main() -> int:
         action="store_true",
         help="prepare an unverified producer baseline (requires a clean tracked checkout)",
     )
-    check = commands.add_parser("check-tree", help="gate the exact Git tree before publication")
-    check.add_argument("tree")
+    check = commands.add_parser("check-tree", help="gate a commit's exact tree before publication")
+    check.add_argument("commit")
     write = commands.add_parser(
         "publish", help="commit prepared data to oracle-data only"
     )
@@ -1401,7 +1416,14 @@ def main() -> int:
             print(f"materialized {len(materialize(baseline=args.baseline))} data files")
         elif args.command == "check-tree":
             root = _repository(None)
-            _guard_withheld_records(root, _sha(root, args.tree))
+            try:
+                # A tree path can end in literal ^{commit} characters. Peel
+                # the resolved object ID so Git treats the suffix as a type check.
+                object_id = _sha(root, args.commit)
+                candidate = _sha(root, f"{object_id}^{{commit}}")
+            except DataError as exc:
+                raise DataError("check-tree requires a commit revision") from exc
+            _guard_withheld_records(root, candidate)
         else:
             print(
                 "published oracle-data"

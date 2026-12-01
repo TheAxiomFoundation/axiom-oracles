@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -666,14 +669,15 @@ def test_materialize_removes_old_path_for_report_rename(repo, changed):
 def test_reader_excludes_authored_conformance_inputs(
     repo, authored, baseline, feature_edit
 ):
-    repo.main = advance_main(repo, {authored: "initial authored input\n"})
+    initial = _document("initial authored input")
+    repo.main = advance_main(repo, {authored: initial})
     git(repo.checkout, "fetch", "origin", data.MAIN_REF)
     git(repo.checkout, "reset", "--hard", "FETCH_HEAD")
     seed_data(repo, {REPORT: _document("first published data")})
     advance_main(
         repo,
         {
-            authored: "new reviewed authored input\n",
+            authored: _document("new reviewed authored input"),
             "source.py": "new reviewed source\n",
         },
     )
@@ -681,9 +685,7 @@ def test_reader_excludes_authored_conformance_inputs(
     commit(repo.seed, {REPORT: _document("latest published data")})
     git(repo.seed, "push", "origin", "HEAD:refs/heads/oracle-data")
     git(repo.seed, "checkout", "main")
-    expected = (
-        "feature authored input\n" if feature_edit else "initial authored input\n"
-    )
+    expected = _document("feature authored input") if feature_edit else initial
     if feature_edit:
         commit(repo.checkout, {authored: expected})
     source = git(repo.checkout, "rev-parse", "HEAD")
@@ -882,3 +884,101 @@ def test_python_publisher_checks_the_committed_tree_before_attempting_a_push(rep
     with pytest.raises(data.DataError, match="publication refused"):
         data.publish(repo.checkout, group="dashboard", message="fixture")
     assert git(repo.checkout, "rev-parse", "HEAD") == baseline
+
+
+def test_shell_publisher_staging_paths_are_guarded():
+    shell = SCRIPT.with_name("commit_refreshed_report.sh").read_text()
+    derived = re.search(r"^derived_paths=\(\n(.*?)^\)", shell, re.MULTILINE | re.DOTALL)
+    assert derived
+    unguarded = [
+        path for path in shlex.split(derived[1], comments=True)
+        if not data._in_scope(path, data.PUBLICATION_PATHS)
+    ]
+    assert not unguarded
+
+
+def check_tree(root: Path, rev: str, *, script: Path = SCRIPT):
+    return subprocess.run(
+        [sys.executable, str(script), "check-tree", rev],
+        cwd=root, capture_output=True, text=True, check=False,
+    )
+
+
+@pytest.mark.parametrize(
+    "path", ["conformance/probe.json", "comparisons/de-worker-dual-oracle/probe.json"]
+)
+def test_check_tree_refuses_withheld_records_in_shell_staging_paths(repo, path):
+    withheld = json.dumps({"population": "enhanced-frs", "mismatches": [{"id": "fixture"}]})
+    clean = commit(repo.checkout, {"tests/probe.json": withheld})
+    assert check_tree(repo.checkout, clean).returncode == 0
+
+    candidate = commit(repo.checkout, {path: withheld})
+    result = check_tree(repo.checkout, candidate)
+    assert result.returncode == 1
+    assert f"{path}: record-level mismatches of a withheld population" in result.stderr
+
+
+def test_python_publisher_soft_resets_when_a_hook_adds_a_file_outside_the_group(
+    repo, monkeypatch
+):
+    baseline = data.prepare(repo.checkout)
+    (repo.checkout / KPI).write_text(_document("safe candidate"))
+    hook = repo.checkout / ".git/hooks/pre-commit"
+    hook.write_text(
+        "#!/bin/sh\n"
+        f"""printf '%s\\n' '{{"fixture":true}}' > {REPORT}\n"""
+        f"git add -- {REPORT}\n"
+    )
+    hook.chmod(0o755)
+    real_git = data._git
+
+    def refuse_push(root, *args, **kwargs):
+        if args[0] == "push":
+            pytest.fail("publisher attempted to push an out-of-scope change")
+        return real_git(root, *args, **kwargs)
+
+    monkeypatch.setattr(data, "_git", refuse_push)
+    with pytest.raises(data.DataError, match="committed files outside the publication group"):
+        data.publish(repo.checkout, group="kpi", message="fixture")
+    assert git(repo.checkout, "rev-parse", "HEAD") == baseline
+    assert set(git(repo.checkout, "diff", "--cached", "--name-only").splitlines()) == {
+        KPI, REPORT,
+    }
+
+
+@pytest.mark.parametrize("literal_suffix", [False, True], ids=["subtree", "literal-suffix"])
+def test_check_tree_requires_a_commit(repo, literal_suffix):
+    if literal_suffix:
+        commit(repo.checkout, {"dashboard^{commit}/fixture.json": "{}\n"})
+    result = check_tree(repo.checkout, "HEAD:dashboard")
+    assert result.returncode == 1
+    assert "FAILED: check-tree requires a commit revision" in result.stderr
+
+
+def test_check_tree_refuses_a_rule_checked_out_as_link_text(repo):
+    script = repo.checkout / "scripts" / SCRIPT.name
+    script.parent.mkdir()
+    shutil.copy2(SCRIPT, script)
+    rule = repo.checkout / "axiom_oracles/comparison/record_level.py"
+    rule.parent.mkdir(parents=True)
+    rule.symlink_to("../../dashboard/scripts/record_level.py")
+    git(repo.checkout, "add", "--", str(rule))
+    git(repo.checkout, "config", "core.symlinks", "false")
+    rule.unlink()
+    git(repo.checkout, "checkout-index", "--", str(rule.relative_to(repo.checkout)))
+    assert not rule.is_symlink()
+
+    result = check_tree(repo.checkout, "HEAD", script=script)
+    assert result.returncode == 1
+    assert "FAILED: cannot load the record-level rule" in result.stderr
+    assert "publication refused" in result.stderr
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires byte filenames")
+def test_check_tree_refuses_non_utf8_publication_paths(repo):
+    path = data.DASHBOARD_DATA + os.fsdecode(b"probe-\xff.json")
+    candidate = commit(repo.checkout, {path: "{}\n"})
+    result = check_tree(repo.checkout, candidate)
+    assert result.returncode == 1
+    assert "FAILED: cannot decode a publication tree path as UTF-8" in result.stderr
+    assert "publication refused" in result.stderr

@@ -285,10 +285,10 @@ authoritative, so an older bot refresh or packed bundle must not replace it.
    runs the derived generators, staleness checks, and unexplained-mismatch
    gate, then writes the generated-file snapshot binding only if they pass;
    it does not fetch, reset, commit, or push.
-4. Review and stage the regenerated artifacts, commit the merge, and publish
-   it with the normal explicit non-force target:
-   `git push origin HEAD:refs/heads/oracle-data`. If that push is rejected,
-   repeat the reconciliation against the new remote tips.
+4. Review and stage the regenerated artifacts, commit the merge, and run
+   `python3 scripts/oracle_data.py check-tree HEAD`. Wait for the check to
+   pass before running `git push origin HEAD:refs/heads/oracle-data`. If
+   that push is rejected, repeat the reconciliation against the new remote tips.
 5. Retry materialization and selection. Rerun producers and repack any
    pre-recovery bundles from a fresh `materialize --baseline` checkout;
    the stale-bundle guard deliberately refuses bundles based on superseded

@@ -1794,6 +1794,12 @@ def test_disposition_rewrite_keeps_a_published_reports_rows(tmp_path, monkeypatc
 # --- What the rule's docstrings claim --------------------------------------------
 
 
+def test_package_rule_matches_dashboard_rule():
+    packaged = REPO / "axiom_oracles/comparison/record_level.py"
+    dashboard = REPO / "dashboard/scripts/record_level.py"
+    assert packaged.read_bytes() == dashboard.read_bytes()
+
+
 def _rule_doc() -> str:
     import axiom_oracles.comparison.record_level as module
 
