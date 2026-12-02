@@ -4,7 +4,7 @@ description: >-
   Compares the projection-safe Universal Credit component, housing, deduction,
   capital, childcare, and final-award surfaces encoded in Axiom RuleSpec against
   PolicyEngine UK on the Enhanced FRS population. Known PolicyEngine UK 2026
-  forecast-indexed rate divergences are retained as visible difference rows and
+  forecast-indexed rate divergences are retained in the private report and
   labeled separately from true Axiom mismatches. The take-up-inclusive
   universal-credit-final wrapper was retired upstream (rulespec-uk 829ab1a) and
   its bridge surface removed. The projection-safe pre-take-up final award is
@@ -17,8 +17,8 @@ description: >-
 # -- the bridge's UC parameter bindings lag the upstream UC restructuring
 # (rulespec-uk 829ab1a retired the take-up wrapper vintage this binding
 # targeted). The source-path surfaces work (uk-tax-benefits-efrs is
-# dispatchable); rebind the bridge's composed-UC parameter map, then drop
-# this marker (axiom-oracles#455 tracks the flip-back).
+# runnable locally). Run this licensed comparison locally. Its record-level
+# report stays under the ignored reports/ directory.
 ci: manual
 
 runner:
@@ -57,7 +57,6 @@ runner:
 artifacts:
   report_basename: axiom-policyengine-uk-universal-credit-efrs
 
-dashboard:
-  filename: axiom-policyengine-uk-universal-credit-efrs.json
-  suite: uk-universal-credit-efrs
-  known_policyengine_divergence_detail_limit: 25
+# Existing historical aggregate used for freshness selection.
+selector:
+  report: axiom-policyengine-uk-universal-credit-efrs.json
