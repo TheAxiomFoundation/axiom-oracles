@@ -34164,6 +34164,745 @@ mappings:
     comparison: money
     rationale: Both outputs apply the 4.95 percent tax to completed Illinois taxable income and add completed investment-credit recapture before nonrefundable credits; this mapping excludes taxable-income construction, credit computation, payments, and final annual liability.
 
+  # Parameter counterparts verified against policyengine-us 2.162.1
+  # parameter YAML (2026-12-02). These outputs were pending or
+  # hidden by a not_comparable prefix although PolicyEngine holds the same
+  # number. Each exact entry overrides its prefix. Only outputs that appear
+  # in RuleSpec companion tests are mapped, so --fail-on-untested-comparable
+  # stays green.
+
+  - legal_id: us:regulations/7-cfr/273/10#snap_allotment_net_income_reduction_rate
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.expected_contribution
+    period: month
+    comparison: rate
+    rationale: 30 percent of net income subtracted from the maximum allotment (7 CFR 273.10(e)(2)(ii)(A)); PolicyEngine expected food contribution rate, same rate, monthly. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us:regulations/7-cfr/273/10#snap_earned_income_deduction_rate_for_net_income
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.income.deductions.earned_income
+    period: month
+    comparison: rate
+    rationale: 20 percent earned income deduction; same rate. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us:regulations/7-cfr/273/10#snap_excess_shelter_income_share
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.income.deductions.excess_shelter_expense.income_share_disregard
+    period: month
+    comparison: rate
+    rationale: Shelter costs above 50 percent of income after other deductions; same share. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us:regulations/7-cfr/273/10#snap_medical_expense_threshold
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.income.deductions.excess_medical_expense.disregard
+    period: month
+    unit: USD
+    comparison: money
+    rationale: $35 monthly medical expense threshold for elderly/disabled members; same amount. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us:regulations/7-cfr/273/10#snap_minimum_benefit_household_size_limit
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.min_allotment.maximum_household_size
+    period: month
+    comparison: count
+    rationale: Minimum benefit applies to 1- and 2-person households; same size limit. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us:regulations/7-cfr/273/10#snap_minimum_benefit_rate
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.min_allotment.rate
+    period: month
+    comparison: rate
+    rationale: Minimum benefit = 8 percent of the one-person maximum allotment; same rate. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us:statutes/7/2017/a#snap_minimum_allotment_rate
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.min_allotment.rate
+    period: month
+    comparison: rate
+    rationale: 7 USC 2017(a) 8 percent minimum allotment rate; same rate. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us:statutes/7/2017/a#snap_minimum_allotment_household_size_limit
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.min_allotment.maximum_household_size
+    period: month
+    comparison: count
+    rationale: 7 USC 2017(a) minimum allotment for 1- and 2-person households. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us-vt:policies/dcf/3squaresvt/3100-tables/block-7#homeless_shelter_deduction
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.income.deductions.excess_shelter_expense.homeless.deduction
+    period: month
+    unit: USD
+    comparison: money
+    rationale: Federal homeless shelter standard as published in the VT table; monthly. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us-vt:policies/dcf/3squaresvt/3100-tables/block-25#standard_medical_expense
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.income.deductions.excess_medical_expense.standard
+    parameter_key: VT
+    period: month
+    unit: USD
+    comparison: money
+    rationale: VT standard medical expense amount; PolicyEngine SMD for VT; both monthly. Whether the $35 threshold is already netted out is not stated in the rule name; values compared as stated. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us-nc:policies/dhhs/fns/fns-360-determining-benefit-levels/page-8#fns_allotment_income_reduction_rate
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.expected_contribution
+    period: month
+    comparison: rate
+    rationale: 30 percent. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us-nc:policies/dhhs/fns/fns-390-resources/page-1#regular_fns_unit_resource_limit
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.asset_test.limit.standard
+    period: month
+    unit: USD
+    comparison: money
+    rationale: $3,000 resource limit. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us-nc:policies/dhhs/fns/fns-390-resources/page-1#elderly_or_specified_person_fns_unit_resource_limit
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.asset_test.limit.elderly_disabled
+    period: month
+    unit: USD
+    comparison: money
+    rationale: $4,500 resource limit. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us-sc:policies/dss/snap-policy-manual/page-159#mandatory_utility_allowance_amount
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.income.deductions.utility.standard.main
+    parameter_key: SC
+    period: month
+    unit: USD
+    comparison: money
+    rationale: SC mandatory (heating/cooling) SUA = PolicyEngine SUA for SC. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us-sc:policies/dss/snap-policy-manual/page-159#basic_utility_allowance_amount
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.income.deductions.utility.limited.main
+    parameter_key: SC
+    period: month
+    unit: USD
+    comparison: money
+    rationale: SC BUA = PolicyEngine limited utility allowance for SC. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us-sc:policies/dss/snap-policy-manual/page-159#telephone_allowance_amount
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.income.deductions.utility.single.phone
+    parameter_key: SC
+    period: month
+    unit: USD
+    comparison: money
+    rationale: SC telephone allowance. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us-sc:policies/dss/snap-policy-manual/page-169#standard_medical_deduction_amount
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.income.deductions.excess_medical_expense.standard
+    parameter_key: SC
+    period: month
+    unit: USD
+    comparison: money
+    rationale: SC standard medical deduction. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us-sc:policies/dss/snap-policy-manual/page-445#maximum_homeless_shelter_deduction
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.income.deductions.excess_shelter_expense.homeless.deduction
+    period: month
+    unit: USD
+    comparison: money
+    rationale: Homeless shelter deduction. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us-sc:policies/dss/snap-policy-manual/page-180#homeless_shelter_deduction_cap
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.income.deductions.excess_shelter_expense.homeless.deduction
+    period: month
+    unit: USD
+    comparison: money
+    rationale: Homeless shelter deduction (rule has no effective date; compared at 2026-01-01). Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us-sc:policies/dss/snap-policy-manual/page-377#maximum_excess_shelter_deduction
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.income.deductions.excess_shelter_expense.cap.CONTIGUOUS_US
+    period: month
+    unit: USD
+    comparison: money
+    rationale: Excess shelter cap (rule has no effective date; compared at 2026-01-01). Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us-sc:policies/dss/snap-policy-manual/page-160#earned_income_deduction_rate
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.income.deductions.earned_income
+    period: month
+    comparison: rate
+    rationale: 20 percent. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us-sc:policies/dss/snap-policy-manual/page-160#shelter_excess_income_fraction
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.income.deductions.excess_shelter_expense.income_share_disregard
+    period: month
+    comparison: rate
+    rationale: 50 percent. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us-sc:policies/dss/snap-policy-manual/page-180#medical_expense_disregard_threshold
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.income.deductions.excess_medical_expense.disregard
+    period: month
+    unit: USD
+    comparison: money
+    rationale: $35. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us-sc:policies/dss/snap-policy-manual/page-128#gross_income_standard_percentage
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.income.limit.gross
+    period: month
+    comparison: rate
+    rationale: 130 percent. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us-ga:policies/dfcs/snap/standard-utility-allowances#ga_heating_cooling_standard_utility_allowance_amount
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.income.deductions.utility.standard.main
+    parameter_key: GA
+    period: month
+    unit: USD
+    comparison: money
+    rationale: GA heating/cooling SUA (SUA page). Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us-ga:policies/dfcs/snap/standard-utility-allowances#ga_limited_standard_utility_allowance_amount
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.income.deductions.utility.limited.main
+    parameter_key: GA
+    period: month
+    unit: USD
+    comparison: money
+    rationale: GA limited SUA (SUA page). Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us-ga:policies/dfcs/snap/standard-utility-allowances#ga_telephone_standard_amount
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.income.deductions.utility.single.phone
+    parameter_key: GA
+    period: month
+    unit: USD
+    comparison: money
+    rationale: GA telephone standard (SUA page). Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us-ga:policies/dfcs/snap/3618#homeless_shelter_deduction_amount
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.income.deductions.excess_shelter_expense.homeless.deduction
+    period: month
+    unit: USD
+    comparison: money
+    rationale: Homeless shelter deduction as published by GA (whole dollars). Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us-ga:policies/dfcs/snap/3614#standard_medical_deduction_net_amount
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.income.deductions.excess_medical_expense.standard
+    parameter_key: GA
+    period: month
+    unit: USD
+    comparison: money
+    rationale: GA SMD net of the $35 threshold; PolicyEngine SMD is the deduction amount (the existing AZ mapping pairs PolicyEngine SMD with the AZ net amount). Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us-ga:policies/dfcs/snap/3614#medical_expense_disregard
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.income.deductions.excess_medical_expense.disregard
+    period: month
+    unit: USD
+    comparison: money
+    rationale: $35. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us-ga:policies/dfcs/snap/3612#earned_income_deduction_rate
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.income.deductions.earned_income
+    period: month
+    comparison: rate
+    rationale: 20 percent. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us-fl:policies/dcf/ess-program-policy-manual/appendix-a-1-food-assistance-income-eligibility-standards-and-deductions/page-1#standard_utility_allowance
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.income.deductions.utility.standard.main
+    parameter_key: FL
+    period: month
+    unit: USD
+    comparison: money
+    rationale: FL SUA. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us-fl:policies/dcf/ess-program-policy-manual/appendix-a-1-food-assistance-income-eligibility-standards-and-deductions/page-1#basic_utility_allowance
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.income.deductions.utility.limited.main
+    parameter_key: FL
+    period: month
+    unit: USD
+    comparison: money
+    rationale: FL BUA = PolicyEngine limited allowance for FL. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us-fl:policies/dcf/ess-program-policy-manual/appendix-a-1-food-assistance-income-eligibility-standards-and-deductions/page-1#telephone_standard
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.income.deductions.utility.single.phone
+    parameter_key: FL
+    period: month
+    unit: USD
+    comparison: money
+    rationale: FL telephone standard. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us-fl:policies/dcf/ess-program-policy-manual/appendix-a-1-food-assistance-income-eligibility-standards-and-deductions/page-1#homeless_income_deduction
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.income.deductions.excess_shelter_expense.homeless.deduction
+    period: month
+    unit: USD
+    comparison: money
+    rationale: Homeless shelter deduction as published by FL (whole dollars). Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us-fl:policies/dcf/ess-program-policy-manual/appendix-a-1-food-assistance-income-eligibility-standards-and-deductions/page-1#gross_income_limit_130_percent_rate
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.income.limit.gross
+    period: month
+    comparison: rate
+    rationale: 130 percent. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us-fl:policies/dcf/ess-program-policy-manual/appendix-a-1-food-assistance-income-eligibility-standards-and-deductions/page-1#net_income_limit_100_percent_rate
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.income.limit.net
+    period: month
+    comparison: rate
+    rationale: 100 percent. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us-co:regulations/10-ccr-2506-1/4.407.6#snap_medical_deduction_threshold
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.income.deductions.excess_medical_expense.disregard
+    period: month
+    unit: USD
+    comparison: money
+    rationale: $35. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us-md:policies/dhs/fia/snap/standard-utility-allowances#md_standard_utility_allowance_amount
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.income.deductions.utility.standard.main
+    parameter_key: MD
+    period: month
+    unit: USD
+    comparison: money
+    rationale: MD SUA (MD effective January 1; PolicyEngine notes the same). Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us-md:policies/dhs/fia/snap/standard-utility-allowances#md_limited_utility_allowance_amount
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.income.deductions.utility.limited.main
+    parameter_key: MD
+    period: month
+    unit: USD
+    comparison: money
+    rationale: MD LUA. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us-md:policies/dhs/fia/snap/standard-utility-allowances#md_telephone_allowance_amount
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.income.deductions.utility.single.phone
+    parameter_key: MD
+    period: month
+    unit: USD
+    comparison: money
+    rationale: MD telephone allowance. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us-az:policies/des/faa5/na-eligibility-and-benefit-determination/benefit-amount#net_income_reduction_rate
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.expected_contribution
+    period: month
+    comparison: rate
+    rationale: 30 percent. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us-az:policies/des/faa5/na-eligibility-and-benefit-determination/net-income-test#na_earned_income_deduction_rate
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.income.deductions.earned_income
+    period: month
+    comparison: rate
+    rationale: 20 percent. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us:policies/irs/rev-proc-2025-32/standard-deduction#unmarried_individual_standard_deduction_amount
+    country: us
+    program: tax
+    mapping_type: parameter_value
+    policyengine_parameter: gov.irs.deductions.standard.amount
+    parameter_key: SINGLE
+    period: year
+    unit: USD
+    comparison: money
+    rationale: TY2026 basic standard deduction, SINGLE. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us:policies/irs/rev-proc-2025-32/standard-deduction#married_filing_separately_standard_deduction_amount
+    country: us
+    program: tax
+    mapping_type: parameter_value
+    policyengine_parameter: gov.irs.deductions.standard.amount
+    parameter_key: SEPARATE
+    period: year
+    unit: USD
+    comparison: money
+    rationale: TY2026 basic standard deduction, SEPARATE. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us:policies/irs/rev-proc-2025-32/standard-deduction#head_of_household_standard_deduction_amount
+    country: us
+    program: tax
+    mapping_type: parameter_value
+    policyengine_parameter: gov.irs.deductions.standard.amount
+    parameter_key: HEAD_OF_HOUSEHOLD
+    period: year
+    unit: USD
+    comparison: money
+    rationale: TY2026 basic standard deduction, HEAD_OF_HOUSEHOLD. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us:policies/irs/rev-proc-2025-32/standard-deduction#joint_or_surviving_spouse_standard_deduction_amount
+    country: us
+    program: tax
+    mapping_type: parameter_value
+    policyengine_parameter: gov.irs.deductions.standard.amount
+    parameter_key: JOINT
+    period: year
+    unit: USD
+    comparison: money
+    rationale: TY2026 basic standard deduction, JOINT. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us:policies/irs/rev-proc-2025-32/standard-deduction#additional_standard_deduction_amount
+    country: us
+    program: tax
+    mapping_type: parameter_value
+    policyengine_parameter: gov.irs.deductions.standard.aged_or_blind.amount
+    parameter_keys:
+      - JOINT
+      - SEPARATE
+      - SURVIVING_SPOUSE
+    period: year
+    unit: USD
+    comparison: money
+    rationale: Married/surviving spouse additional amount for age or blindness. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us:policies/irs/rev-proc-2025-32/standard-deduction#additional_standard_deduction_amount_unmarried_not_surviving_spouse
+    country: us
+    program: tax
+    mapping_type: parameter_value
+    policyengine_parameter: gov.irs.deductions.standard.aged_or_blind.amount
+    parameter_keys:
+      - SINGLE
+      - HEAD_OF_HOUSEHOLD
+    period: year
+    unit: USD
+    comparison: money
+    rationale: Unmarried additional amount. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us:policies/irs/rev-proc-2025-32/standard-deduction#dependent_standard_deduction_floor_amount
+    country: us
+    program: tax
+    mapping_type: parameter_value
+    policyengine_parameter: gov.irs.deductions.standard.dependent.amount
+    period: year
+    unit: USD
+    comparison: money
+    rationale: Dependent floor $1,350. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us:policies/irs/rev-proc-2025-32/standard-deduction#dependent_earned_income_addition_amount
+    country: us
+    program: tax
+    mapping_type: parameter_value
+    policyengine_parameter: gov.irs.deductions.standard.dependent.additional_earned_income
+    period: year
+    unit: USD
+    comparison: money
+    rationale: Earned income plus $450. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us:policies/irs/rev-proc-2025-32/qualified-business-income#qualified_business_income_threshold_joint
+    country: us
+    program: tax
+    mapping_type: parameter_value
+    policyengine_parameter: gov.irs.deductions.qbi.phase_out.start
+    parameter_key: JOINT
+    period: year
+    unit: USD
+    comparison: money
+    rationale: QBI threshold, joint. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us:policies/irs/rev-proc-2025-32/qualified-business-income#qualified_business_income_threshold_separate
+    country: us
+    program: tax
+    mapping_type: parameter_value
+    policyengine_parameter: gov.irs.deductions.qbi.phase_out.start
+    parameter_key: SEPARATE
+    period: year
+    unit: USD
+    comparison: money
+    rationale: QBI threshold, separate. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us:policies/irs/rev-proc-2025-32/qualified-business-income#qualified_business_income_threshold_all_other
+    country: us
+    program: tax
+    mapping_type: parameter_value
+    policyengine_parameter: gov.irs.deductions.qbi.phase_out.start
+    parameter_keys:
+      - SINGLE
+      - HEAD_OF_HOUSEHOLD
+      - SURVIVING_SPOUSE
+    period: year
+    unit: USD
+    comparison: money
+    rationale: QBI threshold, all other returns. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us:policies/irs/rev-proc-2025-32/qualified-business-income#qualified_business_income_phase_in_width_joint
+    country: us
+    program: tax
+    mapping_type: parameter_value
+    policyengine_parameter: gov.irs.deductions.qbi.phase_out.length
+    parameter_key: JOINT
+    period: year
+    unit: USD
+    comparison: money
+    rationale: Phase-in range width, joint. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us:policies/irs/rev-proc-2025-32/qualified-business-income#qualified_business_income_phase_in_width_separate
+    country: us
+    program: tax
+    mapping_type: parameter_value
+    policyengine_parameter: gov.irs.deductions.qbi.phase_out.length
+    parameter_key: SEPARATE
+    period: year
+    unit: USD
+    comparison: money
+    rationale: Phase-in range width, separate. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us:policies/irs/rev-proc-2025-32/qualified-business-income#qualified_business_income_phase_in_width_all_other
+    country: us
+    program: tax
+    mapping_type: parameter_value
+    policyengine_parameter: gov.irs.deductions.qbi.phase_out.length
+    parameter_keys:
+      - SINGLE
+      - HEAD_OF_HOUSEHOLD
+      - SURVIVING_SPOUSE
+    period: year
+    unit: USD
+    comparison: money
+    rationale: Phase-in range width, all other returns. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us:policies/irs/notice-2025-67/savers-credit#savers_credit_50_percent_agi_limit_joint
+    country: us
+    program: tax
+    mapping_type: parameter_value
+    policyengine_parameter: gov.irs.credits.retirement_saving.rate.joint
+    parameter_key_path:
+      - thresholds
+      - 1
+    period: year
+    unit: USD
+    comparison: money
+    rationale: Saver's credit 50% AGI limit, joint = upper threshold of that bracket. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us:policies/irs/notice-2025-67/savers-credit#savers_credit_50_percent_agi_limit_head_of_household
+    country: us
+    program: tax
+    mapping_type: parameter_value
+    policyengine_parameter: gov.irs.credits.retirement_saving.rate.joint
+    parameter_key_path:
+      - thresholds
+      - 1
+    result_multiplier: 0.75
+    period: year
+    unit: USD
+    comparison: money
+    rationale: Head of household = joint threshold x 0.75 (PolicyEngine threshold_adjustment). Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us:policies/irs/notice-2025-67/savers-credit#savers_credit_50_percent_agi_limit_all_other
+    country: us
+    program: tax
+    mapping_type: parameter_value
+    policyengine_parameter: gov.irs.credits.retirement_saving.rate.joint
+    parameter_key_path:
+      - thresholds
+      - 1
+    result_multiplier: 0.5
+    period: year
+    unit: USD
+    comparison: money
+    rationale: All other = joint threshold x 0.5 (PolicyEngine threshold_adjustment). Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us:policies/irs/notice-2025-67/savers-credit#savers_credit_20_percent_agi_limit_joint
+    country: us
+    program: tax
+    mapping_type: parameter_value
+    policyengine_parameter: gov.irs.credits.retirement_saving.rate.joint
+    parameter_key_path:
+      - thresholds
+      - 2
+    period: year
+    unit: USD
+    comparison: money
+    rationale: Saver's credit 20% AGI limit, joint = upper threshold of that bracket. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us:policies/irs/notice-2025-67/savers-credit#savers_credit_20_percent_agi_limit_head_of_household
+    country: us
+    program: tax
+    mapping_type: parameter_value
+    policyengine_parameter: gov.irs.credits.retirement_saving.rate.joint
+    parameter_key_path:
+      - thresholds
+      - 2
+    result_multiplier: 0.75
+    period: year
+    unit: USD
+    comparison: money
+    rationale: Head of household = joint threshold x 0.75 (PolicyEngine threshold_adjustment). Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us:policies/irs/notice-2025-67/savers-credit#savers_credit_20_percent_agi_limit_all_other
+    country: us
+    program: tax
+    mapping_type: parameter_value
+    policyengine_parameter: gov.irs.credits.retirement_saving.rate.joint
+    parameter_key_path:
+      - thresholds
+      - 2
+    result_multiplier: 0.5
+    period: year
+    unit: USD
+    comparison: money
+    rationale: All other = joint threshold x 0.5 (PolicyEngine threshold_adjustment). Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us:policies/irs/notice-2025-67/savers-credit#savers_credit_10_percent_agi_limit_joint
+    country: us
+    program: tax
+    mapping_type: parameter_value
+    policyengine_parameter: gov.irs.credits.retirement_saving.rate.joint
+    parameter_key_path:
+      - thresholds
+      - 3
+    period: year
+    unit: USD
+    comparison: money
+    rationale: Saver's credit 10% AGI limit, joint = upper threshold of that bracket. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us:policies/irs/notice-2025-67/savers-credit#savers_credit_10_percent_agi_limit_head_of_household
+    country: us
+    program: tax
+    mapping_type: parameter_value
+    policyengine_parameter: gov.irs.credits.retirement_saving.rate.joint
+    parameter_key_path:
+      - thresholds
+      - 3
+    result_multiplier: 0.75
+    period: year
+    unit: USD
+    comparison: money
+    rationale: Head of household = joint threshold x 0.75 (PolicyEngine threshold_adjustment). Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us:policies/irs/notice-2025-67/savers-credit#savers_credit_10_percent_agi_limit_all_other
+    country: us
+    program: tax
+    mapping_type: parameter_value
+    policyengine_parameter: gov.irs.credits.retirement_saving.rate.joint
+    parameter_key_path:
+      - thresholds
+      - 3
+    result_multiplier: 0.5
+    period: year
+    unit: USD
+    comparison: money
+    rationale: All other = joint threshold x 0.5 (PolicyEngine threshold_adjustment). Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us:statutes/7/2014/d#student_child_income_age_limit
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.income.child_income_exclusion_age
+    period: month
+    comparison: count
+    rationale: Earned income of a student child 17 or younger is excluded; PolicyEngine child_income_exclusion_age. Verified as the same quantity against policyengine-us 2.162.1.
+
+  - legal_id: us:statutes/7/2017/a#snap_household_food_contribution_rate
+    country: us
+    program: snap
+    mapping_type: parameter_value
+    policyengine_parameter: gov.usda.snap.expected_contribution
+    period: month
+    comparison: rate
+    rationale: 30 percent of net income. Verified as the same quantity against policyengine-us 2.162.1.
 
 prefixes:
   - legal_id_prefix: us-dc:statutes/4/4-205/49#
