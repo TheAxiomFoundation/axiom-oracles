@@ -519,6 +519,8 @@ UK_EFRS_OUTPUT_CONCEPTS: dict[tuple[str, str], dict] = {
 
 
 def main() -> int:
+    from scripts.efrs_publication import EFRS_POPULATIONS, LICENSED_EFRS_SUITES
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "name",
@@ -621,11 +623,11 @@ def main() -> int:
     runner = config.get("runner") or {}
     runner_type = runner.get("type")
     params = runner.get("parameters") or {}
-    efrs_populations = ("enhanced-frs", "enhanced_frs_2023_24")
     licensed_efrs = (
-        runner_type == "axiom-encode-uk-efrs-compare"
-        or params.get("dataset") in efrs_populations
-        or params.get("population") in efrs_populations
+        args.name in LICENSED_EFRS_SUITES
+        or runner_type == "axiom-encode-uk-efrs-compare"
+        or params.get("dataset") in EFRS_POPULATIONS
+        or params.get("population") in EFRS_POPULATIONS
     )
     if licensed_efrs and (
         (config.get("dashboard") or {}).get("filename")

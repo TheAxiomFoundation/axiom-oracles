@@ -5,7 +5,7 @@ import json
 import pytest
 import yaml
 
-from scripts import emit_case_artifacts, run_comparison
+from scripts import emit_case_artifacts, run_comparison, select_affected_suites
 
 
 def test_licensed_efrs_comparison_configs_have_no_public_outputs():
@@ -37,8 +37,9 @@ def test_licensed_efrs_comparison_configs_have_no_public_outputs():
         ("dashboard", "synthetic-runner", {"population": "enhanced-frs"}),
         ("canonical_record", "axiom-encode-uk-efrs-compare", {}),
         ("output-dir", "synthetic-runner", {"dataset": "enhanced_frs_2023_24"}),
+        ("suite", "synthetic-runner", {}),
     ],
-    ids=["dashboard", "canonical_record", "output-dir"],
+    ids=["dashboard", "canonical_record", "output-dir", "suite"],
 )
 def test_licensed_efrs_comparison_refuses_public_report_targets(
     target, runner_type, parameters, monkeypatch, tmp_path
@@ -52,7 +53,7 @@ def test_licensed_efrs_comparison_refuses_public_report_targets(
     monkeypatch.setattr(module, "COMPARISONS_DIR", comparisons)
     monkeypatch.setattr(module, "DASHBOARD_DATA_DIR", dashboard)
 
-    name = "synthetic-comparison"
+    name = "uk-tax-benefits-efrs" if target == "suite" else "synthetic-comparison"
     report = {
         "schema_version": "axiom.comparison_report.v2",
         "population": "enhanced-frs",
@@ -70,7 +71,7 @@ def test_licensed_efrs_comparison_refuses_public_report_targets(
         "artifacts": {"report_basename": name},
     }
     output_dir = reports
-    if target == "dashboard":
+    if target in ("dashboard", "suite"):
         config["dashboard"] = {"filename": "synthetic.json"}
     elif target == "canonical_record":
         config["artifacts"][target] = "comparisons/synthetic.json"
@@ -130,3 +131,34 @@ def test_licensed_efrs_report_emits_no_case_files(identity, monkeypatch, tmp_pat
 
     assert "disabled for licensed eFRS" in module.emit_suite(suite, {"basename": basename})
     assert not dashboard.exists()
+
+
+@pytest.mark.parametrize("force_all", [False, True], ids=["sweep", "force-all"])
+def test_freshness_excludes_withdrawn_report_and_tracks_uc_aggregate(
+    force_all, monkeypatch, tmp_path
+):
+    module = select_affected_suites
+    withdrawn_suite = "uk-tax-benefits-efrs"
+    retained_suite = "uk-universal-credit-efrs"
+    entries = {
+        entry["suite"]: entry
+        for entry in json.loads(module.AFFECTED_MAP.read_text())["suites"]
+        if entry["suite"] in (withdrawn_suite, retained_suite)
+    }
+    affected = {"suites": list(entries.values())}
+
+    filename = entries[retained_suite]["report"]
+    (tmp_path / filename).symlink_to(module.DASHBOARD_DATA_DIR / filename)
+    monkeypatch.setattr(module, "DASHBOARD_DATA_DIR", tmp_path)
+    reports = module.load_reports(affected)
+    assert set(reports) == {retained_suite}
+
+    if force_all:
+        selected = module.force_all_selection(affected)
+    else:
+        heads = {repo: "b" * 40 for repo in entries[retained_suite]["repos"]}
+        selected = module.select(affected, heads, reports)
+
+    assert [decision["suite"] for decision in selected] == [retained_suite]
+    assert selected[0]["reason"] != "no committed report"
+    assert module.manual_suites(selected) == [retained_suite]

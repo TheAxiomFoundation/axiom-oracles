@@ -457,7 +457,9 @@ def write_artifacts(
 
 
 def emit_suite(suite: str, dashboard_config: dict) -> str:
-    if suite in ("uk-tax-benefits-efrs", "uk-universal-credit-efrs"):
+    from scripts.efrs_publication import EFRS_POPULATIONS, LICENSED_EFRS_SUITES
+
+    if suite in LICENSED_EFRS_SUITES:
         return f"skip {suite}: case artifacts are disabled for licensed eFRS"
     basename = dashboard_config["basename"]
     src = latest_full_report(basename)
@@ -465,11 +467,10 @@ def emit_suite(suite: str, dashboard_config: dict) -> str:
     dash = dashboard_report(basename)
     # Native UK eFRS reports identify their two comparison populations by
     # counts before the dashboard adapter labels the population.
-    efrs_populations = ("enhanced-frs", "enhanced_frs_2023_24")
     if any(
         {"compared_benunits", "compared_persons"} <= report.keys()
-        or report.get("population") in efrs_populations
-        or report.get("dataset") in efrs_populations
+        or report.get("population") in EFRS_POPULATIONS
+        or report.get("dataset") in EFRS_POPULATIONS
         for report in (full or {}, dash or {})
     ):
         return f"skip {suite}: case artifacts are disabled for licensed eFRS"

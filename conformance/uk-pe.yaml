@@ -68,9 +68,8 @@ policies:
     note: 'rates-given-category — the carer-support-payment-final suite compares the rules-computed entitlement
       amount (carer_support_payment_annual_amount); PE-UK''s carer_support_payment (the Scotland CA replacement,
       ≥2025) is a hybrid amount-or-reported variable, so the bound comparison is the rate/amount given
-      the award, not the full eligibility rule (matrix row 28). Coverage retracted: `uk-tax-benefits-efrs`
-      runs on the enhanced Family Resources Survey, whose individual records are not published, so its
-      per-case rows (the only same-case returned pairs for this output) are withheld from public data.
+      the award, not the full eligibility rule (matrix row 28). This repository withdrew the `uk-tax-benefits-efrs`
+      record-level case files from its current public artifacts and no longer generates those files.
       Re-register when a suite on public or synthetic cases binds this output.'
   - id: uk-pe:carers_allowance
     oracle_policy_name: carers_allowance
@@ -83,9 +82,8 @@ policies:
     note: 'rates-given-category — the carers-allowance-final suite compares the rules-computed entitlement
       amount (carers_allowance_annual_amount); PE-UK''s carers_allowance variable is a hybrid (care-hours
       test OR reported fallback, zeroed in Scotland ≥2025), so the bound comparison is the rate/amount
-      given the award, not the full hours-eligibility rule (matrix row 19). Coverage retracted: `uk-tax-benefits-efrs`
-      runs on the enhanced Family Resources Survey, whose individual records are not published, so its
-      per-case rows (the only same-case returned pairs for this output) are withheld from public data.
+      given the award, not the full hours-eligibility rule (matrix row 19). This repository withdrew the `uk-tax-benefits-efrs`
+      record-level case files from its current public artifacts and no longer generates those files.
       Re-register when a suite on public or synthetic cases binds this output.'
   - id: uk-pe:child_benefit
     oracle_policy_name: child_benefit
@@ -100,9 +98,8 @@ policies:
     note: 'Current coverage retracted under the same-case execution evidence rule: The retained historical
       rows contain no same-case returned Axiom/oracle pair bound to this registered final output; counts
       and intermediate rows cannot supply it.
-      Coverage cannot return through `uk-tax-benefits-efrs`: it runs on the enhanced Family Resources
-      Survey, whose individual records are not published, so its same-case rows are withheld from public
-      data. Re-register when a suite on public or synthetic cases retains same-case returned values from
+      This repository withdrew the `uk-tax-benefits-efrs` record-level case files from its current
+      public artifacts and no longer generates those files. Re-register when a suite on public or synthetic cases retains same-case returned values from
       both engines and explicit comparison bindings for `child_benefit_respective_amount`.'
   - id: uk-pe:council_tax
     oracle_policy_name: council_tax
@@ -157,9 +154,8 @@ policies:
     comparability: rate_only
     note: 'rates-given-category — PE-UK applies the DLA care/mobility rate tables over a frozen dla_sc_category/dla_m_category
       FRS input, so the comparison binds the rate schedule, not the award-eligibility rules. Compared
-      via disability-living-allowance-final (matrix row 16). Coverage retracted: `uk-tax-benefits-efrs`
-      runs on the enhanced Family Resources Survey, whose individual records are not published, so its
-      per-case rows (the only same-case returned pairs for this output) are withheld from public data.
+      via disability-living-allowance-final (matrix row 16). This repository withdrew the `uk-tax-benefits-efrs`
+      record-level case files from its current public artifacts and no longer generates those files.
       Re-register when a suite on public or synthetic cases binds this output.'
   - id: uk-pe:esa_contrib
     oracle_policy_name: esa_contrib
@@ -206,9 +202,8 @@ policies:
     note: 'Current coverage retracted under the same-case execution evidence rule: The retained historical
       rows contain no same-case returned Axiom/oracle pair bound to this registered final output; counts
       and intermediate rows cannot supply it.
-      Coverage cannot return through `uk-tax-benefits-efrs`: it runs on the enhanced Family Resources
-      Survey, whose individual records are not published, so its same-case rows are withheld from public
-      data. Re-register when a suite on public or synthetic cases retains same-case returned values from
+      This repository withdrew the `uk-tax-benefits-efrs` record-level case files from its current
+      public artifacts and no longer generates those files. Re-register when a suite on public or synthetic cases retains same-case returned values from
       both engines and explicit comparison bindings for a registered output (housing_benefit,
       housing_benefit_applicable_amount).'
   - id: uk-pe:incapacity_benefit
@@ -235,9 +230,8 @@ policies:
     note: 'Current coverage retracted under the same-case execution evidence rule: The retained historical
       rows contain no same-case returned Axiom/oracle pair bound to this registered final output; counts
       and intermediate rows cannot supply it.
-      Coverage cannot return through `uk-tax-benefits-efrs`: it runs on the enhanced Family Resources
-      Survey, whose individual records are not published, so its same-case rows are withheld from public
-      data. Re-register when a suite on public or synthetic cases retains same-case returned values from
+      This repository withdrew the `uk-tax-benefits-efrs` record-level case files from its current
+      public artifacts and no longer generates those files. Re-register when a suite on public or synthetic cases retains same-case returned values from
       both engines and explicit comparison bindings for a registered output (income_tax,
       personal_allowance).'
   - id: uk-pe:lbtt_ltt
@@ -284,9 +278,8 @@ policies:
     note: 'Current coverage retracted under the same-case execution evidence rule: The retained historical
       rows contain no same-case returned Axiom/oracle pair bound to this registered final output; counts
       and intermediate rows cannot supply it.
-      Coverage cannot return through `uk-tax-benefits-efrs`: it runs on the enhanced Family Resources
-      Survey, whose individual records are not published, so its same-case rows are withheld from public
-      data. Re-register when a suite on public or synthetic cases retains same-case returned values from
+      This repository withdrew the `uk-tax-benefits-efrs` record-level case files from its current
+      public artifacts and no longer generates those files. Re-register when a suite on public or synthetic cases retains same-case returned values from
       both engines and explicit comparison bindings for `marriage_allowance`.'
   - id: uk-pe:national_insurance
     oracle_policy_name: national_insurance
@@ -304,9 +297,8 @@ policies:
     note: 'Current coverage retracted under the same-case execution evidence rule: The retained historical
       rows contain no same-case returned Axiom/oracle pair bound to this registered final output; counts
       and intermediate rows cannot supply it.
-      Coverage cannot return through `uk-tax-benefits-efrs`: it runs on the enhanced Family Resources
-      Survey, whose individual records are not published, so its same-case rows are withheld from public
-      data. Re-register when a suite on public or synthetic cases retains same-case returned values from
+      This repository withdrew the `uk-tax-benefits-efrs` record-level case files from its current
+      public artifacts and no longer generates those files. Re-register when a suite on public or synthetic cases retains same-case returned values from
       both engines and explicit comparison bindings for a registered output
       (ni_class_1_employee_primary, ni_class_1_employee_additional, ni_class_4_main, ni_class_4_maximum,
       ni_class_2).'
@@ -322,9 +314,8 @@ policies:
     note: 'Current coverage retracted under the same-case execution evidence rule: The retained historical
       rows contain no same-case returned Axiom/oracle pair bound to this registered final output; counts
       and intermediate rows cannot supply it.
-      Coverage cannot return through `uk-tax-benefits-efrs`: it runs on the enhanced Family Resources
-      Survey, whose individual records are not published, so its same-case rows are withheld from public
-      data. Re-register when a suite on public or synthetic cases retains same-case returned values from
+      This repository withdrew the `uk-tax-benefits-efrs` record-level case files from its current
+      public artifacts and no longer generates those files. Re-register when a suite on public or synthetic cases retains same-case returned values from
       both engines and explicit comparison bindings for a registered output (pension_credit,
       guarantee_credit, savings_credit).'
   - id: uk-pe:pip
@@ -344,9 +335,8 @@ policies:
       under the same-case execution evidence rule: The retained historical rows contain no same-case returned
       Axiom/oracle pair bound to this registered final output; counts and intermediate rows cannot supply
       it.
-      Coverage cannot return through `uk-tax-benefits-efrs`: it runs on the enhanced Family Resources
-      Survey, whose individual records are not published, so its same-case rows are withheld from public
-      data. Re-register when a suite on public or synthetic cases retains same-case returned values from
+      This repository withdrew the `uk-tax-benefits-efrs` record-level case files from its current
+      public artifacts and no longer generates those files. Re-register when a suite on public or synthetic cases retains same-case returned values from
       both engines and explicit comparison bindings for a registered output (pip_dl, pip_m).'
   - id: uk-pe:scottish_child_payment
     oracle_policy_name: scottish_child_payment
@@ -358,9 +348,8 @@ policies:
     note: 'Current coverage retracted under the same-case execution evidence rule: The retained historical
       rows contain no same-case returned Axiom/oracle pair bound to this registered final output; counts
       and intermediate rows cannot supply it.
-      Coverage cannot return through `uk-tax-benefits-efrs`: it runs on the enhanced Family Resources
-      Survey, whose individual records are not published, so its same-case rows are withheld from public
-      data. Re-register when a suite on public or synthetic cases retains same-case returned values from
+      This repository withdrew the `uk-tax-benefits-efrs` record-level case files from its current
+      public artifacts and no longer generates those files. Re-register when a suite on public or synthetic cases retains same-case returned values from
       both engines and explicit comparison bindings for `scottish_child_payment`.'
   - id: uk-pe:sda
     oracle_policy_name: sda
@@ -429,9 +418,8 @@ policies:
     note: 'Current coverage retracted under the same-case execution evidence rule: The retained historical
       rows contain no same-case returned Axiom/oracle pair bound to this registered final output; counts
       and intermediate rows cannot supply it.
-      Coverage cannot return through `uk-tax-benefits-efrs`: it runs on the enhanced Family Resources
-      Survey, whose individual records are not published, so its same-case rows are withheld from public
-      data. Re-register when a suite on public or synthetic cases retains same-case returned values from
+      This repository withdrew the `uk-tax-benefits-efrs` record-level case files from its current
+      public artifacts and no longer generates those files. Re-register when a suite on public or synthetic cases retains same-case returned values from
       both engines and explicit comparison bindings for a registered output (student_loan_repayments,
       student_loan_repayment).'
   - id: uk-pe:tax_free_childcare
@@ -474,9 +462,8 @@ policies:
     note: 'Current coverage retracted under the same-case execution evidence rule: The retained historical
       rows contain no same-case returned Axiom/oracle pair bound to this registered final output; counts
       and intermediate rows cannot supply it.
-      Coverage cannot return through `uk-universal-credit-efrs`: it runs on the enhanced Family
-      Resources Survey, whose individual records are not published, so its same-case rows are withheld
-      from public data. Re-register when a suite on public or synthetic cases retains same-case returned
+      This repository retains the aggregate-only `uk-universal-credit-efrs` report in its current
+      public artifacts and keeps record-level output private. Re-register when a suite on public or synthetic cases retains same-case returned
       values from both engines and explicit comparison bindings for `universal_credit`.'
   - id: uk-pe:vat
     oracle_policy_name: vat

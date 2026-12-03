@@ -1,9 +1,11 @@
 # Oracle Comparison Difference Overview — June 10, 2026
 
-One-page map of every suite in the dashboard, where the differences lie, and
-what causes them. The per-bucket detail lives in
-`dashboard/public/data/known_causes.json`, which the dashboard renders inline
-next to each disagreement count.
+Historical overview of the suites on the dashboard on June 10, 2026. At that
+date, the dashboard rendered per-bucket details from
+`dashboard/public/data/known_causes.json` next to each disagreement count.
+This repository has since withdrawn the per-case `uk-tax-benefits-efrs` report
+from its dashboard data and retains the aggregate-only `uk-universal-credit-efrs`
+report.
 
 ## Clean suites (zero mismatches)
 
