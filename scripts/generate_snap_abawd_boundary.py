@@ -742,6 +742,8 @@ def _verify_pe_parameters(tax_benefit_system: Any) -> None:
     before enactment, so the pre-HR1 snapshot the formulas read is real).
     """
 
+    from policyengine_core.errors import ParameterNotFoundError
+
     at = tax_benefit_system.parameters
     post = at(f"{VALIDATION_PERIOD}-01").gov.usda.snap.work_requirements.abawd
     pre = at("2025-06-01").gov.usda.snap.work_requirements.abawd
@@ -758,15 +760,19 @@ def _verify_pe_parameters(tax_benefit_system: Any) -> None:
         ("exempted at age 66", bool(post.age_threshold.exempted.calc(66)), True),
         ("pre-HR1 exempted at age 55", bool(pre.age_threshold.exempted.calc(55)), True),
         ("pre-HR1 former-foster age", pre.age_threshold.former_foster_care, 24),
-        # Reduction premises: the ABAWD work-activity arm needs 20 weekly
-        # hours (so the zeroed hours input cannot satisfy it), and the
-        # child-routing probe's age-64 pair relies on the general age-60
-        # exemption holding at 64 but not below 60.
-        ("abawd weekly hours threshold", post.weekly_hours_threshold, 20),
+        # The child-routing probe relies on the general age-60 exemption
+        # holding at 64 but not below 60.
         ("general exempted at age 59", bool(general.age_threshold.exempted.calc(59)), False),
         ("general exempted at age 64", bool(general.age_threshold.exempted.calc(64)), True),
         ("general dependent-care age", general.age_threshold.caring_dependent_child, 6),
     ]
+    # Zero work must fall below the threshold in either parameter schema.
+    try:
+        monthly_hours = post.monthly_hours_threshold
+    except ParameterNotFoundError:
+        checks.append(("abawd weekly hours threshold", post.weekly_hours_threshold, 20))
+    else:
+        checks.append(("abawd monthly hours threshold", monthly_hours, 80))
     for label, actual, expected in checks:
         if actual != expected:
             raise RuntimeError(
@@ -853,16 +859,15 @@ def _run_child_routing_probe(simulation_cls: Any) -> dict[str, dict[str, bool]]:
 
 def _pe_values(
     cases: tuple[BoundaryCase, ...],
+    engine_versions: Mapping[str, str],
 ) -> tuple[dict[str, bool], dict[str, dict[str, bool]], dict[str, dict[str, bool]]]:
     actual_versions = {
-        "policyengine": distribution_version("policyengine"),
-        "policyengine_core": distribution_version("policyengine-core"),
-        "policyengine_us": distribution_version("policyengine-us"),
+        name: distribution_version(name.replace("_", "-")) for name in engine_versions
     }
-    if actual_versions != ENGINE_VERSIONS:
+    if actual_versions != engine_versions:
         raise RuntimeError(
             f"{SUITE}: runtime PolicyEngine stack {actual_versions} does not "
-            f"match reviewed stack {ENGINE_VERSIONS}"
+            f"match reviewed stack {engine_versions}"
         )
     from policyengine_us import Simulation
 
@@ -921,6 +926,8 @@ def _build_report(
     policyengine: Mapping[str, bool],
     pe_diagnostics: Mapping[str, Mapping[str, bool]],
     child_routing_probe: Mapping[str, Mapping[str, bool]] | None = None,
+    *,
+    engine_versions: Mapping[str, str] = ENGINE_VERSIONS,
 ) -> dict[str, Any]:
     cases: list[dict[str, Any]] = []
     mismatches: list[dict[str, Any]] = []
@@ -1005,7 +1012,7 @@ def _build_report(
         "engines": {
             "left": "axiom",
             "right": "policyengine",
-            "versions": dict(ENGINE_VERSIONS),
+            "versions": dict(engine_versions),
         },
         "engine_bindings": {
             "axiom": {
@@ -1077,6 +1084,7 @@ def generate(
     engine_binary: Path,
     *,
     evaluate: Callable[..., dict[str, dict[str, Any]]] = evaluate_fixture_cases,
+    engine_versions: Mapping[str, str] = ENGINE_VERSIONS,
 ) -> dict[str, Any]:
     if not roots:
         raise ValueError("at least one --rulespec-root is required")
@@ -1086,7 +1094,9 @@ def generate(
     axiom, axiom_diagnostics = _engine_verdicts(
         roots, engine_binary, evaluate=evaluate
     )
-    policyengine, pe_diagnostics, child_routing_probe = _pe_values(CASES)
+    policyengine, pe_diagnostics, child_routing_probe = _pe_values(
+        CASES, engine_versions
+    )
     _assert_non_vacuous(axiom, policyengine)
     return _build_report(
         axiom,
@@ -1095,6 +1105,7 @@ def generate(
         policyengine,
         pe_diagnostics,
         child_routing_probe,
+        engine_versions=engine_versions,
     )
 
 
@@ -1114,10 +1125,25 @@ def main() -> int:
         required=True,
         help="Receipted axiom-rules-engine executable that evaluates the cases",
     )
+    parser.add_argument(
+        "--standalone-policyengine-us",
+        nargs=3,
+        metavar=("US", "CORE", "SPM"),
+        help="Exact policyengine-us, policyengine-core and spm-calculator versions",
+    )
     args = parser.parse_args()
+    engine_versions = ENGINE_VERSIONS
+    if args.standalone_policyengine_us:
+        us, core, spm = args.standalone_policyengine_us
+        engine_versions = {
+            "policyengine_us": us,
+            "policyengine_core": core,
+            "spm_calculator": spm,
+        }
     report = generate(
         [root.resolve() for root in args.rulespec_root],
         args.axiom_engine.resolve(),
+        engine_versions=engine_versions,
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(report_json_text(report))
