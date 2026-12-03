@@ -343,6 +343,39 @@ def test_articles_belong_to_the_individual_proof_sources(tmp_path):
     } == {sheet: None, law: "147"}
 
 
+@pytest.mark.parametrize("scope", ["rule", "module"])
+def test_slash_article_preserves_corpus_locator(tmp_path, scope):
+    locator = "be/statute/loi/1989/01/16/1989021010/article/5-2"
+    path, _ = builder.rule_path(builder.REGIONAL_PIT)
+    rule = synthetic_parameter("rate", {"effective_from": "2025-01-01", "formula": "1"})
+    rule["source"] = "CIR 1992 article 464/1 and special financing law article 5/2"
+    if scope == "rule":
+        rule["metadata"] = {
+            "proof": {
+                "atoms": [
+                    {
+                        "path": "versions[0].formula",
+                        "source": {"corpus_citation_path": locator},
+                    }
+                ]
+            }
+        }
+    module = yaml.safe_load(synthetic_module(rule, corpus=locator))
+    module["module"]["summary"] = "Special financing law 16 January 1989 article\n5/2."
+    rulespec = tmp_path / "rulespec"
+    commit_fixture(rulespec, {path: yaml.safe_dump(module)})
+
+    assert builder.legal_proof(
+        builder.Snapshot(rulespec), path, rule, 0, date(2025, 1, 1)
+    ) == [
+        {"article": "5/2", "corpus_citation_path": locator, "citation_scope": scope}
+    ]
+    literal_dash = "be/example/statute/article/5-2"
+    assert builder.citation(literal_dash, scope, reference="Article 5-2")[
+        "article"
+    ] == "5-2"
+
+
 def test_birth_allowance_freeze_articles_belong_to_their_sources_and_rule(tmp_path):
     name = "belgium_family_benefits_birth_allowance_amount"
     freeze = "be-dg/statute/justel/decret-2018-04-23/2018202523/family-benefits-current/block-1"
@@ -413,6 +446,20 @@ def test_supplied_inputs_record_direction_and_post_uprating_conversion():
     }
 
 
+def test_leave_pay_bridges_divide_annualized_employment_input_readback():
+    conversions = {
+        policy["policy"]: row["conversion"]
+        for policy in document()["policies"]
+        if policy["policy"] in {"bmact_be", "bpact_be"}
+        for row in policy["rows"]
+        if row["kind"] == "supplied_input" and row["euromod"]["identifier"] == "yem"
+    }
+    assert conversions == dict.fromkeys(
+        ("bmact_be", "bpact_be"),
+        "Divide the annualized EUROMOD input readback by 312 working days.",
+    )
+
+
 def test_multi_article_pages_resolve_by_rule_without_page_defaults():
     page_181 = f"{builder.CIR}/page-181"
     page_687 = f"{builder.CIR}/page-687"
@@ -452,6 +499,43 @@ concepts:
         ValueError, match="Missing comparison association: tinfe_be/tintcly_s"
     ):
         list(builder.binding_output_rows(builder.Snapshot(oracle), policies))
+
+
+def test_tin_s_requires_registered_owner():
+    oracle = builder.Snapshot(ROOT)
+    policies = {
+        policy["oracle_policy_name"]: policy
+        for policy in oracle.yaml(builder.UNIVERSE)["policies"]
+        if policy["in_scope"]
+    }
+    owner = policies["tinna_be"]
+    outputs = list(owner["output_vars"])
+    outputs.remove("tin_s")
+    policies["tinna_be"] = {**owner, "output_vars": outputs}
+
+    with pytest.raises(ValueError, match="Missing registered output: tinna_be/tin_s"):
+        list(builder.binding_output_rows(oracle, policies))
+
+
+@pytest.mark.parametrize(
+    "override", ["$synthetic_rate", "$synthetic_rate@group=1"], ids=["bare", "grouped"]
+)
+def test_study_override_anchors_follow_cli_grammar(tmp_path, override):
+    oracle = tmp_path / "oracle"
+    path = builder.STUDY_COMPARISON
+    commit_fixture(
+        oracle,
+        {path: f"runner:\n  parameters:\n    euromod_constant_overrides: {override}\n"},
+    )
+    binding = builder.parameter("bed_be", None, "$synthetic_rate", source=path)
+
+    if "=" in override:
+        assert builder.oracle_evidence(builder.Snapshot(oracle), binding) == {
+            "identifier": f"{path}:3"
+        }
+    else:
+        with pytest.raises(ValueError, match="must be name=value pairs"):
+            builder.oracle_evidence(builder.Snapshot(oracle), binding)
 
 
 def test_mapping_anchor_cannot_be_taken_from_another_concept(tmp_path):
@@ -519,6 +603,42 @@ def test_executable_anchor_ignores_comments_and_prose(tmp_path, decoy):
             )
         },
     )
+    with pytest.raises(ValueError, match="cannot find.*yem"):
+        builder.oracle_evidence(builder.Snapshot(oracle), binding)
+
+
+@pytest.mark.parametrize(
+    ("bridge_entry", "diagnostic"),
+    [
+        pytest.param("", '    diagnostics = {"yem": None}\n', id="unrelated-dict"),
+        pytest.param(
+            '                "yem": [WORK_BONUS_REFERENCE_INPUT],\n',
+            "",
+            id="wrong-destination",
+        ),
+    ],
+)
+def test_executable_anchor_requires_bridge_to_rulespec_input(
+    tmp_path, bridge_entry, diagnostic
+):
+    binding = next(
+        item
+        for item in builder.EXTRA_BINDINGS
+        if item.policy == "tinna_be" and item.identifier == "yem"
+    )
+    snapshot = builder.Snapshot(ROOT)
+    lines = snapshot.read(binding.source).splitlines(keepends=True)
+    function = snapshot.functions(binding.source)[binding.source_function]
+    start, end = function.lineno - 1, function.end_lineno
+    worker = "".join(lines[start:end])
+    original_entry = '                "yem": [remuneration_input],\n'
+    assert worker.count(original_entry) == 1
+    mutated_worker = worker.replace(original_entry, bridge_entry)
+    lines[start:end] = mutated_worker.splitlines(keepends=True)
+    lines.insert(start + 1, diagnostic)
+    oracle = tmp_path / "oracle"
+    commit_fixture(oracle, {binding.source: "".join(lines)})
+
     with pytest.raises(ValueError, match="cannot find.*yem"):
         builder.oracle_evidence(builder.Snapshot(oracle), binding)
 

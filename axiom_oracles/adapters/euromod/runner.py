@@ -118,6 +118,32 @@ PolicySwitchOverride = tuple[str, bool]
 ConstantOverride = tuple[str, str, str]
 
 
+def parse_constant_overrides(raw: str | None) -> tuple[ConstantOverride, ...]:
+    """Parse comma-separated ``$name=value`` or ``$name@group=value`` pairs."""
+    if not raw:
+        return ()
+    overrides: list[ConstantOverride] = []
+    for entry in raw.split(","):
+        if not entry.strip():
+            continue
+        if "=" not in entry:
+            raise ValueError(
+                "EUROMOD_CONSTANT_OVERRIDES entries must be name=value pairs "
+                "(name@group=value for grouped constants)."
+            )
+        name, value = entry.split("=", 1)
+        name = name.strip()
+        group = ""
+        if "@" in name:
+            name, group = name.split("@", 1)
+        if not name:
+            raise ValueError(
+                "EUROMOD_CONSTANT_OVERRIDES entries need a constant name."
+            )
+        overrides.append((name, group.strip(), value.strip()))
+    return tuple(overrides)
+
+
 class EuromodPlatformRunner(EngineAdapter):
     """Run concept-keyed cases through a EUROMOD-platform model.
 

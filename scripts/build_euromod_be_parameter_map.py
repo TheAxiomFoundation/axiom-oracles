@@ -5,6 +5,7 @@ A binding identifies a comparison surface, including slices with known oracle
 residuals. Parity is assessed separately. Fixed values come from RuleSpec
 parameters. Computed outputs and supplied inputs have no fixed value. Supplied
 inputs either come from a shared scenario or are read back from EUROMOD.
+Comparison-output rows include established and candidate associations.
 A candidate is an identified hypothesis awaiting evidence about the live
 function or its scope.
 An unbound row lacks a committed identifier or evidence for a counterpart.
@@ -25,12 +26,18 @@ import operator
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tokenize
 
 import yaml
 
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from axiom_oracles.adapters.euromod.runner import parse_constant_overrides  # noqa: E402
+
 OUTPUT = Path("axiom_oracles/data/euromod_be_parameter_map.json")
 UNIVERSE = "conformance/be.yaml"
 MAPPINGS = "axiom_oracles/config/concept_mappings.yaml"
@@ -40,6 +47,9 @@ START, END = date(2025, 1, 1), date(2025, 12, 31)
 VERSION_PATH = re.compile(r"versions\[(\d+)\]")
 ONE_DAY = timedelta(days=1)
 ARTICLE_PATH = re.compile(r"/article[/-]([^/]+)(?:/|$)")
+SLASH_ARTICLE_REFERENCE = re.compile(
+    r"\barticle\s+(\d+[a-z]*(?:/\d+[a-z]*)+)\b", re.IGNORECASE
+)
 OPERATORS = {
     ast.Add: operator.add,
     ast.Sub: operator.sub,
@@ -162,14 +172,16 @@ class Binding:
     unit: str | None = None
     source_function: str | None = None
     input_direction: str | None = None
+    bridge_destination: str | None = None
 
 
-# Shared or adapter-derived outputs need an explicit policy owner. The
-# conformance register assigns the total PIT comparison to tinna_be. It is an
-# aggregate across the PIT stages. The other two exceptions are documented in
-# the worker-SSC runner and the cadastral-income issue, respectively.
-OUTPUT_POLICIES = {
+# The registered total PIT output is shared across PIT stages.
+SHARED_OUTPUT_POLICIES = {
     "tin_s": "tinna_be",
+}
+# The EUROMOD runner's DERIVED_OUTPUTS defines net worker SSC. The
+# euromod-be-2025-cadastral-income-rounding issue documents khooo_s.
+ADAPTER_OUTPUT_POLICIES = {
     "tscee_net_s": "tscee_be",
     "khooo_s": "tprhm_be",
 }
@@ -612,6 +624,9 @@ EXTRA_BINDINGS = (
         MONTHLY_OUTPUT,
         reason="The regional suite identifies and consumes the reduced State tax. The committed comparisons use it as an input bridge without an independent paired output.",
         source_function="_regional_surcharge_case",
+        bridge_destination=(
+            f"{REGIONAL_PIT}#input.belgium_pit_regional_reduced_state_tax_supplied_amount"
+        ),
     ),
     supplied(
         "tscee_be",
@@ -746,7 +761,7 @@ EXTRA_BINDINGS = (
         f"{MATERNITY}#belgium_maternity_article_216_first_30_days_remuneration_base",
         "belgium_maternity_uncapped_lost_daily_remuneration",
         "yem",
-        "Divide the annualized EUROMOD output by 312 working days.",
+        "Divide the annualized EUROMOD input readback by 312 working days.",
         unit="EUR/day",
         source_function="_maternity_leave_case",
     ),
@@ -756,7 +771,7 @@ EXTRA_BINDINGS = (
         f"{BIRTH_LEAVE}#belgium_birth_leave_article_30_employer_paid_amount",
         "belgium_birth_leave_uncapped_lost_daily_remuneration",
         "yem",
-        "Divide the annualized EUROMOD output by 312 working days.",
+        "Divide the annualized EUROMOD input readback by 312 working days.",
         unit="EUR/day",
         source_function="_birth_leave_case",
     ),
@@ -890,10 +905,14 @@ class Snapshot:
         return yaml.compose(self.read(path), Loader=yaml.SafeLoader)
 
     @cache
+    def python_module(self, path: str) -> ast.Module:
+        return ast.parse(self.read(path))
+
+    @cache
     def functions(self, path: str) -> dict:
         return {
             node.name: node
-            for node in ast.parse(self.read(path)).body
+            for node in self.python_module(path).body
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
         }
 
@@ -910,8 +929,12 @@ def binding_output_rows(oracle: Snapshot, policies: dict):
             for code, policy in policies.items()
             if identifier in policy["output_vars"]
         ]
-        if identifier in OUTPUT_POLICIES:
-            policy = OUTPUT_POLICIES[identifier]
+        if identifier in SHARED_OUTPUT_POLICIES:
+            policy = SHARED_OUTPUT_POLICIES[identifier]
+            if policy in policies and policy not in owners:
+                raise ValueError(f"Missing registered output: {policy}/{identifier}")
+        elif identifier in ADAPTER_OUTPUT_POLICIES:
+            policy = ADAPTER_OUTPUT_POLICIES[identifier]
         elif len(owners) == 1:
             policy = owners[0]
         elif not owners:
@@ -1035,28 +1058,43 @@ def proof_atoms(rule: dict, index: int):
             yield atom["source"]["corpus_citation_path"]
 
 
-def citation(path: str, scope: str, rule_name: str = "") -> dict:
+def citation(
+    path: str, scope: str, rule_name: str = "", *, reference: str | None = None
+) -> dict:
     marker = ARTICLE_PATH.search(path)
     article = (
         marker[1]
         if marker
         else RULE_CORPUS_ARTICLES.get((path, rule_name), CORPUS_ARTICLES.get(path))
     )
+    if reference and marker and "-" in marker[1]:
+        # The locator escapes slashes. Use the citing text's spelling when it
+        # names an article matching this locator.
+        article = next(
+            (
+                number
+                for number in SLASH_ARTICLE_REFERENCE.findall(reference)
+                if number.replace("/", "-") == marker[1]
+            ),
+            article,
+        )
     return {"article": article, "corpus_citation_path": path, "citation_scope": scope}
 
 
 def module_citation(snapshot: Snapshot, path: str, rule_name: str = "") -> dict:
-    corpus = snapshot.yaml(path)["module"]["source_verification"][
-        "corpus_citation_path"
-    ]
-    return citation(corpus, "module", rule_name)
+    module = snapshot.yaml(path)["module"]
+    corpus = module["source_verification"]["corpus_citation_path"]
+    return citation(corpus, "module", rule_name, reference=module.get("summary"))
 
 
 def legal_proof(
     snapshot: Snapshot, path: str, rule: dict, index: int, on: date
 ) -> list:
     name = rule["name"]
-    proof = [citation(corpus, "rule", name) for corpus in proof_atoms(rule, index)]
+    proof = [
+        citation(corpus, "rule", name, reference=rule.get("source"))
+        for corpus in proof_atoms(rule, index)
+    ]
     for reference in SUPPORTING_PROOFS.get(name, ()):
         ref, required_corpus = (
             reference if isinstance(reference, tuple) else (reference, None)
@@ -1074,7 +1112,10 @@ def legal_proof(
                 raise ValueError(f"{ref}: missing proof from {required_corpus}")
             paths = [required_corpus]
         if paths:
-            proof.extend(citation(corpus, "rule", ref_name) for corpus in paths)
+            proof.extend(
+                citation(corpus, "rule", ref_name, reference=upstream.get("source"))
+                for corpus in paths
+            )
         elif active:
             proof.append(module_citation(snapshot, ref_path, ref_name))
     if not proof:
@@ -1146,6 +1187,250 @@ def scalar_token_line(
     return token_line(enumerate(lines, start.line + 1), path, identifier)
 
 
+def assignments(statements):
+    for statement in statements:
+        match statement:
+            case (
+                ast.Assign(targets=[target], value=value)
+                | ast.AnnAssign(target=target, value=value)
+            ):
+                yield target, value
+
+
+def static_string(node, strings):
+    match node:
+        case ast.Constant(value=str() as value):
+            return value
+        case ast.Name(id=name):
+            return strings.get(name)
+        case ast.JoinedStr(values=parts):
+            values = [static_string(part, strings) for part in parts]
+            if all(value is not None for value in values):
+                return "".join(values)
+        case ast.FormattedValue(value=value, conversion=-1, format_spec=None):
+            return static_string(value, strings)
+    return None
+
+
+def suite_strings(oracle: Snapshot, path: str) -> dict:
+    statements = oracle.python_module(path).body
+    strings = {}
+    for target, value in assignments(statements):
+        if isinstance(target, ast.Name):
+            strings[target.id] = static_string(value, strings)
+    for statement in statements:
+        match statement:
+            case ast.ImportFrom(module="be_worker", level=1, names=imports):
+                for item in imports:
+                    if item.name == "EUROMOD_TO_AXIOM_INPUT_BRIDGE":
+                        worker = str(Path(path).with_name("be_worker.py"))
+                        strings[item.asname or item.name] = suite_strings(
+                            oracle, worker
+                        ).get(item.name)
+    return strings
+
+
+def dictionary_items(node):
+    if isinstance(node, ast.Dict):
+        yield from zip(node.keys, node.values, strict=True)
+
+
+def dictionary_entry(node, identifier, strings):
+    for key, value in reversed(list(dictionary_items(node))):
+        resolved_key = static_string(key, strings)
+        if resolved_key == identifier:
+            return key, value
+        if resolved_key is None:
+            # An unpacking or an unresolved key may overwrite an earlier entry.
+            break
+    return None
+
+
+def named_bridge_entries(statements, mapping_name, identifier, strings, entries):
+    # Track the final assignment of this key for each branch of a named bridge.
+    for statement in statements:
+        if isinstance(statement, ast.If):
+            branches = (statement.body, statement.orelse)
+            if isinstance(statement.test, ast.Constant):
+                branches = (
+                    statement.body if statement.test.value else statement.orelse,
+                )
+            entries = set().union(
+                *(
+                    named_bridge_entries(
+                        body, mapping_name, identifier, strings, entries
+                    )
+                    for body in branches
+                )
+            )
+            continue
+        for target, value in assignments([statement]):
+            match target:
+                case ast.Name(id=name) if name == mapping_name:
+                    entries = {dictionary_entry(value, identifier, strings)}
+                    break
+                case ast.Subscript(value=ast.Name(id=name), slice=key) if (
+                    name == mapping_name
+                ):
+                    resolved_key = static_string(key, strings)
+                    if resolved_key is None:
+                        entries = {None}
+                    elif resolved_key == identifier:
+                        entries = {(key, value)}
+                    break
+        else:
+            if any(
+                isinstance(node, ast.Name) and node.id == mapping_name
+                for node in ast.walk(statement)
+            ):
+                # Other uses may mutate or alias this dictionary.
+                entries = {None}
+    return entries
+
+
+def returned_bridge_entries(function, identifier, strings):
+    for index, statement in enumerate(function.body):
+        if not isinstance(statement, ast.Return):
+            continue
+        call = statement.value
+        if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name):
+            return ()
+        keyword = {"Case": "metadata", "_single_worker_case": "metadata_extra"}.get(
+            call.func.id
+        )
+        if keyword is None:
+            return ()
+        metadata = next(
+            (arg.value for arg in call.keywords if arg.arg == keyword), None
+        )
+        bridge = dictionary_entry(metadata, "euromod_to_axiom_input_bridge", strings)
+        if bridge is None:
+            return ()
+        _, mapping = bridge
+        if isinstance(mapping, ast.Name):
+            entries = named_bridge_entries(
+                function.body[:index], mapping.id, identifier, strings, {None}
+            )
+        else:
+            entries = {dictionary_entry(mapping, identifier, strings)}
+        return entries - {None}
+    return ()
+
+
+def bridge_local_value(node, function):
+    if isinstance(node, ast.Name):
+        for statement in reversed(function.body):
+            if statement.lineno >= node.lineno:
+                continue
+            for target, value in assignments([statement]):
+                if isinstance(target, ast.Name) and target.id == node.id:
+                    return bridge_local_value(value, function)
+            if any(
+                isinstance(child, ast.Name)
+                and child.id == node.id
+                and isinstance(child.ctx, (ast.Store, ast.Del))
+                for child in ast.walk(statement)
+            ):
+                return None
+    return node
+
+
+def record_bridge_inputs(call, functions):
+    if not isinstance(call.func, ast.Name) or call.keywords:
+        return ()
+    match functions.get(call.func.id):
+        case ast.FunctionDef(
+            args=ast.arguments(
+                posonlyargs=[], args=[], vararg=ast.arg(arg=parameter), kwonlyargs=[]
+            ),
+            body=[ast.Return(value=value)],
+        ):
+            records = dictionary_entry(value, "records", {})
+            if records is None:
+                return ()
+            match records[1]:
+                case ast.ListComp(
+                    elt=ast.Dict() as record,
+                    generators=[
+                        ast.comprehension(
+                            target=ast.Name(id=name),
+                            iter=ast.Name(id=source),
+                            ifs=[],
+                            is_async=0,
+                        )
+                    ],
+                ) if source == parameter:
+                    fields = {
+                        static_string(key, {}): field
+                        for key, field in dictionary_items(record)
+                    }
+                    target = fields.get("name")
+                    if (
+                        isinstance(target, ast.Name)
+                        and target.id == name
+                        and static_string(fields.get("entity"), {})
+                        and static_string(fields.get("entity_id"), {})
+                    ):
+                        return call.args
+    return ()
+
+
+def bridge_input_expressions(spec, function, functions):
+    if isinstance(spec, ast.Dict):
+        entry = dictionary_entry(spec, "inputs", {}) or dictionary_entry(
+            spec, "input", {}
+        )
+        spec = entry[1] if entry else None
+    spec = bridge_local_value(spec, function)
+    match spec:
+        case ast.List(elts=inputs) | ast.Tuple(elts=inputs):
+            return inputs
+        case ast.Call() as call:
+            return record_bridge_inputs(call, functions) or (call,)
+        case _:
+            return (spec,)
+
+
+def bridge_input_id(node, function, strings, functions):
+    node = bridge_local_value(node, function)
+    match node:
+        case ast.Call(func=ast.Name(id=name), args=[argument], keywords=[]):
+            match functions.get(name):
+                case ast.FunctionDef(
+                    args=ast.arguments(args=[ast.arg(arg=parameter)]),
+                    body=[ast.Return(value=value)],
+                ):
+                    return static_string(
+                        value, {**strings, parameter: static_string(argument, strings)}
+                    )
+    return static_string(node, strings)
+
+
+def bridge_identifier_line(oracle: Snapshot, binding: Binding, function, functions):
+    # Follow only the bridge passed to a case and its RuleSpec input references.
+    # The supported Python expressions describe the suite mappings without
+    # importing or executing code from an arbitrary checkout.
+    strings = suite_strings(oracle, binding.source)
+    destination = binding.bridge_destination
+    if destination is None:
+        module = binding.concept.partition("#")[0]
+        destination = f"{module}#input.{binding.input_name}"
+    entries = returned_bridge_entries(function, binding.identifier, strings)
+    if entries and all(
+        destination
+        in {
+            bridge_input_id(node, function, strings, functions)
+            for node in bridge_input_expressions(spec, function, functions)
+        }
+        for _, spec in entries
+    ):
+        return min(key.lineno for key, _ in entries)
+    raise ValueError(
+        f"{binding.source}:{function.name}: cannot find bridge {binding.identifier!r} "
+        f"to {destination}"
+    )
+
+
 def suite_evidence(oracle: Snapshot, binding: Binding) -> dict:
     path, identifier = binding.source, binding.identifier
     functions = oracle.functions(path)
@@ -1175,22 +1460,23 @@ def suite_evidence(oracle: Snapshot, binding: Binding) -> dict:
         number = token_line(enumerate(lines, docstring.lineno), path, identifier)
         return {"identifier": f"{path}:{number}", "identifier_scope": "suite_docstring"}
 
-    keys = []
-    for node in ast.walk(function):
-        if isinstance(node, ast.Dict):
-            keys.extend(node.keys)
-        elif isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Store):
-            keys.append(node.slice)
-    matches = [
-        key.lineno
-        for key in keys
-        if isinstance(key, ast.Constant) and key.value == identifier
-    ]
-    if not matches:
-        raise ValueError(
-            f"{path}:{function.name}: cannot find mapping key {identifier!r}"
-        )
-    return {"identifier": f"{path}:{min(matches)}"}
+    if binding.input_direction == SHARED_SCENARIO_INPUT:
+        matches = [
+            key.lineno
+            for statement in function.body
+            if isinstance(statement, ast.Return)
+            for node in ast.walk(statement)
+            for key, _ in dictionary_items(node)
+            if static_string(key, {}) == identifier
+        ]
+        if not matches:
+            raise ValueError(
+                f"{path}:{function.name}: cannot find input {identifier!r}"
+            )
+        number = min(matches)
+    else:
+        number = bridge_identifier_line(oracle, binding, function, functions)
+    return {"identifier": f"{path}:{number}"}
 
 
 # Use the ledger's observed fields to distinguish evidence from incidental mentions.
@@ -1267,9 +1553,10 @@ def oracle_evidence(oracle: Snapshot, binding: Binding) -> dict:
         overrides = yaml_entry(
             oracle.structure(path), "runner", "parameters", "euromod_constant_overrides"
         )
-        names = {
-            entry.partition("=")[0].strip() for entry in overrides.value.split(",")
-        }
+        try:
+            names = {name for name, _, _ in parse_constant_overrides(overrides.value)}
+        except ValueError as error:
+            raise ValueError(f"{path}: {error}") from error
         if identifier not in names:
             raise ValueError(f"{path}: missing override {identifier!r}")
         number = scalar_token_line(oracle, path, overrides, identifier)
@@ -1392,6 +1679,7 @@ def build(oracle_root: Path, rulespec_root: Path) -> dict:
             if binding.policy == code
             for row in make_rows(oracle, rulespec, binding, identity)
         ]
+        # Record a policy-level evidence gap when there is no such placeholder.
         if not any(
             row["status"] == "unbound" and row["euromod"]["identifier"] is None
             for row in rows

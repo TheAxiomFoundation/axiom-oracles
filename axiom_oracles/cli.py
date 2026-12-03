@@ -26,6 +26,7 @@ from .adapters.axiom import (
     attach_axiom_tax_itemization_choice,
 )
 from .adapters.euromod import EuromodPlatformRunner
+from .adapters.euromod.runner import parse_constant_overrides
 from .adapters.policyengine import PolicyEngineRunner, PolicyEngineTaxsimRunner
 from .adapters.prd import PrdPackageRunner
 from .adapters.taxcalc import TaxCalcPackageRunner, attach_taxcalc_inputs
@@ -1851,30 +1852,10 @@ def _build_runner(
 def _parse_euromod_constant_overrides(
     raw: str | None,
 ) -> tuple[tuple[str, str, str], ...]:
-    """Parse ``$name=value`` pairs, comma-separated; ``$name@group=value``
-    targets a grouped constant (e.g. an uprating factor's year group)."""
-    if not raw:
-        return ()
-    overrides: list[tuple[str, str, str]] = []
-    for entry in raw.split(","):
-        if not entry.strip():
-            continue
-        if "=" not in entry:
-            raise click.ClickException(
-                "EUROMOD_CONSTANT_OVERRIDES entries must be name=value pairs "
-                "(name@group=value for grouped constants)."
-            )
-        name, value = entry.split("=", 1)
-        name = name.strip()
-        group = ""
-        if "@" in name:
-            name, group = name.split("@", 1)
-        if not name:
-            raise click.ClickException(
-                "EUROMOD_CONSTANT_OVERRIDES entries need a constant name."
-            )
-        overrides.append((name, group.strip(), value.strip()))
-    return tuple(overrides)
+    try:
+        return parse_constant_overrides(raw)
+    except ValueError as error:
+        raise click.ClickException(str(error)) from error
 
 
 def _parse_euromod_extra_columns(raw: str | None) -> tuple[str, ...]:
