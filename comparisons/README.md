@@ -235,8 +235,10 @@ runner overlays this checkout's bridge over the encoder's pinned
 axiom-oracles dependency via `PYTHONPATH` (uv rejects a second URL for a
 pinned package), so suite runs validate the current oracle code — this was
 the "pointing it at the in-repo package" follow-up. Supports either
-one `surface` or a `surfaces` list; the
-runner merges multi-surface JSON output before adapting it to the dashboard.
+one `surface` or a `surfaces` list. The runner merges multi-surface JSON output
+into a full report that stays under `reports/`, where Git ignores report JSON.
+These runs have no public destination. The dashboard retains the existing
+aggregate-only `uk-universal-credit-efrs` report.
 When `parameters.axiom_program` is declared, the runner first composes that
 `axiom-programs` spec and passes the composed RuleSpec file as the Universal
 Credit program under test.

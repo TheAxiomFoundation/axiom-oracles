@@ -7,7 +7,7 @@
    "concept": "uk:policies/govuk/carers-allowance#carers_allowance_annual_amount",
    "kind": "amount_difference",
    "disposition": "upstream_engine_gap",
-   "mechanism": "PolicyEngine UK's carers_allowance formula treats carers_allowance_reported > 0 as an eligibility trigger and pays the statutory weekly rate (86.45 * 52 = 4495.40) with no minimum-age condition, so it awards Carer's Allowance to child-aged Enhanced FRS records (all 152 mismatching persons are aged 0-15, each carrying a reported CA amount of 4004.71 that the survey attributes to a child record). The Axiom RuleSpec applies the statutory 16-or-over gate (SSCBA 1992 s.70(3)), so entitled_to_carers_allowance is false and the annual amount is 0. Axiom is statutorily correct; PolicyEngine overpays by omitting the age condition. Filed upstream as PolicyEngine/policyengine-uk#1793. The residual equals the full statutory annual award PolicyEngine pays.",
+   "mechanism": "PolicyEngine UK's carers_allowance formula treats carers_allowance_reported > 0 as an eligibility trigger and pays the statutory weekly rate (86.45 * 52 = 4495.40) with no minimum-age condition, so it awards Carer's Allowance to child-aged Enhanced FRS records (all 152 mismatching persons are aged 0-15, each carrying a positive reported CA amount that the survey attributes to a child record). The Axiom RuleSpec applies the statutory 16-or-over gate (SSCBA 1992 s.70(3)), so entitled_to_carers_allowance is false and the annual amount is 0. Axiom is statutorily correct; PolicyEngine overpays by omitting the age condition. Filed upstream as PolicyEngine/policyengine-uk#1793. The residual equals the full statutory annual award PolicyEngine pays.",
    "cases": [],
    "arithmetic": [
     {

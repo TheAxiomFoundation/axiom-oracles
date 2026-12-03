@@ -26,7 +26,8 @@ Inputs:
   ``--heads-json`` (a path or ``-`` for stdin). The workflow populates it by
   querying each affected repo's default branch through the GitHub API.
 
-A suite is selected when, for any affected repo:
+A suite with a report eligible for public tracking is selected when, for any
+affected repo:
 
 * the report has no provenance at all (never stamped → must run), or
 * the report ran against a null/unknown SHA for that repo (can't prove fresh
@@ -44,10 +45,9 @@ A suite is selected when, for any affected repo:
 
 A suite whose every affected repo's HEAD equals what its report already ran
 against (or whose pin equals what it ran against, for pinned repos) is fresh
-and skipped. ``--force-all`` bypasses the staleness logic and
-selects every mapped entry (the workflow's force_all input) — the same
-validation, filtering, and dispatch rules apply, so the two workflow paths
-cannot drift.
+and skipped. ``--force-all`` bypasses the staleness logic. Both modes exclude
+suites whose public reports were intentionally withdrawn and apply the same
+validation and dispatch rules.
 
 Selection is per report suite, but the rerun matrix must dispatch each entry's
 ``name``. The two often coincide but not always (dashboard suite
@@ -72,12 +72,16 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 COMPARISONS_DIR = REPO_ROOT / "comparisons"
 DASHBOARD_DATA_DIR = REPO_ROOT / "dashboard" / "public" / "data"
 AFFECTED_MAP = COMPARISONS_DIR / "affected_map.json"
+
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 
 def _load_heads(source: str) -> dict[str, str]:
@@ -259,6 +263,18 @@ def load_reports(affected_map: dict) -> dict[str, dict]:
     return reports_by_suite
 
 
+def _tracked_entries(affected_map: dict) -> Iterator[tuple[dict, str | None]]:
+    """Validate the map before selecting suites with tracked public reports."""
+    from scripts.efrs_publication import WITHDRAWN_EFRS_SUITES
+
+    for entry in affected_map.get("suites", []):
+        name = _registry_name(entry)
+        _lane(entry, name)
+        if entry["suite"] in WITHDRAWN_EFRS_SUITES or not entry.get("repos"):
+            continue
+        yield entry, name
+
+
 def select(
     affected_map: dict,
     heads: dict[str, str],
@@ -266,14 +282,8 @@ def select(
 ) -> list[dict]:
     """Return per-suite selection decisions (only the selected ones)."""
     selected: list[dict] = []
-    for entry in affected_map.get("suites", []):
-        suite = entry["suite"]
-        name = _registry_name(entry)  # validate every entry, selected or not
-        _lane(entry, name)
-        repos = entry.get("repos", [])
-        if not repos:
-            continue
-        report = reports_by_suite.get(suite)
+    for entry, name in _tracked_entries(affected_map):
+        report = reports_by_suite.get(entry["suite"])
         if report is None:
             selected.append(_decision(entry, name, "no committed report"))
             continue
@@ -284,7 +294,7 @@ def select(
         pinned = entry.get("pinned") or {}
         unclean = _report_unclean_trees(report)
         reasons: list[str] = []
-        for repo in repos:
+        for repo in entry["repos"]:
             if repo in unclean:
                 # Checked before the pin and HEAD: a dirty run is stale
                 # whatever SHA it recorded, and an unknown HEAD cannot excuse
@@ -327,19 +337,15 @@ def select(
 
 
 def force_all_selection(affected_map: dict) -> list[dict]:
-    """Every mapped, repo-bearing entry, freshness ignored (force_all).
+    """Every tracked, repo-bearing entry, freshness ignored (force_all).
 
     Runs the same per-entry validation as ``select`` so the workflow's
     force_all path cannot drift from the normal one.
     """
-    selected: list[dict] = []
-    for entry in affected_map.get("suites", []):
-        name = _registry_name(entry)
-        _lane(entry, name)
-        if not entry.get("repos"):
-            continue
-        selected.append(_decision(entry, name, "force_all"))
-    return selected
+    return [
+        _decision(entry, name, "force_all")
+        for entry, name in _tracked_entries(affected_map)
+    ]
 
 
 def runnable_names(selected: list[dict]) -> list[str]:
@@ -393,7 +399,7 @@ def main() -> int:
     parser.add_argument(
         "--force-all",
         action="store_true",
-        help="Select every mapped suite regardless of freshness (the "
+        help="Select every tracked suite regardless of freshness (the "
         "workflow's force_all input). Dispatch rules are identical.",
     )
     parser.add_argument(

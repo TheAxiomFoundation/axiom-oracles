@@ -519,6 +519,8 @@ UK_EFRS_OUTPUT_CONCEPTS: dict[tuple[str, str], dict] = {
 
 
 def main() -> int:
+    from scripts.efrs_publication import EFRS_POPULATIONS, LICENSED_EFRS_SUITES
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "name",
@@ -618,12 +620,25 @@ def main() -> int:
         return _run_sanity(args.name)
 
     config = _load_comparison(args.name)
+    runner = config.get("runner") or {}
+    runner_type = runner.get("type")
+    params = runner.get("parameters") or {}
+    licensed_efrs = (
+        args.name in LICENSED_EFRS_SUITES
+        or runner_type == "axiom-encode-uk-efrs-compare"
+        or params.get("dataset") in EFRS_POPULATIONS
+        or params.get("population") in EFRS_POPULATIONS
+    )
+    if licensed_efrs and (
+        (config.get("dashboard") or {}).get("filename")
+        or (config.get("artifacts") or {}).get("canonical_record")
+    ):
+        raise SystemExit(f"{args.name}: public reports are disabled for licensed eFRS")
     if args.from_report is not None:
         return _republish_from_report(config, args.from_report, summary=args.summary)
     _verify_declared_pins(config)
     if args.sample_size is not None:
-        config["runner"]["parameters"]["sample_size"] = args.sample_size
-    runner_type = config["runner"]["type"]
+        runner["parameters"]["sample_size"] = args.sample_size
     runner_fn = RUNNERS.get(runner_type)
     if runner_fn is None:
         raise SystemExit(
@@ -634,6 +649,8 @@ def main() -> int:
     basename = config["artifacts"]["report_basename"]
     sample = config["runner"]["parameters"].get("sample_size", "all")
     output = args.output_dir / f"{basename}-{sample}-{today}.json"
+    if licensed_efrs and output.parent.resolve() != REPO_ROOT.resolve() / "reports":
+        raise SystemExit(f"{args.name}: licensed eFRS reports must stay under reports/")
     output.parent.mkdir(parents=True, exist_ok=True)
     # Run-private staging file in the SAME directory (same filesystem, so the
     # final publish is an atomic rename): the report stays private through

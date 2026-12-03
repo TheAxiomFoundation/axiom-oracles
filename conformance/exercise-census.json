@@ -10540,33 +10540,6 @@
       "varied_fields": 0,
       "verdict_concepts": {}
     },
-    "uk-tax-benefits-efrs": {
-      "binding": "unbound",
-      "binding_defects": [
-        "uk-tax-benefits-efrs: chunk index schema_version is not 'axiom_oracles.chunk_index.v1'; report/chunk evidence binding is unbound"
-      ],
-      "bridge_audited": false,
-      "bridge_declared": false,
-      "bridge_manifest_sha256": null,
-      "bridged_through": {},
-      "cases_scanned": 166,
-      "chunk_manifest": [
-        {
-          "cases": 166,
-          "chunk": "dashboard/public/data/cases/uk-tax-benefits-efrs/chunk-0.json",
-          "sha256": "9c88e45f111acb089a2dc0017bee02e0b38eb8430eb6b279bc90ceb109b2c8bd"
-        }
-      ],
-      "constant_fields": 0,
-      "evidence_fields": {},
-      "evidence_source": "chunks",
-      "inline_cases_not_counted": 166,
-      "reconciliation": "none",
-      "report": "dashboard/public/data/axiom-policyengine-uk-tax-benefits-efrs.json",
-      "report_sha256": "54e28fa4196f4424e458388bcdd65d0b527256e35f1a83b10c4834b3baa8cee3",
-      "varied_fields": 0,
-      "verdict_concepts": {}
-    },
     "uk-tax-free-childcare-pe": {
       "binding": "unbound",
       "binding_defects": [
