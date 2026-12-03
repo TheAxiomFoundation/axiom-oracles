@@ -79,6 +79,11 @@ Run through the registry so the reviewed PolicyEngine pins and dashboard
 provenance are applied:
 
     uv run scripts/run_comparison.py us-snap-abawd-grid --summary
+
+The RuleSpec PR check uses ``--compare-work-requirements`` with the
+standalone PolicyEngine-US stack to score combined person-level eligibility.
+It holds registration compliance and time-limit history constant across
+the same nine cases and retains both narrower ABAWD outcomes as diagnostics.
 """
 
 from __future__ import annotations
@@ -117,6 +122,12 @@ FIXTURE_PATH = Path("us/regulations/7-cfr/273/24.test.yaml")
 
 AXIOM_OUTPUT = f"{MODULE}#snap_member_abawd_exception_applies"
 PE_OUTPUT = "meets_snap_abawd_work_requirements"
+AXIOM_WORK_OUTPUT = f"{MODULE}#snap_member_work_requirement_eligible"
+AXIOM_GENERAL_WORK_OUTPUT = (
+    f"{GENERAL_MODULE}#snap_member_general_work_requirement_eligible"
+)
+PE_WORK_OUTPUT = "meets_snap_work_requirements_person"
+PE_REGISTRATION_INPUT = "is_snap_work_registration_noncompliant"
 PE_BOUNDARY = (
     "Person-level ABAWD composite at 2026-07; reduces to the 2015(o)(3) "
     "exception set under this grid's zero-work, months-exhausted, no-waiver "
@@ -130,15 +141,15 @@ AXIOM_DIAGNOSTIC_OUTPUTS = (
     f"{MODULE}#snap_member_abawd_time_limit_inapplicable",
     f"{MODULE}#snap_member_abawd_time_limit_eligible",
     f"{MODULE}#snap_member_abawd_responsible_for_dependent_child_under_fourteen",
-    f"{MODULE}#snap_member_work_requirement_eligible",
+    AXIOM_WORK_OUTPUT,
     f"{MODULE}#snap_member_work_requirement_ineligible",
-    f"{GENERAL_MODULE}#snap_member_general_work_requirement_eligible",
+    AXIOM_GENERAL_WORK_OUTPUT,
     f"{GENERAL_MODULE}#snap_member_general_work_requirement_exempt",
     f"{GENERAL_MODULE}#snap_member_statutory_work_registration_exemption_applies",
 )
 
 PE_DIAGNOSTIC_VARIABLES = (
-    "meets_snap_work_requirements_person",
+    PE_WORK_OUTPUT,
     "meets_snap_general_work_requirements",
     "is_snap_abawd_hr1_in_effect",
     "is_in_snap_abawd_waived_area",
@@ -166,6 +177,19 @@ NEGATIVE_CONSTRUCTION = {
     "snap_abawd_countable_months_in_three_year_period": 4,
     "member_regained_abawd_eligibility": False,
     "member_has_additional_three_month_abawd_eligibility": False,
+}
+
+# The ABAWD grid holds general work compliance constant. PolicyEngine takes
+# the same facts as an aggregate "no registration noncompliance" input.
+GENERAL_WORK_COMPLIANCE = {
+    "member_snap_work_requirements_waived_due_to_pending_ssi_joint_application": False,
+    "member_registered_for_work_or_registered_by_state": True,
+    "member_participated_in_snap_et_if_assigned": True,
+    "member_participated_in_workfare_if_assigned": True,
+    "member_provided_employment_status_or_availability_information": True,
+    "member_reported_to_referred_suitable_employer_if_referred": True,
+    "member_accepted_bona_fide_suitable_employment_offer_if_offered": True,
+    "member_voluntarily_quit_or_reduced_work_below_30_hours_without_good_cause": False,
 }
 
 # 7 CFR 273.7 facts that can carry the compared exception through the
@@ -204,14 +228,7 @@ GENERAL_ALLOWED_INPUTS = frozenset(
         "member_physically_or_mentally_unfit_for_employment",
         "migrant_or_seasonal_farmworker_under_contract_to_begin_employment_within_30_days",
         "alaska_subsistence_hunts_or_fishes_30_hours_weekly",
-        "member_snap_work_requirements_waived_due_to_pending_ssi_joint_application",
-        "member_registered_for_work_or_registered_by_state",
-        "member_participated_in_snap_et_if_assigned",
-        "member_participated_in_workfare_if_assigned",
-        "member_provided_employment_status_or_availability_information",
-        "member_reported_to_referred_suitable_employer_if_referred",
-        "member_accepted_bona_fide_suitable_employment_offer_if_offered",
-        "member_voluntarily_quit_or_reduced_work_below_30_hours_without_good_cause",
+        *GENERAL_WORK_COMPLIANCE,
     )
 )
 
@@ -616,16 +633,12 @@ def _pin_replayed_diagnostics(
 
 
 def _axiom_values(
-    roots: list[Path],
+    records: Mapping[str, Mapping[str, Any]],
 ) -> tuple[dict[str, bool], dict[str, dict[str, bool]], dict[str, dict[str, Any]]]:
-    fixture = _fixture_file(roots)
-    records = _fixture_records(fixture)
-    missing = sorted(
-        case.case_id for case in CASES if case.case_id not in records
-    )
+    missing = sorted(case.case_id for case in CASES if case.case_id not in records)
     if missing:
         raise ValueError(
-            f"{SUITE}: fixture {fixture} lacks boundary cases {missing}"
+            f"{SUITE}: fixture {FIXTURE_PATH} lacks boundary cases {missing}"
         )
     values: dict[str, bool] = {}
     diagnostics: dict[str, dict[str, bool]] = {}
@@ -644,11 +657,29 @@ def _axiom_values(
     return values, diagnostics, module_inputs
 
 
+def _combined_work_inputs(case_id: str, record: Mapping[str, Any]) -> dict[str, Any]:
+    inputs = dict(record["input"])
+    for name, value in GENERAL_WORK_COMPLIANCE.items():
+        key = _general_input(name)
+        if inputs.setdefault(key, value) is not value:
+            raise ValueError(
+                f"{SUITE}: case {case_id!r} has {key} = {inputs[key]!r}, "
+                f"but the work-requirements comparison requires {value!r}"
+            )
+    # All cases use the same zero-work, time-limit-exhausted scenario so
+    # other ABAWD eligibility paths cannot mask an exemption boundary.
+    for name, value in NEGATIVE_CONSTRUCTION.items():
+        inputs.setdefault(_module_input(name), value)
+    return inputs
+
+
 def _engine_verdicts(
     roots: list[Path],
     engine_binary: Path,
     *,
     evaluate: Callable[..., dict[str, dict[str, Any]]] = evaluate_fixture_cases,
+    records: Mapping[str, Mapping[str, Any]] | None = None,
+    work_requirements: bool = False,
 ) -> tuple[dict[str, bool], dict[str, dict[str, bool]]]:
     """Evaluate the nine boundary cases through the engine.
 
@@ -657,15 +688,19 @@ def _engine_verdicts(
     construction-level diagnostics are then applied to the engine's own
     verdicts, so the published values are always the engine's.
     """
-    records = _fixture_records(_fixture_file(roots))
+    if records is None:
+        records = _fixture_records(_fixture_file(roots))
     selected = {case.case_id: records[case.case_id] for case in CASES}
 
     def outputs_for(_case_id: str, record: Mapping[str, Any]) -> list[str]:
         asserted = record.get("output") or {}
-        return [
+        outputs = [
             AXIOM_OUTPUT,
             *(output for output in AXIOM_DIAGNOSTIC_OUTPUTS if output in asserted),
         ]
+        if work_requirements:
+            outputs.extend((AXIOM_WORK_OUTPUT, AXIOM_GENERAL_WORK_OUTPUT))
+        return outputs
 
     engine = evaluate(engine_binary, MODULE, roots, selected, outputs_for)
     values: dict[str, bool] = {}
@@ -690,14 +725,21 @@ def _engine_verdicts(
             output: value
             for output, value in verdicts.items()
             if output in AXIOM_DIAGNOSTIC_OUTPUTS
+            and output in selected[case.case_id]["output"]
         }
         _pin_replayed_diagnostics(case, case_diagnostics)
+        if work_requirements:
+            case_diagnostics[AXIOM_OUTPUT] = compared
+            case_diagnostics[AXIOM_WORK_OUTPUT] = verdicts[AXIOM_WORK_OUTPUT]
+            case_diagnostics[AXIOM_GENERAL_WORK_OUTPUT] = verdicts[AXIOM_GENERAL_WORK_OUTPUT]
         values[case.case_id] = compared
         diagnostics[case.case_id] = case_diagnostics
     return values, diagnostics
 
 
-def _pe_situation(case: BoundaryCase) -> dict[str, Any]:
+def _pe_situation(
+    case: BoundaryCase, *, work_requirements: bool = False
+) -> dict[str, Any]:
     member: dict[str, Any] = {
         "age": {VALIDATION_YEAR: case.age},
         # PolicyEngine's hours input defaults to full-time (default_value =
@@ -705,6 +747,8 @@ def _pe_situation(case: BoundaryCase) -> dict[str, Any]:
         # work-activity arm cannot carry the composite.
         "weekly_hours_worked_before_lsr": {VALIDATION_YEAR: 0},
     }
+    if work_requirements:
+        member[PE_REGISTRATION_INPUT] = {VALIDATION_PERIOD: False}
     if case.indian:
         member["is_snap_abawd_indian_exempt"] = {VALIDATION_YEAR: True}
     if case.pe_foster:
@@ -860,6 +904,8 @@ def _run_child_routing_probe(simulation_cls: Any) -> dict[str, dict[str, bool]]:
 def _pe_values(
     cases: tuple[BoundaryCase, ...],
     engine_versions: Mapping[str, str],
+    *,
+    work_requirements: bool = False,
 ) -> tuple[dict[str, bool], dict[str, dict[str, bool]], dict[str, dict[str, bool]]]:
     actual_versions = {
         name: distribution_version(name.replace("_", "-")) for name in engine_versions
@@ -875,7 +921,9 @@ def _pe_values(
     diagnostics: dict[str, dict[str, bool]] = {}
     parameters_verified = False
     for case in cases:
-        simulation = Simulation(situation=_pe_situation(case))
+        simulation = Simulation(
+            situation=_pe_situation(case, work_requirements=work_requirements)
+        )
         if not parameters_verified:
             _verify_pe_parameters(simulation.tax_benefit_system)
             parameters_verified = True
@@ -894,6 +942,8 @@ def _pe_values(
             for variable in PE_DIAGNOSTIC_VARIABLES
         }
         _check_case_reduction_premises(case.case_id, diagnostics[case.case_id])
+        if work_requirements:
+            diagnostics[case.case_id][PE_OUTPUT] = values[case.case_id]
     probe = _run_child_routing_probe(Simulation)
     return values, diagnostics, probe
 
@@ -928,7 +978,26 @@ def _build_report(
     child_routing_probe: Mapping[str, Mapping[str, bool]] | None = None,
     *,
     engine_versions: Mapping[str, str] = ENGINE_VERSIONS,
+    combined_inputs: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
+    work_requirements = combined_inputs is not None
+    axiom_output = AXIOM_WORK_OUTPUT if work_requirements else AXIOM_OUTPUT
+    pe_output = PE_WORK_OUTPUT if work_requirements else PE_OUTPUT
+    title = TITLE
+    evaluation_inputs = "fixture inputs"
+    axiom_diagnostic_outputs = AXIOM_DIAGNOSTIC_OUTPUTS
+    pe_diagnostic_outputs = PE_DIAGNOSTIC_VARIABLES
+    boundary = PE_BOUNDARY
+    if work_requirements:
+        title = "SNAP person-level work requirements — Axiom vs PolicyEngine"
+        evaluation_inputs = "reported case inputs"
+        axiom_diagnostic_outputs = (AXIOM_OUTPUT, *AXIOM_DIAGNOSTIC_OUTPUTS)
+        pe_diagnostic_outputs = (PE_OUTPUT, *PE_DIAGNOSTIC_VARIABLES)
+        boundary = (
+            "Person-level general work requirements and ABAWD eligibility "
+            "at 2026-07, holding registration compliance and ABAWD time-limit "
+            "history constant across the nine boundary cases"
+        )
     cases: list[dict[str, Any]] = []
     mismatches: list[dict[str, Any]] = []
     match_count = 0
@@ -944,14 +1013,19 @@ def _build_report(
         case_report: dict[str, Any] = {
             "case_id": case.case_id,
             "description": case.description,
-            "concept": AXIOM_OUTPUT,
+            "concept": axiom_output,
             "period": VALIDATION_PERIOD,
             "inputs": {
-                "module_inputs": dict(module_inputs[case.case_id]),
+                **(
+                    {"axiom_inputs": dict(combined_inputs[case.case_id])}
+                    if combined_inputs is not None
+                    else {"module_inputs": dict(module_inputs[case.case_id])}
+                ),
                 "policyengine_only": {
                     # PolicyEngine's hours input defaults to full-time;
                     # zeroed to mirror the fixture's zero-work construction.
                     "weekly_hours_worked_before_lsr": 0,
+                    **({PE_REGISTRATION_INPUT: False} if work_requirements else {}),
                     **(
                         {"is_snap_abawd_indian_exempt": True}
                         if case.indian
@@ -964,15 +1038,23 @@ def _build_report(
             "axiom": axiom_value,
             "policyengine": pe_value,
             "matched": matched,
-            "axiom_diagnostics": dict(axiom_diagnostics[case.case_id]),
-            "policyengine_diagnostics": dict(pe_diagnostics[case.case_id]),
+            "axiom_diagnostics": {
+                key: value
+                for key, value in axiom_diagnostics[case.case_id].items()
+                if key != axiom_output
+            },
+            "policyengine_diagnostics": {
+                key: value
+                for key, value in pe_diagnostics[case.case_id].items()
+                if key != pe_output
+            },
         }
         case_mismatches = []
         if not matched:
             case_mismatches.append(
                 {
                     "case_id": case.case_id,
-                    "concept": AXIOM_OUTPUT,
+                    "concept": axiom_output,
                     "kind": "judgment_difference",
                     "engines": ["axiom", "policyengine"],
                     "left_engine": "axiom",
@@ -990,7 +1072,7 @@ def _build_report(
     mismatch_count = len(mismatches)
     match_rate = 100.0 * match_count / comparison_count
     aggregate = {
-        "concept": AXIOM_OUTPUT,
+        "concept": axiom_output,
         "comparison": "judgment",
         "comparison_count": comparison_count,
         "match_count": match_count,
@@ -1005,7 +1087,7 @@ def _build_report(
     return {
         "schema_version": "axiom.comparison_report.v2",
         "suite": SUITE,
-        "concept": AXIOM_OUTPUT,
+        "concept": axiom_output,
         "population": "case-grid",
         "validation_year": VALIDATION_YEAR,
         "validation_period": VALIDATION_PERIOD,
@@ -1017,19 +1099,25 @@ def _build_report(
         "engine_bindings": {
             "axiom": {
                 "module": MODULE,
-                "output": AXIOM_OUTPUT,
-                "outputs": [AXIOM_OUTPUT],
+                "output": axiom_output,
+                "outputs": [axiom_output],
                 "evaluation": (
-                    "axiom-rules-engine run-compiled on the fixture inputs; "
+                    f"axiom-rules-engine run-compiled on the {evaluation_inputs}; "
                     "every recorded fixture verdict must equal the engine's"
                 ),
                 "fixture": str(FIXTURE_PATH),
-                "diagnostic_outputs": list(AXIOM_DIAGNOSTIC_OUTPUTS),
+                "diagnostic_outputs": [
+                    output
+                    for output in axiom_diagnostic_outputs
+                    if output != axiom_output
+                ],
             },
             "policyengine": {
-                "outputs": [PE_OUTPUT],
-                "diagnostic_outputs": list(PE_DIAGNOSTIC_VARIABLES),
-                "boundary": PE_BOUNDARY,
+                "outputs": [pe_output],
+                "diagnostic_outputs": [
+                    output for output in pe_diagnostic_outputs if output != pe_output
+                ],
+                "boundary": boundary,
                 # Observable evidence for the dependent-child disposition:
                 # at age 64 the person-level composite flips with the
                 # child-13/14 boundary while the ABAWD composite stays
@@ -1045,8 +1133,8 @@ def _build_report(
         "scenario_count": comparison_count,
         "concepts": [
             {
-                "id": AXIOM_OUTPUT,
-                "description": TITLE,
+                "id": axiom_output,
+                "description": title,
                 "category": "benefits",
                 "comparison": "judgment",
                 "priority": "high",
@@ -1062,7 +1150,7 @@ def _build_report(
             "error_count": 0,
             "errors_by_engine": {},
             "mismatches_by_concept": (
-                [{"value": AXIOM_OUTPUT, "count": mismatch_count}]
+                [{"value": axiom_output, "count": mismatch_count}]
                 if mismatch_count
                 else []
             ),
@@ -1085,18 +1173,42 @@ def generate(
     *,
     evaluate: Callable[..., dict[str, dict[str, Any]]] = evaluate_fixture_cases,
     engine_versions: Mapping[str, str] = ENGINE_VERSIONS,
+    work_requirements: bool = False,
 ) -> dict[str, Any]:
     if not roots:
         raise ValueError("at least one --rulespec-root is required")
     # The fixture pass validates each case's construction and pins its
     # recorded verdicts; the engine pass supplies every published verdict.
-    _fixture_values, _fixture_diagnostics, module_inputs = _axiom_values(roots)
+    records = _fixture_records(_fixture_file(roots))
+    _fixture_values, _fixture_diagnostics, module_inputs = _axiom_values(records)
+    combined_inputs = None
+    if work_requirements:
+        combined_inputs = {
+            case.case_id: _combined_work_inputs(case.case_id, records[case.case_id])
+            for case in CASES
+        }
+        records = {
+            case_id: {**records[case_id], "input": inputs}
+            for case_id, inputs in combined_inputs.items()
+        }
     axiom, axiom_diagnostics = _engine_verdicts(
-        roots, engine_binary, evaluate=evaluate
+        roots,
+        engine_binary,
+        evaluate=evaluate,
+        records=records,
+        work_requirements=work_requirements,
     )
     policyengine, pe_diagnostics, child_routing_probe = _pe_values(
-        CASES, engine_versions
+        CASES, engine_versions, work_requirements=work_requirements
     )
+    if work_requirements:
+        axiom = {
+            case_id: row[AXIOM_WORK_OUTPUT]
+            for case_id, row in axiom_diagnostics.items()
+        }
+        policyengine = {
+            case_id: row[PE_WORK_OUTPUT] for case_id, row in pe_diagnostics.items()
+        }
     _assert_non_vacuous(axiom, policyengine)
     return _build_report(
         axiom,
@@ -1106,6 +1218,7 @@ def generate(
         pe_diagnostics,
         child_routing_probe,
         engine_versions=engine_versions,
+        combined_inputs=combined_inputs,
     )
 
 
@@ -1131,7 +1244,16 @@ def main() -> int:
         metavar=("US", "CORE", "SPM"),
         help="Exact policyengine-us, policyengine-core and spm-calculator versions",
     )
+    parser.add_argument(
+        "--compare-work-requirements",
+        action="store_true",
+        help="Score the combined person-level SNAP work-requirements outcomes",
+    )
     args = parser.parse_args()
+    if args.compare_work_requirements and not args.standalone_policyengine_us:
+        parser.error(
+            "--compare-work-requirements requires --standalone-policyengine-us"
+        )
     engine_versions = ENGINE_VERSIONS
     if args.standalone_policyengine_us:
         us, core, spm = args.standalone_policyengine_us
@@ -1144,6 +1266,7 @@ def main() -> int:
         [root.resolve() for root in args.rulespec_root],
         args.axiom_engine.resolve(),
         engine_versions=engine_versions,
+        work_requirements=args.compare_work_requirements,
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(report_json_text(report))

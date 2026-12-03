@@ -567,3 +567,53 @@ def test_report_names_the_engine_evaluation():
     empty = {case.case_id: {} for case in GENERATOR.CASES}
     report = GENERATOR._build_report(axiom, empty, empty, dict(axiom), empty)
     assert "run-compiled" in report["engine_bindings"]["axiom"]["evaluation"]
+
+
+def test_combined_grid_scores_the_combined_engine_outcomes(tmp_path, monkeypatch):
+    cases = GENERATOR.CASES
+    child_case = next(case for case in cases if case.child_age == 13)
+    root = _fixture_root(tmp_path, [_valid_record(case) for case in cases])
+    pe_abawd = {
+        case.case_id: case.expected_exception and case != child_case for case in cases
+    }
+
+    def evaluate(_engine, _module, _roots, records, outputs_for):
+        results = {}
+        for case in cases:
+            record = records[case.case_id]
+            assert GENERATOR.AXIOM_WORK_OUTPUT in outputs_for(case.case_id, record)
+            registration = GENERATOR._general_input(
+                "member_registered_for_work_or_registered_by_state"
+            )
+            assert record["input"][registration] is True
+            results[case.case_id] = {
+                **record["output"],
+                GENERATOR.AXIOM_GENERAL_WORK_OUTPUT: "holds",
+                GENERATOR.AXIOM_WORK_OUTPUT: "holds"
+                if case.expected_exception and case != child_case
+                else "not_holds",
+            }
+        return results
+
+    def pe_values(_cases, _versions, *, work_requirements):
+        assert work_requirements
+        return (
+            pe_abawd,
+            {
+                case.case_id: {GENERATOR.PE_WORK_OUTPUT: case.expected_exception}
+                for case in cases
+            },
+            {},
+        )
+
+    monkeypatch.setattr(GENERATOR, "_pe_values", pe_values)
+    report = GENERATOR.generate(
+        [root], tmp_path / "engine", evaluate=evaluate, work_requirements=True
+    )
+    (mismatch,) = report["mismatches"]
+    assert mismatch["case_id"] == child_case.case_id
+    assert mismatch["concept"] == GENERATOR.AXIOM_WORK_OUTPUT
+    assert (mismatch["left"], mismatch["right"]) == (False, True)
+    assert report["engine_bindings"]["policyengine"]["outputs"] == [
+        GENERATOR.PE_WORK_OUTPUT
+    ]
