@@ -269,8 +269,11 @@ authoritative, so an older bot refresh or packed bundle must not replace it.
    `git merge --no-commit --no-ff origin/main`.
 2. Inspect every conflict. Resolve primary report conflicts with `main`'s
    reviewed bytes, including reviewed deletions. Resolve generated aggregates
-   with `main`'s version as a starting point; retain the append-only union of
-   both report lists in `dashboard/public/data/manifest.json`. Treat
+   with `main`'s version as a starting point. Keep the append-only union of
+   both report lists in `dashboard/public/data/manifest.json` except for
+   reports withdrawn on reviewed `main`. Drop each withdrawn report's name
+   from the union and remove any stale copies of its report file and case
+   directory, even if the merge restored them without a conflict. Treat
    `snapshot.json` as generated: the next step rewrites its binding after the
    checks pass. Reconcile any authored source or configuration conflict
    through its normal review process. Stage the resolutions and confirm no

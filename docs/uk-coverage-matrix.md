@@ -28,8 +28,8 @@ Disclosure: Max Ghenis is CEO of both the Axiom Foundation and PolicyEngine.
   test companions; the one file without a test is `uksi/2013/376/23.yaml`, a
   structural `rules: []` stub). Output-concept classification is from
   `axiom_oracles.bridges.coverage.build_policyengine_coverage_report()`.
-- **axiom-oracles** suites are `comparisons/uk-*.yaml` at revision `5025e92`
-  (July 5, 2026). The historical per-concept status comes from the two eFRS
+- **axiom-oracles** suites are `comparisons/uk-*.yaml` at revision `0ac4d40ed`
+  (July 6, 2026). The historical per-concept status comes from the two eFRS
   reports at that revision.
 
 ## Denominators
@@ -69,7 +69,7 @@ Disclosure: Max Ghenis is CEO of both the Axiom Foundation and PolicyEngine.
   PE aggregates away (tax: 28; Regulation 100 Class-4-annual-maximum step/case
   intermediates) and program-wrapper boundary outputs that duplicate
   already-mapped parameter branches (UC: 12).
-- At `5025e92`, **axiom-oracles** compared to PolicyEngine-UK through **two** suites
+- At `0ac4d40ed`, **axiom-oracles** compared to PolicyEngine-UK through **two** suites
   (`uk-tax-benefits-efrs`, `uk-universal-credit-efrs`) on the same
   `enhanced_frs_2023_24` population at 2026, PE-UK `2.88.56` / core `3.26.11`.
   The 25 `uk-*-ukmod` suites target **UKMOD (CeMPA, University of Essex; run
@@ -82,7 +82,7 @@ Disclosure: Max Ghenis is CEO of both the Axiom Foundation and PolicyEngine.
 
 ## Status legend
 
-- **compared** — an eFRS suite at `5025e92` compared a final or aggregate PE-UK
+- **compared** — an eFRS suite at `0ac4d40ed` compared a final or aggregate PE-UK
   output to the rulespec output.
 - **compared (rates/params)** — only the underlying rate *parameters* (or a
   tariff-income helper), not the final computed output, are compared.
@@ -95,10 +95,10 @@ Disclosure: Max Ghenis is CEO of both the Axiom Foundation and PolicyEngine.
 ## Matrix — one row per PolicyEngine-UK simulated program/surface
 
 Ordered by 2026 fiscal weight (GBP bn, EFRS). `sim` = PE-UK simulation kind
-(codes above). Suite cells describe the eFRS comparisons at `5025e92`. A dash
+(codes above). Suite cells describe the eFRS comparisons at `0ac4d40ed`. A dash
 means neither suite covered the surface at that revision.
 
-| # | PE-UK program / surface | GBP bn (recip M) | sim | main PE-UK output var(s) | rulespec-uk status | historical comparison at `5025e92` | gap → UK legal source family |
+| # | PE-UK program / surface | GBP bn (recip M) | sim | main PE-UK output var(s) | rulespec-uk status | historical comparison at `0ac4d40ed` | gap → UK legal source family |
 |---|---|---|---|---|---|---|---|
 | 1 | **VAT** | 437 (32.1) | 1 | `vat` | partial — VAT Act 1994 ss.2/24/25/26 shell (rate + output/input/net) ENCODED; no rates/exemptions/threshold; firm-entity outputs `not_comparable` | — (no PE VAT oracle surface) | broaden → VATA 1994 Sch.7A–9 (reduced/zero/exempt), reg. thresholds |
 | 2 | **Income tax (final)** | 314 (42.9) | 1 | `income_tax` | ENCODED end-to-end — ITA 2007 ss.6–35 + FA 2021/2023/2026; pilot pipelines to `uk_pit_/uk_svdv_income_tax_liability` | **compared** — `uk-tax-benefits-efrs` (`income_tax_liability`→`income_tax`, +`total_income`, `adjusted_net_income`, `personal_allowance`, all §10/§11D/§13 bands) | — (broaden: **Scottish/Welsh rates** — PE branches `earned_income_tax` via `pays_scottish_income_tax`, Axiom compares UK-branch only) |
@@ -114,7 +114,7 @@ means neither suite covered the surface at that revision.
 | 12 | **Housing Benefit** | 14 (1.5) | 1 | `housing_benefit` (after `would_claim_housing_benefit`) | **partial** — only capital tariff-income encoded (uksi/2006/213 reg.52 + 2006/214 reg.29); no applicable amount / max rent / taper / final award (wrapper retired) | **compared (tariff only)** — `uk-tax-benefits-efrs` compared `housing_benefit_tariff_income`; the applicable-amount + entitlement surfaces project PE's `housing_benefit_applicable_income` directly, so the earnings-disregard step is out of scope (#159/#165: PE stacks the base disregard on top of the £37.10 worker disregard — an unintended over-disregard vs SI 2006/213 Sch 4, ~63.5k benunits / ~£32M/yr on eFRS, filed PolicyEngine/policyengine-uk#1794). The `housing-benefit-final` bridge surface was removed (rulespec retired in 829ab1a) | encode applicable amount + LHA/max-rent + taper → HB Regs 2006 (uksi/2006/213 & /214), full |
 | 13 | **Stamp Duty Land Tax** | 11 (0.5) | 1 | `stamp_duty_land_tax` | NOT ENCODED | — | encode → FA 2003 Pt 4 |
 | 14 | **Attendance Allowance** | 9 (1.7) | 2 | `attendance_allowance` (category frozen FRS input) | **partial (rates)** — only 2026 rates (Up-rating Order Sch.1); no eligibility/final formula | **compared (rates)** — 2 AA rate params `parameter_value`; no final AA variable compared | encode eligibility + final → SSCBA 1992 s.64–67; build AA suite |
-| 15 | **Student loan repayments** | 9 (5.9) | 1 | `student_loan_repayments` / `student_loan_repayment` | ENCODED end-to-end — plan thresholds+rates (GOV.UK-sourced) + outstanding-balance cap → `student_loan_repayments` | **compared** — `uk-tax-benefits-efrs` (`student_loan_repayment(_rate)`, `student_loan_repayments`) — **100% match** (the 43 near-end-of-loan mismatches resolved once the EFRS bridge fed `student_loan_balance` into the balance cap; rulespec-uk#77 + oracles#147) | — (upstream-source-checked against SI 2009/470) |
+| 15 | **Student loan repayments** | 9 (5.9) | 1 | `student_loan_repayments` / `student_loan_repayment` | ENCODED end-to-end — plan thresholds+rates (GOV.UK-sourced) + outstanding-balance cap → `student_loan_repayments` | **compared** — `uk-tax-benefits-efrs` (`student_loan_repayment(_rate)`, `student_loan_repayments`) — **100% match** (`0ac4d40ed` resolved the 43 near-end-of-loan mismatches by passing `student_loan_balance` from the EFRS bridge to the balance cap, per rulespec-uk#77 and oracles#147) | — (upstream-source-checked against SI 2009/470) |
 | 16 | **DLA** | 6 (1.0) | 2 | `dla` = `dla_sc`+`dla_m` (category frozen FRS input) | ENCODED (child DLA + rates) — GOV.UK + Up-rating Order art.14 → `disability_living_allowance_annual_amount` | **compared** — `uk-tax-benefits-efrs` (`disability-living-allowance-final`: `dla`/`dla_sc`/`dla_m` + care/mobility components) — 68 mismatches (weekly-rate edge cases) | — (distinguish adult legacy DLA; resolve mismatches) |
 | 17 | **ESA (contributory)** | 6 (0.7) | 3 | `esa_contrib` (reported passthrough) | NOT ENCODED (contrib ESA) | — | (low priority; passthrough) → WRA 2007 Pt 1 |
 | 18 | **Pension Credit** | 5 (1.3) | 1 | `pension_credit` = Guarantee + Savings (after `would_claim_pc`) | ENCODED (Guarantee close to end-to-end) — SPCA 2002 ss.1–3 + uksi/2002/1792 reg.6/15/Sch.IIA; **Savings Credit mechanics encoded (s.3) but not wired to final** | **compared (components)** — `uk-tax-benefits-efrs` compared `guarantee_credit`, `savings_credit`, `standard_minimum_guarantee`, severe-disab/carer/child additions, `pension_credit_deemed_income`, `is_SP_age`/`state_pension_age`. **Final `pension_credit` bridge surface removed** (`pension-credit-final`; rulespec re-grounded in 60501ec) | build final suite; wire Savings Credit → SPCA 2002 s.3; uksi/2002/1792 |
@@ -155,7 +155,7 @@ cannot be PE-compared: **Companies Act 2006 s.382** (small-company test),
 
 ## Historical comparison coverage and current dashboard
 
-At axiom-oracles revision `5025e92`, `uk-tax-benefits-efrs` reported
+At axiom-oracles revision `0ac4d40ed`, `uk-tax-benefits-efrs` reported
 **177,608 cases, 3,506,191 comparisons, 232 mismatches (99.9934% match)** across
 51 concepts. Mismatches concentrated in Carer's Allowance (152), DLA (68), and
 Carer Support Payment (12)
