@@ -1,0 +1,160 @@
+# Dispositions for az-snap-screener (synthetic households only, no microdata).
+# Measured 2026-12-07 on rulespec-us 63079a645, engine 98af0dce, compose fabe0b3b,
+# policyengine-us 1.767.3, period 2026-01. Every entry links its finding.
+# Still unexplained there (no finding yet): 3 homeless rows (the mapping claims the
+# actual shelter cost as the homeless deduction), 6 size-1 rows at 185% (guideline
+# vs published standard), 10 LUA rows (policyengine-us 1.767.3 has no Arizona LUA).
+schema: axiom_oracles.dispositions.v1
+suite: az-snap-screener
+entries:
+- id: pe-year-level-eligibility
+  concept: us:statutes/7/2014/o#snap_eligible
+  case_selector:
+    case_ids:
+    - azs-income-n1-p186-earned-disabled
+    - azs-income-n1-p186-earned-elderly
+    - azs-income-n1-p186-earned-none
+    - azs-income-n1-p186-unearned-disabled
+    - azs-income-n1-p186-unearned-elderly
+    - azs-income-n1-p186-unearned-none
+    - azs-income-n10-p186-earned-disabled
+    - azs-income-n10-p186-earned-elderly
+    - azs-income-n10-p186-earned-none
+    - azs-income-n10-p186-unearned-disabled
+    - azs-income-n10-p186-unearned-elderly
+    - azs-income-n10-p186-unearned-none
+    - azs-income-n2-p186-earned-disabled
+    - azs-income-n2-p186-earned-elderly
+    - azs-income-n2-p186-earned-none
+    - azs-income-n2-p186-unearned-disabled
+    - azs-income-n2-p186-unearned-elderly
+    - azs-income-n2-p186-unearned-none
+    - azs-income-n3-p186-earned-disabled
+    - azs-income-n3-p186-earned-elderly
+    - azs-income-n3-p186-earned-none
+    - azs-income-n3-p186-unearned-disabled
+    - azs-income-n3-p186-unearned-elderly
+    - azs-income-n3-p186-unearned-none
+    - azs-income-n4-p186-earned-disabled
+    - azs-income-n4-p186-earned-elderly
+    - azs-income-n4-p186-earned-none
+    - azs-income-n4-p186-unearned-disabled
+    - azs-income-n4-p186-unearned-elderly
+    - azs-income-n4-p186-unearned-none
+    - azs-income-n5-p186-earned-disabled
+    - azs-income-n5-p186-earned-elderly
+    - azs-income-n5-p186-earned-none
+    - azs-income-n5-p186-unearned-disabled
+    - azs-income-n5-p186-unearned-elderly
+    - azs-income-n5-p186-unearned-none
+    - azs-income-n6-p186-earned-disabled
+    - azs-income-n6-p186-earned-elderly
+    - azs-income-n6-p186-earned-none
+    - azs-income-n6-p186-unearned-disabled
+    - azs-income-n6-p186-unearned-elderly
+    - azs-income-n6-p186-unearned-none
+    - azs-income-n7-p186-earned-disabled
+    - azs-income-n7-p186-earned-elderly
+    - azs-income-n7-p186-earned-none
+    - azs-income-n7-p186-unearned-disabled
+    - azs-income-n7-p186-unearned-elderly
+    - azs-income-n7-p186-unearned-none
+    - azs-income-n8-p186-earned-disabled
+    - azs-income-n8-p186-earned-elderly
+    - azs-income-n8-p186-earned-none
+    - azs-income-n8-p186-unearned-disabled
+    - azs-income-n8-p186-unearned-elderly
+    - azs-income-n8-p186-unearned-none
+    - azs-income-n9-p186-earned-disabled
+    - azs-income-n9-p186-earned-elderly
+    - azs-income-n9-p186-earned-none
+    - azs-income-n9-p186-unearned-disabled
+    - azs-income-n9-p186-unearned-elderly
+    - azs-income-n9-p186-unearned-none
+  disposition: bridge_artifact
+  attribution: input
+  evidence:
+    mechanism: The harness reads PolicyEngine is_snap_eligible as a calendar-year
+      aggregate; at 186% of the guideline the January value is not eligible.
+  linked_issue: https://github.com/TheAxiomFoundation/axiom-oracles/issues/441
+  expires_on_source_change: false
+- id: pe-endogenous-tanf
+  concept: us:statutes/7/2014/u#snap_benefit
+  case_selector:
+    case_ids:
+    - azs-homeless-n4-p0-shelter0
+    - azs-income-n10-p0-earned-disabled
+    - azs-income-n10-p0-earned-elderly
+    - azs-income-n10-p0-earned-none
+    - azs-income-n4-p0-earned-disabled
+    - azs-income-n4-p0-earned-elderly
+    - azs-income-n4-p0-earned-none
+    - azs-income-n5-p0-earned-disabled
+    - azs-income-n5-p0-earned-elderly
+    - azs-income-n5-p0-earned-none
+    - azs-income-n6-p0-earned-disabled
+    - azs-income-n6-p0-earned-elderly
+    - azs-income-n6-p0-earned-none
+    - azs-income-n7-p0-earned-disabled
+    - azs-income-n7-p0-earned-elderly
+    - azs-income-n7-p0-earned-none
+    - azs-income-n8-p0-earned-disabled
+    - azs-income-n8-p0-earned-elderly
+    - azs-income-n8-p0-earned-none
+    - azs-income-n9-p0-earned-disabled
+    - azs-income-n9-p0-earned-elderly
+    - azs-income-n9-p0-earned-none
+  disposition: bridge_artifact
+  attribution: input
+  evidence:
+    mechanism: PolicyEngine computes Arizona TANF for zero-income households of size
+      4 and more and counts it as unearned income; Axiom gets no TANF fact.
+  linked_issue: https://github.com/TheAxiomFoundation/axiom-oracles/issues/397
+  expires_on_source_change: false
+- id: az-medical-inputs-not-fed
+  concept: us:statutes/7/2014/u#snap_benefit
+  case_selector:
+    case_ids:
+    - azs-medical-age70-n1-p50-m100
+    - azs-medical-disabled-n1-p100-m300
+    - azs-medical-disabled-n1-p50-m100
+    - azs-medical-disabled-n1-p50-m180
+    - azs-medical-disabled-n1-p50-m180.01
+    - azs-medical-disabled-n1-p50-m300
+    - azs-medical-disabled-n1-p50-m35.01
+    - azs-medical-disabled-n3-p100-m100
+    - azs-medical-disabled-n3-p100-m180
+    - azs-medical-disabled-n3-p100-m180.01
+    - azs-medical-disabled-n3-p100-m300
+    - azs-medical-disabled-n3-p100-m35.01
+    - azs-medical-disabled-n3-p50-m100
+    - azs-medical-disabled-n3-p50-m180
+    - azs-medical-disabled-n3-p50-m180.01
+    - azs-medical-disabled-n3-p50-m300
+    - azs-medical-disabled-n3-p50-m35.01
+    - azs-medical-elderly-n1-p100-m300
+    - azs-medical-elderly-n1-p50-m100
+    - azs-medical-elderly-n1-p50-m180
+    - azs-medical-elderly-n1-p50-m180.01
+    - azs-medical-elderly-n1-p50-m300
+    - azs-medical-elderly-n1-p50-m35.01
+    - azs-medical-elderly-n3-p100-m100
+    - azs-medical-elderly-n3-p100-m180
+    - azs-medical-elderly-n3-p100-m180.01
+    - azs-medical-elderly-n3-p100-m300
+    - azs-medical-elderly-n3-p100-m35.01
+    - azs-medical-elderly-n3-p50-m100
+    - azs-medical-elderly-n3-p50-m180
+    - azs-medical-elderly-n3-p50-m180.01
+    - azs-medical-elderly-n3-p50-m300
+    - azs-medical-elderly-n3-p50-m35.01
+  disposition: bridge_artifact
+  attribution: input
+  evidence:
+    mechanism: The mapping feeds the federal 273.10 medical operands; the composed
+      program reads the Arizona medical-deduction inputs since rulespec-us#2389 (monthly_combined_out_of_pocket_medical_expenses,
+      medical_expenses_belong_to_and_are_billed_to_elderly_or_disabled_participant).
+      Replay with those inputs fed gives Axiom 208 for 35.01-180 and 244 for 300 against
+      PolicyEngine 208.60 / 244.60.
+  linked_issue: https://github.com/TheAxiomFoundation/axiom-oracles/issues/705
+  expires_on_source_change: false
