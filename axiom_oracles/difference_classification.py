@@ -189,7 +189,9 @@ def _catch_all_entries(
     for entry in entries:
         entry_id = str(entry.get("id"))
         selector = entry.get("case_selector")
-        prefix = selector.get("case_id_prefix") if isinstance(selector, Mapping) else None
+        prefix = (
+            selector.get("case_id_prefix") if isinstance(selector, Mapping) else None
+        )
         if (
             isinstance(prefix, str)
             and len(case_ids) > 1
@@ -242,7 +244,9 @@ def _check_shapes(cases: list, rows: list) -> None:
     for index, case in enumerate(cases):
         where = f"cases[{index}]"
         if not isinstance(case, Mapping) or case.get("case_id") in (None, ""):
-            raise ClassificationError("bad_case", f"{where} is not a case with a case_id")
+            raise ClassificationError(
+                "bad_case", f"{where} is not a case with a case_id"
+            )
         if not isinstance(case.get("metadata") or {}, Mapping):
             raise ClassificationError("bad_case", f"{where}.metadata is not an object")
         for side in ("left_errors", "right_errors"):
@@ -255,8 +259,10 @@ def _check_shapes(cases: list, rows: list) -> None:
             )
         seen.add(case_id)
     for index, row in enumerate(rows):
-        if not isinstance(row, Mapping) or row.get("case_id") is None or not row.get(
-            "concept"
+        if (
+            not isinstance(row, Mapping)
+            or row.get("case_id") is None
+            or not row.get("concept")
         ):
             raise ClassificationError(
                 "bad_mismatch",
@@ -357,7 +363,12 @@ def classify_report(
             reason = None
         if reason:
             unclassified.append(
-                {"case_id": case_id, "concept": concept, "output": output, "reason": reason}
+                {
+                    "case_id": case_id,
+                    "concept": concept,
+                    "output": output,
+                    "reason": reason,
+                }
             )
             continue
         if row.get("kind") == ENGINE_ERROR_KIND:
@@ -365,7 +376,13 @@ def classify_report(
         else:
             bucket, entry_id, why = _bucket(row, entries, catch_all)
         cells[(case_id, concept)].append(
-            {"row": row, "output": output, "bucket": bucket, "entry": entry_id, "reason": why}
+            {
+                "row": row,
+                "output": output,
+                "bucket": bucket,
+                "entry": entry_id,
+                "reason": why,
+            }
         )
     placed = sum(len(v) for v in cells.values())
     if placed + len(unclassified) != declared:
@@ -597,7 +614,9 @@ def render_markdown(
             lines.append(
                 f"- unclassified row `{row['case_id']}` {_short(row['concept'])} ({row['reason']})"
             )
-        extra = res.get("unclassified_count", 0) - len(res.get("unclassified_rows") or [])
+        extra = res.get("unclassified_count", 0) - len(
+            res.get("unclassified_rows") or []
+        )
         if extra > 0:
             lines.append(f"- and {extra} more unclassified rows")
         for text, n in res.get("errors") or []:

@@ -212,7 +212,9 @@ def test_script_exit_codes_and_outputs(tmp_path, monkeypatch, capsys):
     disp = tmp_path / "d.yaml"
     disp.write_text(
         yaml.safe_dump(
-            dispositions(bind(entry("rule", BEN, ["syn-1"], "axiom_encoding_gap"), ROWS))
+            dispositions(
+                bind(entry("rule", BEN, ["syn-1"], "axiom_encoding_gap"), ROWS)
+            )
         )
     )
     out = tmp_path / "o.json"
@@ -315,7 +317,10 @@ def test_duplicate_rows_of_one_cell_are_all_classified():
 @pytest.mark.parametrize(
     "row,reason",
     [
-        (mismatch("syn-1", "us:x#other", "amount_difference", 1.0, 2.0), "concept_not_compared"),
+        (
+            mismatch("syn-1", "us:x#other", "amount_difference", 1.0, 2.0),
+            "concept_not_compared",
+        ),
         (mismatch("syn-99", BEN, "amount_difference", 1.0, 2.0), "case_not_in_report"),
     ],
 )
@@ -446,7 +451,9 @@ def test_suite_override_for_a_report_the_local_runner_renamed(tmp_path):
     script = _script()
     renamed = report(ROWS)
     renamed["suite"] = "nyc-synthetic"
-    renamed["provenance"]["generated_by"] = "scripts/run_comparison.py::zz-snap-demo-parity-local"
+    renamed["provenance"]["generated_by"] = (
+        "scripts/run_comparison.py::zz-snap-demo-parity-local"
+    )
     path = tmp_path / "r.json"
     path.write_text(json.dumps(renamed))
     disp = tmp_path / "d.yaml"
@@ -467,7 +474,9 @@ def test_suite_override_for_a_report_the_local_runner_renamed(tmp_path):
     assert res["report_label"] == "nyc-synthetic"
     assert "Suite set with `--suite`" in md.read_text()
     # The file must be for the --suite value.
-    assert script.main([str(path), "--dispositions", str(disp), "--suite", "other"]) == 2
+    assert (
+        script.main([str(path), "--dispositions", str(disp), "--suite", "other"]) == 2
+    )
 
 
 @pytest.mark.parametrize(
@@ -489,7 +498,12 @@ def test_a_finding_link_is_matched_whole(link):
 
 @pytest.mark.parametrize(
     "binding",
-    [{}, {"units": 1}, {"units": 1, "rows_sha256": "x"}, {"units": 0, "rows_sha256": "0" * 64}],
+    [
+        {},
+        {"units": 1},
+        {"units": 1, "rows_sha256": "x"},
+        {"units": 0, "rows_sha256": "0" * 64},
+    ],
 )
 def test_a_malformed_selector_binding_is_unbound(binding):
     # The library API takes an unvalidated document; the join skips an empty
@@ -522,7 +536,14 @@ def _malformed(kind):
 
 @pytest.mark.parametrize(
     "kind",
-    ["metadata_list", "case_str", "row_str", "errors_str", "duplicate_case", "report_list"],
+    [
+        "metadata_list",
+        "case_str",
+        "row_str",
+        "errors_str",
+        "duplicate_case",
+        "report_list",
+    ],
 )
 def test_malformed_reports_exit_2_with_a_message(kind, tmp_path, capsys):
     bad = _malformed(kind)
@@ -550,4 +571,28 @@ def test_compare_counts_moves_to_unexplained_and_from_error():
     assert ben["newly_unexplained_case_ids"] == ["syn-2"]
     assert ben["error_to_differ"] == 1
     assert ben["still_differ"] == 3
-    assert "newly unexplained" in dc.render_markdown([before, after], dc.compare(before, after))
+    assert "newly unexplained" in dc.render_markdown(
+        [before, after], dc.compare(before, after)
+    )
+
+
+def test_suite_override_refuses_a_report_of_another_suite(tmp_path, capsys):
+    # A real run of another suite, with rows that happen to be identical,
+    # must not be classified with this suite's dispositions.
+    script = _script()
+    other = report(ROWS)
+    other["suite"] = "nyc-synthetic"
+    other["provenance"]["generated_by"] = "scripts/run_comparison.py::nyc-synthetic"
+    path = tmp_path / "r.json"
+    path.write_text(json.dumps(other))
+    disp = tmp_path / "d.yaml"
+    disp.write_text(
+        yaml.safe_dump(
+            dispositions(bind(entry("map", ELIG, ["syn-3"], "bridge_artifact"), ROWS))
+        )
+    )
+    assert script.main([str(path), "--dispositions", str(disp), "--suite", SUITE]) == 2
+    assert "suite_override_mismatch" in capsys.readouterr().err
+    other["provenance"]["generated_by"] = f"scripts/run_comparison.py::{SUITE}"
+    path.write_text(json.dumps(other))
+    assert script.main([str(path), "--dispositions", str(disp), "--suite", SUITE]) == 1

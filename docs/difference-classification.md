@@ -77,9 +77,11 @@ The suite of a report is the one in `provenance.generated_by`
 (`scripts/run_comparison.py::<suite>`), else `suite`. A file given with
 `--dispositions` must be written for that suite. A local runner can rename the
 suite (for example a report stamped `az-snap-ecps-parity-local` with the label
-`nyc-synthetic`); give `--suite az-snap-ecps` then. The dispositions file must
-be written for the `--suite` value, and the output records the override next
-to the report's own stamp and label. A wrong `--suite` cannot make a file
+`nyc-synthetic`); give `--suite az-snap-ecps` then. `--suite X` is accepted
+only when the report's own suite (the `generated_by` stamp, else `suite`) is
+`X` or `X-parity-local`; any other report exits 2. The dispositions file must
+be written for `X`, and the output records the override next to the report's
+own stamp and label. A wrong `--suite` cannot make a file
 explain rows it was not written for: an entry explains a row only while its
 `selector_binding` or `pinned` values hold on the live rows.
 

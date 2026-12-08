@@ -35,6 +35,10 @@ from axiom_oracles import difference_classification as dc  # noqa: E402
 from axiom_oracles.comparison.dispositions import validate_dispositions  # noqa: E402
 
 
+#: The local runner stamps ``<suite>-parity-local``; ``--suite`` names <suite>.
+LOCAL_SUFFIX = "-parity-local"
+
+
 def _dispositions(path: Path | None, suite: str | None) -> dict | None:
     """The given file, else ``dispositions/<suite>.yaml`` when it exists.
 
@@ -66,8 +70,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dispositions", type=Path)
     parser.add_argument(
         "--suite",
-        help="the comparison suite, when the runner renamed it in the report; "
-        "the dispositions file must be written for this suite",
+        help="the comparison suite, when the local runner renamed it in the "
+        "report: accepted only for a report of SUITE or SUITE-parity-local; "
+        "the dispositions file must be written for SUITE",
     )
     parser.add_argument("--markdown", type=Path)
     parser.add_argument("--output", type=Path)
@@ -81,8 +86,19 @@ def main(argv: list[str] | None = None) -> int:
         for path in args.reports:
             report = json.loads(path.read_text())
             if not isinstance(report, dict):
-                raise dc.ClassificationError("bad_report", f"{path.name} is not a JSON object")
+                raise dc.ClassificationError(
+                    "bad_report", f"{path.name} is not a JSON object"
+                )
             own_suites.append(dc.report_suite(report))
+            if args.suite and own_suites[-1] not in (
+                args.suite,
+                f"{args.suite}{LOCAL_SUFFIX}",
+            ):
+                raise dc.ClassificationError(
+                    "suite_override_mismatch",
+                    f"--suite {args.suite} fits a report of {args.suite} or "
+                    f"{args.suite}{LOCAL_SUFFIX}; this report is of {own_suites[-1]}",
+                )
             suite = args.suite or own_suites[-1]
             results.append(
                 dc.classify_report(
