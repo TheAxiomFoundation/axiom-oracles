@@ -280,8 +280,8 @@ def test_tax_exempt_interest_keeps_the_sign_it_is_given(case_unit) -> None:
 
 
 def test_household_and_tax_unit_cases_carry_the_same_person_amounts() -> None:
-    """The two Case units regroup one person table; each person's tax-exempt
-    interest is identical whichever unit carries it."""
+    """The two Case units regroup one person table; each person keeps the
+    same tax-exempt interest in either unit."""
 
     def amounts(case_unit):
         cases = load_populace_us_cases(

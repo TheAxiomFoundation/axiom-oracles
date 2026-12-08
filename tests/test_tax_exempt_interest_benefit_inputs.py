@@ -1,9 +1,9 @@
 """Tax-exempt interest on the benefit-lane Axiom inputs (axiom-oracles#567).
 
 Household Cases carry Concepts.TAX_EXEMPT_INTEREST_INCOME (Form 1040 line 2a)
-beside the taxable Concepts.INTEREST_INCOME (line 2b). Whether a benefit
-program counts it is a question of the program's own income definition, not
-of 26 USC 103, which only excludes the interest from federal gross income.
+beside the taxable Concepts.INTEREST_INCOME (line 2b). 26 USC 103 excludes
+the interest only from federal gross income; each benefit program's own
+income definition says whether that program counts it.
 
 Ground truth (verbatim; U.S. government works):
 
@@ -32,8 +32,8 @@ income in a month and you have earned income in that month, we will use the
 rest of the $20 exclusion to reduce the amount of your countable earned
 income"; 20 CFR 416.1112(c) then excludes "(5) $65 of earned income in a
 month" and "(7) One-half of remaining earned income in a month". Leaving
-interest out of SSI unearned income makes that carry-over common, so both SSI
-inputs now apply it.
+interest out of SSI unearned income makes that carry-over common, so the
+projection applies it in both SSI inputs.
 
 Georgia TANF, PAMMS 1530 (pamms.dhs.ga.gov/dfcs/tanf/1530, effective February
 2025, fetched 2026-10-10), Chart 1530.1 gives each income type a treatment,
@@ -43,22 +43,26 @@ amount": "Interest | UNEARNED – income received on investments. | E" and
 shareholder | I".
 
 The other state rules behind the SNAP and TANF slots count interest without
-regard to federal tax status; docs/tax-exempt-interest-benefit-lanes.md
-quotes each with its source. No state distinguishes taxable from tax-exempt
+regard to federal tax status, except Florida's: its SNAP manual excludes
+interest, but its composed SNAP program reads the shared federal input, so
+the projection counts the interest there as PolicyEngine does
+(rulespec-us#1646). docs/tax-exempt-interest-benefit-lanes.md quotes each
+rule with its source. No state distinguishes taxable from tax-exempt
 interest.
 
-So the invariants are:
+The tests check these invariants:
 
-* Every SNAP, Medicaid MAGI and TANF input (Georgia's aside) projects
-  tax-exempt interest exactly as it projects the same amount of taxable
-  interest.
-* Georgia's TANF income input ignores interest, taxable or not, and still
-  counts dividends.
-* The SSI inputs ignore interest and dividends altogether, taxable or not,
+* The projection maps tax-exempt interest into every SNAP, Medicaid MAGI
+  and TANF input (Georgia's aside) exactly as it maps the same amount of
+  taxable interest.
+* It leaves interest, taxable or not, out of Georgia's TANF income input and
+  still counts dividends there.
+* It leaves interest and dividends, taxable or not, out of both SSI inputs,
   treating all of it as income from countable resources.
-* SSI countable income follows the regulation's order: $240 a year off
-  unearned income, the unused rest of it off earnings, then $780 and half the
-  remainder; the individual and couple inputs agree.
+* It computes SSI countable income in the regulation's order: $240 a year
+  off unearned income, the unused rest of it off earnings, then $780 and half
+  the remainder, pooled for an eligible couple; the individual and couple
+  inputs agree.
 
 The slot names come from the income input slots of the 22 benefit programs
 we compiled on 2026-10-10 (rulespec-us c13cdf7d, axiom-compose 9a514ac,
@@ -216,7 +220,7 @@ def test_property_tax_exempt_interest_projects_like_taxable_interest(
 
 @pytest.mark.parametrize("slot", sorted(COUNTING_SLOTS))
 def test_tax_exempt_interest_alone_reaches_every_counting_slot(slot) -> None:
-    """A household whose only income is 12,000 a year of municipal-bond
+    """A household with no income but 12,000 a year of municipal-bond
     interest has income on every counting slot, and none on its earned
     side (the MN earned-only test fails, the unearned-only test passes)."""
     mapper = _mapper(slot)
@@ -261,6 +265,21 @@ def test_tax_exempt_interest_alone_reaches_every_counting_slot(slot) -> None:
         assert mapper(nothing, None) == 0
 
 
+@pytest.mark.parametrize(
+    "interest", [Concepts.INTEREST_INCOME, Concepts.TAX_EXEMPT_INTEREST_INCOME]
+)
+def test_minnesota_earned_only_test_sees_interest_beside_wages(interest) -> None:
+    """A parent earning 12,000 a year, with a child: MFIP budgets the unit as
+    earned-income-only. Give the parent 12,000 of interest, taxable or
+    tax-exempt, and the unit has both kinds of income."""
+    mapper = _mapper("unit_has_earned_income_only")
+    parent = {Concepts.PERSON_AGE: 30, Concepts.YEARLY_EARNED_INCOME: 12_000}
+    child = {Concepts.PERSON_AGE: 5}
+
+    assert mapper(_household([parent, child]), None) is True
+    assert mapper(_household([{**parent, interest: 12_000}, child]), None) is False
+
+
 @PROPERTY_SETTINGS
 @given(
     people=PEOPLE,
@@ -288,9 +307,9 @@ def test_property_georgia_tanf_income_ignores_interest(
 
 
 def test_georgia_tanf_income_still_counts_dividends_and_other_income() -> None:
-    """The exclusion is the Interest row only: dividends (Chart 1530.1, I),
-    earnings, Social Security and pensions still enter, 12,000 a year of
-    each as 1,000 a month."""
+    """Chart 1530.1 excludes only interest: dividends (I), earnings, Social
+    Security and pensions still enter, 12,000 a year of each as 1,000 a
+    month."""
     mapper = _mapper(GA_TANF_SLOT)
     for concept in (
         Concepts.DIVIDEND_INCOME,
@@ -327,9 +346,9 @@ def test_property_ssi_inputs_ignore_interest_and_dividends(
     tax-exempt, moves either SSI income input, for an individual or for an
     eligible couple (this person plus one other aged/blind/disabled adult).
     The population cannot say which resource paid the income, so the
-    projection treats all of it as coming from countable resources; income
-    from a resource excluded under 1382b(a) has its own rules and is not
-    modeled."""
+    projection treats all of it as coming from countable resources. 1382b(a)
+    sets other rules for income from a resource it excludes, and the
+    projection does not model them."""
     individual = _mapper(SSI_INDIVIDUAL_SLOT)
     couple = _mapper(SSI_COUPLE_SLOT)
     adult_partner = _with(partner, **{Concepts.PERSON_AGE: 70})
@@ -345,10 +364,10 @@ def test_property_ssi_inputs_ignore_interest_and_dividends(
 
 
 def test_ssi_inputs_keep_the_unearned_income_the_law_counts() -> None:
-    """The exclusion is narrow: Social Security, pensions, rent and
-    unemployment compensation still reach the SSI unearned-income input
-    (1382a(a)(2)), and the couple transform still applies the $240 annual
-    general exclusion (1382a(b)(2)) to them."""
+    """The exclusion covers only interest and dividends: Social Security,
+    pensions, rent and unemployment compensation still reach the SSI
+    unearned-income input (1382a(a)(2)), and the couple transform still
+    applies the $240 annual general exclusion (1382a(b)(2)) to them."""
     individual = _mapper(SSI_INDIVIDUAL_SLOT)
     couple = _mapper(SSI_COUPLE_SLOT)
     facts = {
@@ -414,7 +433,7 @@ def test_property_ssi_inputs_apply_the_general_exclusion_in_order(person) -> Non
 def test_ssi_unused_general_exclusion_reduces_earnings() -> None:
     """An aged couple with 12,000 of earnings and only excluded interest:
     (12,000 - 240 - 780) / 2 = 5,490 countable. With 100 of countable
-    unearned income, 140 of the exclusion is left for earnings."""
+    unearned income, 140 of the exclusion remains for earnings."""
     couple = _mapper(SSI_COUPLE_SLOT)
     earned_input = _mapper(SSI_EARNED_SLOT)
     head = {
@@ -431,6 +450,19 @@ def test_ssi_unused_general_exclusion_reduces_earnings() -> None:
     assert couple({}, {**with_pension, "__others__": [spouse]}) == (
         0 + (12_000 - 140 - 780) / 2
     )
+
+
+def test_ssi_couple_earnings_share_one_exclusion() -> None:
+    """42 USC 1382a(b) applies its exclusions to "the income of an individual
+    (and his eligible spouse)", so an eligible couple gets one $240 and one
+    $780 exclusion. Two aged spouses earning 12,000 each, with no unearned
+    income, have (24,000 - 240 - 780) / 2 = 11,490 countable. Excluding
+    $240 and $780 from each spouse's earnings would give 10,980."""
+    couple = _mapper(SSI_COUPLE_SLOT)
+    head = {Concepts.PERSON_AGE: 70, Concepts.YEARLY_EARNED_INCOME: 12_000}
+    spouse = {Concepts.PERSON_AGE: 68, Concepts.YEARLY_EARNED_INCOME: 12_000}
+
+    assert couple({}, {**head, "__others__": [spouse]}) == 11_490
 
 
 def test_ssi_earned_input_lists_the_unearned_input_sources() -> None:

@@ -1,6 +1,6 @@
 # Tax-exempt interest in the benefit lanes
 
-Household Cases carry `Concepts.TAX_EXEMPT_INTEREST_INCOME` (Form 1040 line 2a: interest that 26 USC 103 keeps out of federal gross income, mostly state and municipal bond interest) beside the taxable `Concepts.INTEREST_INCOME` (line 2b). PolicyEngine receives both. The Axiom input projection (`axiom_oracles/data/populace_input_mapping.yaml`) lists line 2a only for the programs whose own income definition counts it.
+Household Cases carry `Concepts.TAX_EXEMPT_INTEREST_INCOME` (Form 1040 line 2a: interest that 26 USC 103 keeps out of federal gross income, mostly state and municipal bond interest) beside the taxable `Concepts.INTEREST_INCOME` (line 2b). PolicyEngine receives both. The Axiom input projection (`axiom_oracles/data/populace_input_mapping.yaml`) gives line 2a the same treatment as line 2b in every benefit program: it counts both where the program's income definition counts interest and leaves both out of Georgia TANF and SSI, whose definitions exclude it. Florida SNAP also excludes interest, but its composed program reads a federal input that has no place for the state exclusion, so the projection counts both there (see Florida below).
 
 None of the programs behind the 22 benefit suites (axiom-oracles#567) distinguishes taxable from tax-exempt interest: each either counts interest or does not.
 
@@ -21,7 +21,7 @@ PolicyEngine counts taxable and tax-exempt interest in all four programs (`inter
 
 ## Sources
 
-We retrieved every quotation below from its linked source on 2026-10-10, fetching the federal texts and Georgia's TANF chart directly. The state texts come from the research and adversarial-verification runs for #567, which quote the official source where they could reach it and name Cornell LII where they fell back to it. Each date gives the edition or revision the source states.
+We retrieved every quotation below on 2026-10-10 from the source linked or named beside it. We fetched the federal texts and Georgia's TANF chart ourselves. The other state texts come from the research and adversarial-verification runs for #567, which quoted the official source where they could reach it and Cornell LII where they could not. Each date gives the edition or revision the source states.
 
 ## SNAP
 
@@ -53,7 +53,7 @@ The sc-snap and tn-snap suites leave out two small-amount rules whose current fo
 
 > Payments of dividends and interest on countable assets, including interest on bank accounts, are excluded as unearned income. This includes interest on a trust account when the interest is either paid to the assistance group, or allowed to accrue to the account at the option of the recipient. Royalties are counted as unearned income.
 
-Passage 1820.1000 gives cash assistance the matching rule, as 273.9(c)(19) requires. Florida's composed SNAP program takes unearned income through the shared federal input `snap_total_monthly_unearned_income`. Nothing feeds the separate `snap_income_exclusions` input of 7 CFR 273.10, so Axiom counts Florida's interest, as PolicyEngine does. The two engines agree, and both overstate income. rulespec-us#1646 tracks the missing exclusion.
+Passage 1820.1000 gives cash assistance the matching rule, as 273.9(c)(19) requires. Florida's composed SNAP program takes unearned income through the shared federal input `snap_total_monthly_unearned_income`. Nothing feeds the separate `snap_income_exclusions` input of 7 CFR 273.10, so Axiom counts Florida's interest, as PolicyEngine does. The two engines agree, and both overstate income. rulespec-us#1646 covers the missing exclusion.
 
 ## TANF
 
@@ -70,7 +70,7 @@ Passage 1820.1000 gives cash assistance the matching rule, as 273.9(c)(19) requi
 | NY | "Normally, accrued interest on an exempt resource is countable unearned income in the month received and countable toward the resource limit in ensuing months." | OTDA 03-INF-25, attachment, Q47; 18 NYCRR 352.22 lists the exemptions and has none for interest |
 | WA | "Unearned income is income you get from a source other than employment or self-employment."; "Count interest income as unearned income" | WAC 388-450-0025(1); DSHS EA-Z Manual, Treatment of Income |
 
-**Arizona.** The population carries annual interest totals and does not record whether the holder took the interest or left it on deposit, so the projection counts every dollar. That overstates income on both engines wherever interest stayed on deposit.
+**Arizona.** The population carries annual interest totals and does not record whether the holder took the interest or left it on deposit, so the projection counts every dollar, and both engines overstate income wherever interest stayed on deposit.
 
 **Georgia.** Georgia's TANF program reads its own income slot, `assistance_unit_included_income`, so the projection follows the chart: interest out, dividends in. PolicyEngine's Georgia TANF uses the federal source list, which counts interest (PolicyEngine/policyengine-us#10081). rulespec-us does not encode the chart yet (rulespec-us#1648).
 
@@ -88,7 +88,7 @@ Passage 1820.1000 gives cash assistance the matching rule, as 273.9(c)(19) requi
 
 20 CFR 416.1201(b) gives stocks, bonds and financial institution accounts as examples of "ordinarily liquid" resources, and POMS SI 01140.250 B counts bonds as resources: "Municipal, corporate, and government bonds are negotiable and transferable. Therefore, their value as a resource is their CMV."
 
-The SSI program spec computes countable unearned income as the input `annual_income_not_paid_on_basis_of_need` less the $20 monthly general exclusion, and rulespec-us encodes only 1382a(b)(2) and (b)(4). So the projection carries the (b)(23) exclusion: it leaves interest and dividends out of that input and out of the couple transform, treating all of a person's interest and dividends as income from countable resources. Income from a resource that 1382b(a) excludes follows that exclusion's own rule, which the projection does not model. rulespec-us#1645 tracks encoding (b)(23). PolicyEngine counts the income (PolicyEngine/policyengine-us#10079).
+The SSI program spec computes countable unearned income as the input `annual_income_not_paid_on_basis_of_need` less the $20 monthly general exclusion, and rulespec-us encodes only 1382a(b)(2) and (b)(4). So the projection carries the (b)(23) exclusion: it leaves interest and dividends out of that input and out of the couple transform, treating all of a person's interest and dividends as income from countable resources. 1382b(a) sets other rules for income from a resource it excludes, and the projection does not model them. rulespec-us#1645 covers encoding (b)(23). PolicyEngine counts the income (PolicyEngine/policyengine-us#10079). The ssi-ecps suite can't show that: the PolicyEngine runner supplies `ssi` as an input from the Case, so PolicyEngine returns the dataset's stored value (axiom-oracles#731).
 
 ## Medicaid MAGI
 
@@ -102,15 +102,15 @@ Colorado's rule lists "Interest (includes tax exempt interest)" among MAGI incom
 
 ## Dashboards and dispositions
 
-The 22 benefit suites run outside CI (`ci: manual`), and their committed dashboard reports predate the projection above. A dispositions edit lands only with a refreshed report:
+The 22 benefit suites run outside CI (`ci: manual`), and their committed dashboard reports predate the projection above. We change a suite's dispositions only together with a refreshed report:
 
 - `scripts/apply_dispositions.py` merges each suite's entries into its report's `summary.dispositioned` block, and `--check` fails when a committed report differs from that merge.
 - `conformance/legacy-engine-identity.json` freezes each of these reports byte for byte.
 - An edited report must carry a receipt-bound engine identity (`docs/engine-publication-identity.md`).
 
-We measured the projection with an A/B that ran both arms in one pinned toolchain. axiom-oracles#690 records the results and what the next identity-bound refresh of each report owes. For SSI, that refresh adds an `upstream_engine_gap` entry for the rows where PolicyEngine counts interest and dividends, citing PolicyEngine/policyengine-us#10079 and rulespec-us#1645.
+We ran all 22 suites with and without the projection. axiom-oracles#690 records the results, the toolchain each arm ran, and what the next identity-bound refresh of each report owes.
 
 ## Tests
 
-- `tests/test_tax_exempt_interest_benefit_inputs.py`: for every income slot the 22 compiled programs read, moving interest between line 2b and line 2a changes nothing; the SSI inputs ignore interest and dividends; Georgia's TANF input ignores interest and keeps dividends; no mapping entry names one interest fact without the other.
-- `tests/test_tax_exempt_interest_policyengine_live.py` (CI's `policyengine-live` job): PolicyEngine gives the two kinds of interest the same weight in SNAP, TANF and Medicaid MAGI, and still counts interest in SSI. When PolicyEngine fixes PolicyEngine/policyengine-us#10079, the SSI test fails. Retire the test then, with any SSI disposition that cites the issue (axiom-oracles#690).
+- `tests/test_tax_exempt_interest_benefit_inputs.py`: for every income slot the 22 compiled programs read, moving interest between line 2b and line 2a changes nothing; the projection leaves interest and dividends out of the SSI inputs, and interest but not dividends out of Georgia's TANF input; an SSI couple's earnings share one $780 exclusion; Minnesota's earned-income-only test sees interest beside wages; no mapping entry names one interest fact without the other.
+- `tests/test_tax_exempt_interest_policyengine_live.py` (CI's `policyengine-live` job): PolicyEngine gives the two kinds of interest the same weight in SNAP, TANF and Medicaid MAGI, and still counts interest in SSI. When PolicyEngine fixes PolicyEngine/policyengine-us#10079, the SSI test fails. Retire the test then.

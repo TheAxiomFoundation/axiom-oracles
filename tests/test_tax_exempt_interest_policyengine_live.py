@@ -14,7 +14,8 @@ household the same way wherever the law lets them:
   allow (PolicyEngine/policyengine-us#10079). The last test trips when
   PolicyEngine fixes that: whether PolicyEngine drops the sources or excludes
   them downstream, the countable income falls to zero and the test fails.
-  Retire it then, with any ssi-ecps disposition that cites the issue.
+  Retire it then. The ssi-ecps suite can't show this rule: the runner
+  supplies PolicyEngine's ssi as an input (axiom-oracles#731).
 
 Expected amounts come from the inputs alone: 12,000 a year is 1,000 a month;
 a filer with no other income has AGI equal to the taxable interest; and SSI
@@ -82,7 +83,7 @@ def simulations():
 @pytest.mark.parametrize(
     ("variable", "period", "expected"),
     [
-        # 7 CFR 273.9(b)(2)(v): interest is SNAP unearned income.
+        # 7 CFR 273.9(b)(2)(v) lists interest as SNAP unearned income.
         ("snap_unearned_income", MONTH, ANNUAL_INTEREST / 12),
         # The federal TANF unearned-income source list.
         ("tanf_gross_unearned_income", MONTH, ANNUAL_INTEREST / 12),
@@ -105,7 +106,6 @@ def test_policyengine_ssi_still_counts_interest(simulations) -> None:
         assert _value(
             simulations[arm], "ssi_countable_income", YEAR
         ) == pytest.approx(ANNUAL_INTEREST - 240), (
-            "PolicyEngine no longer counts interest in SSI countable income: "
-            "retire the ssi-ecps dispositions that cite "
-            "PolicyEngine/policyengine-us#10079, and this test"
+            "PolicyEngine no longer counts interest in SSI countable income "
+            "(PolicyEngine/policyengine-us#10079): retire this test"
         )
