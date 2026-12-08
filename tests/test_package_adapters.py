@@ -232,6 +232,7 @@ def test_policyengine_requested_month_partitions_out_of_order_batch(
             {"snap_min_allotment": 276.0},
             {"snap_min_allotment": 288.0},
         ],
+        requested_variables=["snap_min_allotment"],
     )
 
     assert values == [
