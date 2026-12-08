@@ -274,16 +274,32 @@ mappings:
   # default (0 or false), so population projections do not change.
   # -------------------------------------------------------------------
 
-  # Federal 7 CFR 273.10 operands (all states): homeless shelter claim,
-  # child support paid, and excess medical expenses.
-  # The claim is the monthly shelter cost of a homeless household; the
-  # federal rule caps it at the homeless shelter deduction.
+  # Federal 7 CFR 273.10 operands -- homeless shelter claim, child support
+  # paid, excess medical expenses -- as fed for the Arizona screener grid
+  # (us-az-snap-screener), the only suite that carries these facts.
+  # The homeless claim is the STANDARD homeless shelter deduction, not the
+  # household's shelter cost: 7 CFR 273.9(d)(6)(i) gives a flat amount to a
+  # homeless household that does not get free shelter all month (Arizona
+  # elects it), the same amount the SNAP QC path feeds from HOMELESS_DED.
+  # A homeless household with a shelter cost claims the amount in force at
+  # the case period; one with no shelter cost claims nothing. A period no
+  # row covers raises instead of under-claiming: add the next fiscal year's
+  # USDA COLA amount before running that period.
+  # Assumption: any claim takes the homeless path, so Axiom zeroes the
+  # regular excess shelter cost. 273.9(d)(6)(i) lets a household use actual
+  # costs when higher (PolicyEngine takes the larger), so this is right only
+  # when the regular deduction does not lower net income further. The grid
+  # test test_homeless_rows_never_prefer_the_regular_shelter_deduction
+  # asserts that for every homeless grid household.
   - match: { kind: exact, value: snap_claimed_homeless_shelter_deduction }
     scope: household
     source:
       kind: derived
-      transform: monthly_if_flag
+      transform: constant_if_flag_and_positive
       flag: HOMELESS
+      constant:
+        # USDA FNS FY 2026 COLA homeless shelter deduction.
+        - { from: '2025-10-01', to: '2026-09-30', value: 198.99 }
       from_facts: [RENT_PAID]
 
   - match: { kind: exact, value: snap_allowable_monthly_child_support_payments }

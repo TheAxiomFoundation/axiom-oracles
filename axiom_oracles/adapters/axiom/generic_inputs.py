@@ -524,6 +524,7 @@ def attach_generic_inputs(
         case_facts = dict(case.facts)
         case_facts["__people__"] = person_facts
         case_facts["__metadata__"] = dict(case.metadata)
+        case_facts["__period__"] = str(case.period)
 
         records = project_case_inputs(
             compiled_program=program,

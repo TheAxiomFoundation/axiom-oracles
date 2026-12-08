@@ -61,7 +61,8 @@ present, so population comparisons project as before.
   expenses; the Arizona utility allowance tests; the Arizona dependent care
   payment; countable resources. The mapping comments state each assumption
   (a paid bill is billed separately, owed and verified; dependent care is
-  needed for work; a homeless household claims its shelter cost).
+  needed for work; a homeless household with a shelter cost claims the
+  flat FY 2026 standard homeless shelter deduction, 7 CFR 273.9(d)(6)(i)).
 
 The medical block depends on how the Arizona ProgramSpec is composed:
 
