@@ -11,7 +11,7 @@ from ...core.filing import SeparateFiling, separate_filing
 from ...core.geography import pe_inputs_for_scope
 from ...core.household import Household
 from ...core.results import EngineResult
-from ...comparison.mappings import engine_targets_for_concepts
+from ...comparison.mappings import engine_targets_for_concepts, load_program_mappings
 
 
 _SCOPE_FREE_FEDERAL_TAX_VARIABLES = {
@@ -36,6 +36,42 @@ _MONTHLY_NUMERIC_OUTPUT_VARIABLES = {
 }
 
 _MISSING_REQUESTED_PERIOD_VALUE = object()
+
+#: Typed reason for a PolicyEngine output that has no value for a requested
+#: month: the variable is defined per year and its concept mapping does not
+#: declare an intentionally annual comparison (axiom-oracles#441).
+YEAR_DEFINED_AT_MONTHLY_PERIOD = "year-defined-variable-at-monthly-period"
+
+#: ``period_basis`` value on a ``policyengine`` concept target that declares
+#: the comparison annual on purpose (for example an annualized benefit), so a
+#: year-defined variable may be read for a case whose period is a month.
+_YEAR_PERIOD_BASIS = "year"
+
+
+class PolicyEnginePeriodNotComparable(RuntimeError):
+    """A requested PolicyEngine output has no value for the requested period.
+
+    Raised before any calculation, so the comparison fails closed instead of
+    serving a year value as the month's value. ``reason`` is a stable code.
+    """
+
+    def __init__(
+        self,
+        variable: str,
+        requested_period: str,
+        reason: str = YEAR_DEFINED_AT_MONTHLY_PERIOD,
+    ) -> None:
+        self.variable = variable
+        self.requested_period = requested_period
+        self.reason = reason
+        super().__init__(
+            f"period-not-comparable:{reason}: PolicyEngine defines {variable!r} "
+            f"per year, so it has no value for month {requested_period!r}; "
+            "refusing to serve the year value as the month's. Declare "
+            f"period_basis: {_YEAR_PERIOD_BASIS} on the concept's policyengine "
+            "target only when the comparison is annual by design."
+        )
+
 
 _PERSON_INCOME_CONCEPT_TO_PE = {
     Concepts.DIVIDEND_INCOME: "dividend_income",
@@ -202,6 +238,7 @@ class PolicyEngineRunner(EngineAdapter):
 
     def run_case(self, case: Case, variables: list[str]) -> EngineResult:
         pe = _policyengine()
+        _require_comparable_periods(pe, variables, str(case.period))
         values = {}
         errors = []
         household_input = self._build_household_calculator_input_from_case(
@@ -561,6 +598,7 @@ class PolicyEngineRunner(EngineAdapter):
         from microdf import MicroDataFrame
 
         pe = _policyengine()
+        _require_comparable_periods(pe, variables, str(cases[0].period))
         year = int(str(cases[0].period).split("-", 1)[0])
         (
             person_rows,
@@ -684,13 +722,19 @@ class PolicyEngineRunner(EngineAdapter):
         *,
         requested_variables: list[str],
     ) -> list[dict[str, float | bool]]:
-        """Calculate month-defined numeric outputs at the requested month.
+        """Calculate month-defined outputs at the requested month.
 
-        PolicyEngine's high-level output dataset stores month-defined variables
-        as annual sums. Its native situation simulation retains the monthly
-        periods, so use that simulation to validate month definitions and
-        calculate the exact requested month. A retry may calculate only one
-        output, so build the input situation from the full original request.
+        PolicyEngine's high-level output dataset is year-shaped: it requests
+        every variable at the dataset year, and policyengine-core answers a
+        month-defined variable asked for a year with ``calculate_add`` over its
+        twelve months. Numbers become annual sums; booleans become "true in
+        any month" (axiom-oracles#441: ``is_snap_eligible`` read True for a
+        January in which PolicyEngine's own January value is False). Its
+        native situation simulation retains the monthly periods, so use that
+        simulation to validate month definitions and calculate the exact
+        requested month, for numbers and booleans alike. A retry may
+        calculate only one output, so build the input situation from the full
+        original request.
         """
         requested_values: list[dict[str, float | bool]] = [{} for _case in cases]
         if not cases:
@@ -703,12 +747,7 @@ class PolicyEngineRunner(EngineAdapter):
         candidates = [
             variable
             for variable in annual_values_by_case[0]
-            if not _policyengine_variable_is_boolean(
-                pe,
-                variable,
-                annual_values_by_case[0][variable],
-            )
-            and _policyengine_definition_period(pe, variable) == "month"
+            if _policyengine_definition_period(pe, variable) == "month"
         ]
         if not candidates:
             return requested_values
@@ -1126,16 +1165,15 @@ def _normalize_value_for_requested_period(
     """Select requested months from PolicyEngine's annual output dataset.
 
     policyengine.py's Simulation output dataset is year-shaped: month-defined
-    numeric variables such as SNAP are emitted as annual sums. Oracle
-    comparisons can request a month (`2026-01`), but annual / 12 is only a
-    calendar average. Callers must supply the value calculated for that exact
-    month; otherwise fail closed.
+    numeric variables such as SNAP are emitted as annual sums, and
+    month-defined booleans such as ``is_snap_eligible`` as "true in any
+    month". Oracle comparisons can request a month (`2026-01`), but annual /
+    12 is only a calendar average and "any month" is not the month's
+    eligibility. Callers must supply the value calculated for that exact
+    month; otherwise fail closed. A year-defined variable has no month value:
+    it is served only when its concept declares an annual comparison.
     """
-    if "-" not in requested_period or _policyengine_variable_is_boolean(
-        pe,
-        variable,
-        value,
-    ):
+    if "-" not in requested_period:
         return value
     definition_period = _policyengine_definition_period(pe, variable)
     if not definition_period:
@@ -1149,6 +1187,10 @@ def _normalize_value_for_requested_period(
         # Without PolicyEngine metadata (stub engines, metadata-less unit
         # environments) no month semantics exist; outputs are year-shaped.
         return value
+    if definition_period.lower() == "year":
+        if variable not in _policyengine_year_basis_variables():
+            raise PolicyEnginePeriodNotComparable(variable, requested_period)
+        return value
     if definition_period.lower() != "month":
         return value
     if requested_value is _MISSING_REQUESTED_PERIOD_VALUE:
@@ -1160,24 +1202,53 @@ def _normalize_value_for_requested_period(
     return requested_value
 
 
-def _policyengine_variable_is_boolean(
+def _require_comparable_periods(
     pe,
-    variable: str,
-    value: float | bool,
-) -> bool:
-    if isinstance(value, bool):
-        return True
-    model = getattr(pe.us, "model", None)
-    if model is None:
-        return False
-    try:
-        variable_definition = model.get_variable(variable)
-    except Exception:
-        return False
-    return (
-        getattr(variable_definition, "value_type", None) is bool
-        or getattr(variable_definition, "data_type", None) is bool
-    )
+    variables: Sequence[str],
+    requested_period: str,
+) -> None:
+    """Fail closed, before calculating, on an output with no month value.
+
+    A year-defined PolicyEngine variable asked for a month would be served as
+    the year's value (policyengine-core divides or repeats it). Unless its
+    concept declares an annual comparison, raise
+    :class:`PolicyEnginePeriodNotComparable`.
+    """
+    if "-" not in requested_period:
+        return
+    allowed = _policyengine_year_basis_variables()
+    for variable in variables:
+        if variable in allowed:
+            continue
+        try:
+            definition_period = _policyengine_definition_period(pe, variable)
+        except Exception:
+            # An unknown variable fails in the calculation, with its own error.
+            continue
+        if definition_period == "year":
+            raise PolicyEnginePeriodNotComparable(variable, requested_period)
+
+
+@lru_cache(maxsize=1)
+def _policyengine_year_basis_variables() -> frozenset[str]:
+    """PolicyEngine variables whose concept compares them annually on purpose.
+
+    A ``policyengine`` target in ``concept_mappings.yaml`` declares it with
+    ``period_basis: year`` (for example an annualized TANF benefit).
+    """
+    names: set[str] = set()
+    for mapping in load_program_mappings():
+        target = mapping.targets.get(PolicyEngineRunner.name)
+        if not isinstance(target, Mapping):
+            continue
+        if target.get("period_basis") != _YEAR_PERIOD_BASIS:
+            continue
+        name = mapping.target_for_engine(PolicyEngineRunner.name)
+        if isinstance(name, str):
+            names.add(name)
+        elif isinstance(name, list):
+            names.update(name)
+    return frozenset(names)
 
 
 def _policyengine_us_simulation(situation):

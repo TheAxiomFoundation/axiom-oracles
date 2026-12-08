@@ -2325,7 +2325,11 @@ concepts:
     priority: high
     targets:
       axiom: ca_tanf_annual_benefit
-      policyengine: ca_tanf
+      # Annual by design: PolicyEngine defines ca_tanf per year, and the
+      # Axiom side is the annualized benefit (axiom-oracles#441).
+      policyengine:
+        name: ca_tanf
+        period_basis: year
 
   us-co:policies/cdhs/colorado-works#co_tanf_benefit:
     description: CO TANF (Colorado Works) benefit (annualized)
@@ -2335,7 +2339,11 @@ concepts:
     priority: high
     targets:
       axiom: co_tanf_annual_benefit
-      policyengine: co_tanf
+      # Annual by design: PolicyEngine defines co_tanf per year, and the
+      # Axiom side is the annualized benefit (axiom-oracles#441).
+      policyengine:
+        name: co_tanf
+        period_basis: year
 
   us-ny:policies/otda/tanf-state-plan-2024-2026#ny_tanf_benefit:
     description: NY TANF monthly benefit

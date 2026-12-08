@@ -74,7 +74,12 @@ def test_policyengine_monthly_numeric_output_fails_without_requested_month() -> 
         )
 
 
-def test_policyengine_normalization_preserves_booleans_and_annual_values() -> None:
+def test_policyengine_monthly_boolean_output_selects_requested_month() -> None:
+    """A month-defined boolean is the month's value, not "true in any month".
+
+    axiom-oracles#441: the output dataset's ``is_snap_eligible`` for 2026 is
+    True when any month is eligible; the requested month's value wins.
+    """
     assert (
         _normalize_value_for_requested_period(
             _FakePolicyEngine("month"),
@@ -83,9 +88,25 @@ def test_policyengine_normalization_preserves_booleans_and_annual_values() -> No
             True,
             requested_value=False,
         )
-        is True
+        is False
     )
-    assert (
+
+
+def test_policyengine_monthly_boolean_output_fails_without_requested_month() -> None:
+    with pytest.raises(RuntimeError, match="'is_snap_eligible'.*'2026-01'"):
+        _normalize_value_for_requested_period(
+            _FakePolicyEngine("month"),
+            "is_snap_eligible",
+            "2026-01",
+            True,
+        )
+
+
+def test_policyengine_year_output_is_refused_for_a_month() -> None:
+    """A year-defined variable has no month value: fail closed, typed."""
+    with pytest.raises(
+        policyengine_runner_module.PolicyEnginePeriodNotComparable
+    ) as raised:
         _normalize_value_for_requested_period(
             _FakePolicyEngine("year"),
             "income_tax",
@@ -93,8 +114,144 @@ def test_policyengine_normalization_preserves_booleans_and_annual_values() -> No
             1200,
             requested_value=100,
         )
+    assert raised.value.reason == "year-defined-variable-at-monthly-period"
+    assert raised.value.variable == "income_tax"
+    assert raised.value.requested_period == "2026-01"
+    assert str(raised.value).startswith(
+        "period-not-comparable:year-defined-variable-at-monthly-period:"
+    )
+    # A year request keeps the year value.
+    assert (
+        _normalize_value_for_requested_period(
+            _FakePolicyEngine("year"),
+            "income_tax",
+            "2026",
+            1200,
+        )
         == 1200
     )
+
+
+def test_policyengine_year_output_with_declared_annual_basis_is_served() -> None:
+    """``period_basis: year`` on the concept target keeps an annual comparison."""
+    assert "ca_tanf" in policyengine_runner_module._policyengine_year_basis_variables()
+    assert "co_tanf" in policyengine_runner_module._policyengine_year_basis_variables()
+    assert (
+        _normalize_value_for_requested_period(
+            _FakePolicyEngine("year"),
+            "ca_tanf",
+            "2026-01",
+            9600.0,
+        )
+        == 9600.0
+    )
+
+
+def test_policyengine_runner_refuses_year_output_before_calculating(
+    monkeypatch,
+) -> None:
+    """The refusal comes before any PolicyEngine calculation, in both paths."""
+
+    class FakeUS:
+        model = _FakePolicyEngineModel("year")
+
+        @staticmethod
+        def calculate_household(**kwargs):
+            raise AssertionError("calculated a year-defined output for a month")
+
+    monkeypatch.setattr(
+        policyengine_runner_module,
+        "_policyengine",
+        lambda: SimpleNamespace(us=FakeUS()),
+    )
+    case = Case(
+        case_id="medicaid-january",
+        period="2026-01",
+        entities=(
+            Entity(entity_id="head", kind="person", facts={Concepts.PERSON_AGE: 0}),
+        ),
+    )
+    for run in (
+        lambda: PolicyEngineRunner().run_case(case, ["is_infant_for_medicaid"]),
+        lambda: PolicyEngineRunner().run_cases(
+            [case], variables=["is_infant_for_medicaid"]
+        ),
+    ):
+        with pytest.raises(
+            policyengine_runner_module.PolicyEnginePeriodNotComparable,
+            match="year-defined-variable-at-monthly-period",
+        ):
+            run()
+
+
+def test_policyengine_runner_reads_month_boolean_across_mid_year_change(
+    monkeypatch,
+) -> None:
+    """January and March differ when a limit changes in between (#441).
+
+    Arizona's SNAP gross income limit is 185% of poverty until 2026-02 and
+    200% from 2026-03. At 190% the year-level read is True for both months;
+    the adapter must return each month's own value.
+    """
+    annual_eligible = True  # "eligible in any month of 2026"
+    monthly = {"2026-01": False, "2026-03": True}
+    requested_periods = []
+
+    class FakeUS:
+        model = _FakePolicyEngineModel("month")
+
+        @staticmethod
+        def calculate_household(**kwargs):
+            return {
+                "spm_unit": {
+                    variable: annual_eligible for variable in kwargs["extra_variables"]
+                }
+            }
+
+    class FakeSimulation:
+        tax_benefit_system = SimpleNamespace(
+            variables={
+                "is_snap_eligible": _FakeVariable("month", value_type=bool),
+            }
+        )
+        populations = {"spm_unit": SimpleNamespace(ids=["case_0__spm_unit"])}
+
+        @staticmethod
+        def calculate(variable, period):
+            requested_periods.append((variable, period))
+            return [monthly[period]]
+
+    monkeypatch.setattr(
+        policyengine_runner_module,
+        "_policyengine",
+        lambda: SimpleNamespace(us=FakeUS()),
+    )
+    monkeypatch.setattr(
+        policyengine_runner_module,
+        "_policyengine_us_simulation",
+        lambda _situation: FakeSimulation(),
+    )
+    values = {}
+    for period in monthly:
+        case = Case(
+            case_id=f"az-190-{period}",
+            period=period,
+            facts={Concepts.STATE_CODE: "AZ"},
+            entities=(
+                Entity(
+                    entity_id="head", kind="person", facts={Concepts.PERSON_AGE: 35}
+                ),
+            ),
+        )
+        result = PolicyEngineRunner().run_case(case, ["is_snap_eligible"])
+        assert result.errors == ()
+        values[period] = result.values["is_snap_eligible"]
+
+    assert values == {"2026-01": False, "2026-03": True}
+    assert requested_periods == [
+        ("is_snap_eligible", "2026-01"),
+        ("is_snap_eligible", "2026-03"),
+    ]
 
 
 def test_policyengine_runner_selects_each_side_of_october_snap_cola(
