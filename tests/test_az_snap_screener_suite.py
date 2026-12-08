@@ -153,8 +153,15 @@ def test_screener_facts_project_into_axiom_slots() -> None:
     none = _project(_by_id("azs-utility-none-n2-rent600-none"), SCREENER_SLOTS)
     assert not any(none[slot] for slot in SCREENER_SLOTS[4:11])
 
-    homeless = _project(_by_id("azs-homeless-n1-p50-shelter250"), SCREENER_SLOTS)
-    assert homeless["snap_claimed_homeless_shelter_deduction"] == 250.0
+    # 7 CFR 273.9(d)(6)(i): a homeless household with any shelter cost claims
+    # the flat standard deduction, whatever the cost; with no cost, nothing.
+    for shelter in (100, 250):
+        homeless = _project(
+            _by_id(f"azs-homeless-n1-p50-shelter{shelter}"), SCREENER_SLOTS
+        )
+        assert homeless["snap_claimed_homeless_shelter_deduction"] == 198.99
+    free = _project(_by_id("azs-homeless-n1-p50-shelter0"), SCREENER_SLOTS)
+    assert free["snap_claimed_homeless_shelter_deduction"] == 0
     support = _project(_by_id("azs-childsupport-n2-p100-paid150"), SCREENER_SLOTS)
     assert support["snap_allowable_monthly_child_support_payments"] == 150.0
     care = _project(_by_id("azs-depcare-n3-child3-p100-care200"), SCREENER_SLOTS)

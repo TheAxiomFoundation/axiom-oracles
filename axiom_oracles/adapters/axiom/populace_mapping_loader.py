@@ -459,14 +459,15 @@ def _build_derived_mapper(scope: str, source: dict) -> Callable[..., Any]:
             )
             return positive >= int(source.get("threshold", 1))
 
-        if transform == "monthly_if_flag":
-            # Monthly from_facts sum when the case fact source.flag is true,
-            # else 0 (e.g. the shelter cost a homeless household claims).
+        if transform == "constant_if_flag_and_positive":
+            # source.constant when the case fact source.flag is true AND the
+            # from_facts sum is positive, else 0 (e.g. the standard deduction
+            # a homeless household with a shelter cost claims).
             facts = case_facts or {}
             if not bool(facts.get(_resolve_concept(str(source.get("flag", ""))))):
-                return 0.0
+                return 0
             value = _gather_facts(from_facts, case_facts, person_facts, aggregate)
-            return round(float(value) / 12, 2)
+            return constant if float(value) > 0 else 0
 
         if transform == "youngest_age":
             # Age of the youngest person in the case (0 with no people).
