@@ -1,6 +1,6 @@
 # Main road fuel duty on unleaded petrol and heavy oil (diesel), 1 Jan 2025 to
-# 31 Dec 2028, from the legislation itself. Reviewed constants are pinned in
-# tests/test_uk_fuel_duty_schedule_reference.py.
+# 5 Apr 2029 (fiscal years 2025-26 to 2028-29), from the legislation itself.
+# Reviewed constants are pinned in tests/test_uk_fuel_duty_schedule_reference.py.
 #
 # The Hydrocarbon Oil Duties Act 1979 s.6(1A) standing rate is £0.5795 a litre
 # for both products. Since 23 March 2022 the liability has been reduced by
@@ -18,6 +18,14 @@
 # changes s.6(1A), so the standing rate applies. Budget 2025 announced RPI
 # uprating "from April 2027"; that is policy, not law, until a Finance Act or
 # order implements it.
+#
+# Budget 2026 (28 October 2026) announced that the government "will introduce
+# legislation" to extend the 5p cut from 1 January 2027 to 30 June 2027 and to
+# raise the rates by RPI from 1 July 2027 (OOTLAR para. 2.18). On 2026-12-08 no
+# such instrument was on legislation.gov.uk: the effects feeds for SI 2026/164
+# and SI 2022/365 list only the instruments below, all applied. So the periods
+# below are the law as made; the 1 January 2027 period is replaced once the
+# extending instrument is made, and this file must then be revised.
 schema: axiom_oracles.reference.uk_fuel_duty_schedule.v1
 standing_rate:
   rate: 0.5795
@@ -93,7 +101,7 @@ periods:
         excerpt: "in paragraph (4), for “1st December 2026” substitute “1st January 2027”"
   - id: standing-rate-from-1-mar-2027
     effective_from: "2027-03-01"
-    effective_to: "2028-12-31"
+    effective_to: "2029-04-05"
     percentage_deduction: 0
     reference_rate: 0.5795
     instruments:
@@ -102,11 +110,19 @@ periods:
         excerpt: "£0.5795 a litre in the case of unleaded petrol"
         note: >-
           SI 2026/164 art. 1(4) (as amended) ends the last reduction with 28
-          February 2027. No later order or enacted indexation was in force when
-          this schedule was compiled (2026-09-27).
+          February 2027. No later order or enacted indexation was on
+          legislation.gov.uk when this schedule was last checked (2026-12-08).
 provenance:
   compiled: "2026-09-27"
   fetched: "2026-09-26"
+  currency_checked: "2026-12-08"
+  currency_sources:
+    - url: https://www.legislation.gov.uk/changes/affected/uksi/2026/164/data.feed
+      note: lists only SI 2026/164 and SI 2026/555 effects, all applied
+    - url: https://www.legislation.gov.uk/changes/affected/uksi/2022/365/data.feed
+      note: lists only SI 2022/365, 2023/329, 2024/300, 2025/228, 2026/164 and 2026/555 effects, all applied
+    - url: https://www.gov.uk/government/publications/budget-2026-overview-of-tax-legislation-and-rates-ootlar
+      note: para. 2.18, the announced extension to 30 June 2027 (policy, not law)
   sources:
     - url: https://www.legislation.gov.uk/uksi/2022/365/made/data.xml
       sha256: fab301db5765fa38561b1755afebdf4c2c6395db72f30a50f35b8d1a08f04987

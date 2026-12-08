@@ -12,7 +12,7 @@ rows by (tax year, measure, mechanism) and writes one selector-bound
   PolicyEngine release, an Axiom change) expires the entry instead of letting it
   explain a different residual.
 * ``arithmetic`` reproduces a representative row both ways: the Axiom value
-  from the statutory limits and the PolicyEngine value from PolicyEngine's
+  from the reference figures and the PolicyEngine value from PolicyEngine's
   parameters (or its regulation 100 case 1 amount for the float32 defect).
 * ``linked_issue`` is the PolicyEngine-UK issue; ``sources`` carry the Axiom
   legal ids and the companion tests that exercise them.
@@ -77,7 +77,9 @@ AXIOM_SOURCES = {
     ],
 }
 
-STATUTORY = {
+# Class 4 limits are SSCBA 1992 s.15(3); the Class 1 PT/UEL are the announced
+# freeze, not yet set by regulations for 2027-28 onward (see the generator).
+REFERENCE = {
     "pt": 12570,
     "uel": 50270,
     "lpl": 12570,
@@ -113,18 +115,18 @@ def _expressions(row: dict) -> tuple[str, str]:
         pe_uel = f"{_num(params['upper_earnings_limit_weekly'])} * 52"
         pe_uel_value = params["upper_earnings_limit_weekly"] * 52
         if measure == "c1-main":
-            ax_top = min(income, STATUTORY["uel"])
+            ax_top = min(income, REFERENCE["uel"])
             axiom = (
-                f"0.08 * ({_num(ax_top)} - {STATUTORY['pt']})"
-                if income > STATUTORY["pt"]
+                f"0.08 * ({_num(ax_top)} - {REFERENCE['pt']})"
+                if income > REFERENCE["pt"]
                 else "0"
             )
             pe_top = _num(income) if income < pe_uel_value else pe_uel
             pe = f"0.08 * ({pe_top} - {pe_pt})"
         else:
             axiom = (
-                f"0.02 * ({_num(income)} - {STATUTORY['uel']})"
-                if income > STATUTORY["uel"]
+                f"0.02 * ({_num(income)} - {REFERENCE['uel']})"
+                if income > REFERENCE["uel"]
                 else "0"
             )
             pe = f"0.02 * ({_num(income)} - {pe_uel})" if income > pe_uel_value else "0"
@@ -134,7 +136,7 @@ def _expressions(row: dict) -> tuple[str, str]:
         lower, upper = row["supplied_profits_limits"]
         ax_lower, ax_upper = lower, upper
     else:
-        ax_lower, ax_upper = STATUTORY["lpl"], STATUTORY["upl"]
+        ax_lower, ax_upper = REFERENCE["lpl"], REFERENCE["upl"]
     pe_lower = params["lower_profits_limit"]
     pe_upper = params["upper_profits_limit"]
     ax = _class_4_parts(income, ax_lower, ax_upper)
@@ -215,7 +217,7 @@ def _mechanism_text(year: int, measure: str, mechanism: str, isolation: bool) ->
             "from the personal allowance and basic rate limit, frozen at 12,570 / 37,700 "
             "through 2030-31 by FA 2021 s.5 as amended by FA 2026 s.10. Both engines "
             "charge the same earnings (PolicyEngine's ni_class_1_income). The PolicyEngine "
-            "value reproduces the statutory percentages at its uprated thresholds "
+            "value reproduces the SSCBA s.8 percentages at its uprated thresholds "
             "(weekly x 52)."
         )
     return (
@@ -224,7 +226,7 @@ def _mechanism_text(year: int, measure: str, mechanism: str, isolation: bool) ->
         "fixes them at 12,570 / 50,270, alterable only by a Treasury order under SSAA "
         "1992 s.141(4)(d), in force for the following and subsequent tax years (s.142(3)). "
         "No such order has been made, so Axiom applies the unaltered limits. The "
-        "PolicyEngine value reproduces the statutory percentages and regulation 100 "
+        "PolicyEngine value reproduces the SSCBA s.15(3ZA) percentages and regulation 100 "
         "steps at its uprated limits."
     )
 

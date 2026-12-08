@@ -4478,7 +4478,7 @@ def _run_uk_fuel_duty_grid(runner: dict, output: Path) -> None:
 
 
 # Fallback only: each pinned suite's comparison config names its release.
-PINNED_UK_GRID_PE_VERSION = "2.102.0"
+PINNED_UK_GRID_PE_VERSION = "2.106.1"
 
 
 def _run_pinned_uk_pe_grid(
@@ -4489,11 +4489,16 @@ def _run_pinned_uk_pe_grid(
     ``runner.parameters.policyengine_uk_version`` is the oracle identity the
     suite's dispositions are bound to, so moving it is a deliberate config
     change, never an ambient upgrade; the generator refuses to run under any
-    other installed version. The rulespec checkout is the config's first
-    ``rulespec_roots`` entry (``AXIOM_RULESPEC_UK_ROOT`` reroutes it, so the
-    checkout the generator reads is the one provenance records). Without a
-    PolicyEngine-UK environment or a built axiom rules engine, the committed
-    dashboard report is reused.
+    other installed version, and the install goes through
+    ``pinned_artifacts`` in an isolated environment like the other UK grids.
+    The rulespec checkout is the config's first ``rulespec_roots`` entry
+    (``AXIOM_RULESPEC_UK_ROOT`` reroutes it, so the checkout the generator
+    reads is the one provenance records). The engine is the config's
+    ``axiom_rules_repo``, built or reused through the receipt helper so the
+    report carries an executable-bound engine identity; the generator's engine
+    calls write the execution journal the parent compares with that receipt.
+    Without a PolicyEngine-UK environment or a buildable engine, the committed
+    dashboard report is reused and marked as a re-emit.
     """
     params = runner.get("parameters") or {}
     version = str(params.get("policyengine_uk_version") or PINNED_UK_GRID_PE_VERSION)
@@ -4503,23 +4508,31 @@ def _run_pinned_uk_pe_grid(
     roots = params.get("rulespec_roots") or []
     if roots:
         env["RULESPEC_UK_CHECKOUT"] = str(_expand_path(roots[0]))
-    cmd = [
-        "uv",
-        "run",
-        "--python",
-        "3.13",
-        "--no-project",
-        "--with-editable",
-        str(REPO_ROOT),
-        "--with",
-        f"policyengine-uk=={version}",
-        "python",
-        str(generator),
-    ]
     before = committed.read_bytes() if committed.exists() else None
     try:
+        rules_repo_ref = params.get("axiom_rules_repo") or runner.get("axiom_rules_repo")
+        if rules_repo_ref:
+            axiom_rules_repo = _resolve_path(str(rules_repo_ref), "axiom_rules_repo")
+            params["axiom_rules_repo"] = str(axiom_rules_repo)
+            runner["_engine_receipt"] = _ensure_engine_binary(axiom_rules_repo, kind="release")
+            env["AXIOM_RULES_ENGINE_BINARY"] = str(
+                axiom_rules_repo / "target" / "release" / "axiom-rules-engine"
+            )
+        cmd = [
+            "uv",
+            "run",
+            "--python",
+            "3.13",
+            "--no-project",
+            "--isolated",
+            "--with-editable",
+            str(REPO_ROOT),
+            *pinned_artifacts.with_args((f"policyengine-uk=={version}",)),
+            "python",
+            str(generator),
+        ]
         subprocess.run(cmd, check=True, cwd=REPO_ROOT, env=env)
-    except (subprocess.CalledProcessError, FileNotFoundError) as exc:
+    except (subprocess.CalledProcessError, FileNotFoundError, SystemExit) as exc:
         if not committed.exists():
             raise
         if committed.read_bytes() == before:

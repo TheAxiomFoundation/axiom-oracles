@@ -4,24 +4,29 @@
 # PolicyEngine threshold or Class 4 amount is fed in (only PolicyEngine's own
 # Class 1 earnings base, so both engines charge the same earnings).
 #
-# The oracle pin below is what the dispositions are bound to. PolicyEngine-UK
-# 2.102.0 diverges from the statute on three filed defects, recorded as expected
-# upstream_engine_gap rows (dispositions/uk-national-insurance-pe.yaml):
-#   * PolicyEngine-UK#1879: CPI-uprated Class 4 limits (from 2027) and Class 1
-#     thresholds (from 2028), frozen to April 2031.
-#   * PolicyEngine-UK#1878: float32 regulation 100 comparison drops the 2%
-#     additional band from ni_class_4_maximum / ni_class_4.
-#   * PolicyEngine-UK#1885: Class 4 charged on profits less Class 1 (dual
-#     earners), which SSCBA 1992 s.15 / Schedule 2 do not deduct.
-# When a fix merges, set policyengine_uk_version to the first release containing
-# it, record the PR, merge commit and release under oracle_fixes, rerun, and
-# rebuild the dispositions (the fixed rows' entries expire).
+# Reference figures: Class 4 limits are statute (SSCBA 1992 s.15(3), altered
+# only by an SSAA 1992 s.141 order). The Class 1 primary threshold and upper
+# earnings limit for 2027-28 onward are the announced freeze, to be set by
+# regulations under SSCBA s.5(1) (Budget 2026 OOTLAR para. 2.1); the Axiom
+# pipeline derives them from the personal allowance and basic rate limit, which
+# FA 2021 s.5 (as amended by FA 2026 s.10) fixes through 2030-31.
 #
-# Run locally (needs the pinned PolicyEngine-UK, a built axiom rules engine and
-# the rulespec-uk checkout):
+# The oracle pin below is what the dispositions are bound to: PolicyEngine-UK
+# 2.106.1, the first release containing all three fixes listed under
+# oracle_fixes. Against 2.102.0 (the pin when this suite was first built) every
+# one of those defects reproduced to the penny. A mismatch at the pin is
+# attributed only when the Axiom value equals the reference computation and the
+# PolicyEngine value reconciles to a named mechanism; anything else stays
+# unexplained.
+#
+# Not runnable on the CI matrix runners: the generator needs a receipted
+# axiom-rules-engine build (axiom_rules_repo below) and the pinned
+# PolicyEngine-UK. A supervised run_comparison.py run refreshes the committed
+# report:
 #   uv run python scripts/run_comparison.py uk-national-insurance-pe
 #   uv run python scripts/build_uk_national_insurance_pe_dispositions.py
 #   uv run scripts/apply_dispositions.py
+ci: manual
 
 name: uk-national-insurance-pe
 title: UK National Insurance 2026-27 to 2030-31 — Axiom vs PolicyEngine
@@ -31,37 +36,42 @@ description: >-
   2001/1004 regulation 100 annual maximum, and the self-employed Class 2 amount
   payable against PolicyEngine-UK's ni_class_1_employee_primary,
   ni_class_1_employee_additional, ni_class_4_main, ni_class_4_maximum, ni_class_4
-  and ni_class_2. The grid runs 2026-27 (control) to 2030-31, with non-round
-  earnings and profits above the upper limits, four float32-isolation cases that
-  supply the same non-round Class 4 limits to both engines, and four 2026-27
-  dual-earner cases (employment plus self-employment).
+  and ni_class_2. The grid runs 2026-27 to 2030-31, with non-round earnings and
+  profits above the upper limits, four float32-isolation cases that supply the
+  same non-round Class 4 limits to both engines, and four 2026-27 dual-earner
+  cases (employment plus self-employment).
 documentation: docs/uk-coverage-matrix.md
 
 runner:
   type: uk-national-insurance-pe-grid
   parameters:
     validation_years: [2026, 2027, 2028, 2029, 2030]
-    policyengine_uk_version: "2.102.0"
+    policyengine_uk_version: "2.106.1"
     rulespec_roots:
       - $HOME/TheAxiomFoundation/rulespec-uk
+    # rulespec-uk's own validation pin (repository-checks.yml
+    # axiom-rules-engine-ref), built in a clean checkout with a receipt.
+    axiom_rules_repo: $HOME/TheAxiomFoundation/_worktrees/axiom-rules-engine-05eac9d2
+    axiom_rules_repo_revision: 05eac9d2f89dabe5c6673176260762cef3a58f47
 
-# Fixed PolicyEngine-UK releases, cited as the oracle once each fix merges.
+# PolicyEngine-UK fixes this suite's oracle pin reflects. Each was a filed
+# defect that reproduced in this grid at 2.102.0.
 oracle_fixes:
-  - issue: https://github.com/PolicyEngine/policyengine-uk/issues/1879
-    defect: NICs thresholds CPI-uprated although frozen to April 2031
-    pr: null
-    merge_commit: null
-    first_release: null
   - issue: https://github.com/PolicyEngine/policyengine-uk/issues/1878
     defect: float32 regulation 100 comparison drops the Class 4 additional band
     pr: https://github.com/PolicyEngine/policyengine-uk/pull/1884
-    merge_commit: null
-    first_release: null
+    merge_commit: 06f36f929b7ffdad3e4e592fa125824a66a1103f
+    first_release: "2.102.1"
   - issue: https://github.com/PolicyEngine/policyengine-uk/issues/1885
     defect: Class 4 charged on profits less Class 1 contributions
-    pr: null
-    merge_commit: null
-    first_release: null
+    pr: https://github.com/PolicyEngine/policyengine-uk/pull/1886
+    merge_commit: 6393f1e93a13484d6523c456b1c32a1641046537
+    first_release: "2.102.2"
+  - issue: https://github.com/PolicyEngine/policyengine-uk/issues/1879
+    defect: NICs thresholds CPI-uprated although maintained to April 2031
+    pr: https://github.com/PolicyEngine/policyengine-uk/pull/1959
+    merge_commit: b4c2076cae7a4d1a7b2879968bfbb0a70c86eb1b
+    first_release: "2.106.1"
 
 artifacts:
   report_basename: axiom-policyengine-uk-national-insurance

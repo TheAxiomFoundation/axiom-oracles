@@ -1,71 +1,67 @@
-# Fuel duty: rulespec-uk HODA 1979 s.6 module vs PolicyEngine-UK at every month
-# start from January 2025 to December 2028, one litre at a time, so each row is
-# the per-litre duty in force that month.
+# Fuel duty: rulespec-uk HODA 1979 s.6 module vs PolicyEngine-UK on 1,000 litres
+# of petrol in each UK fiscal year from 2025-26 to 2028-29, plus a rural-relief
+# row a year.
 #
 # The Axiom side grounds the s.6(1A) standing rate (£0.5795) and subtracts the
-# reduction in force on the date under the Excise Duties (Surcharges or Rebates)
-# Act 1979 orders, read from the primary-source schedule in
+# reduction in force under the Excise Duties (Surcharges or Rebates) Act 1979
+# orders, read from the primary-source schedule in
 # reference/uk-fuel-duty-schedule/schedule.yaml (SI 2022/365 as continued; SI
-# 2026/164 arts. 3 and 8 as amended by SI 2026/555). Until rulespec-uk#349 encodes
-# that schedule it is a primary-source input; the previous grid instead fed
-# PolicyEngine's own effective rate into both engines, so it could never
-# disagree.
+# 2026/164 arts. 3 and 8 as amended by SI 2026/555). The module is evaluated at
+# each schedule segment inside the fiscal year and day-weighted. Until
+# rulespec-uk#349 encodes the orders, the schedule is a primary-source input;
+# the previous grid instead fed PolicyEngine's own effective rate into both
+# engines, so it could never disagree.
 #
-# The oracle pin below is what the dispositions are bound to. PolicyEngine-UK
-# 2.102.0 applies calendar-year averages of the superseded Budget 2025 schedule,
-# dated 1 January (PolicyEngine-UK#1882, fixed by PR #1883), and from March
-# 2027 forecast RPI uprating that no enacted instrument provides. When the fix
-# merges, set policyengine_uk_version to the first release containing it,
-# record the PR, merge commit and release under oracle_fixes, rerun, and
-# rebuild the dispositions. The forecast RPI months are expected to stay
-# divergent (statute governs).
+# The oracle pin below is what the dispositions are bound to: PolicyEngine-UK
+# 2.109.6, the first release with the #1882 fix (dated rates, day-weighted
+# across each fiscal year by fiscal_year_blend). Against 2.102.0 it applied
+# calendar-year averages of a superseded schedule. From 1 April 2027 it applies
+# forecast RPI uprating that no enacted instrument provides; those fiscal years
+# stay divergent by design and are explained residuals (the statute governs).
+# Budget 2026's announced extension of the cut to 30 June 2027 (OOTLAR para.
+# 2.18) is not law at the reference schedule's last check and is not in the
+# pinned release.
 #
-# Run locally (needs the pinned PolicyEngine-UK, a built axiom rules engine and
-# the rulespec-uk checkout):
+# Not runnable on the CI matrix runners: the generator needs a receipted
+# axiom-rules-engine build (axiom_rules_repo below) and the pinned
+# PolicyEngine-UK, which the 6-hourly affected rerun and the weekly matrix do not
+# provision. A supervised run_comparison.py run refreshes the committed report:
 #   uv run python scripts/run_comparison.py uk-fuel-duty
 #   uv run python scripts/build_uk_fuel_duty_dispositions.py
 #   uv run scripts/apply_dispositions.py
+# Drop this marker only once a workflow provisions the engine for this lane.
+ci: manual
 
 name: uk-fuel-duty
 title: UK fuel duty dated schedule — Axiom vs PolicyEngine
 description: >-
   Compares the encoded fuel duty module (rulespec-uk uk/policies/govuk/fuel-duty.yaml,
-  Hydrocarbon Oil Duties Act 1979 s.6) against PolicyEngine-UK's monthly fuel_duty
-  for one litre of petrol at each month start from January 2025 to December 2028,
-  with the temporary reduction taken from the dated statutory schedule
-  (reference/uk-fuel-duty-schedule), plus one rural-relief month a year with the
-  relief rate supplied to both engines.
+  Hydrocarbon Oil Duties Act 1979 s.6) against PolicyEngine-UK's fuel_duty on 1,000
+  litres of petrol in each fiscal year from 2025-26 to 2028-29. The temporary
+  reduction comes from the dated statutory schedule (reference/uk-fuel-duty-schedule)
+  and both engines day-weight the schedule across the fiscal year. One rural-relief
+  row a year supplies PolicyEngine's relief rate to both engines.
 documentation: docs/uk-coverage-matrix.md
-
-# Not runnable on the CI matrix runners. scripts/generate_uk_fuel_duty.py
-# evaluates the encoded rules through an axiom rules engine binary
-# (AXIOM_RULES_ENGINE_BINARY, an axiom-rules-engine build, or axiom-rules on
-# PATH). The 6-hourly affected rerun and the weekly matrix never export or
-# build one there, so each leg fails with "No such file or directory:
-# 'axiom-rules'" and falls back to copying the committed report (sampled
-# affected-rerun logs from 2026-07-07 to 2026-09-14 show nothing else). That
-# fallback is not marked as a re-emission, so the affected rerun committed the
-# July numbers under each later rulespec-uk SHA as if they had run. Manual
-# lane only: a supervised run_comparison.py run with a built engine refreshes
-# the committed report. Drop this marker only once a workflow provisions the
-# engine for this lane.
-ci: manual
 
 runner:
   type: uk-fuel-duty-grid
   parameters:
-    period: "2025-01..2028-12"
-    policyengine_uk_version: "2.102.0"
+    period: "2025-04-06..2029-04-05"
+    policyengine_uk_version: "2.109.6"
     rulespec_roots:
       - $HOME/TheAxiomFoundation/rulespec-uk
+    # rulespec-uk's own validation pin (repository-checks.yml
+    # axiom-rules-engine-ref), built in a clean checkout with a receipt.
+    axiom_rules_repo: $HOME/TheAxiomFoundation/_worktrees/axiom-rules-engine-05eac9d2
+    axiom_rules_repo_revision: 05eac9d2f89dabe5c6673176260762cef3a58f47
 
-# Fixed PolicyEngine-UK releases, cited as the oracle once each fix merges.
+# PolicyEngine-UK fixes this suite's oracle pin reflects.
 oracle_fixes:
   - issue: https://github.com/PolicyEngine/policyengine-uk/issues/1882
-    defect: fuel duty rates are calendar-year averages of an outdated schedule
+    defect: fuel duty rates were calendar-year averages of an outdated schedule
     pr: https://github.com/PolicyEngine/policyengine-uk/pull/1883
-    merge_commit: null
-    first_release: null
+    merge_commit: 6fa14dc0ef5f452afd16df19ddc5ab17152abbc1
+    first_release: "2.109.6"
 
 artifacts:
   report_basename: axiom-policyengine-uk-fuel-duty

@@ -26,7 +26,7 @@ EXPECTED_PERIODS = [
     ("2025-03-23", "2026-03-22", 8.63, 0.5295),
     ("2026-03-23", "2026-12-31", 8.63, 0.5295),
     ("2027-01-01", "2027-02-28", 3.45, 0.5595),
-    ("2027-03-01", "2028-12-31", 0, 0.5795),
+    ("2027-03-01", "2029-04-05", 0, 0.5795),
 ]
 
 
@@ -36,6 +36,9 @@ def _load(name: str):
     sys.modules[name] = module
     spec.loader.exec_module(module)
     return module
+
+
+generator = _load("generate_uk_fuel_duty")
 
 
 @pytest.fixture(scope="module")
@@ -62,10 +65,10 @@ def test_schedule_matches_the_reviewed_constants(schedule: dict) -> None:
     assert got == EXPECTED_PERIODS
 
 
-def test_schedule_is_contiguous_and_covers_2025_to_2028(schedule: dict) -> None:
+def test_schedule_is_contiguous_and_covers_every_compared_fiscal_year(schedule: dict) -> None:
     periods = schedule["periods"]
-    assert periods[0]["effective_from"] == "2025-01-01"
-    assert periods[-1]["effective_to"] == "2028-12-31"
+    assert periods[0]["effective_from"] <= f"{generator.FISCAL_YEARS[0]}-04-06"
+    assert periods[-1]["effective_to"] >= f"{generator.FISCAL_YEARS[-1] + 1}-04-05"
     for before, after in zip(periods, periods[1:]):
         end = date.fromisoformat(before["effective_to"])
         assert date.fromisoformat(after["effective_from"]) == end + timedelta(days=1)
@@ -75,33 +78,52 @@ def test_reference_rates_are_the_orders_column_d_arithmetic(schedule: dict) -> N
     for period in schedule["periods"]:
         pct = float(period["percentage_deduction"])
         operative = STANDING_RATE * (1 - pct / 100)
-        # Column (D) is the operative rate rounded to the hundredth of a penny,
-        # and the gap never exceeds the comparison's per-litre tolerance.
+        # Column (D) is the operative rate rounded to the hundredth of a penny.
         assert round(operative, 4) == pytest.approx(period["reference_rate"], abs=1e-12)
         assert abs(operative - period["reference_rate"]) < 0.00005
         # Reductions only: no period charges above the standing rate.
         assert period["reference_rate"] <= STANDING_RATE
 
 
-def test_every_axiom_row_is_the_schedule_rate_less_supplied_relief(report: dict) -> None:
-    assert report["case_count"] == len(report["cases"]) == 4 * 13
+def test_segments_partition_each_fiscal_year(schedule: dict) -> None:
+    for case in generator._grid():
+        segments = generator.statutory_segments(schedule, case)
+        assert segments[0]["from"] == case.start.isoformat()
+        assert segments[-1]["to"] == case.end.isoformat()
+        assert sum(s["days"] for s in segments) == case.days
+        for before, after in zip(segments, segments[1:]):
+            assert date.fromisoformat(after["from"]) == date.fromisoformat(before["to"]) + timedelta(days=1)
+
+
+def test_every_axiom_row_is_the_day_weighted_schedule_less_supplied_relief(
+    report: dict, schedule: dict
+) -> None:
+    cases = {c.case_id: c for c in generator._grid()}
+    assert report["case_count"] == len(report["cases"]) == len(cases)
     for row in report["cases"]:
-        expected = row["statutory_rate"] - (row["rural_relief"] if row["rural"] else 0.0)
-        assert row["axiom"] == pytest.approx(expected, abs=1e-9), row["case_id"]
+        case = cases[row["case_id"]]
+        reference = generator.day_weighted(lambda d: generator.statutory_rate(schedule, d), case)
+        expected = (reference - row["rural_relief"]) * row["litres"]
+        assert row["axiom"] == pytest.approx(expected, abs=1e-6), row["case_id"]
+        # Each Axiom segment is the engine's full-year amount at that segment's rate.
+        for segment in row["axiom_segments"]:
+            assert segment["axiom"] == pytest.approx(
+                (segment["reference_rate"] - row["rural_relief"]) * row["litres"], abs=1e-6
+            )
 
 
-def test_2025_matches_and_every_mismatch_is_explained(report: dict) -> None:
-    assert all(not m["month"].startswith("2025") for m in report["mismatches"])
-    assert {m["pe_mechanism"] for m in report["mismatches"]} <= {
-        "superseded_schedule_calendar_average",
-        "rpi_indexation_not_enacted",
-    }
+def test_every_mismatch_is_explained_and_none_precedes_april_2027(report: dict) -> None:
+    assert {m["pe_mechanism"] for m in report["mismatches"]} <= {"rpi_indexation_not_enacted"}
+    # 2025-26 has no forecast day, so it must match.
+    assert all(m["fiscal_year"] != "2025-26" for m in report["mismatches"])
     for m in report["mismatches"]:
-        # Attribution needs PolicyEngine to be charging exactly its own parameter.
-        assert m["right"] == pytest.approx(
-            m["policyengine_petrol_and_diesel"] - m["rural_relief"], abs=0.00005
-        )
-        assert (m["pe_mechanism"] == "rpi_indexation_not_enacted") == (m["month"] >= "2027-04")
+        for segment in m["policyengine_dated_segments"]:
+            if segment["to"] < "2027-04-01":
+                assert any(
+                    s["from"] <= segment["from"] and segment["to"] <= s["to"]
+                    and s["reference_rate"] == segment["rate"]
+                    for s in m["axiom_segments"]
+                ), (m["case_id"], segment)
     dispositioned = report["summary"]["dispositioned"]
     assert dispositioned["unexplained_count"] == 0
     assert dispositioned["expired_entries"] == []
@@ -116,30 +138,75 @@ def test_dispositions_file_is_the_builder_output() -> None:
     assert DISPOSITIONS.read_text() == rebuilt
 
 
-# --- Review round 1: attribution must require the Axiom side to be statutory. ---
+# --- Attribution must require both sides to reconcile. ---
+
+def _fy(year: int):
+    return generator.FDCase(f"t-{year}", year, False, "t")
 
 
-def test_an_axiom_error_is_never_attributed_to_policyengine() -> None:
-    generator = _load("generate_uk_fuel_duty")
-    case = generator.FDCase("fd-2026-02", date(2026, 2, 1), False, "2026-schedule")
-    pe_row = {"fuel_duty": 0.5345, "petrol_and_diesel_parameter": 0.5345, "rural_relief": 0.05}
+def _pe_schedule_with_forecast() -> list[tuple[date, float]]:
+    return [
+        (date(2022, 3, 23), 0.5295),
+        (date(2027, 1, 1), 0.5595),
+        (date(2027, 3, 1), 0.5795),
+        (date(2027, 4, 1), 0.5975),
+        (date(2028, 4, 1), 0.6154),
+    ]
+
+
+def test_forecast_only_difference_is_attributed(schedule: dict) -> None:
+    case = _fy(2026)
+    pe_schedule = _pe_schedule_with_forecast()
+    reference = generator.day_weighted(lambda d: generator.statutory_rate(schedule, d), case)
+    pe_rate = generator.day_weighted(lambda d: generator.dated_rate(pe_schedule, d), case)
+    axiom = reference * generator.LITRES
+    pe = pe_rate * generator.LITRES
+    assert abs(axiom - pe) > generator._TOLERANCE
     assert (
-        generator.classify_mechanism(case, pe_row, 0.5295, 0.5295)
-        == "superseded_schedule_calendar_average"
+        generator.classify_mechanism(case, axiom, pe, schedule, pe_schedule, 0.0)
+        == "rpi_indexation_not_enacted"
     )
-    # The reviewer's case: correct PE 0.5295, erroneous Axiom 0.6295.
-    correct_pe = {"fuel_duty": 0.5295, "petrol_and_diesel_parameter": 0.5295, "rural_relief": 0.05}
-    assert generator.classify_mechanism(case, correct_pe, 0.5295, 0.6295) == "unreconciled"
-    assert generator.classify_mechanism(case, pe_row, 0.5295, 0.6295) == "unreconciled"
 
 
-def test_builder_refuses_a_corrupted_non_representative_row(tmp_path, monkeypatch) -> None:
+@pytest.mark.parametrize("error", [0.5, -3.0, 100.0])
+def test_an_axiom_error_is_never_attributed_to_policyengine(schedule: dict, error: float) -> None:
+    case = _fy(2026)
+    pe_schedule = _pe_schedule_with_forecast()
+    pe_rate = generator.day_weighted(lambda d: generator.dated_rate(pe_schedule, d), case)
+    reference = generator.day_weighted(lambda d: generator.statutory_rate(schedule, d), case)
+    wrong_axiom = reference * generator.LITRES + error
+    assert (
+        generator.classify_mechanism(
+            case, wrong_axiom, pe_rate * generator.LITRES, schedule, pe_schedule, 0.0
+        )
+        == "unreconciled"
+    )
+
+
+def test_a_schedule_difference_before_april_2027_is_not_attributed(schedule: dict) -> None:
+    case = _fy(2026)
+    # The superseded calendar-average style: one rate all year, differing from
+    # the dated schedule before April 2027.
+    pe_schedule = [(date(2026, 1, 1), 0.5345), (date(2027, 1, 1), 0.5925)]
+    reference = generator.day_weighted(lambda d: generator.statutory_rate(schedule, d), case)
+    pe_rate = generator.day_weighted(lambda d: generator.dated_rate(pe_schedule, d), case)
+    assert (
+        generator.classify_mechanism(
+            case, reference * generator.LITRES, pe_rate * generator.LITRES, schedule, pe_schedule, 0.0
+        )
+        == "unreconciled"
+    )
+
+
+def test_builder_refuses_a_corrupted_row(tmp_path, monkeypatch, report: dict) -> None:
+    if not report["mismatches"]:
+        pytest.skip("no mismatch at the pin to corrupt")
     builder = _load("build_uk_fuel_duty_dispositions")
-    report = json.loads(REPORT.read_text())
-    victim = next(m for m in report["mismatches"] if m["month"] == "2026-02")
-    victim["left"] = float(victim["left"]) + 0.1
+    corrupted_report = json.loads(json.dumps(report))
+    victim = corrupted_report["mismatches"][-1]
+    victim["left"] = float(victim["left"]) + 1.0
     corrupted = tmp_path / "report.json"
-    corrupted.write_text(json.dumps(report))
+    corrupted.write_text(json.dumps(corrupted_report))
     monkeypatch.setattr(builder, "REPORT", corrupted)
-    with pytest.raises(SystemExit, match="fd-2026-02"):
+    with pytest.raises(SystemExit, match=victim["case_id"]):
         builder.build()

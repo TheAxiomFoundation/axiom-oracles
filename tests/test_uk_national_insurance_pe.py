@@ -2,13 +2,14 @@
 
 Properties checked on the committed report (no PolicyEngine or engine run):
 
-* Differential: every Axiom value equals an independent statutory computation
+* Differential: every Axiom value equals an independent reference computation
   (SSCBA 1992 s.15(3), regulation 100 with no Class 1/2, the Class 1 pipeline's
   12,570 / 50,270 thresholds), so the engine and a plain-arithmetic reference
   agree on every row.
 * Freeze invariance: Axiom's figures for the same income are identical in every
   tax year 2026-27 to 2030-31.
-* Monotonicity and bounds of the statutory schedules.
+* Monotonicity and bounds of the reference schedules (Class 4: SSCBA s.15;
+  Class 1: the announced freeze, not yet set by regulations beyond 2026-27).
 * Every mismatch reconciles to a named PolicyEngine mechanism, and the
   dispositions file is exactly what the builder produces from the report.
 
@@ -50,7 +51,7 @@ def report() -> dict:
     return json.loads(REPORT.read_text())
 
 
-def _statutory(
+def _reference(
     measure: str,
     income: float,
     limits: tuple[float, float] = (LPL, UPL),
@@ -82,13 +83,13 @@ def _statutory(
     return min(before_maximum, maximum)
 
 
-def test_every_axiom_value_matches_the_statutory_reference(report: dict) -> None:
+def test_every_axiom_value_matches_the_reference_computation(report: dict) -> None:
     # 5 tax years x (8 Class 1 x 2 + 8 Class 4 x 4) + 4 isolation cases x 2.
     # + 4 dual-earner cases x 3.
     assert report["case_count"] == len(report["cases"]) == 5 * (16 + 32) + 8 + 12
     for row in report["cases"]:
         limits = tuple(row.get("supplied_profits_limits") or (LPL, UPL))
-        expected = _statutory(
+        expected = _reference(
             row["measure"],
             float(row["compared_income"]),
             limits,
@@ -135,14 +136,11 @@ def test_schedules_are_monotone_and_bounded(report: dict) -> None:
             assert max(values) <= caps[measure] + 1e-6, (year, measure)
 
 
-def test_2026_27_control_year_matches_and_every_mismatch_is_attributed(report: dict) -> None:
+def test_every_mismatch_at_the_pin_is_attributed(report: dict) -> None:
+    # At the pin (the first release with all three fixes) the grid is expected
+    # to match; any mismatch that remains must reconcile to a named mechanism.
+    # A row that does not stays unexplained, which this test refuses.
     mismatches = report["mismatches"]
-    assert mismatches, "expected the pinned PolicyEngine-UK to diverge from 2027-28"
-    # 2026-27 single earners match; its only mismatches are dual earners.
-    assert all(
-        m["validation_year"] != 2026 or m["pe_mechanism"] == "class_1_deducted_from_class_4_profits"
-        for m in mismatches
-    )
     assert {m["pe_mechanism"] for m in mismatches} <= {
         "cpi_uprated_thresholds",
         "float32_drops_additional_band",
@@ -153,6 +151,18 @@ def test_2026_27_control_year_matches_and_every_mismatch_is_attributed(report: d
     assert dispositioned["counts"]["upstream_engine_gap"] == len(mismatches)
     assert dispositioned["expired_entries"] == []
     assert dispositioned["orphaned_entries"] == []
+
+
+def test_report_is_pinned_to_the_first_release_with_every_listed_fix(report: dict) -> None:
+    config = yaml.safe_load(
+        (REPO_ROOT / "comparisons" / "uk-national-insurance-pe.yaml").read_text()
+    )
+    pin = config["runner"]["parameters"]["policyengine_uk_version"]
+    assert report["provenance"]["oracle"]["policyengine_uk"] == pin
+    releases = [fix["first_release"] for fix in config["oracle_fixes"]]
+    assert all(fix["pr"] and fix["merge_commit"] for fix in config["oracle_fixes"])
+    as_tuple = lambda v: tuple(int(x) for x in v.split("."))  # noqa: E731
+    assert as_tuple(pin) == max(as_tuple(r) for r in releases)
 
 
 def test_mechanism_arithmetic_reproduces_every_mismatch_row(report: dict) -> None:
@@ -210,7 +220,7 @@ def test_classifier_attributes_only_what_reconciles(income, lower, upper, seed) 
     }
     for measure in ("c4-main", "c4-maximum", "c4-total"):
         expected = generator._pe_expected(case, measure, params, income)
-        statute = _statutory(measure, income)
+        statute = _reference(measure, income)
         correct = expected["correct"]
         # A PolicyEngine value equal to its own correct formula is attributed to
         # the thresholds exactly when it differs from the statute.
@@ -251,7 +261,7 @@ _PE_STATUTORY = {**_PE_2027, "lower_profits_limit": 12570.0, "upper_profits_limi
 def test_an_axiom_error_is_never_attributed_to_policyengine(error) -> None:
     case = generator.NICase("t", 2027, "class_4", 30000, "t")
     for key in ("c4-main", "c4-maximum", "c4-total"):
-        statute = generator.statutory_value(case, key, 30000)
+        statute = generator.reference_value(case, key, 30000)
         pe_correct = generator._pe_expected(case, key, _PE_2027, 30000)["correct"]
         assert (
             generator.classify_mechanism(case, key, statute, pe_correct, _PE_2027, 30000)
@@ -280,7 +290,7 @@ def test_no_threshold_attribution_when_policyengine_uses_the_statutory_limits() 
 def test_dual_attribution_requires_statutory_axiom() -> None:
     case = generator.NICase("t", 2026, "dual", 20000, "t", employment=30000)
     pe_model = generator._pe_dual_model(20000, 1394.4, 1394.4, _PE_STATUTORY)["c4-main"]
-    statute = generator.statutory_value(case, "c4-main", 20000, 1394.4)
+    statute = generator.reference_value(case, "c4-main", 20000, 1394.4)
     assert (
         generator.classify_dual_mechanism(
             case, "c4-main", statute, pe_model, _PE_STATUTORY, 1394.4, 1394.4, 1394.4

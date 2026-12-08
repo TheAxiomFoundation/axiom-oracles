@@ -46,9 +46,9 @@ alone makes the limits round again.
 Run (needs the pinned PolicyEngine-UK, a built axiom rules engine and a
 rulespec-uk checkout)::
 
-    POLICYENGINE_UK_VERSION=2.102.0 RULESPEC_UK_CHECKOUT=/path/to/rulespec-uk \\
+    POLICYENGINE_UK_VERSION=2.106.1 RULESPEC_UK_CHECKOUT=/path/to/rulespec-uk \\
       AXIOM_RULES_ENGINE_BINARY=/path/to/axiom-rules-engine \\
-      uv run --no-project --with-editable . --with policyengine-uk==2.102.0 \\
+      uv run --no-project --with-editable . --with policyengine-uk==2.106.1 \\
       python scripts/generate_uk_national_insurance_pe.py
 """
 
@@ -69,7 +69,7 @@ DASH_PUBLIC = REPO_ROOT / "dashboard" / "public" / "data"
 SUITE = "uk-national-insurance-pe"
 REPORT_BASENAME = "axiom-policyengine-uk-national-insurance"
 VALIDATION_YEARS = (2026, 2027, 2028, 2029, 2030)
-POLICYENGINE_UK_VERSION = os.environ.get("POLICYENGINE_UK_VERSION", "2.102.0")
+POLICYENGINE_UK_VERSION = os.environ.get("POLICYENGINE_UK_VERSION", "2.106.1")
 
 RULESPEC_UK = Path(
     os.environ.get("RULESPEC_UK_CHECKOUT")
@@ -581,7 +581,7 @@ def _pe_expected(
 ) -> dict[str, float]:
     """What PolicyEngine should return under its own parameters.
 
-    ``correct`` applies the statutory formula to PolicyEngine's parameters (so a
+    ``correct`` applies the reference formula to PolicyEngine's parameters (so a
     difference from Axiom is purely the parameters: PolicyEngine-UK#1879).
     ``main_only`` is regulation 100 case 1 (the main-band amount alone), which
     PolicyEngine-UK#1878's float32 comparison selects for profits above the
@@ -653,25 +653,30 @@ def _pe_dual_model(
     }
 
 
-# The statute's figures, independent of any module: SSCBA 1992 s.15(3) for
-# Class 4; for Class 1, the PA and BRL that FA 2021 s.5 (as amended by FA 2026
-# s.10) fixes, from which the Axiom pipeline derives PT = 12,570 and UEL =
-# 12,570 + 37,700.
-STATUTORY_CLASS_4_LIMITS = (12570.0, 50270.0)
-STATUTORY_CLASS_1_THRESHOLDS = (12570.0, 50270.0)
+# The reference figures, independent of any module. Class 4: the SSCBA 1992
+# s.15(3) limits, which are statute. Class 1: 12,570 / 50,270, the announced
+# freeze (HMRC, 26 Nov 2025; Budget 2026 OOTLAR para. 2.1). The Class 1 figures
+# for 2027-28 onward are set "for that year by regulations" (SSCBA s.5(1)) and
+# those regulations are not yet made, so this is the policy the Axiom pipeline
+# encodes through the frozen personal allowance and basic rate limit (FA 2021
+# s.5 as amended by FA 2026 s.10), not a legislated NICs figure.
+CLASS_4_STATUTORY_LIMITS = (12570.0, 50270.0)
+CLASS_1_ANNOUNCED_THRESHOLDS = (12570.0, 50270.0)
 
 
-def statutory_value(
+def reference_value(
     case: NICase, key: str, income: float, class_1_main: float = 0.0
 ) -> float:
-    """The statutory amount, computed from the statute's figures by plain arithmetic.
+    """The reference amount, by plain arithmetic from the reference figures.
 
-    A mismatch is only ever attributed to PolicyEngine when the Axiom value
-    equals this: an Axiom error is never explained away as a PolicyEngine one.
+    Class 4 and Class 2 follow the statute; Class 1 follows the announced
+    threshold freeze (see ``CLASS_1_ANNOUNCED_THRESHOLDS``). A mismatch is only
+    ever attributed to PolicyEngine when the Axiom value equals this: an Axiom
+    error is never explained away as a PolicyEngine one.
     """
 
     if key.startswith("c1-"):
-        pt, uel = STATUTORY_CLASS_1_THRESHOLDS
+        pt, uel = CLASS_1_ANNOUNCED_THRESHOLDS
         if key == "c1-main":
             return MAIN_PRIMARY_PERCENTAGE * max(0.0, min(income, uel) - pt)
         return ADDITIONAL_PRIMARY_PERCENTAGE * max(0.0, income - uel)
@@ -682,7 +687,7 @@ def statutory_value(
     lower, upper = (
         (case.lower_limit, case.upper_limit)
         if case.kind == "isolation"
-        else STATUTORY_CLASS_4_LIMITS
+        else CLASS_4_STATUTORY_LIMITS
     )
     main = 0.06 * max(0.0, min(income, upper) - lower)
     before_maximum = main + 0.02 * max(0.0, income - upper)
@@ -703,11 +708,11 @@ def statutory_value(
     return min(before_maximum, maximum)
 
 
-def _parameters_differ_from_statute(case: NICase, key: str, p: dict[str, float]) -> bool:
+def _parameters_differ_from_reference(case: NICase, key: str, p: dict[str, float]) -> bool:
     if key.startswith("c1-"):
-        pt, uel = STATUTORY_CLASS_1_THRESHOLDS
+        pt, uel = CLASS_1_ANNOUNCED_THRESHOLDS
         # PolicyEngine stores weekly figures; 241.73 x 52 = 12,569.96 is the
-        # statutory annual figure to within its own weekly rounding.
+        # announced annual figure to within its own weekly rounding.
         return (
             abs(p["primary_threshold_weekly"] * WEEKS_IN_YEAR - pt) > 1.0
             or abs(p["upper_earnings_limit_weekly"] * WEEKS_IN_YEAR - uel) > 1.0
@@ -717,7 +722,7 @@ def _parameters_differ_from_statute(case: NICase, key: str, p: dict[str, float])
     lower, upper = (
         (case.lower_limit, case.upper_limit)
         if case.kind == "isolation"
-        else STATUTORY_CLASS_4_LIMITS
+        else CLASS_4_STATUTORY_LIMITS
     )
     return (
         abs(p["lower_profits_limit"] - lower) > _TOLERANCE
@@ -730,13 +735,13 @@ def classify_mechanism(
 ) -> str:
     """Name the PolicyEngine mechanism a mismatch reconciles to, or ``unreconciled``.
 
-    Attribution needs all of: the Axiom value equals the statutory computation;
+    Attribution needs all of: the Axiom value equals the reference computation;
     the PolicyEngine value equals the named mechanism under PolicyEngine's own
-    parameters; and that mechanism actually departs from the statute (for the
+    parameters; and that mechanism actually departs from the reference (for the
     threshold mechanism, PolicyEngine's parameters themselves differ).
     """
 
-    if abs(axiom - statutory_value(case, key, income)) > _TOLERANCE:
+    if abs(axiom - reference_value(case, key, income)) > _TOLERANCE:
         return "unreconciled"
     expected = _pe_expected(case, key, p, income)
     correct = expected["correct"]
@@ -750,7 +755,7 @@ def classify_mechanism(
     if (
         abs(pe - correct) <= _RECONCILE_TOLERANCE
         and abs(correct - axiom) > _TOLERANCE
-        and _parameters_differ_from_statute(case, key, p)
+        and _parameters_differ_from_reference(case, key, p)
     ):
         return "cpi_uprated_thresholds"
     return "unreconciled"
@@ -768,16 +773,16 @@ def classify_dual_mechanism(
 ) -> str:
     """Attribute a dual-earner mismatch to PolicyEngine-UK#1885 only when it reconciles.
 
-    The Axiom value must equal the statute (s.15 on the full profits, regulation
+    The Axiom value must equal the reference (s.15 on the full profits, regulation
     100 with the Axiom Class 1 main amount) and the PolicyEngine value its own
     formula with the Class 4 profits reduced by its Class 1.
     """
 
-    statute = statutory_value(case, key, case.amount, axiom_class_1_main)
-    if abs(axiom - statute) > _TOLERANCE:
+    reference = reference_value(case, key, case.amount, axiom_class_1_main)
+    if abs(axiom - reference) > _TOLERANCE:
         return "unreconciled"
     modelled = _pe_dual_model(case.amount, pe_class_1_primary, pe_class_1_total, p)[key]
-    if abs(pe - modelled) <= _RECONCILE_TOLERANCE and abs(modelled - statute) > _TOLERANCE:
+    if abs(pe - modelled) <= _RECONCILE_TOLERANCE and abs(modelled - reference) > _TOLERANCE:
         return "class_1_deducted_from_class_4_profits"
     return "unreconciled"
 

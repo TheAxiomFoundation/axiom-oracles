@@ -1,11 +1,19 @@
 #!/usr/bin/env python3
-"""Fuel duty dated-schedule grid: rulespec-uk vs PolicyEngine-UK, 2025 to 2028.
+"""Fuel duty dated-schedule grid: rulespec-uk vs PolicyEngine-UK, fiscal years 2025-26 to 2028-29.
 
 Compares the encoded fuel duty module (rulespec-uk
 ``uk/policies/govuk/fuel-duty.yaml``, Hydrocarbon Oil Duties Act 1979 s.6)
-against PolicyEngine-UK's ``fuel_duty`` at every month start from January 2025
-to December 2028, one litre at a time, so each row is the per-litre duty in
-force in that month.
+against PolicyEngine-UK's ``fuel_duty`` for 1,000 litres of petrol a year in
+each UK fiscal year (6 April to 5 April) from 2025-26 to 2028-29, plus one
+rural-relief row a year.
+
+PolicyEngine-UK (from 2.109.6, PolicyEngine-UK#1883) keys
+``gov.hmrc.fuel_duty.petrol_and_diesel`` to each rate's effective date and,
+with ``fiscal_year_blend``, day-weights that dated schedule across each fiscal
+year when parameters are converted to annual values. Its ``fuel_duty`` for
+model year Y is therefore the fiscal year's litres times the day-weighted
+rate. A month-by-month comparison cannot see the dated schedule through that
+conversion, so the grid compares fiscal-year amounts.
 
 The Axiom side takes nothing from PolicyEngine for the main rate:
 
@@ -14,35 +22,39 @@ The Axiom side takes nothing from PolicyEngine for the main rate:
   ``reference/uk-fuel-duty-schedule/schedule.yaml``: the Excise Duties
   (Surcharges or Rebates) Act 1979 orders (SI 2022/365 as continued by SI
   2023/329, 2024/300, 2025/228 and SI 2026/164 art. 3 as amended by SI
-  2026/555; SI 2026/164 art. 8), at the rate in force on the month start. That
-  schedule is not yet a rulespec module (rulespec-uk#349). Until it is, it is a
-  primary-source input, where the previous grid bridged PolicyEngine's own
-  effective rate into both engines and so could never disagree.
+  2026/555; SI 2026/164 art. 8). That schedule is not yet a rulespec module
+  (rulespec-uk#349); until it is, it is a primary-source input.
+* The engine evaluates the module once for each schedule segment inside the
+  fiscal year, at the segment's start date and with its reduction; the harness
+  day-weights those Axiom outputs exactly as PolicyEngine weights its rates
+  (each day counts from its start; a fiscal year has 365 or 366 days).
 
-PolicyEngine-UK's ``fuel_duty`` is a monthly variable. It charges the month's
-litres (the year's litres / 12) at ``gov.hmrc.fuel_duty.petrol_and_diesel``
-read at the month start, less the rural relief where it applies. So the
-PolicyEngine side is its own variable evaluated for each month with 12 litres
-in the year.
+Rural rows add the Rural Fuel Duty Relief, which the module takes as a
+supplied input (not encoded). PolicyEngine's relief rate and the relief-area
+flag are fed to both engines, so those rows test the main rate under relief,
+not the relief itself.
 
-Rural rows (one month a year) add the Rural Fuel Duty Relief, which the module
-takes as a supplied input (not encoded). Its rate and the relief-area flag are
-read from PolicyEngine and fed to both engines, so those rows test the main
-rate under relief, not the relief itself.
+Each mismatch row carries ``pe_mechanism``. A row is attributed only when the
+Axiom value is the day-weighted reference schedule and the PolicyEngine value
+is the day-weighted schedule from PolicyEngine's own parameter file:
 
-Each mismatch row carries ``pe_mechanism``: ``superseded_schedule_calendar_average``
-for months to March 2027, where PolicyEngine-UK 2.102.0 applies a calendar-year
-average of the pre-May-2026 Budget 2025 schedule dated 1 January
-(PolicyEngine-UK#1882), and ``rpi_indexation_not_enacted`` from April 2027,
-where PolicyEngine applies forecast RPI uprating (Budget 2025 policy) that no
-enacted instrument provides; the #1882 fix keeps those forecast steps. A row
-whose PolicyEngine value is not its own parameter stays ``unreconciled``.
+* ``rpi_indexation_not_enacted``: the two schedules differ only from 1 April
+  2027, where PolicyEngine applies forecast RPI uprating (Budget 2025 policy;
+  PolicyEngine-UK#1883 keeps it as "a forecast, not law") that no enacted
+  instrument provides.
 
-Run locally (needs the pinned PolicyEngine-UK, a built axiom rules engine and
-the rulespec-uk checkout)::
+Anything else, including a schedule difference before April 2027, stays
+``unreconciled``. Budget 2026 announced an extension of the cut to 30 June 2027
+(OOTLAR para. 2.18); no instrument made it law before the reference schedule's
+last check, so neither side applies it at the pinned release.
 
-    RULESPEC_UK_CHECKOUT=/path/to/rulespec-uk \\
-      uv run python scripts/generate_uk_fuel_duty.py
+Run locally (needs the pinned PolicyEngine-UK, a receipted axiom rules engine
+and a canonical rulespec-uk checkout)::
+
+    POLICYENGINE_UK_VERSION=2.109.6 RULESPEC_UK_CHECKOUT=/path/to/rulespec-uk \\
+      AXIOM_RULES_ENGINE_BINARY=/path/to/axiom-rules-engine \\
+      uv run --no-project --isolated --with-editable . \\
+      --with policyengine-uk==2.109.6 python scripts/generate_uk_fuel_duty.py
 """
 
 from __future__ import annotations
@@ -50,7 +62,7 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import yaml
@@ -60,12 +72,12 @@ REPORTS = REPO_ROOT / "reports"
 DASH_PUBLIC = REPO_ROOT / "dashboard" / "public" / "data"
 SCHEDULE = REPO_ROOT / "reference" / "uk-fuel-duty-schedule" / "schedule.yaml"
 
-YEARS = (2025, 2026, 2027, 2028)
+FISCAL_YEARS = (2025, 2026, 2027, 2028)
+LITRES = 1000.0
 # Budget 2025: fuel duty to be uprated "by Retail Prices Index (RPI) from April
 # 2027" (policy, not an enacted instrument).
 RPI_FORECAST_FROM = date(2027, 4, 1)
-RURAL_MONTH = 6
-POLICYENGINE_UK_VERSION = os.environ.get("POLICYENGINE_UK_VERSION", "2.102.0")
+POLICYENGINE_UK_VERSION = os.environ.get("POLICYENGINE_UK_VERSION", "2.109.6")
 
 RULESPEC_UK = Path(
     os.environ.get("RULESPEC_UK_CHECKOUT")
@@ -84,11 +96,11 @@ _AREA = f"{FD_BASE}#input.in_rural_fuel_duty_relief_area"
 _RELIEF = f"{FD_BASE}#input.rural_fuel_duty_relief_per_litre"
 
 _PE_FUEL = "fuel_duty"
+_PE_PARAMETER_FILE = Path("parameters/gov/hmrc/fuel_duty/petrol_and_diesel.yaml")
 
-# Per-litre rows: a hundredth of a penny would hide nothing the schedule
-# distinguishes (its steps are whole pence); the 0.0000109 gap between an
-# order's operative percentage and its column (D) reference rate stays inside.
-_TOLERANCE = 0.00005
+# A penny on 1,000 litres: a one-day error in any 2p or larger step moves a
+# fiscal year by about 5p, so the tolerance hides no schedule date.
+_TOLERANCE = 0.01
 _RELATIVE_TOLERANCE = 0.0
 
 UK_SCOPE = {"type": "country", "geoid": "UK"}
@@ -97,9 +109,25 @@ UK_SCOPE = {"type": "country", "geoid": "UK"}
 @dataclass(frozen=True)
 class FDCase:
     case_id: str
-    month: date
+    fiscal_year: int
     rural: bool
     scenario: str
+
+    @property
+    def start(self) -> date:
+        return date(self.fiscal_year, 4, 6)
+
+    @property
+    def end(self) -> date:
+        return date(self.fiscal_year + 1, 4, 5)
+
+    @property
+    def days(self) -> int:
+        return (self.end - self.start).days + 1
+
+    @property
+    def label(self) -> str:
+        return f"{self.fiscal_year}-{(self.fiscal_year + 1) % 100:02d}"
 
 
 def load_schedule() -> dict:
@@ -121,17 +149,52 @@ def statutory_rate(schedule: dict, on: date) -> float:
     return float(schedule_period(schedule, on)["reference_rate"])
 
 
+def statutory_segments(schedule: dict, case: FDCase) -> list[dict]:
+    """The schedule periods inside the fiscal year, clipped to it."""
+
+    segments = []
+    for period in schedule["periods"]:
+        start = max(date.fromisoformat(period["effective_from"]), case.start)
+        end = min(date.fromisoformat(period["effective_to"]), case.end)
+        if start > end:
+            continue
+        segments.append(
+            {
+                "from": start.isoformat(),
+                "to": end.isoformat(),
+                "days": (end - start).days + 1,
+                "reference_rate": float(period["reference_rate"]),
+                "schedule_period": period["id"],
+            }
+        )
+    if sum(s["days"] for s in segments) != case.days:
+        raise ValueError(f"schedule does not cover fiscal year {case.label}")
+    return segments
+
+
+def day_weighted(rate_on, case: FDCase) -> float:
+    """Mean of ``rate_on(day)`` over every day of the fiscal year."""
+
+    total = 0.0
+    day = case.start
+    while day <= case.end:
+        total += rate_on(day)
+        day += timedelta(days=1)
+    return total / case.days
+
+
 def _grid() -> list[FDCase]:
     cases: list[FDCase] = []
-    for year in YEARS:
-        for month in range(1, 13):
-            start = date(year, month, 1)
-            cases.append(
-                FDCase(f"fd-{start:%Y-%m}", start, False, f"{year}-schedule")
-            )
-        start = date(year, RURAL_MONTH, 1)
-        cases.append(FDCase(f"fd-{start:%Y-%m}-rural", start, True, f"{year}-rural-relief"))
+    for year in FISCAL_YEARS:
+        label = f"{year}-{(year + 1) % 100:02d}"
+        cases.append(FDCase(f"fd-fy{label}", year, False, f"fy{label}"))
+        cases.append(FDCase(f"fd-fy{label}-rural", year, True, f"fy{label}-rural-relief"))
     return cases
+
+
+# --------------------------------------------------------------------------
+# PolicyEngine-UK
+# --------------------------------------------------------------------------
 
 
 def _check_policyengine_version() -> None:
@@ -145,40 +208,81 @@ def _check_policyengine_version() -> None:
         )
 
 
+def policyengine_dated_schedule() -> list[tuple[date, float]]:
+    """PolicyEngine's dated main rate, read from its own parameter file."""
+
+    import policyengine_uk
+
+    path = Path(policyengine_uk.__file__).parent / _PE_PARAMETER_FILE
+    values = yaml.safe_load(path.read_text())["values"]
+    schedule = []
+    for key, entry in values.items():
+        value = entry["value"] if isinstance(entry, dict) else entry
+        schedule.append((date.fromisoformat(str(key)), float(value)))
+    return sorted(schedule)
+
+
+def dated_rate(schedule: list[tuple[date, float]], on: date) -> float:
+    rate = None
+    for start, value in schedule:
+        if start <= on:
+            rate = value
+    if rate is None:
+        raise ValueError(f"no PolicyEngine rate on {on}")
+    return rate
+
+
+def dated_segments(schedule: list[tuple[date, float]], case: FDCase) -> list[dict]:
+    """PolicyEngine's dated rates inside the fiscal year, as contiguous segments."""
+
+    segments: list[dict] = []
+    day = case.start
+    while day <= case.end:
+        rate = dated_rate(schedule, day)
+        if segments and segments[-1]["rate"] == rate:
+            segments[-1]["to"] = day.isoformat()
+            segments[-1]["days"] += 1
+        else:
+            segments.append({"from": day.isoformat(), "to": day.isoformat(), "days": 1, "rate": rate})
+        day += timedelta(days=1)
+    return segments
+
+
 def _policyengine_rows(cases: list[FDCase]) -> dict[str, dict]:
     from policyengine_uk import Simulation
 
     rows: dict[str, dict] = {}
-    for year in YEARS:
-        year_cases = [c for c in cases if c.month.year == year]
+    for case in cases:
+        year = case.fiscal_year
         situation = {
-            "people": {f"p-{c.case_id}": {"age": {year: 40}} for c in year_cases},
-            "benunits": {
-                f"bu-{c.case_id}": {"members": [f"p-{c.case_id}"]} for c in year_cases
-            },
+            "people": {"p": {"age": {year: 40}}},
+            "benunits": {"bu": {"members": ["p"]}},
             "households": {
-                f"hh-{c.case_id}": {
-                    "members": [f"p-{c.case_id}"],
-                    "petrol_litres": {year: 12.0},
+                "hh": {
+                    "members": ["p"],
+                    "petrol_litres": {year: LITRES},
                     "diesel_litres": {year: 0.0},
-                    "in_rural_fuel_duty_relief_area": {year: c.rural},
+                    "in_rural_fuel_duty_relief_area": {year: case.rural},
                 }
-                for c in year_cases
             },
         }
         sim = Simulation(situation=situation)
-        for index, case in enumerate(year_cases):
-            period = f"{case.month:%Y-%m}"
-            params = sim.tax_benefit_system.parameters(case.month.isoformat()).gov.hmrc.fuel_duty
-            rows[case.case_id] = {
-                "fuel_duty": float(sim.calculate(_PE_FUEL, period)[index]),
-                "petrol_and_diesel_parameter": float(params.petrol_and_diesel),
-                "rural_relief": float(params.rural_fuel_duty_relief),
-            }
+        fd = sim.tax_benefit_system.parameters
+        rows[case.case_id] = {
+            "fuel_duty": float(sim.calculate_add(_PE_FUEL, year)[0]),
+            "parameter_at_year_start": float(fd(f"{year}-01-01").gov.hmrc.fuel_duty.petrol_and_diesel),
+            "parameter_mid_year": float(fd(f"{year}-07-01").gov.hmrc.fuel_duty.petrol_and_diesel),
+            "rural_relief": float(fd(f"{year}-01-01").gov.hmrc.fuel_duty.rural_fuel_duty_relief),
+        }
     return rows
 
 
-def _axiom_values(cases: list[FDCase], pe_rows: dict, schedule: dict) -> dict[str, float]:
+# --------------------------------------------------------------------------
+# Axiom
+# --------------------------------------------------------------------------
+
+
+def _axiom_segment_values(cases: list[FDCase], pe_rows: dict, schedule: dict) -> dict:
     import sys
 
     sys.path.insert(0, str(REPO_ROOT))
@@ -187,26 +291,31 @@ def _axiom_values(cases: list[FDCase], pe_rows: dict, schedule: dict) -> dict[st
 
     standing = float(schedule["standing_rate"]["rate"])
     axiom_cases: list[Case] = []
+    keys: list[tuple[str, int]] = []
     for case in cases:
-        reduction = round(standing - statutory_rate(schedule, case.month), 10)
-        axiom_cases.append(
-            Case(
-                case_id=case.case_id,
-                period=case.month.isoformat(),
-                metadata={
-                    "axiom_entity": "Household",
-                    "axiom_entity_id": "household",
-                    "axiom_inputs": {
-                        _PETROL: 1.0,
-                        _DIESEL: 0.0,
-                        _REDUCTION: reduction,
-                        _AREA: case.rural,
-                        _RELIEF: pe_rows[case.case_id]["rural_relief"] if case.rural else 0.0,
+        relief = pe_rows[case.case_id]["rural_relief"] if case.rural else 0.0
+        for index, segment in enumerate(statutory_segments(schedule, case)):
+            reduction = round(standing - segment["reference_rate"], 10)
+            case_id = f"{case.case_id}-seg{index}"
+            keys.append((case.case_id, index))
+            axiom_cases.append(
+                Case(
+                    case_id=case_id,
+                    period=segment["from"],
+                    metadata={
+                        "axiom_entity": "Household",
+                        "axiom_entity_id": "household",
+                        "axiom_inputs": {
+                            _PETROL: LITRES,
+                            _DIESEL: 0.0,
+                            _REDUCTION: reduction,
+                            _AREA: case.rural,
+                            _RELIEF: relief,
+                        },
                     },
-                },
-                outputs=(FD_OUTPUT,),
+                    outputs=(FD_OUTPUT,),
+                )
             )
-        )
 
     runner = AxiomRulesRunner(
         program_path=RULESPEC_UK / FD_PROGRAM,
@@ -223,30 +332,59 @@ def _axiom_values(cases: list[FDCase], pe_rows: dict, schedule: dict) -> dict[st
                 f"axiom rules engine failed for {result.household_id}: {result.errors}"
             )
         values[str(result.household_id)] = float(result.values[FD_OUTPUT])
-    return values
+    by_case: dict[str, list[float]] = {}
+    for (case_id, index), axiom_case in zip(keys, axiom_cases):
+        by_case.setdefault(case_id, []).append(values[axiom_case.case_id])
+    return by_case
 
 
-def classify_mechanism(case: FDCase, pe_row: dict, statutory: float, axiom: float) -> str:
-    """Name the PolicyEngine behaviour a mismatching month reconciles to.
+# --------------------------------------------------------------------------
+# Attribution
+# --------------------------------------------------------------------------
 
-    Attribution needs all of: the Axiom value is the dated statutory rate less
-    any supplied relief (so an Axiom error is never explained away); the
-    PolicyEngine value is exactly its own parameter read at the month start less
-    the same relief; and that parameter differs from the statutory rate.
+
+def classify_mechanism(
+    case: FDCase,
+    axiom: float,
+    pe: float,
+    schedule: dict,
+    pe_schedule: list[tuple[date, float]],
+    relief: float,
+) -> str:
+    """Name the PolicyEngine behaviour a mismatching fiscal year reconciles to.
+
+    Attribution needs all of: the Axiom value is the day-weighted reference
+    schedule (less any supplied relief) on the grid's litres; the PolicyEngine
+    value is the day-weighted schedule from PolicyEngine's own parameter file
+    (less the same relief); and every day on which the two schedules differ is
+    on or after 1 April 2027, with PolicyEngine higher.
     """
 
-    relief = pe_row["rural_relief"] if case.rural else 0.0
-    if abs(axiom - (statutory - relief)) > _TOLERANCE:
+    reference = day_weighted(lambda d: statutory_rate(schedule, d), case)
+    policyengine = day_weighted(lambda d: dated_rate(pe_schedule, d), case)
+    if abs(axiom - (reference - relief) * LITRES) > _TOLERANCE:
         return "unreconciled"
-    if abs(pe_row["fuel_duty"] - (pe_row["petrol_and_diesel_parameter"] - relief)) > _TOLERANCE:
+    if abs(pe - (policyengine - relief) * LITRES) > _TOLERANCE:
         return "unreconciled"
-    if abs(pe_row["petrol_and_diesel_parameter"] - statutory) <= _TOLERANCE:
+    differing = []
+    day = case.start
+    while day <= case.end:
+        if abs(dated_rate(pe_schedule, day) - statutory_rate(schedule, day)) > 1e-9:
+            differing.append(day)
+        day += timedelta(days=1)
+    if not differing:
         return "unreconciled"
-    if case.month < RPI_FORECAST_FROM:
-        return "superseded_schedule_calendar_average"
-    if pe_row["petrol_and_diesel_parameter"] > statutory:
+    if all(
+        d >= RPI_FORECAST_FROM and dated_rate(pe_schedule, d) > statutory_rate(schedule, d)
+        for d in differing
+    ):
         return "rpi_indexation_not_enacted"
     return "unreconciled"
+
+
+# --------------------------------------------------------------------------
+# Report
+# --------------------------------------------------------------------------
 
 
 def _match(left: float, right: float) -> bool:
@@ -260,27 +398,41 @@ def _counts(values: list[str]) -> list[dict]:
     return [{"count": n, "value": v} for v, n in sorted(tally.items())]
 
 
-def build_report(cases: list[FDCase], pe_rows: dict, axiom: dict, schedule: dict) -> dict:
+def build_report(
+    cases: list[FDCase],
+    pe_rows: dict,
+    axiom_segments: dict,
+    schedule: dict,
+    pe_schedule: list[tuple[date, float]],
+) -> dict:
     report_cases: list[dict] = []
     mismatches: list[dict] = []
     for case in cases:
         pe_row = pe_rows[case.case_id]
-        period = schedule_period(schedule, case.month)
-        statutory = float(period["reference_rate"])
-        ax_val = axiom[case.case_id]
+        relief = pe_row["rural_relief"] if case.rural else 0.0
+        segments = statutory_segments(schedule, case)
+        for segment, value in zip(segments, axiom_segments[case.case_id]):
+            segment["axiom"] = value
+        ax_val = sum(s["axiom"] * s["days"] for s in segments) / case.days
         pe_val = pe_row["fuel_duty"]
+        reference_rate = day_weighted(lambda d: statutory_rate(schedule, d), case)
+        pe_dated_rate = day_weighted(lambda d: dated_rate(pe_schedule, d), case)
         ok = _match(ax_val, pe_val)
         row = {
             "case_id": case.case_id,
             "concept": FD_CONCEPT,
             "scenario": case.scenario,
-            "month": f"{case.month:%Y-%m}",
+            "fiscal_year": case.label,
+            "days": case.days,
             "rural": case.rural,
-            "litres": 1.0,
-            "statutory_rate": statutory,
-            "schedule_period": period["id"],
-            "policyengine_petrol_and_diesel": pe_row["petrol_and_diesel_parameter"],
-            "rural_relief": pe_row["rural_relief"] if case.rural else 0.0,
+            "litres": LITRES,
+            "reference_day_weighted_rate": reference_rate,
+            "policyengine_dated_day_weighted_rate": pe_dated_rate,
+            "policyengine_dated_segments": dated_segments(pe_schedule, case),
+            "policyengine_parameter_at_year_start": pe_row["parameter_at_year_start"],
+            "policyengine_parameter_mid_year": pe_row["parameter_mid_year"],
+            "rural_relief": relief,
+            "axiom_segments": segments,
             "axiom": ax_val,
             "policyengine": pe_val,
             "axiom_vs_policyengine": {"difference": ax_val - pe_val, "match": ok},
@@ -288,7 +440,7 @@ def build_report(cases: list[FDCase], pe_rows: dict, axiom: dict, schedule: dict
         report_cases.append(row)
         if ok:
             continue
-        mechanism = classify_mechanism(case, pe_row, statutory, ax_val)
+        mechanism = classify_mechanism(case, ax_val, pe_val, schedule, pe_schedule, relief)
         row["pe_mechanism"] = mechanism
         mismatches.append(
             {
@@ -301,13 +453,18 @@ def build_report(cases: list[FDCase], pe_rows: dict, axiom: dict, schedule: dict
                 "left": ax_val,
                 "right": pe_val,
                 "difference": ax_val - pe_val,
-                "month": f"{case.month:%Y-%m}",
+                "fiscal_year": case.label,
                 "rural": case.rural,
                 "scenario": case.scenario,
-                "statutory_rate": statutory,
-                "schedule_period": period["id"],
-                "policyengine_petrol_and_diesel": pe_row["petrol_and_diesel_parameter"],
-                "rural_relief": pe_row["rural_relief"] if case.rural else 0.0,
+                "litres": LITRES,
+                "rural_relief": relief,
+                "reference_day_weighted_rate": reference_rate,
+                "policyengine_dated_day_weighted_rate": pe_dated_rate,
+                "axiom_segments": [
+                    {k: s[k] for k in ("from", "to", "days", "reference_rate")} for s in segments
+                ],
+                "policyengine_dated_segments": dated_segments(pe_schedule, case),
+                "days": case.days,
                 "pe_mechanism": mechanism,
             }
         )
@@ -320,8 +477,8 @@ def build_report(cases: list[FDCase], pe_rows: dict, axiom: dict, schedule: dict
         "suite": "uk-fuel-duty",
         "concept": FD_CONCEPT,
         "population": "case-grid",
-        "validation_year": YEARS[0],
-        "validation_years": list(YEARS),
+        "validation_year": FISCAL_YEARS[0],
+        "validation_years": list(FISCAL_YEARS),
         "locales": ["UK"],
         "scope": UK_SCOPE,
         "engines": {"axiom": FD_OUTPUT, "policyengine": _PE_FUEL},
@@ -356,12 +513,14 @@ def build_report(cases: list[FDCase], pe_rows: dict, axiom: dict, schedule: dict
             "policyengine_uk": POLICYENGINE_UK_VERSION,
             "schedule": "reference/uk-fuel-duty-schedule/schedule.yaml",
             "commensurability": (
-                "One litre of petrol a month. PolicyEngine-UK's monthly fuel_duty charges "
-                "the month's litres at gov.hmrc.fuel_duty.petrol_and_diesel read at the "
-                "month start. The Axiom module charges the HODA 1979 s.6(1A) standing "
-                "rate less the reduction in force on that date under the Excise Duties "
-                "(Surcharges or Rebates) Act 1979 orders (reference/uk-fuel-duty-schedule, "
-                "not yet a rulespec module: rulespec-uk#349). Rural rows supply "
+                "1,000 litres of petrol in each UK fiscal year. PolicyEngine-UK's fuel_duty "
+                "for model year Y charges the year's litres at its dated "
+                "gov.hmrc.fuel_duty.petrol_and_diesel schedule, day-weighted across the "
+                "fiscal year (fiscal_year_blend). The Axiom module is evaluated at each "
+                "segment of the reference schedule (the HODA 1979 s.6(1A) standing rate "
+                "less the Excise Duties (Surcharges or Rebates) Act 1979 order in force; "
+                "reference/uk-fuel-duty-schedule, not yet a rulespec module: "
+                "rulespec-uk#349) and day-weighted the same way. Rural rows supply "
                 "PolicyEngine's relief rate and area flag to both engines."
             ),
         },
@@ -371,10 +530,11 @@ def build_report(cases: list[FDCase], pe_rows: dict, axiom: dict, schedule: dict
 def main() -> int:
     _check_policyengine_version()
     schedule = load_schedule()
+    pe_schedule = policyengine_dated_schedule()
     cases = _grid()
     pe_rows = _policyengine_rows(cases)
-    axiom = _axiom_values(cases, pe_rows, schedule)
-    report = build_report(cases, pe_rows, axiom, schedule)
+    axiom_segments = _axiom_segment_values(cases, pe_rows, schedule)
+    report = build_report(cases, pe_rows, axiom_segments, schedule, pe_schedule)
 
     REPORTS.mkdir(exist_ok=True)
     DASH_PUBLIC.mkdir(parents=True, exist_ok=True)
@@ -387,7 +547,7 @@ def main() -> int:
     summary = report["summary"]
     print(
         f"uk-fuel-duty: PE match {summary['axiom_vs_policyengine_match_rate']}% "
-        f"({summary['match_count']}/{report['case_count']} months); "
+        f"({summary['match_count']}/{report['case_count']} fiscal years); "
         f"mismatches by mechanism: {summary['mismatches_by_mechanism']}"
     )
     return 0
