@@ -121,8 +121,14 @@ def _policyengine():
 class PolicyEngineRunner(EngineAdapter):
     name = "policyengine"
 
-    def __init__(self, *, batch_size: int = 5_000) -> None:
+    def __init__(
+        self,
+        *,
+        batch_size: int = 5_000,
+        recalculate_requested_income: bool = True,
+    ) -> None:
         self.batch_size = batch_size
+        self._recalculate_requested_income = recalculate_requested_income
 
     def run_households(
         self,
@@ -215,6 +221,7 @@ class PolicyEngineRunner(EngineAdapter):
                 pe,
                 [case],
                 [annual_values],
+                requested_variables=variables,
             )[0]
             values = {
                 variable: _normalize_value_for_requested_period(
@@ -241,6 +248,7 @@ class PolicyEngineRunner(EngineAdapter):
                         pe,
                         [case],
                         [{variable: annual_value}],
+                        requested_variables=variables,
                     )[0]
                     values[variable] = _normalize_value_for_requested_period(
                         pe,
@@ -385,7 +393,9 @@ class PolicyEngineRunner(EngineAdapter):
                 "is_tax_unit_head": {year: entity is head},
                 "is_tax_unit_spouse": {year: entity is spouse},
             }
-            for pe_variable, value in _person_income_inputs(entity, variables).items():
+            for pe_variable, value in self._case_person_income_inputs(
+                entity, variables
+            ).items():
                 person_inputs[pe_variable] = {year: value}
             if entity is head:
                 for concept, pe_variable in _PERSON_CASE_CONCEPT_TO_PE.items():
@@ -452,7 +462,7 @@ class PolicyEngineRunner(EngineAdapter):
                 "is_tax_unit_head": entity is head,
                 "is_tax_unit_spouse": entity is spouse,
             }
-            person_inputs.update(_person_income_inputs(entity, variables))
+            person_inputs.update(self._case_person_income_inputs(entity, variables))
             if entity is head:
                 for concept, pe_variable in _PERSON_CASE_CONCEPT_TO_PE.items():
                     value = case.fact(concept)
@@ -639,6 +649,7 @@ class PolicyEngineRunner(EngineAdapter):
             pe,
             cases,
             annual_values_by_case,
+            requested_variables=variables,
         )
         values_by_case: list[dict[str, float | bool]] = []
         for case_index, _case in enumerate(cases):
@@ -670,13 +681,16 @@ class PolicyEngineRunner(EngineAdapter):
         pe,
         cases: Sequence[Case],
         annual_values_by_case: Sequence[Mapping[str, float | bool]],
+        *,
+        requested_variables: list[str],
     ) -> list[dict[str, float | bool]]:
         """Calculate month-defined numeric outputs at the requested month.
 
         PolicyEngine's high-level output dataset stores month-defined variables
         as annual sums. Its native situation simulation retains the monthly
         periods, so use that simulation to validate month definitions and
-        calculate the exact requested month.
+        calculate the exact requested month. A retry may calculate only one
+        output, so build the input situation from the full original request.
         """
         requested_values: list[dict[str, float | bool]] = [{} for _case in cases]
         if not cases:
@@ -686,10 +700,9 @@ class PolicyEngineRunner(EngineAdapter):
         if "-" not in requested_period:
             return requested_values
 
-        variables = list(annual_values_by_case[0])
         candidates = [
             variable
-            for variable in variables
+            for variable in annual_values_by_case[0]
             if not _policyengine_variable_is_boolean(
                 pe,
                 variable,
@@ -702,7 +715,7 @@ class PolicyEngineRunner(EngineAdapter):
 
         try:
             simulation = _policyengine_us_simulation(
-                self._build_situation_from_cases(cases, variables=variables)
+                self._build_situation_from_cases(cases, variables=requested_variables)
             )
         except Exception as exc:
             names = ", ".join(repr(variable) for variable in candidates)
@@ -895,7 +908,7 @@ class PolicyEngineRunner(EngineAdapter):
                     "is_tax_unit_head": entity is head,
                     "is_tax_unit_spouse": entity is spouse,
                 }
-                person_row.update(_person_income_inputs(entity, variables))
+                person_row.update(self._case_person_income_inputs(entity, variables))
                 for pe_variable in _PERSON_CASE_CONCEPT_TO_PE.values():
                     person_row[pe_variable] = 0
                 if entity is head:
@@ -1000,6 +1013,14 @@ class PolicyEngineRunner(EngineAdapter):
             return mapped
         return list(requested)
 
+    def _case_person_income_inputs(
+        self, entity: Entity, requested: list[str] | None
+    ) -> dict[str, float]:
+        # Diagnostics can read back pinned income alongside calculated benefits.
+        return _person_income_inputs(
+            entity, requested if self._recalculate_requested_income else None
+        )
+
 
 def _person_income_inputs(
     entity: Entity,
@@ -1015,14 +1036,9 @@ def _person_income_inputs(
     which made month-defined outputs and year-shaped booleans price two
     different income surfaces for the same household.
 
-    A variable the run asks PolicyEngine to calculate is never pinned: an
-    input with the requested variable's name makes PolicyEngine return that
-    input instead of running its rules. ssi-ecps requests ``ssi``, so pinning
-    the dataset's stored ``ssi`` there compared Axiom's SSI with the dataset,
-    not with PolicyEngine's SSI rules (axiom-oracles#731). The rule is keyed
-    on the requested variables, so the SNAP lanes, which do not request
-    ``ssi``, still pin it and both engines read the same unearned income
-    (axiom-oracles#436).
+    When calculating a mapped income output such as ``ssi`` in ssi-ecps,
+    omit that input so PolicyEngine runs its formula (axiom-oracles#731).
+    SNAP comparisons still pin SSI from the Case (axiom-oracles#436).
 
     The legacy ``dividend_income`` input is PolicyEngine's ordinary-dividends
     aggregation alias, and both the SNAP unearned-income and IRS gross-income
