@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import gc
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from functools import lru_cache
 from typing import Any
 
@@ -385,7 +385,7 @@ class PolicyEngineRunner(EngineAdapter):
                 "is_tax_unit_head": {year: entity is head},
                 "is_tax_unit_spouse": {year: entity is spouse},
             }
-            for pe_variable, value in _person_income_inputs(entity).items():
+            for pe_variable, value in _person_income_inputs(entity, variables).items():
                 person_inputs[pe_variable] = {year: value}
             if entity is head:
                 for concept, pe_variable in _PERSON_CASE_CONCEPT_TO_PE.items():
@@ -452,7 +452,7 @@ class PolicyEngineRunner(EngineAdapter):
                 "is_tax_unit_head": entity is head,
                 "is_tax_unit_spouse": entity is spouse,
             }
-            person_inputs.update(_person_income_inputs(entity))
+            person_inputs.update(_person_income_inputs(entity, variables))
             if entity is head:
                 for concept, pe_variable in _PERSON_CASE_CONCEPT_TO_PE.items():
                     value = case.fact(concept)
@@ -895,7 +895,7 @@ class PolicyEngineRunner(EngineAdapter):
                     "is_tax_unit_head": entity is head,
                     "is_tax_unit_spouse": entity is spouse,
                 }
-                person_row.update(_person_income_inputs(entity))
+                person_row.update(_person_income_inputs(entity, variables))
                 for pe_variable in _PERSON_CASE_CONCEPT_TO_PE.values():
                     person_row[pe_variable] = 0
                 if entity is head:
@@ -1001,8 +1001,11 @@ class PolicyEngineRunner(EngineAdapter):
         return list(requested)
 
 
-def _person_income_inputs(entity: Entity) -> dict[str, float]:
-    """Person income inputs, pinned for every mapped source.
+def _person_income_inputs(
+    entity: Entity,
+    requested: Collection[str] | None = None,
+) -> dict[str, float]:
+    """Person income inputs, pinned for every mapped source except a requested one.
 
     Absent source facts become explicit zero inputs — matching what the batch
     dataset bridge always did — so PolicyEngine prices the projected Case
@@ -1011,6 +1014,15 @@ def _person_income_inputs(entity: Entity) -> dict[str, float]:
     The requested-month situation path previously left absent sources free,
     which made month-defined outputs and year-shaped booleans price two
     different income surfaces for the same household.
+
+    A variable the run asks PolicyEngine to calculate is never pinned: an
+    input with the requested variable's name makes PolicyEngine return that
+    input instead of running its rules. ssi-ecps requests ``ssi``, so pinning
+    the dataset's stored ``ssi`` there compared Axiom's SSI with the dataset,
+    not with PolicyEngine's SSI rules (axiom-oracles#731). The rule is keyed
+    on the requested variables, so the SNAP lanes, which do not request
+    ``ssi``, still pin it and both engines read the same unearned income
+    (axiom-oracles#436).
 
     The legacy ``dividend_income`` input is PolicyEngine's ordinary-dividends
     aggregation alias, and both the SNAP unearned-income and IRS gross-income
@@ -1025,6 +1037,8 @@ def _person_income_inputs(entity: Entity) -> dict[str, float]:
     inputs["dividend_income"] = float(
         entity.fact(Concepts.DIVIDEND_INCOME, 0) or 0
     ) + float(entity.fact(Concepts.QUALIFIED_DIVIDEND_INCOME, 0) or 0)
+    for pe_variable in requested or ():
+        inputs.pop(pe_variable, None)
     return inputs
 
 
