@@ -7,6 +7,7 @@ must reach both engines for screener Cases, and must leave population Cases
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -68,7 +69,7 @@ def _program(inputs) -> dict:
 def _project(case: Case, slots) -> dict:
     mapping = load_populace_mapping_for_program(_program(slots))
     people = [dict(entity.facts) for entity in case.entities_of_kind("person")]
-    case_facts = {**case.facts, "__people__": people}
+    case_facts = {**case.facts, "__people__": people, "__period__": case.period}
     return {slot: mapping[slot](case_facts, None) for slot in slots}
 
 
@@ -170,6 +171,50 @@ def test_screener_facts_project_into_axiom_slots() -> None:
     assets = _project(_by_id("azs-resources-elderly-n1-p190-assets4501"), SCREENER_SLOTS)
     assert assets["snap_countable_financial_resources"] == 4_501
 
+
+#: USDA FY 2026 homeless shelter deduction, the amount the mapping claims.
+HOMELESS_STANDARD_FY2026 = 198.99
+
+
+@pytest.mark.parametrize("period", ["2025-10", "2026-01", "2026-09"])
+def test_homeless_claim_is_the_fy2026_amount_inside_fy2026(period: str) -> None:
+    case = replace(_by_id("azs-homeless-n2-p50-shelter100"), period=period)
+    claim = _project(case, SCREENER_SLOTS[:1])
+    assert claim["snap_claimed_homeless_shelter_deduction"] == HOMELESS_STANDARD_FY2026
+
+
+@pytest.mark.parametrize("period", ["2025-09", "2026-10", "2026"])
+def test_homeless_claim_fails_closed_outside_fy2026(period: str) -> None:
+    # An FY 2027 grid run (households("fy2027") at 2026-10) must refuse
+    # rather than under-claim with the FY 2026 amount.
+    case = next(
+        case
+        for case in us_az_snap_screener_fy2027_cases()
+        if case.case_id == "azs-homeless-n2-p50-shelter100"
+    )
+    with pytest.raises(ValueError, match="no mapping constant row covers"):
+        _project(replace(case, period=period), SCREENER_SLOTS[:1])
+    # A household that claims nothing never needs the dated amount.
+    free = replace(_by_id("azs-homeless-n2-p50-shelter0"), period=period)
+    assert _project(free, SCREENER_SLOTS[:1])[SCREENER_SLOTS[0]] == 0
+
+
+def test_homeless_rows_never_prefer_the_regular_shelter_deduction() -> None:
+    # The mapping always claims the standard amount, and any claim puts the
+    # household on Axiom's homeless path (no regular excess shelter cost).
+    # 7 CFR 273.9(d)(6)(i) lets a household use actual costs when higher, so
+    # the grid must not hold a homeless household whose net income would be
+    # lower on the regular path.
+    rows = [row for row in households() if row.homeless]
+    assert rows
+    for row in rows:
+        if row.rent <= 0:
+            continue
+        before_shelter = max(0.0, row.gross - standard_deduction_fy2026(row.size))
+        regular = max(0.0, row.rent - 0.5 * before_shelter)
+        homeless_net = max(0.0, before_shelter - HOMELESS_STANDARD_FY2026)
+        regular_net = max(0.0, before_shelter - regular)
+        assert regular_net >= homeless_net, row.case_id
 
 def test_medical_slots_count_only_elderly_or_disabled_members() -> None:
     elderly = _project(_by_id("azs-medical-elderly-n1-p50-m35.01"), SCREENER_SLOTS)

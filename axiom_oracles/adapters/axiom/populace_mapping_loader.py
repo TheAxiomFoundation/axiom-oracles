@@ -17,6 +17,7 @@ deprecation aliases (see the bottom of this module).
 
 from __future__ import annotations
 
+import calendar
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Callable
@@ -462,12 +463,17 @@ def _build_derived_mapper(scope: str, source: dict) -> Callable[..., Any]:
         if transform == "constant_if_flag_and_positive":
             # source.constant when the case fact source.flag is true AND the
             # from_facts sum is positive, else 0 (e.g. the standard deduction
-            # a homeless household with a shelter cost claims).
+            # a homeless household with a shelter cost claims). A list of
+            # {from, to, value} rows keys the constant by the case period.
             facts = case_facts or {}
             if not bool(facts.get(_resolve_concept(str(source.get("flag", ""))))):
                 return 0
             value = _gather_facts(from_facts, case_facts, person_facts, aggregate)
-            return constant if float(value) > 0 else 0
+            if float(value) <= 0:
+                return 0
+            if isinstance(constant, list):
+                return _constant_in_force(constant, facts.get("__period__"))
+            return constant
 
         if transform == "youngest_age":
             # Age of the youngest person in the case (0 with no people).
@@ -522,6 +528,35 @@ def _resolve_concept(name: str) -> str:
     if hasattr(Concepts, name):
         return getattr(Concepts, name)
     return name
+
+
+def _period_bounds(period: str) -> tuple[str, str]:
+    """ISO first and last day of a ``YYYY``, ``YYYY-MM`` or ``YYYY-MM-DD`` period."""
+    if len(period) == 4:
+        return f"{period}-01-01", f"{period}-12-31"
+    if len(period) == 7:
+        year, month = (int(part) for part in period.split("-"))
+        last = calendar.monthrange(year, month)[1]
+        return f"{period}-01", f"{period}-{last:02d}"
+    return period, period
+
+
+def _constant_in_force(rows: list, period: Any) -> Any:
+    """The value of the ``{from, to, value}`` row covering the whole period.
+
+    Raises when the period is unknown or no row covers it, so a run outside
+    the dated values fails closed instead of feeding a stale amount.
+    """
+    if not period:
+        raise ValueError("a period-keyed mapping constant needs the case period")
+    start, end = _period_bounds(str(period))
+    for row in rows:
+        if str(row["from"]) <= start and end <= str(row["to"]):
+            return row["value"]
+    raise ValueError(
+        f"no mapping constant row covers period {period}; add the amount in "
+        "force for it"
+    )
 
 
 def _cast(value: Any, cast: str | None) -> Any:
