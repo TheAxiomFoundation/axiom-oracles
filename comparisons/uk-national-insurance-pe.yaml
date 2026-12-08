@@ -14,10 +14,12 @@
 # The oracle pin below is what the dispositions are bound to: PolicyEngine-UK
 # 2.106.1, the first release containing all three fixes listed under
 # oracle_fixes. Against 2.102.0 (the pin when this suite was first built) every
-# one of those defects reproduced to the penny. A mismatch at the pin is
-# attributed only when the Axiom value equals the reference computation and the
-# PolicyEngine value reconciles to a named mechanism; anything else stays
-# unexplained.
+# one of those defects reproduced to the penny; those 122 rows are kept in
+# tests/fixtures/uk_national_insurance_pe/ so the attribution logic stays
+# tested. A mismatch at the pin is attributed only when the Axiom value equals
+# the reference computation and the PolicyEngine value reconciles to a named
+# mechanism; anything else stays unexplained. A dispositions file needs at least
+# one entry, so while every row matches the suite has none.
 #
 # Not runnable on the CI matrix runners: the generator needs a receipted
 # axiom-rules-engine build (axiom_rules_repo below) and the pinned

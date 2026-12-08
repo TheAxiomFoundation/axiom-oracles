@@ -23,7 +23,9 @@ unexplained until someone reads them.
 When a fixed PolicyEngine-UK release is pinned in comparisons/uk-national-insurance-pe.yaml
 and the report regenerated, the fixed rows stop mismatching. Their entries then
 report as expired (``scripts/apply_dispositions.py`` notes them); rerun this
-script to drop them.
+script to drop them. A dispositions file needs at least one entry, so when no
+row needs one (every listed fix is in the pinned release) the script removes the
+file, and ``--check`` requires it to be absent.
 
     uv run python scripts/build_uk_national_insurance_pe_dispositions.py [--check]
 """
@@ -36,6 +38,7 @@ from collections import defaultdict
 from pathlib import Path
 
 import json
+import re
 
 import yaml
 
@@ -59,23 +62,43 @@ ISSUES = {
     "float32_drops_additional_band": FLOAT32_ISSUE,
     "class_1_deducted_from_class_4_profits": DUAL_EARNER_ISSUE,
 }
-RULESPEC_BLOB = "https://github.com/TheAxiomFoundation/rulespec-uk/blob/main/uk"
+RULESPEC_UK = "TheAxiomFoundation/rulespec-uk"
 RULESPEC_FREEZE_TESTS_PR = "https://github.com/TheAxiomFoundation/rulespec-uk/pull/350"
 
-AXIOM_SOURCES = {
+AXIOM_SOURCE_PATHS = {
     "c1": [
-        f"{RULESPEC_BLOB}/statutes/social_security/workers/pilot_worker_class_1_nic_pipeline.yaml",
-        f"{RULESPEC_BLOB}/statutes/social_security/workers/pilot_worker_class_1_nic_pipeline.test.yaml",
-        f"{RULESPEC_BLOB}/statutes/ukpga/2021/26/5.yaml",
-        f"{RULESPEC_BLOB}/statutes/ukpga/2026/11/10.yaml",
+        "statutes/social_security/workers/pilot_worker_class_1_nic_pipeline.yaml",
+        "statutes/social_security/workers/pilot_worker_class_1_nic_pipeline.test.yaml",
+        "statutes/ukpga/2021/26/5.yaml",
+        "statutes/ukpga/2026/11/10.yaml",
     ],
     "c4": [
-        f"{RULESPEC_BLOB}/statutes/ukpga/1992/4/15.yaml",
-        f"{RULESPEC_BLOB}/statutes/ukpga/1992/4/15.test.yaml",
-        f"{RULESPEC_BLOB}/regulations/uksi/2001/1004/100.yaml",
-        f"{RULESPEC_BLOB}/regulations/uksi/2001/1004/100.test.yaml",
+        "statutes/ukpga/1992/4/15.yaml",
+        "statutes/ukpga/1992/4/15.test.yaml",
+        "regulations/uksi/2001/1004/100.yaml",
+        "regulations/uksi/2001/1004/100.test.yaml",
     ],
 }
+
+
+def rulespec_blob(report: dict) -> str:
+    """Permalink base for rulespec-uk at the commit the report ran against.
+
+    Disposition sources must cite a 40-hex commit, and the right one is the
+    revision whose modules produced the Axiom values.
+    """
+    shas = {
+        str(r.get("sha"))
+        for r in report["provenance"].get("rulespecs") or []
+        if r.get("repo") == RULESPEC_UK
+    }
+    if len(shas) != 1 or not re.fullmatch(r"[0-9a-f]{40}", next(iter(shas))):
+        raise SystemExit(
+            f"report provenance must name exactly one 40-hex {RULESPEC_UK} commit; "
+            f"got {sorted(shas)}"
+        )
+    return f"https://github.com/{RULESPEC_UK}/blob/{shas.pop()}/uk"
+
 
 # Class 4 limits are SSCBA 1992 s.15(3); the Class 1 PT/UEL are the announced
 # freeze, not yet set by regulations for 2027-28 onward (see the generator).
@@ -233,6 +256,7 @@ def _mechanism_text(year: int, measure: str, mechanism: str, isolation: bool) ->
 
 def build() -> dict:
     report = json.loads(REPORT.read_text())
+    blob = rulespec_blob(report)
     groups: dict[tuple, list[dict]] = defaultdict(list)
     for row in report.get("mismatches") or []:
         mechanism = row.get("pe_mechanism")
@@ -280,7 +304,7 @@ def build() -> dict:
                 )
         family = "c1" if measure.startswith("c1-") else "c4"
         issue = ISSUES[mechanism]
-        sources = list(AXIOM_SOURCES[family])
+        sources = [f"{blob}/{path}" for path in AXIOM_SOURCE_PATHS[family]]
         if mechanism == "cpi_uprated_thresholds" or (
             mechanism == "float32_drops_additional_band" and not isolation
         ):
@@ -332,7 +356,21 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="fail if the file is stale")
     args = parser.parse_args()
-    text = HEADER + yaml.safe_dump(build(), sort_keys=False, width=100, allow_unicode=True)
+    data = build()
+    if not data["entries"]:
+        if args.check:
+            if OUTPUT.exists():
+                print(f"{OUTPUT.relative_to(REPO_ROOT)} should not exist: no row needs an entry")
+                return 1
+            print(f"{OUTPUT.relative_to(REPO_ROOT)} is absent, as it should be: no row needs an entry")
+            return 0
+        if OUTPUT.exists():
+            OUTPUT.unlink()
+            print(f"Removed {OUTPUT.relative_to(REPO_ROOT)}: no row needs an entry")
+        else:
+            print(f"No row needs an entry; {OUTPUT.relative_to(REPO_ROOT)} stays absent")
+        return 0
+    text = HEADER + yaml.safe_dump(data, sort_keys=False, width=100, allow_unicode=True)
     if args.check:
         current = OUTPUT.read_text() if OUTPUT.exists() else ""
         if current != text:

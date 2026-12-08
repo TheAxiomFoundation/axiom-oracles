@@ -30,6 +30,16 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 REPORT = REPO_ROOT / "dashboard" / "public" / "data" / "axiom-policyengine-uk-national-insurance.json"
+DISPOSITIONS = REPO_ROOT / "dispositions" / "uk-national-insurance-pe.yaml"
+# The grid's mismatch rows against PolicyEngine-UK 2.102.0, before the three
+# fixes in comparisons/uk-national-insurance-pe.yaml oracle_fixes.
+DEFECT_REPORT = (
+    REPO_ROOT
+    / "tests"
+    / "fixtures"
+    / "uk_national_insurance_pe"
+    / "policyengine-uk-2.102.0-mismatches.json"
+)
 
 
 def _load(name: str):
@@ -49,6 +59,11 @@ LPL, UPL, PT, UEL = 12570, 50270, 12570, 50270
 @pytest.fixture(scope="module")
 def report() -> dict:
     return json.loads(REPORT.read_text())
+
+
+@pytest.fixture(scope="module")
+def defect_report() -> dict:
+    return json.loads(DEFECT_REPORT.read_text())
 
 
 def _reference(
@@ -148,9 +163,21 @@ def test_every_mismatch_at_the_pin_is_attributed(report: dict) -> None:
     }
     dispositioned = report["summary"]["dispositioned"]
     assert dispositioned["unexplained_count"] == 0
-    assert dispositioned["counts"]["upstream_engine_gap"] == len(mismatches)
+    assert dispositioned["counts"].get("upstream_engine_gap", 0) == len(mismatches)
     assert dispositioned["expired_entries"] == []
     assert dispositioned["orphaned_entries"] == []
+
+
+def test_every_2_102_0_defect_row_matches_at_the_pin(report: dict, defect_report: dict) -> None:
+    # The flip: each row that reproduced a filed defect against 2.102.0 is in
+    # the current grid and now matches, with the Axiom value unchanged.
+    assert defect_report["provenance"]["oracle"]["policyengine_uk"] == "2.102.0"
+    cases = {c["case_id"]: c for c in report["cases"]}
+    for row in defect_report["mismatches"]:
+        case = cases[row["case_id"]]
+        assert case["axiom_vs_policyengine"]["match"] is True, row["case_id"]
+        assert case["axiom"] == pytest.approx(row["left"], abs=0.005), row["case_id"]
+        assert case["policyengine"] != pytest.approx(row["right"], abs=0.005), row["case_id"]
 
 
 def test_report_is_pinned_to_the_first_release_with_every_listed_fix(report: dict) -> None:
@@ -165,10 +192,10 @@ def test_report_is_pinned_to_the_first_release_with_every_listed_fix(report: dic
     assert as_tuple(pin) == max(as_tuple(r) for r in releases)
 
 
-def test_mechanism_arithmetic_reproduces_every_mismatch_row(report: dict) -> None:
+def test_mechanism_arithmetic_reproduces_every_mismatch_row(report: dict, defect_report: dict) -> None:
     from axiom_oracles.comparison.dispositions import evaluate_arithmetic
 
-    for row in report["mismatches"]:
+    for row in report["mismatches"] + defect_report["mismatches"]:
         axiom_expr, pe_expr = builder._expressions(row)
         assert evaluate_arithmetic(axiom_expr) == pytest.approx(row["left"], abs=0.005), row[
             "case_id"
@@ -179,12 +206,32 @@ def test_mechanism_arithmetic_reproduces_every_mismatch_row(report: dict) -> Non
 
 
 def test_dispositions_file_is_the_builder_output() -> None:
-    committed = (REPO_ROOT / "dispositions" / "uk-national-insurance-pe.yaml").read_text()
-    rebuilt = builder.HEADER + yaml.safe_dump(
-        builder.build(), sort_keys=False, width=100, allow_unicode=True
-    )
+    built = builder.build()
+    if not built["entries"]:
+        # A dispositions file needs at least one entry.
+        assert not DISPOSITIONS.exists()
+        return
+    committed = DISPOSITIONS.read_text()
+    rebuilt = builder.HEADER + yaml.safe_dump(built, sort_keys=False, width=100, allow_unicode=True)
     assert committed == rebuilt
-    entries = yaml.safe_load(committed)["entries"]
+    _check_entries(yaml.safe_load(committed)["entries"])
+
+
+def test_builder_attributes_every_2_102_0_defect_row(monkeypatch) -> None:
+    monkeypatch.setattr(builder, "REPORT", DEFECT_REPORT)
+    entries = builder.build()["entries"]
+    covered = [case for entry in entries for case in entry["case_selector"]["case_ids"]]
+    defect_rows = json.loads(DEFECT_REPORT.read_text())["mismatches"]
+    assert sorted(covered) == sorted(row["case_id"] for row in defect_rows)
+    assert {entry["linked_issue"] for entry in entries} == {
+        "https://github.com/PolicyEngine/policyengine-uk/issues/1878",
+        "https://github.com/PolicyEngine/policyengine-uk/issues/1879",
+        "https://github.com/PolicyEngine/policyengine-uk/issues/1885",
+    }
+    _check_entries(entries)
+
+
+def _check_entries(entries: list[dict]) -> None:
     for entry in entries:
         assert entry["disposition"] == "upstream_engine_gap"
         assert entry["expires_on_source_change"] is True
@@ -306,7 +353,7 @@ def test_dual_attribution_requires_statutory_axiom() -> None:
 
 
 def test_builder_refuses_a_corrupted_non_representative_row(tmp_path, monkeypatch) -> None:
-    report = json.loads(REPORT.read_text())
+    report = json.loads(DEFECT_REPORT.read_text())
     groups = defaultdict(list)
     for row in report["mismatches"]:
         groups[(row["validation_year"], row["measure"], row["pe_mechanism"])].append(row)
@@ -363,3 +410,27 @@ def test_module_parameters_honour_effective_to(tmp_path, monkeypatch) -> None:
     assert generator._module_parameters("uk/m.yaml", "2027-04-06")["limit"] == 200
     # After the temporary version expires, the open-ended one applies again.
     assert generator._module_parameters("uk/m.yaml", "2028-04-06")["limit"] == 100
+
+
+@pytest.mark.parametrize(
+    "rulespecs",
+    [
+        [],
+        [{"repo": "TheAxiomFoundation/rulespec-uk", "sha": "main"}],
+        [{"repo": "TheAxiomFoundation/rulespec-uk", "sha": "268bf066"}],
+        [
+            {"repo": "TheAxiomFoundation/rulespec-uk", "sha": "a" * 40},
+            {"repo": "TheAxiomFoundation/rulespec-uk", "sha": "b" * 40},
+        ],
+    ],
+)
+def test_sources_cite_rulespec_uk_only_at_one_full_commit(rulespecs) -> None:
+    with pytest.raises(SystemExit, match="40-hex"):
+        builder.rulespec_blob({"provenance": {"rulespecs": rulespecs}})
+
+
+def test_sources_cite_the_commit_the_report_ran_against(report: dict) -> None:
+    (sha,) = {
+        r["sha"] for r in report["provenance"]["rulespecs"] if r["repo"] == "TheAxiomFoundation/rulespec-uk"
+    }
+    assert builder.rulespec_blob(report) == f"https://github.com/TheAxiomFoundation/rulespec-uk/blob/{sha}/uk"
