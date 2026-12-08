@@ -14,7 +14,11 @@ import pytest
 import yaml
 
 from axiom_oracles import difference_classification as dc
-from axiom_oracles.comparison.dispositions import validate_dispositions
+from axiom_oracles.comparison.dispositions import (
+    _entry_selects_row,
+    selection_binding,
+    validate_dispositions,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SUITE = "zz-snap-demo"
@@ -90,6 +94,14 @@ def entry(entry_id, concept, case_ids, disposition, *, link=True, kind=None):
     return e
 
 
+def bind(e, rows):
+    """Bind an entry to the rows it selects now, as bind_dispositions does."""
+    e["selector_binding"] = selection_binding(
+        [r for r in rows if _entry_selects_row(e, r)]
+    )
+    return e
+
+
 def dispositions(*entries):
     return {
         "schema": "axiom_oracles.dispositions.v1",
@@ -119,10 +131,10 @@ def test_without_dispositions_every_difference_is_unexplained_and_listed():
 
 def test_disposition_kinds_map_to_buckets():
     doc = dispositions(
-        entry("rule", BEN, ["syn-1"], "axiom_encoding_gap"),
-        entry("pe", BEN, ["syn-2"], "upstream_engine_gap"),
-        entry("map", ELIG, ["syn-3"], "bridge_artifact"),
-        entry("conv", BEN, ["syn-4"], "explained_residual", link=False),
+        bind(entry("rule", BEN, ["syn-1"], "axiom_encoding_gap"), ROWS),
+        bind(entry("pe", BEN, ["syn-2"], "upstream_engine_gap"), ROWS),
+        bind(entry("map", ELIG, ["syn-3"], "bridge_artifact"), ROWS),
+        bind(entry("conv", BEN, ["syn-4"], "explained_residual", link=False), ROWS),
     )
     res = dc.classify_report(report(ROWS), doc)
     assert res["outputs"][BEN]["buckets"] == {"a": 1, "b": 1, "c": 1, "d": 0}
@@ -131,7 +143,9 @@ def test_disposition_kinds_map_to_buckets():
 
 
 def test_a_disposition_without_a_finding_link_explains_nothing():
-    doc = dispositions(entry("pe", BEN, ["syn-2"], "upstream_engine_gap", link=False))
+    doc = dispositions(
+        bind(entry("pe", BEN, ["syn-2"], "upstream_engine_gap", link=False), ROWS)
+    )
     res = dc.classify_report(report(ROWS), doc)
     ben = res["outputs"][BEN]
     assert ben["buckets"]["b"] == 0
@@ -198,7 +212,7 @@ def test_script_exit_codes_and_outputs(tmp_path, monkeypatch, capsys):
     disp = tmp_path / "d.yaml"
     disp.write_text(
         yaml.safe_dump(
-            dispositions(entry("rule", BEN, ["syn-1"], "axiom_encoding_gap"))
+            dispositions(bind(entry("rule", BEN, ["syn-1"], "axiom_encoding_gap"), ROWS))
         )
     )
     out = tmp_path / "o.json"
@@ -213,11 +227,7 @@ def test_script_exit_codes_and_outputs(tmp_path, monkeypatch, capsys):
     assert script.main([str(bad)]) == 2
 
 
-def test_script_accepts_a_given_file_whose_suite_differs_from_the_report_label(
-    tmp_path,
-):
-    # Population reports of the generic runner carry the CLI's suite label,
-    # not the comparison name; a file the caller names is checked on its own.
+def test_script_rejects_a_given_file_of_another_suite(tmp_path, capsys):
     sys.path.insert(0, str(REPO_ROOT / "scripts"))
     import classify_differences as script
 
@@ -227,7 +237,30 @@ def test_script_accepts_a_given_file_whose_suite_differs_from_the_report_label(
     path.write_text(json.dumps(labelled))
     disp = tmp_path / "d.yaml"
     disp.write_text(
-        yaml.safe_dump(dispositions(entry("map", ELIG, ["syn-3"], "bridge_artifact")))
+        yaml.safe_dump(
+            dispositions(bind(entry("map", ELIG, ["syn-3"], "bridge_artifact"), ROWS))
+        )
+    )
+    assert script.main([str(path), "--dispositions", str(disp)]) == 2
+    assert "does not match" in capsys.readouterr().err
+
+
+def test_script_reads_the_suite_from_the_run_comparison_stamp(tmp_path):
+    # Population reports of the generic runner carry the CLI's suite label;
+    # provenance.generated_by names the comparison, and that suite is checked.
+    sys.path.insert(0, str(REPO_ROOT / "scripts"))
+    import classify_differences as script
+
+    labelled = report(ROWS)
+    labelled["suite"] = "other-label"
+    labelled["provenance"]["generated_by"] = f"scripts/run_comparison.py::{SUITE}"
+    path = tmp_path / "r.json"
+    path.write_text(json.dumps(labelled))
+    disp = tmp_path / "d.yaml"
+    disp.write_text(
+        yaml.safe_dump(
+            dispositions(bind(entry("map", ELIG, ["syn-3"], "bridge_artifact"), ROWS))
+        )
     )
     out = tmp_path / "o.json"
     assert (
@@ -235,3 +268,164 @@ def test_script_accepts_a_given_file_whose_suite_differs_from_the_report_label(
     )
     data = json.loads(out.read_text())
     assert data["results"][0]["outputs"][ELIG]["buckets"]["c"] == 1
+
+
+# --- fail-closed rules (review of the first version) -----------------------
+
+
+def _out(row, output):
+    row = dict(row)
+    row["output"] = output
+    return row
+
+
+def test_several_rows_per_cell_take_the_worst_bucket():
+    earned = _out(mismatch("syn-1", BEN, "amount_difference", 500.0, 0.0), "earned")
+    phased = _out(mismatch("syn-1", BEN, "amount_difference", 10.0, 0.0), "phased")
+    rows = [earned, phased]
+    e = entry("x", BEN, [], "upstream_engine_gap")
+    e["case_selector"] = {"case_ids_by_output": {"phased": ["syn-1"]}}
+    doc = dispositions(bind(e, rows))
+    assert validate_dispositions(doc, repo_root=REPO_ROOT) == []
+    res = dc.classify_report(report(rows), doc)
+    ben = res["outputs"][BEN]
+    assert ben["differ"] == 1 and ben["buckets"] == {"a": 0, "b": 0, "c": 0, "d": 1}
+    assert ben["row_buckets"] == {"a": 0, "b": 1, "c": 0, "d": 1}
+    assert [(r["case_id"], r["output"]) for r in ben["unexplained"]] == [
+        ("syn-1", "earned")
+    ]
+    assert res["case_states"][f"syn-1|{BEN}"] == "differ:d"
+    assert dc.exit_code([res]) == 1
+
+
+def test_duplicate_rows_of_one_cell_are_all_classified():
+    rows = [
+        mismatch("syn-1", BEN, "amount_difference", 1.0, 2.0),
+        mismatch("syn-1", BEN, "missing_left", None, 2.0),
+    ]
+    doc = dispositions(
+        bind(entry("x", BEN, ["syn-1"], "bridge_artifact", kind="missing_left"), rows)
+    )
+    res = dc.classify_report(report(rows), doc)
+    assert res["outputs"][BEN]["buckets"]["d"] == 1
+    assert res["classified_rows"] == 2
+    assert dc.exit_code([res]) == 1
+
+
+@pytest.mark.parametrize(
+    "row,reason",
+    [
+        (mismatch("syn-1", "us:x#other", "amount_difference", 1.0, 2.0), "concept_not_compared"),
+        (mismatch("syn-99", BEN, "amount_difference", 1.0, 2.0), "case_not_in_report"),
+    ],
+)
+def test_orphan_rows_are_unclassified_and_exit_2(row, reason):
+    res = dc.classify_report(report([row]))
+    assert res["unclassified_count"] == 1
+    assert res["unclassified_rows"][0]["reason"] == reason
+    assert dc.exit_code([res]) == 2
+    assert "unclassified row" in dc.render_markdown([res])
+
+
+def test_mismatch_count_must_match_the_rows():
+    r = report(ROWS)
+    r["summary"]["mismatch_count"] = 3
+    with pytest.raises(dc.ClassificationError):
+        dc.classify_report(r)
+
+
+def test_an_unbound_entry_explains_nothing():
+    # No selector_binding and no pinned values: a later engine or rule
+    # change would ride the old classification.
+    r = report([mismatch("syn-1", BEN, "amount_difference", 999.0, 1.0)])
+    r["engines"] = {"versions": {"policyengine-us": "9.9.9"}}
+    doc = dispositions(entry("x", BEN, ["syn-1"], "upstream_engine_gap"))
+    res = dc.classify_report(r, doc)
+    assert res["outputs"][BEN]["unexplained"][0]["reason"] == "unbound"
+    assert dc.exit_code([res]) == 1
+
+
+def test_a_binding_that_no_longer_holds_explains_nothing():
+    old = [mismatch("syn-1", BEN, "amount_difference", 785.0, 705.8)]
+    new = [mismatch("syn-1", BEN, "amount_difference", 999.0, 1.0)]
+    doc = dispositions(bind(entry("x", BEN, ["syn-1"], "upstream_engine_gap"), old))
+    assert dc.exit_code([dc.classify_report(report(old), doc)]) == 0
+    res = dc.classify_report(report(new), doc)
+    assert res["outputs"][BEN]["unexplained"][0]["reason"] == "no_disposition"
+    assert dc.exit_code([res]) == 1
+
+
+def test_pinned_values_bind_a_single_case_entry():
+    rows = [mismatch("syn-1", BEN, "amount_difference", 785.0, 705.8)]
+    e = entry("x", BEN, [], "upstream_engine_gap")
+    del e["case_selector"]
+    e["case_id"] = "syn-1"
+    e["pinned"] = {"left": 785.0, "right": 705.8}
+    res = dc.classify_report(report(rows), dispositions(e))
+    assert res["outputs"][BEN]["buckets"]["b"] == 1
+    assert dc.exit_code([res]) == 0
+
+
+@pytest.mark.parametrize(
+    "link,reason",
+    [
+        ("https://example.com/", "link_not_issue"),
+        ("https://github.com/TheAxiomFoundation/axiom-oracles", "link_not_issue"),
+        ("https://github.com/PolicyEngine/policyengine-us/pull/12", None),
+        (ISSUE, None),
+    ],
+)
+def test_a_finding_link_must_be_a_github_issue_or_pull_request(link, reason):
+    e = entry("x", BEN, ["syn-1", "syn-2", "syn-4"], "upstream_engine_gap")
+    e["linked_issue"] = link
+    res = dc.classify_report(report(ROWS), dispositions(bind(e, ROWS)))
+    ben = res["outputs"][BEN]
+    if reason is None:
+        assert ben["buckets"]["b"] == 3
+    else:
+        assert {r["reason"] for r in ben["unexplained"]} == {reason}
+
+
+def test_a_catch_all_match_explains_nothing():
+    e = entry("broad", BEN, [], "upstream_engine_gap")
+    del e["case_selector"]
+    e["match"] = {"kind": "amount_difference", "delta": {"min": -1e9, "max": 1e9}}
+    res = dc.classify_report(report(ROWS), dispositions(bind(e, ROWS)))
+    ben = res["outputs"][BEN]
+    assert ben["buckets"]["b"] == 0
+    assert {r["reason"] for r in ben["unexplained"]} == {"catch_all_selector"}
+
+
+def test_a_prefix_that_covers_every_case_explains_nothing():
+    e = entry("broad", BEN, [], "upstream_engine_gap")
+    e["case_selector"] = {"case_id_prefix": "syn-"}
+    res = dc.classify_report(report(ROWS), dispositions(bind(e, ROWS)))
+    assert {r["reason"] for r in res["outputs"][BEN]["unexplained"]} == {
+        "catch_all_selector"
+    }
+
+
+def test_a_report_that_compares_nothing_is_an_error(tmp_path):
+    r = report([])
+    r["concepts"] = []
+    with pytest.raises(dc.ClassificationError):
+        dc.classify_report(r)
+    sys.path.insert(0, str(REPO_ROOT / "scripts"))
+    import classify_differences as script
+
+    path = tmp_path / "r.json"
+    path.write_text(json.dumps(r))
+    assert script.main([str(path)]) == 2
+
+
+def test_compare_walks_cases_only_in_the_after_report():
+    before = dc.classify_report(report(ROWS, n=6))
+    after = dc.classify_report(
+        report(ROWS + [mismatch("syn-7", BEN, "amount_difference", 1.0, 9.0)], n=8)
+    )
+    ben = dc.compare(before, after)[BEN]
+    assert ben["new_after"] == 2
+    assert ben["newly_differ"] == 1 and ben["newly_differ_case_ids"] == ["syn-7"]
+    assert ben["missing_after"] == 0
+    gone = dc.compare(after, before)[BEN]
+    assert gone["missing_after"] == 2 and gone["new_after"] == 0

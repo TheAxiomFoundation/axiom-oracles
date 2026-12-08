@@ -7,12 +7,14 @@
 
 With two reports (the same suite on two rulespec-us commits) it also compares
 them case by case. ``--dispositions`` defaults to ``dispositions/<suite>.yaml``
-of this registry when that file exists; the file is validated as
-``axiom_oracles.dispositions.v1`` before use. See
+of this registry when that file exists; either file is validated as
+``axiom_oracles.dispositions.v1`` for the report's suite before use. See
 ``axiom_oracles/difference_classification.py`` for the buckets.
 
 Exit code: 0 every difference explained and no error case; 1 an unexplained
-difference or an error case; 2 the report could not be classified.
+difference or an error case; 2 a mismatch row left unclassified, or the report
+could not be classified (no cases, nothing compared, invalid dispositions or
+dispositions of another suite).
 """
 
 from __future__ import annotations
@@ -34,19 +36,20 @@ from axiom_oracles.comparison.dispositions import validate_dispositions  # noqa:
 def _dispositions(path: Path | None, suite: str | None) -> dict | None:
     """The given file, else ``dispositions/<suite>.yaml`` when it exists.
 
-    A file given with ``--dispositions`` is validated against its own
-    ``suite``: some report shapes label the suite differently from the
-    comparison name, and the caller chose the file.
+    ``suite`` is the comparison the report was run for
+    (:func:`dc.report_suite`). Either file is validated against it: a file
+    written for another suite cannot explain this report.
     """
-    expected = None
+    if not suite:
+        raise dc.ClassificationError("no_suite", "the report names no suite")
     if path is None:
         default = REPO_ROOT / "dispositions" / f"{suite}.yaml"
-        if not suite or not default.exists():
+        if not default.exists():
             return None
-        path, expected = default, suite
+        path = default
     data = yaml.safe_load(path.read_text())
     errors = validate_dispositions(
-        data, path_label=str(path), expected_suite=expected, repo_root=REPO_ROOT
+        data, path_label=str(path), expected_suite=suite, repo_root=REPO_ROOT
     )
     if errors:
         raise dc.ClassificationError("invalid_dispositions", "; ".join(errors[:5]))
@@ -72,7 +75,7 @@ def main(argv: list[str] | None = None) -> int:
             results.append(
                 dc.classify_report(
                     report,
-                    _dispositions(args.dispositions, report.get("suite")),
+                    _dispositions(args.dispositions, dc.report_suite(report)),
                     max_case_ids=args.max_case_ids,
                 )
             )
@@ -85,7 +88,9 @@ def main(argv: list[str] | None = None) -> int:
         OSError,
         json.JSONDecodeError,
         KeyError,
+        TypeError,
         ValueError,
+        yaml.YAMLError,
     ) as exc:
         print(f"classification failed: {exc}", file=sys.stderr)
         return 2
