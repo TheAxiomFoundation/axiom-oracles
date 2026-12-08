@@ -75,11 +75,27 @@ of another suite, different suites).
 
 The suite of a report is the one in `provenance.generated_by`
 (`scripts/run_comparison.py::<suite>`), else `suite`. A file given with
-`--dispositions` must be written for that suite.
+`--dispositions` must be written for that suite. A local runner can rename the
+suite (for example a report stamped `az-snap-ecps-parity-local` with the label
+`nyc-synthetic`); give `--suite az-snap-ecps` then. The dispositions file must
+be written for the `--suite` value, and the output records the override next
+to the report's own stamp and label. A wrong `--suite` cannot make a file
+explain rows it was not written for: an entry explains a row only while its
+`selector_binding` or `pinned` values hold on the live rows.
+
+Some blankets are not caught by `catch_all_selector`: a prefix on a one-case
+report, a `match` on a concept with one row, a prefix that covers every case
+but one, and an explicit `case_ids` list of every case. Each still needs a
+binding that fixes the count and exact values of its rows, so a new row or a
+changed value makes the entry expire. What is left is a blanket over the
+exact rows of today, which a reviewer sees in the file.
 
 Before and after, the comparison walks the cases of both reports: a case only
 in the after report counts as `new after` (and as newly differ when it
-differs), a case only in the before report as `missing after`.
+differs), a case only in the before report as `missing after`. A case that
+differs on both sides but moves from an explained bucket to (d) counts as
+`newly unexplained`; one that moves from an error to a difference counts as
+`error to differ`.
 
 ## Keep out of git
 

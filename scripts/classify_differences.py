@@ -2,13 +2,15 @@
 """Classify the differences of a comparison report into cause buckets.
 
     scripts/classify_differences.py REPORT [REPORT_AFTER] \\
-        [--dispositions dispositions/<suite>.yaml] \\
+        [--dispositions dispositions/<suite>.yaml] [--suite SUITE] \\
         [--markdown out.md] [--output out.json] [--max-case-ids 5]
 
 With two reports (the same suite on two rulespec-us commits) it also compares
 them case by case. ``--dispositions`` defaults to ``dispositions/<suite>.yaml``
 of this registry when that file exists; either file is validated as
-``axiom_oracles.dispositions.v1`` for the report's suite before use. See
+``axiom_oracles.dispositions.v1`` for the report's suite before use. A local
+runner can rename the suite in the report; ``--suite`` then names the
+comparison, and the output records it next to the report's own suite. See
 ``axiom_oracles/difference_classification.py`` for the buckets.
 
 Exit code: 0 every difference explained and no error case; 1 an unexplained
@@ -36,9 +38,9 @@ from axiom_oracles.comparison.dispositions import validate_dispositions  # noqa:
 def _dispositions(path: Path | None, suite: str | None) -> dict | None:
     """The given file, else ``dispositions/<suite>.yaml`` when it exists.
 
-    ``suite`` is the comparison the report was run for
-    (:func:`dc.report_suite`). Either file is validated against it: a file
-    written for another suite cannot explain this report.
+    ``suite`` is ``--suite`` when given, else the comparison the report was
+    run for (:func:`dc.report_suite`). Either file is validated against it: a
+    file written for another suite cannot explain this report.
     """
     if not suite:
         raise dc.ClassificationError("no_suite", "the report names no suite")
@@ -62,6 +64,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("reports", nargs="+", type=Path)
     parser.add_argument("--dispositions", type=Path)
+    parser.add_argument(
+        "--suite",
+        help="the comparison suite, when the runner renamed it in the report; "
+        "the dispositions file must be written for this suite",
+    )
     parser.add_argument("--markdown", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--max-case-ids", type=int, default=dc.DEFAULT_MAX_CASE_IDS)
@@ -70,16 +77,22 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("give one report, or two of the same suite")
     try:
         results = []
+        own_suites = []
         for path in args.reports:
             report = json.loads(path.read_text())
+            if not isinstance(report, dict):
+                raise dc.ClassificationError("bad_report", f"{path.name} is not a JSON object")
+            own_suites.append(dc.report_suite(report))
+            suite = args.suite or own_suites[-1]
             results.append(
                 dc.classify_report(
                     report,
-                    _dispositions(args.dispositions, dc.report_suite(report)),
+                    _dispositions(args.dispositions, suite),
                     max_case_ids=args.max_case_ids,
+                    suite=args.suite,
                 )
             )
-        if len(results) == 2 and results[0]["suite"] != results[1]["suite"]:
+        if len(results) == 2 and own_suites[0] != own_suites[1]:
             raise dc.ClassificationError(
                 "suite_mismatch", "the two reports are of different suites"
             )
@@ -87,6 +100,7 @@ def main(argv: list[str] | None = None) -> int:
         dc.ClassificationError,
         OSError,
         json.JSONDecodeError,
+        AttributeError,
         KeyError,
         TypeError,
         ValueError,

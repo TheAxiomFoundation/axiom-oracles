@@ -70,6 +70,7 @@ from typing import Any
 
 from axiom_oracles.comparison.dispositions import (
     _entry_selects_row,
+    _validate_selector_binding,
     apply_dispositions,
 )
 
@@ -95,9 +96,12 @@ BUCKET_OF_DISPOSITION = {
 NEEDS_FINDING_LINK = frozenset(
     {"axiom_encoding_gap", "upstream_engine_gap", "bridge_artifact"}
 )
-#: A finding is a GitHub issue or pull request, nothing looser.
+#: A finding is a GitHub issue or pull request, nothing looser. Owner and
+#: repository need a letter or digit (``..`` is not a name); matched with
+#: ``fullmatch`` so a trailing newline is not accepted.
+_GITHUB_NAME = r"[A-Za-z0-9_.-]*[A-Za-z0-9][A-Za-z0-9_.-]*"
 FINDING_LINK_RE = re.compile(
-    r"^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/(?:issues|pull)/[1-9][0-9]*/?(?:#[^\s]*)?$"
+    rf"https://github\.com/{_GITHUB_NAME}/{_GITHUB_NAME}/(?:issues|pull)/[1-9][0-9]*/?(?:#[^\s]*)?"
 )
 
 ENGINE_ERROR_KIND = "engine_error"
@@ -137,7 +141,7 @@ def _finding_link(entry: Mapping[str, Any]) -> tuple[bool, str | None]:
     ]
     given = [str(c) for c in candidates if c]
     for link in given:
-        if FINDING_LINK_RE.match(link):
+        if FINDING_LINK_RE.fullmatch(link):
             return True, link
     return bool(given), None
 
@@ -152,8 +156,10 @@ def _bound(entry: Mapping[str, Any]) -> bool:
     explaining whatever rows its selector reaches after the engines or the
     rules move, so it explains nothing here.
     """
-    if isinstance(entry.get("selector_binding"), Mapping):
-        return True
+    binding = entry.get("selector_binding")
+    if binding is not None:
+        # Only a well-formed binding counts: the join skips an empty one.
+        return isinstance(binding, dict) and not _validate_selector_binding(binding, "")
     pinned = entry.get("pinned")
     return isinstance(pinned, Mapping) and {"left", "right"} <= set(pinned)
 
@@ -168,6 +174,15 @@ def _catch_all_entries(
     A ``case_id_prefix`` that every case id of the report starts with, or a
     ``match`` that selects every mismatch row of its concept (two or more),
     is a blanket, not a finding about named rows.
+
+    Not caught, on purpose: a prefix on a one-case report, a ``match`` on a
+    concept with one row, a prefix that covers all cases but one, and an
+    explicit ``case_ids`` list of every case. Each can explain a row only
+    while its ``selector_binding`` (or ``pinned`` values) holds, and the
+    binding fixes the count and exact values of the rows selected, so a
+    later row or a value change makes the entry expire instead of
+    explaining it. The risk left is a blanket over today's exact rows,
+    which a reviewer sees in the file.
     """
     out: set[str] = set()
     memo: dict = {}
@@ -221,6 +236,34 @@ def _bucket(
     return bucket, entry_id, None
 
 
+def _check_shapes(cases: list, rows: list) -> None:
+    """Fail on a malformed case or row instead of guessing."""
+    seen: set[str] = set()
+    for index, case in enumerate(cases):
+        where = f"cases[{index}]"
+        if not isinstance(case, Mapping) or case.get("case_id") in (None, ""):
+            raise ClassificationError("bad_case", f"{where} is not a case with a case_id")
+        if not isinstance(case.get("metadata") or {}, Mapping):
+            raise ClassificationError("bad_case", f"{where}.metadata is not an object")
+        for side in ("left_errors", "right_errors"):
+            if not isinstance(case.get(side) or [], list):
+                raise ClassificationError("bad_case", f"{where}.{side} is not a list")
+        case_id = str(case["case_id"])
+        if case_id in seen:
+            raise ClassificationError(
+                "duplicate_case", f"{where}: case id {case_id!r} appears twice"
+            )
+        seen.add(case_id)
+    for index, row in enumerate(rows):
+        if not isinstance(row, Mapping) or row.get("case_id") is None or not row.get(
+            "concept"
+        ):
+            raise ClassificationError(
+                "bad_mismatch",
+                f"mismatches[{index}] is not a row with a case_id and a concept",
+            )
+
+
 def _worst(buckets: Sequence[str]) -> str:
     return min(buckets, key=BUCKET_SEVERITY.index)
 
@@ -244,8 +287,14 @@ def classify_report(
     dispositions: Mapping[str, Any] | None = None,
     *,
     max_case_ids: int = DEFAULT_MAX_CASE_IDS,
+    suite: str | None = None,
 ) -> dict[str, Any]:
     """Per compared output: cases, agree, differ, error and the cause buckets.
+
+    ``suite`` overrides the suite read from the report (:func:`report_suite`)
+    when a runner renamed it; the result records the override next to the
+    report's own stamp and label (``suite_override``, ``report_suite``,
+    ``report_label``) so it stays visible.
 
     ``dispositions`` is a validated ``axiom_oracles.dispositions.v1`` document
     (or ``None``). Every mismatch row is classified on its own, keyed by case,
@@ -257,12 +306,15 @@ def classify_report(
     The returned ``case_states`` map ``"<case_id>|<concept>"`` to ``agree``,
     ``error`` or ``differ:<bucket>``; :func:`compare` reads it.
     """
+    if not isinstance(report, Mapping):
+        raise ClassificationError("bad_report", "the report is not a JSON object")
     cases = report.get("cases")
     if not isinstance(cases, list) or not cases:
         raise ClassificationError("no_cases", "the report has no `cases` rows")
     raw_rows = report.get("mismatches") or []
     if not isinstance(raw_rows, list):
         raise ClassificationError("bad_mismatches", "`mismatches` is not a list")
+    _check_shapes(cases, raw_rows)
     summary = report.get("summary")
     declared = summary.get("mismatch_count") if isinstance(summary, Mapping) else None
     if not isinstance(declared, int) or isinstance(declared, bool):
@@ -285,7 +337,7 @@ def classify_report(
     )
     entry_list = list((dispositions or {}).get("entries") or [])
     entries = {str(e.get("id")): e for e in entry_list}
-    case_ids = [str(case.get("case_id")) for case in cases if isinstance(case, Mapping)]
+    case_ids = [str(case["case_id"]) for case in cases]
     joined_rows = list(joined.get("mismatches") or [])
     catch_all = _catch_all_entries(entry_list, case_ids, joined_rows)
 
@@ -400,7 +452,10 @@ def classify_report(
         }
     return {
         "schema": SCHEMA,
-        "suite": report_suite(report),
+        "suite": suite or report_suite(report),
+        "suite_override": suite,
+        "report_suite": report_suite(report),
+        "report_label": report.get("suite"),
         "rulespecs": (report.get("provenance") or {}).get("rulespecs"),
         "engines": (report.get("engines") or {}).get("versions"),
         "mismatch_rows": declared,
@@ -424,7 +479,10 @@ def compare(
 
     A case only in the after report counts as ``new_after`` and, when it
     differs or errors there, as newly differ or newly error; a case only in
-    the before report counts as ``missing_after``.
+    the before report counts as ``missing_after``. A case that differs on
+    both sides but moves from an explained bucket (a, b, c) to ``d`` counts
+    as ``newly_unexplained``; one that moves from ``error`` to a difference
+    counts as ``error_to_differ``.
     """
     out = {}
     b_states, a_states = before["case_states"], after["case_states"]
@@ -442,6 +500,7 @@ def compare(
             [],
             [],
         )
+        newly_unexplained, error_to_differ = [], []
         for k in keys:
             b, a = b_states.get(k), a_states.get(k)
             if a is None:
@@ -457,6 +516,10 @@ def compare(
                 newly_agree.append(k)
             if b_differ and a_differ:
                 still.append(k)
+                if b != "differ:d" and a == "differ:d":
+                    newly_unexplained.append(k)
+            if b == "error" and a_differ:
+                error_to_differ.append(k)
             if a == "error" and b != "error":
                 newly_error.append(k)
         b_out = before["outputs"].get(concept, {})
@@ -470,8 +533,13 @@ def compare(
             "newly_error": len(newly_error),
             "missing_after": len(missing),
             "new_after": len(new),
+            "newly_unexplained": len(newly_unexplained),
+            "error_to_differ": len(error_to_differ),
             "newly_differ_case_ids": [
                 k.split("|", 1)[0] for k in newly_differ[:max_case_ids]
+            ],
+            "newly_unexplained_case_ids": [
+                k.split("|", 1)[0] for k in newly_unexplained[:max_case_ids]
             ],
         }
     return out
@@ -488,6 +556,12 @@ def render_markdown(
         )
         label = ("before", "after")[index] if len(results) == 2 else "run"
         lines += [f"#### {res.get('suite')} ({label}, rulespec {commits})", ""]
+        if res.get("suite_override"):
+            lines += [
+                f"Suite set with `--suite`; the report says `{res.get('report_suite')}` "
+                f"(label `{res.get('report_label')}`).",
+                "",
+            ]
         lines += [
             "| output | cases | agree | differ | error | (a) rule | (b) counterpart | (c) input/mapping | (d) unexplained | weighted agree |",
             "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
@@ -533,13 +607,14 @@ def render_markdown(
         lines += [
             "#### Before and after, same cases",
             "",
-            "| output | agree before | agree after | newly differ | newly agree | still differ | newly error | new after | missing after |",
-            "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+            "| output | agree before | agree after | newly differ | newly agree | still differ | newly unexplained | newly error | error to differ | new after | missing after |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
         ]
         for concept, c in comparison.items():
             lines.append(
                 f"| {_short(concept)} | {c['agree_before']} | {c['agree_after']} | {c['newly_differ']} | "
-                f"{c['newly_agree']} | {c['still_differ']} | {c['newly_error']} | "
+                f"{c['newly_agree']} | {c['still_differ']} | {c['newly_unexplained']} | "
+                f"{c['newly_error']} | {c['error_to_differ']} | "
                 f"{c['new_after']} | {c['missing_after']} |"
             )
         lines.append("")

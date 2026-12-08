@@ -429,3 +429,125 @@ def test_compare_walks_cases_only_in_the_after_report():
     assert ben["missing_after"] == 0
     gone = dc.compare(after, before)[BEN]
     assert gone["missing_after"] == 2 and gone["new_after"] == 0
+
+
+# --- second review round ---------------------------------------------------
+
+
+def _script():
+    sys.path.insert(0, str(REPO_ROOT / "scripts"))
+    import classify_differences as script
+
+    return script
+
+
+def test_suite_override_for_a_report_the_local_runner_renamed(tmp_path):
+    # The local runner stamps its own comparison name and a runner label.
+    script = _script()
+    renamed = report(ROWS)
+    renamed["suite"] = "nyc-synthetic"
+    renamed["provenance"]["generated_by"] = "scripts/run_comparison.py::zz-snap-demo-parity-local"
+    path = tmp_path / "r.json"
+    path.write_text(json.dumps(renamed))
+    disp = tmp_path / "d.yaml"
+    disp.write_text(
+        yaml.safe_dump(
+            dispositions(bind(entry("map", ELIG, ["syn-3"], "bridge_artifact"), ROWS))
+        )
+    )
+    # Without --suite the file is for another suite: not classified.
+    assert script.main([str(path), "--dispositions", str(disp)]) == 2
+    out, md = tmp_path / "o.json", tmp_path / "o.md"
+    args = [str(path), "--dispositions", str(disp), "--suite", SUITE]
+    assert script.main([*args, "--output", str(out), "--markdown", str(md)]) == 1
+    res = json.loads(out.read_text())["results"][0]
+    assert res["outputs"][ELIG]["buckets"]["c"] == 1
+    assert (res["suite"], res["suite_override"]) == (SUITE, SUITE)
+    assert res["report_suite"] == "zz-snap-demo-parity-local"
+    assert res["report_label"] == "nyc-synthetic"
+    assert "Suite set with `--suite`" in md.read_text()
+    # The file must be for the --suite value.
+    assert script.main([str(path), "--dispositions", str(disp), "--suite", "other"]) == 2
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        ISSUE + "\n",
+        "https://github.com/../../issues/1",
+        "https://github.com/./r/issues/1",
+        "https://github.com/o/.../pull/1",
+    ],
+)
+def test_a_finding_link_is_matched_whole(link):
+    e = bind(entry("x", BEN, ["syn-1"], "upstream_engine_gap"), ROWS)
+    e["linked_issue"] = link
+    res = dc.classify_report(report(ROWS), dispositions(e))
+    reasons = {r["case_id"]: r["reason"] for r in res["outputs"][BEN]["unexplained"]}
+    assert reasons["syn-1"] == "link_not_issue"
+
+
+@pytest.mark.parametrize(
+    "binding",
+    [{}, {"units": 1}, {"units": 1, "rows_sha256": "x"}, {"units": 0, "rows_sha256": "0" * 64}],
+)
+def test_a_malformed_selector_binding_is_unbound(binding):
+    # The library API takes an unvalidated document; the join skips an empty
+    # binding, so only a well-formed one may count.
+    e = entry("x", BEN, ["syn-1"], "upstream_engine_gap")
+    e["selector_binding"] = binding
+    res = dc.classify_report(report(ROWS), dispositions(e))
+    reasons = {r["case_id"]: r["reason"] for r in res["outputs"][BEN]["unexplained"]}
+    assert reasons["syn-1"] in {"unbound", "no_disposition"}
+    assert res["outputs"][BEN]["buckets"]["b"] == 0
+
+
+def _malformed(kind):
+    r = report(list(ROWS))
+    if kind == "metadata_list":
+        r["cases"][0]["metadata"] = ["x"]
+    elif kind == "case_str":
+        r["cases"].append("syn-str")
+    elif kind == "row_str":
+        r["mismatches"].append("junk")
+        r["summary"]["mismatch_count"] += 1
+    elif kind == "errors_str":
+        r["cases"][0]["left_errors"] = "boom"
+    elif kind == "duplicate_case":
+        r["cases"].append(dict(r["cases"][1]))
+    elif kind == "report_list":
+        r = []
+    return r
+
+
+@pytest.mark.parametrize(
+    "kind",
+    ["metadata_list", "case_str", "row_str", "errors_str", "duplicate_case", "report_list"],
+)
+def test_malformed_reports_exit_2_with_a_message(kind, tmp_path, capsys):
+    bad = _malformed(kind)
+    with pytest.raises(dc.ClassificationError):
+        dc.classify_report(bad)
+    path = tmp_path / "r.json"
+    path.write_text(json.dumps(bad))
+    assert _script().main([str(path)]) == 2
+    assert "classification failed" in capsys.readouterr().err
+
+
+def test_compare_counts_moves_to_unexplained_and_from_error():
+    doc = dispositions(bind(entry("pe", BEN, ["syn-2"], "upstream_engine_gap"), ROWS))
+    before = dc.classify_report(report(ROWS, errors={"syn-5": ["boom"]}), doc)
+    after_rows = [
+        ROWS[0],
+        mismatch("syn-2", BEN, "amount_difference", 31.0, 80.4),  # binding breaks
+        ROWS[2],
+        ROWS[3],
+        mismatch("syn-5", BEN, "amount_difference", 1.0, 2.0),
+    ]
+    after = dc.classify_report(report(after_rows), doc)
+    ben = dc.compare(before, after)[BEN]
+    assert ben["newly_unexplained"] == 1
+    assert ben["newly_unexplained_case_ids"] == ["syn-2"]
+    assert ben["error_to_differ"] == 1
+    assert ben["still_differ"] == 3
+    assert "newly unexplained" in dc.render_markdown([before, after], dc.compare(before, after))
