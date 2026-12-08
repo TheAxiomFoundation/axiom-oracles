@@ -63,24 +63,28 @@ policies:
     output_vars:
       - carer_support_payment
     in_scope: true
-    suite: uk-tax-benefits-efrs
+    suite: null
     comparability: rate_only
-    note: rates-given-category — the carer-support-payment-final suite compares the rules-computed entitlement
-      amount (carer_support_payment_annual_amount); PE-UK's carer_support_payment (the Scotland CA replacement,
+    note: 'rates-given-category — the carer-support-payment-final suite compares the rules-computed entitlement
+      amount (carer_support_payment_annual_amount); PE-UK''s carer_support_payment (the Scotland CA replacement,
       ≥2025) is a hybrid amount-or-reported variable, so the bound comparison is the rate/amount given
-      the award, not the full eligibility rule (matrix row 28).
+      the award, not the full eligibility rule (matrix row 28). This repository withdrew the `uk-tax-benefits-efrs`
+      record-level case files from its current public artifacts and no longer generates those files.
+      Re-register when a suite on public or synthetic cases binds this output.'
   - id: uk-pe:carers_allowance
     oracle_policy_name: carers_allowance
     oracle_policy_type: reported_ceiling
     output_vars:
       - carers_allowance
     in_scope: true
-    suite: uk-tax-benefits-efrs
+    suite: null
     comparability: rate_only
-    note: rates-given-category — the carers-allowance-final suite compares the rules-computed entitlement
-      amount (carers_allowance_annual_amount); PE-UK's carers_allowance variable is a hybrid (care-hours
+    note: 'rates-given-category — the carers-allowance-final suite compares the rules-computed entitlement
+      amount (carers_allowance_annual_amount); PE-UK''s carers_allowance variable is a hybrid (care-hours
       test OR reported fallback, zeroed in Scotland ≥2025), so the bound comparison is the rate/amount
-      given the award, not the full hours-eligibility rule (matrix row 19).
+      given the award, not the full hours-eligibility rule (matrix row 19). This repository withdrew the `uk-tax-benefits-efrs`
+      record-level case files from its current public artifacts and no longer generates those files.
+      Re-register when a suite on public or synthetic cases binds this output.'
   - id: uk-pe:child_benefit
     oracle_policy_name: child_benefit
     oracle_policy_type: rules
@@ -90,7 +94,13 @@ policies:
     internal_only_vars:
       - child_benefit
       - child_benefit_entitlement
-    suite: uk-tax-benefits-efrs
+    suite: null
+    note: 'Current coverage retracted under the same-case execution evidence rule: The retained historical
+      rows contain no same-case returned Axiom/oracle pair bound to this registered final output; counts
+      and intermediate rows cannot supply it.
+      This repository withdrew the `uk-tax-benefits-efrs` record-level case files from its current
+      public artifacts and no longer generates those files. Re-register when a suite on public or synthetic cases retains same-case returned values from
+      both engines and explicit comparison bindings for `child_benefit_respective_amount`.'
   - id: uk-pe:council_tax
     oracle_policy_name: council_tax
     oracle_policy_type: pure_input
@@ -140,11 +150,13 @@ policies:
     in_scope: true
     internal_only_vars:
       - dla
-    suite: uk-tax-benefits-efrs
+    suite: null
     comparability: rate_only
-    note: rates-given-category — PE-UK applies the DLA care/mobility rate tables over a frozen dla_sc_category/dla_m_category
+    note: 'rates-given-category — PE-UK applies the DLA care/mobility rate tables over a frozen dla_sc_category/dla_m_category
       FRS input, so the comparison binds the rate schedule, not the award-eligibility rules. Compared
-      via disability-living-allowance-final (matrix row 16).
+      via disability-living-allowance-final (matrix row 16). This repository withdrew the `uk-tax-benefits-efrs`
+      record-level case files from its current public artifacts and no longer generates those files.
+      Re-register when a suite on public or synthetic cases binds this output.'
   - id: uk-pe:esa_contrib
     oracle_policy_name: esa_contrib
     oracle_policy_type: pure_input
@@ -174,15 +186,11 @@ policies:
       - fuel_duty
     in_scope: true
     suite: uk-fuel-duty
-    note: Covered by the uk-fuel-duty dated-schedule grid, January 2025 to December 2028. The module grounds
-      the HODA 1979 s.6(1A) standing rate (£0.5795/litre) and subtracts the reduction in force on each
-      month start under the Excise Duties (Surcharges or Rebates) Act 1979 orders (SI 2022/365 as continued;
-      SI 2026/164 arts. 3 and 8 as amended by SI 2026/555), read from the primary-source schedule in
-      reference/uk-fuel-duty-schedule until rulespec-uk#349 encodes it. The previous grid fed PolicyEngine's
-      own rate into both engines and could not disagree. Against PolicyEngine-UK 2.102.0, 2025 matches;
-      2026 to March 2027 diverge on PolicyEngine-UK#1882 (calendar-year averages of a superseded schedule,
-      upstream_engine_gap), and from April 2027 PolicyEngine applies forecast RPI uprating that no enacted
-      instrument provides (explained_residual; statute holds £0.5795) (matrix row 10 → HODA 1979 s.6).
+    note: Covered by the uk-fuel-duty case-grid suite. The module grounds the HODA 1979 s.6(1A) standing
+      rate (£0.5795/litre) and subtracts a supplied temporary Budget-resolution reduction (the 5p cut
+      extension, not carried into the consolidated s.6(1A) text) and the rural relief, so both engines
+      apply PolicyEngine's in-force 2026 effective rate to the same supplied litres; matches penny-exact
+      (matrix row 10 → HODA 1979 s.6).
   - id: uk-pe:housing_benefit
     oracle_policy_name: housing_benefit
     oracle_policy_type: rules
@@ -190,7 +198,14 @@ policies:
       - housing_benefit
       - housing_benefit_applicable_amount
     in_scope: true
-    suite: uk-tax-benefits-efrs
+    suite: null
+    note: 'Current coverage retracted under the same-case execution evidence rule: The retained historical
+      rows contain no same-case returned Axiom/oracle pair bound to this registered final output; counts
+      and intermediate rows cannot supply it.
+      This repository withdrew the `uk-tax-benefits-efrs` record-level case files from its current
+      public artifacts and no longer generates those files. Re-register when a suite on public or synthetic cases retains same-case returned values from
+      both engines and explicit comparison bindings for a registered output (housing_benefit,
+      housing_benefit_applicable_amount).'
   - id: uk-pe:incapacity_benefit
     oracle_policy_name: incapacity_benefit
     oracle_policy_type: pure_input
@@ -211,7 +226,14 @@ policies:
       - income_tax
       - personal_allowance
     in_scope: true
-    suite: uk-tax-benefits-efrs
+    suite: null
+    note: 'Current coverage retracted under the same-case execution evidence rule: The retained historical
+      rows contain no same-case returned Axiom/oracle pair bound to this registered final output; counts
+      and intermediate rows cannot supply it.
+      This repository withdrew the `uk-tax-benefits-efrs` record-level case files from its current
+      public artifacts and no longer generates those files. Re-register when a suite on public or synthetic cases retains same-case returned values from
+      both engines and explicit comparison bindings for a registered output (income_tax,
+      personal_allowance).'
   - id: uk-pe:lbtt_ltt
     oracle_policy_name: lbtt_ltt
     oracle_policy_type: rules
@@ -223,10 +245,10 @@ policies:
     note: Covered by the uk-lbtt-ltt case-grid suite. The rulespec modules (uk/policies/govuk/lbtt.yaml,
       SSI 2015/126 + LBTT(S)A 2013 Sch 2A; uk/policies/govuk/ltt.yaml, WSI 2018/128 + LTT(W)A 2017 s.24)
       reproduce PE-UK's land_and_buildings_transaction_tax and land_transaction_tax band splits on the
-      supplied main and additional residential purchase prices. LBTT main-home purchases match to the penny;
-      the LBTT Additional Dwelling Supplement (PE-UK 6% vs the statutory 8% from 5 December 2024) and the
-      stale Welsh LTT primary and higher-rate scales are dispositioned as upstream PolicyEngine staleness
-      (matrix row 31 → LBTT(S)A 2013 / LTT(W)A 2017; PolicyEngine-UK #1795, #1796).
+      supplied main and additional residential purchase prices. LBTT main-home purchases match to the
+      penny; the LBTT Additional Dwelling Supplement (PE-UK 6% vs the statutory 8% from 5 December 2024)
+      and the stale Welsh LTT primary and higher-rate scales are dispositioned as upstream PolicyEngine
+      staleness (matrix row 31 → LBTT(S)A 2013 / LTT(W)A 2017; PolicyEngine-UK
   - id: uk-pe:legacy_means_tested
     oracle_policy_name: legacy_means_tested
     oracle_policy_type: rules
@@ -252,7 +274,13 @@ policies:
     output_vars:
       - marriage_allowance
     in_scope: true
-    suite: uk-tax-benefits-efrs
+    suite: null
+    note: 'Current coverage retracted under the same-case execution evidence rule: The retained historical
+      rows contain no same-case returned Axiom/oracle pair bound to this registered final output; counts
+      and intermediate rows cannot supply it.
+      This repository withdrew the `uk-tax-benefits-efrs` record-level case files from its current
+      public artifacts and no longer generates those files. Re-register when a suite on public or synthetic cases retains same-case returned values from
+      both engines and explicit comparison bindings for `marriage_allowance`.'
   - id: uk-pe:national_insurance
     oracle_policy_name: national_insurance
     oracle_policy_type: rules
@@ -266,15 +294,16 @@ policies:
     internal_only_vars:
       - national_insurance
     suite: uk-national-insurance-pe
-    note: Covered by the uk-national-insurance-pe case-grid suite for 2026-27 to 2030-31 (moved from
-      uk-tax-benefits-efrs, whose NICs surfaces feed PolicyEngine's own thresholds, and for Class 4 its
-      ni_class_4_main, into the Axiom modules, so they cannot detect a threshold defect). Here every
-      Axiom threshold comes from Axiom modules; SSCBA 1992 s.15 limits and the regulation 100 maximum
-      for Class 4, and the Class 1 pipeline's PT/UEL from the frozen personal allowance and basic rate
-      limit. Against PolicyEngine-UK 2.102.0 the 2026-27 control year matches; 2027-28 onward diverges
-      on PolicyEngine-UK#1879 (CPI-uprated thresholds) and PolicyEngine-UK#1878 (float32 drops the Class 4
-      additional band), and 2026-27 dual earners on PolicyEngine-UK#1885 (Class 4 on profits less Class 1),
-      every row reconciled to the penny and dispositioned as upstream_engine_gap.
+    note: >-
+      Covered by the uk-national-insurance-pe synthetic case grid for 2026-27 to 2030-31, whose report
+      retains the same-case returned values from both engines for each registered output it compares
+      (ni_class_1_employee_primary, ni_class_1_employee_additional, ni_class_4_main, ni_class_4_maximum,
+      ni_class_2). Every Axiom threshold comes from Axiom modules: the SSCBA 1992 s.15 profits limits
+      and the SI 2001/1004 regulation 100 maximum for Class 4, and, for Class 1, the pilot pipeline's
+      primary threshold and upper earnings limit derived from the frozen personal allowance and basic
+      rate limit (the announced NICs freeze; the Class 1 figures for 2027-28 onward are not yet set by
+      regulations). The PolicyEngine-UK pin and the fixed releases it reflects are in
+      comparisons/uk-national-insurance-pe.yaml.
   - id: uk-pe:pension_credit
     oracle_policy_name: pension_credit
     oracle_policy_type: rules
@@ -283,7 +312,14 @@ policies:
       - guarantee_credit
       - savings_credit
     in_scope: true
-    suite: uk-tax-benefits-efrs
+    suite: null
+    note: 'Current coverage retracted under the same-case execution evidence rule: The retained historical
+      rows contain no same-case returned Axiom/oracle pair bound to this registered final output; counts
+      and intermediate rows cannot supply it.
+      This repository withdrew the `uk-tax-benefits-efrs` record-level case files from its current
+      public artifacts and no longer generates those files. Re-register when a suite on public or synthetic cases retains same-case returned values from
+      both engines and explicit comparison bindings for a registered output (pension_credit,
+      guarantee_credit, savings_credit).'
   - id: uk-pe:pip
     oracle_policy_name: pip
     oracle_policy_type: rate_from_category
@@ -293,18 +329,30 @@ policies:
     in_scope: true
     internal_only_vars:
       - pip
-    suite: uk-tax-benefits-efrs
+    suite: null
     comparability: rate_only
-    note: rates-given-category — PE-UK applies the PIP daily-living/mobility rate tables over a frozen
+    note: 'rates-given-category — PE-UK applies the PIP daily-living/mobility rate tables over a frozen
       pip_dl_category/pip_m_category FRS input, so the comparison binds the rate schedule, not the award-eligibility
-      rules. Compared via personal-independence-payment-final (matrix row 8).
+      rules. Compared via personal-independence-payment-final (matrix row 8). Current coverage retracted
+      under the same-case execution evidence rule: The retained historical rows contain no same-case returned
+      Axiom/oracle pair bound to this registered final output; counts and intermediate rows cannot supply
+      it.
+      This repository withdrew the `uk-tax-benefits-efrs` record-level case files from its current
+      public artifacts and no longer generates those files. Re-register when a suite on public or synthetic cases retains same-case returned values from
+      both engines and explicit comparison bindings for a registered output (pip_dl, pip_m).'
   - id: uk-pe:scottish_child_payment
     oracle_policy_name: scottish_child_payment
     oracle_policy_type: rules
     output_vars:
       - scottish_child_payment
     in_scope: true
-    suite: uk-tax-benefits-efrs
+    suite: null
+    note: 'Current coverage retracted under the same-case execution evidence rule: The retained historical
+      rows contain no same-case returned Axiom/oracle pair bound to this registered final output; counts
+      and intermediate rows cannot supply it.
+      This repository withdrew the `uk-tax-benefits-efrs` record-level case files from its current
+      public artifacts and no longer generates those files. Re-register when a suite on public or synthetic cases retains same-case returned values from
+      both engines and explicit comparison bindings for `scottish_child_payment`.'
   - id: uk-pe:sda
     oracle_policy_name: sda
     oracle_policy_type: reported_ceiling
@@ -368,7 +416,14 @@ policies:
       - student_loan_repayments
       - student_loan_repayment
     in_scope: true
-    suite: uk-tax-benefits-efrs
+    suite: null
+    note: 'Current coverage retracted under the same-case execution evidence rule: The retained historical
+      rows contain no same-case returned Axiom/oracle pair bound to this registered final output; counts
+      and intermediate rows cannot supply it.
+      This repository withdrew the `uk-tax-benefits-efrs` record-level case files from its current
+      public artifacts and no longer generates those files. Re-register when a suite on public or synthetic cases retains same-case returned values from
+      both engines and explicit comparison bindings for a registered output (student_loan_repayments,
+      student_loan_repayment).'
   - id: uk-pe:tax_free_childcare
     oracle_policy_name: tax_free_childcare
     oracle_policy_type: rules
@@ -405,7 +460,13 @@ policies:
     output_vars:
       - universal_credit
     in_scope: true
-    suite: uk-universal-credit-efrs
+    suite: null
+    note: 'Current coverage retracted under the same-case execution evidence rule: The retained historical
+      rows contain no same-case returned Axiom/oracle pair bound to this registered final output; counts
+      and intermediate rows cannot supply it.
+      This repository retains the aggregate-only `uk-universal-credit-efrs` report in its current
+      public artifacts and keeps record-level output private. Re-register when a suite on public or synthetic cases retains same-case returned
+      values from both engines and explicit comparison bindings for `universal_credit`.'
   - id: uk-pe:vat
     oracle_policy_name: vat
     oracle_policy_type: rules

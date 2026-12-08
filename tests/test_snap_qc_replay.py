@@ -10,11 +10,18 @@ and the workflow invariants the replay depends on.
 from __future__ import annotations
 
 import importlib.util
+import itertools
 import json
+import re
+import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 import yaml
+from hypothesis import example, given, settings
+from hypothesis import strategies as st
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "snap-qc-replay.yml"
@@ -32,16 +39,33 @@ def _load_script():
 
 replay = _load_script()
 
-_CONCEPTS = [
-    "us:regulations/7-cfr/273/10#snap_total_gross_income",
-    "us:policies/usda/snap/fy-2024-cola/deductions#snap_standard_deduction",
-    "us:regulations/7-cfr/273/10#snap_net_monthly_income",
-    "us-co:regulations/10-ccr-2506-1/4.207.2#snap_allotment",
-]
+#: Colorado's six compared stages and their concept ids, as the committed
+#: co-snap-qc report lists them.
+_CO_STAGE_CONCEPTS = {
+    "gross_income": "us:regulations/7-cfr/273/10#snap_total_gross_income",
+    "standard_deduction": "us:policies/usda/snap/fy-2024-cola/deductions#snap_standard_deduction",
+    "shelter_deduction": "us:regulations/7-cfr/273/10#snap_excess_shelter_deduction_for_net_income",
+    "net_income": "us:regulations/7-cfr/273/10#snap_net_monthly_income",
+    "maximum_allotment": "us:policies/usda/snap/fy-2024-cola/maximum-allotments#snap_maximum_allotment",
+    "benefit": "us-co:regulations/10-ccr-2506-1/4.207.2#snap_allotment",
+}
+_CONCEPTS = list(_CO_STAGE_CONCEPTS.values())
+
+
+def _co_csv_sha256() -> str:
+    """The pinned ``csv_sha256`` of the fiscal year co-snap-qc replays."""
+    from axiom_oracles.populations.snap_qc import require_csv_pin
+
+    config = replay.registered_suites()["co-snap-qc"]
+    return require_csv_pin(replay.fiscal_year(config)).csv_sha256
 
 
 def _exact_report(case_count: int = 3, *, binary: str = "/engine/bin") -> dict:
-    """A live, exact report in the shape snap_qc_compare._build_report emits."""
+    """A live, exact report in the shape snap_qc_compare._build_report emits.
+
+    Its ``summary.provenance.qc_csv`` names the CSV the loader read, as
+    ``_qc_csv_provenance`` writes it, with the suite's pinned hash.
+    """
     return {
         "schema_version": "axiom.comparison_report.v2",
         "suite": "co-snap-qc",
@@ -64,7 +88,14 @@ def _exact_report(case_count: int = 3, *, binary: str = "/engine/bin") -> dict:
             "mismatch_count": 0,
             "error_case_count": 0,
             "stages": [],
-            "provenance": {"axiom_binary": binary},
+            "provenance": {
+                "axiom_binary": binary,
+                "qc_csv": {
+                    "file": "qc_pub_fy2024.csv",
+                    "sha256": _co_csv_sha256(),
+                    "size_bytes": 1,
+                },
+            },
         },
         "mismatches": [],
         "errors": [],
@@ -178,12 +209,218 @@ def test_puf_cache_key_changes_with_the_pin(monkeypatch):
     assert replay.puf_cache_key([2024]) != before
 
 
+def test_puf_cache_key_holds_for_the_fy2024_pin(monkeypatch):
+    import dataclasses
+
+    from axiom_oracles.populations import snap_qc
+
+    # The GitHub Actions cache key of the FY2024 PUF zip. A different key would
+    # make the next replay miss the cache and download the zip again.
+    key = "snap-qc-puf-b85155d262ffab0106299aa415b8b144"
+    assert replay.puf_cache_key([2024]) == key
+    # The key reads the url and zip sha256 alone, so csv_sha256 leaves it alone.
+    pin = snap_qc.SNAP_QC_PINS[2024]
+    monkeypatch.setitem(
+        snap_qc.SNAP_QC_PINS, 2024, dataclasses.replace(pin, csv_sha256="d" * 64)
+    )
+    assert replay.puf_cache_key([2024]) == key
+
+
+def test_fetch_puf_prints_the_hash_and_size_the_extraction_computed(
+    tmp_path, monkeypatch, capsys
+):
+    import dataclasses
+    import hashlib
+    import io
+    import types
+    import zipfile
+
+    from axiom_oracles.populations import snap_qc
+
+    csv_bytes = b"STATE,YRMONTH\r\n8,202401\r\n"
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("qc_pub_fy2023.csv", csv_bytes)
+    payload = buffer.getvalue()
+    # The FY2023 pin records no csv_sha256, so the printed CSV hash has to
+    # come from the extraction, as when a maintainer records a new pin.
+    pin = dataclasses.replace(
+        snap_qc.SNAP_QC_PINS[2023], sha256=hashlib.sha256(payload).hexdigest()
+    )
+    assert pin.csv_sha256 is None
+    monkeypatch.setitem(snap_qc.SNAP_QC_PINS, 2023, pin)
+    archive_dir = tmp_path / "archive"
+    archive_dir.mkdir()
+    (archive_dir / f"{pin.sha256}.zip").write_bytes(payload)
+
+    def exploding_get(*args, **kwargs):  # pragma: no cover - must not run
+        raise AssertionError("fetch-puf must reuse the kept zip")
+
+    requests_stub = types.ModuleType("requests")
+    requests_stub.get = exploding_get
+    monkeypatch.setitem(sys.modules, "requests", requests_stub)
+    real_extract = snap_qc._extract_qc_csv
+
+    def extract_then_overwrite(extract_pin, extract_payload, directory):
+        extraction = real_extract(extract_pin, extract_payload, directory)
+        # Anything that read the file back would now see other bytes and
+        # another size.
+        extraction.path.write_bytes(b"written after the extraction\n")
+        return extraction
+
+    monkeypatch.setattr(snap_qc, "_extract_qc_csv", extract_then_overwrite)
+    data_dir = tmp_path / "data"
+
+    argv = ["fetch-puf", "--archive-dir", str(archive_dir), "--data-dir"]
+    argv += [str(data_dir), "--fiscal-year", "2023"]
+    assert replay.main(argv) == 0
+
+    out = capsys.readouterr().out
+    assert f"FY2023: {pin.url} (zip sha256 {pin.sha256}, verified)" in out
+    digest = hashlib.sha256(csv_bytes).hexdigest()
+    assert f"({len(csv_bytes)} bytes, csv sha256 {digest})" in out
+
+
+def _suites_with_one_at(year: int) -> dict[str, dict]:
+    """The registered suites, with the first set to ``year`` and the rest at FY2024."""
+    import copy
+
+    suites = copy.deepcopy(replay.registered_suites())
+    assert len(suites) > 1
+    assert replay.fiscal_years(suites) == [2024]
+    suites[min(suites)]["runner"]["parameters"]["fiscal_year"] = year
+    return suites
+
+
+_REFUSED_SUITE_YEARS = pytest.mark.parametrize(
+    ("year", "error", "message"),
+    [
+        (2023, "QcCsvVerificationError", "no csv_sha256 for FY2023"),
+        (2099, "ValueError", "No SNAP QC pin for fiscal year 2099"),
+    ],
+)
+
+
+def _loader_error(name: str) -> type[Exception]:
+    from axiom_oracles.populations import snap_qc
+
+    return {
+        "QcCsvVerificationError": snap_qc.QcCsvVerificationError,
+        "ValueError": ValueError,
+    }[name]
+
+
+@_REFUSED_SUITE_YEARS
+def test_suites_command_refuses_a_suite_year_before_the_cache_key(
+    tmp_path, monkeypatch, year, error, message
+):
+    root = _rulespec_with(tmp_path)
+    output = tmp_path / "github_output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    suites = _suites_with_one_at(year)
+    monkeypatch.setattr(replay, "registered_suites", lambda *args, **kwargs: suites)
+
+    def exploding_key(years):  # pragma: no cover - must not run
+        raise AssertionError(f"suites computed a cache key for {sorted(years)}")
+
+    monkeypatch.setattr(replay, "puf_cache_key", exploding_key)
+    with pytest.raises(_loader_error(error), match=re.escape(message)):
+        replay.main(["suites", "--rulespec-root", str(root)])
+    assert not output.exists()
+
+
+@_REFUSED_SUITE_YEARS
+def test_fetch_puf_refuses_a_suite_year_before_it_touches_an_archive(
+    tmp_path, monkeypatch, year, error, message
+):
+    import types
+
+    from axiom_oracles.populations import snap_qc
+
+    suites = _suites_with_one_at(year)
+    monkeypatch.setattr(replay, "registered_suites", lambda *args, **kwargs: suites)
+
+    def exploding(*args, **kwargs):  # pragma: no cover - must not run
+        raise AssertionError("fetch-puf provisioned a year before it checked them all")
+
+    requests_stub = types.ModuleType("requests")
+    requests_stub.get = exploding
+    monkeypatch.setitem(sys.modules, "requests", requests_stub)
+    monkeypatch.setattr(snap_qc, "_fetch_verified_archive", exploding)
+    monkeypatch.setattr(snap_qc, "fetch_pinned_puf_extraction", exploding)
+    archive_dir = tmp_path / "archive"
+    archive_dir.mkdir()
+    # A kept zip that fails its pin, which any provisioning would read and
+    # delete.
+    kept = archive_dir / f"{snap_qc.SNAP_QC_PINS[2024].sha256}.zip"
+    kept.write_bytes(b"a kept zip\n")
+    data_dir = tmp_path / "data"
+
+    argv = ["fetch-puf", "--archive-dir", str(archive_dir), "--data-dir"]
+    with pytest.raises(_loader_error(error), match=re.escape(message)):
+        replay.main([*argv, str(data_dir)])
+    assert kept.read_bytes() == b"a kept zip\n"
+    assert sorted(path.name for path in archive_dir.iterdir()) == [kept.name]
+    assert not data_dir.exists()
+
+
+def test_fetch_puf_extracts_an_explicit_fy2023_from_a_verified_archive(
+    tmp_path, monkeypatch, capsys
+):
+    import dataclasses
+    import hashlib
+    import io
+    import types
+    import zipfile
+
+    from axiom_oracles.populations import snap_qc
+
+    csv_bytes = b"STATE,YRMONTH\r\n8,202401\r\n"
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("qc_pub_fy2023.csv", csv_bytes)
+    payload = buffer.getvalue()
+    pin = dataclasses.replace(
+        snap_qc.SNAP_QC_PINS[2023], sha256=hashlib.sha256(payload).hexdigest()
+    )
+    assert pin.csv_sha256 is None
+    monkeypatch.setitem(snap_qc.SNAP_QC_PINS, 2023, pin)
+    fetched: list[int] = []
+
+    def verified_archive(fetched_pin):
+        fetched.append(fetched_pin.fiscal_year)
+        return payload
+
+    def exploding(*args, **kwargs):  # pragma: no cover - must not run
+        raise AssertionError("an explicit --fiscal-year reads no suite and no URL")
+
+    monkeypatch.setattr(snap_qc, "_fetch_verified_archive", verified_archive)
+    requests_stub = types.ModuleType("requests")
+    requests_stub.get = exploding
+    monkeypatch.setitem(sys.modules, "requests", requests_stub)
+    monkeypatch.setattr(replay, "registered_suites", exploding)
+    archive_dir = tmp_path / "archive"
+    data_dir = tmp_path / "data"
+
+    argv = ["fetch-puf", "--archive-dir", str(archive_dir), "--data-dir"]
+    assert replay.main([*argv, str(data_dir), "--fiscal-year", "2023"]) == 0
+
+    out = capsys.readouterr().out
+    digest = hashlib.sha256(csv_bytes).hexdigest()
+    assert fetched == [2023]
+    assert (data_dir / "qc_pub_fy2023.csv").read_bytes() == csv_bytes
+    assert (archive_dir / f"{pin.sha256}.zip").read_bytes() == payload
+    assert f"({len(csv_bytes)} bytes, csv sha256 {digest})" in out
+
+
 # --------------------------------------------------------------------------- #
 # check_report: every way a report can fail the gate
 # --------------------------------------------------------------------------- #
 
 
 def _check(report: dict, **kwargs) -> list[str]:
+    kwargs.setdefault("expect_concepts", _CO_STAGE_CONCEPTS)
     kwargs.setdefault("expect_rulespec_sha", SHA)
     kwargs.setdefault("expect_axiom_binary", Path("/engine/bin"))
     return replay.check_report(report, suite="co-snap-qc", **kwargs)
@@ -235,6 +472,74 @@ def test_uncompared_or_partially_compared_stage_fails():
 def test_empty_report_fails():
     failures = _check(_exact_report(case_count=0))
     assert "no cases were compared" in failures
+
+
+def test_report_without_concepts_or_aggregates_fails():
+    # Every case counted and none mismatched, but no stage was ever compared:
+    # "every stage compared on every case" must not pass vacuously.
+    report = _exact_report(case_count=856)
+    report["concepts"] = []
+    report["aggregates"] = []
+    failures = _check(report)
+    assert failures[0] == "the report lists no stage concepts, so no stage was compared"
+    assert failures[1:] == [
+        f"stage {stage} ({concept}) is not among the report's concepts"
+        for stage, concept in _CO_STAGE_CONCEPTS.items()
+    ]
+
+
+def test_report_without_concepts_fails_even_with_no_expectations():
+    report = _exact_report()
+    report["concepts"] = []
+    report["aggregates"] = []
+    failures = _check(report, expect_concepts={})
+    assert "the report lists no stage concepts, so no stage was compared" in failures
+    assert any("no expected benefit concept to require" in f for f in failures)
+
+
+def test_a_repeated_concept_cannot_shadow_a_divergent_stage():
+    report = _exact_report()
+    shelter = dict(report["aggregates"][2], mismatch_count=40)
+    report["aggregates"].insert(2, shelter)  # the clean row now comes last
+    report["concepts"].append({"id": _CONCEPTS[2]})
+    failures = _check(report)
+    assert f"concepts repeats {_CONCEPTS[2]}" in failures
+    assert f"aggregates repeats {_CONCEPTS[2]}" in failures
+
+
+def test_report_missing_the_benefit_concept_fails():
+    report = _exact_report()
+    benefit = _CO_STAGE_CONCEPTS["benefit"]
+    report["concepts"] = [row for row in report["concepts"] if row["id"] != benefit]
+    report["aggregates"] = [row for row in report["aggregates"] if row["concept"] != benefit]
+    assert _check(report) == [f"stage benefit ({benefit}) is not among the report's concepts"]
+
+
+def test_a_report_passes_only_when_it_compares_every_expected_stage():
+    # Exhaustive over all 64 subsets of Colorado's six stages: a report that
+    # lists and exactly compares only some of them never passes.
+    stages = list(_CO_STAGE_CONCEPTS)
+    for size in range(len(stages) + 1):
+        for kept in itertools.combinations(stages, size):
+            ids = {_CO_STAGE_CONCEPTS[stage] for stage in kept}
+            report = _exact_report()
+            report["concepts"] = [row for row in report["concepts"] if row["id"] in ids]
+            report["aggregates"] = [row for row in report["aggregates"] if row["concept"] in ids]
+            failures = _check(report)
+            assert (failures == []) == (len(kept) == len(stages)), (kept, failures)
+            assert len(failures) == (len(stages) - len(kept)) + (not kept), (kept, failures)
+
+
+def test_expected_stage_concepts_match_every_committed_report():
+    # Differential: the ids check requires, computed without running the
+    # replay, against the ids real replays wrote into the committed reports.
+    for name, config in replay.registered_suites().items():
+        expected = replay.expected_stage_concepts(config)
+        assert replay.BENEFIT_STAGE in expected, name
+        committed = json.loads(
+            (replay.DASHBOARD_DATA_DIR / config["dashboard"]["filename"]).read_text()
+        )
+        assert [row["id"] for row in committed["concepts"]] == list(expected.values()), name
 
 
 def test_wrong_rulespec_sha_or_engine_fails():
@@ -346,6 +651,85 @@ def test_check_passes_a_live_exact_report(tmp_path, monkeypatch, capsys):
     assert "### co-snap-qc: PASS" in summary.read_text()
 
 
+@pytest.mark.parametrize("matches", [True, False])
+def test_check_compares_report_csv_hash_to_the_suite_pin(tmp_path, capsys, matches):
+    from axiom_oracles.populations.snap_qc import require_csv_pin
+
+    config = replay.registered_suites()["co-snap-qc"]
+    pin = require_csv_pin(replay.fiscal_year(config))
+    report = _exact_report(case_count=replay.committed_case_count(config) or 3)
+    actual = pin.csv_sha256 if matches else "0" * 64
+    report["summary"]["provenance"]["qc_csv"] = {"sha256": actual}
+    _write_report(tmp_path, report)
+
+    code = replay.main(["check", "co-snap-qc", "--report-dir", str(tmp_path)])
+
+    out = capsys.readouterr().out
+    assert code == (0 if matches else 1), out
+    if not matches:
+        assert "QC CSV sha256" in out
+        assert actual in out
+        assert pin.csv_sha256 in out
+
+
+_ABSENT = object()
+
+
+@pytest.mark.parametrize(
+    "qc_csv",
+    [
+        pytest.param(_ABSENT, id="no-qc-csv-key"),
+        pytest.param(None, id="null"),
+        pytest.param({}, id="empty"),
+        pytest.param("renamed", id="renamed-key"),
+        pytest.param("upper", id="not-lowercase-hex"),
+        pytest.param("sha256", id="a-string"),
+    ],
+)
+def test_check_fails_a_live_report_that_records_no_csv_hash(tmp_path, capsys, qc_csv):
+    pin_sha = _co_csv_sha256()
+    report = _exact_report(
+        case_count=replay.committed_case_count(replay.registered_suites()["co-snap-qc"]) or 3
+    )
+    provenance = report["summary"]["provenance"]
+    if qc_csv is _ABSENT:
+        del provenance["qc_csv"]
+    elif qc_csv == "renamed":
+        provenance["qc_csv"] = {"sha_256": pin_sha}
+    elif qc_csv == "upper":
+        provenance["qc_csv"] = {"sha256": pin_sha.upper()}
+    else:
+        provenance["qc_csv"] = qc_csv
+    _write_report(tmp_path, report)
+
+    code = replay.main(["check", "co-snap-qc", "--report-dir", str(tmp_path)])
+
+    out = capsys.readouterr().out
+    assert code == 1, out
+    assert "the report records no QC CSV sha256 at summary.provenance.qc_csv.sha256" in out
+
+
+def test_check_adds_no_csv_hash_failure_to_a_re_emitted_report(tmp_path, capsys):
+    report = _exact_report()
+    del report["summary"]["provenance"]["qc_csv"]
+    report["provenance"]["reemitted_report"] = True
+    _write_report(tmp_path, report)
+
+    code = replay.main(["check", "co-snap-qc", "--report-dir", str(tmp_path)])
+
+    out = capsys.readouterr().out
+    assert code == 1, out
+    assert "re-emitted the committed report" in out
+    assert "QC CSV sha256" not in out
+
+
+def test_csv_hash_check_reports_a_year_without_a_csv_pin_as_a_failure():
+    failures = replay.qc_csv_hash_failures(_exact_report(), 2023)
+
+    assert len(failures) == 1
+    assert failures[0].startswith("the FY2023 QC CSV pin cannot be checked: ")
+
+
 def test_check_without_a_report_quotes_the_replay_error(tmp_path, capsys):
     report_dir = tmp_path / "reports"
     report_dir.mkdir()
@@ -417,6 +801,31 @@ def test_check_fails_a_report_the_log_does_not_record_writing(tmp_path, capsys):
     assert "does not record writing axiom-snapqc-co-snap-0-2026-09-22.json" in out
 
 
+def test_check_command_fails_a_report_that_compared_no_stage(tmp_path, capsys):
+    report_dir = tmp_path / "reports"
+    report = _exact_report(case_count=856)
+    report["concepts"] = []
+    report["aggregates"] = []
+    _write_report(report_dir, report)
+    code = replay.main(
+        [
+            "check",
+            "co-snap-qc",
+            "--report-dir",
+            str(report_dir),
+            "--expect-rulespec-sha",
+            SHA,
+            "--expect-axiom-binary",
+            "/engine/bin",
+        ]
+    )
+    out = capsys.readouterr().out
+    assert code == 1
+    assert "co-snap-qc: FAIL" in out
+    assert "the report lists no stage concepts" in out
+    assert f"stage benefit ({_CO_STAGE_CONCEPTS['benefit']}) is not among" in out
+
+
 def test_check_refuses_a_missing_log(tmp_path):
     report_dir = tmp_path / "reports"
     _write_report(report_dir, _exact_report())
@@ -454,12 +863,85 @@ def _steps(job: str) -> list[dict]:
     return _workflow()["jobs"][job]["steps"]
 
 
-def test_workflow_runs_weekly_and_on_demand_only():
+def test_workflow_runs_weekly_on_demand_and_when_called():
     workflow = _workflow()
     triggers = workflow.get("on", workflow.get(True))  # YAML 1.1 reads `on` as True
-    assert set(triggers) == {"schedule", "workflow_dispatch"}
+    assert set(triggers) == {"schedule", "workflow_dispatch", "workflow_call"}
     assert triggers["schedule"][0]["cron"].split()[-1] == "1"  # weekly (Mondays)
     assert workflow["permissions"] == {"contents": "read"}
+    called = triggers["workflow_call"]["inputs"]
+    # Only a caller that publishes (the affected rerun) asks for bundles.
+    assert called["publish"] == {
+        **called["publish"], "type": "boolean", "default": False
+    }
+    assert called["run_kind"]["type"] == "string"
+    assert set(called) >= set(triggers["workflow_dispatch"]["inputs"])
+
+
+def test_required_suites_run_in_the_live_lane_and_pending_ones_stay_manual():
+    """The replay lane can run exactly REQUIRED_SUITES, so exactly those route
+    the affected rerun to it (ci: snap-qc-replay); a pending suite has no
+    composition on rulespec-us main and stays ci: manual until promoted."""
+    registered = replay.registered_suites()
+    for name in replay.REQUIRED_SUITES:
+        assert registered[name].get("ci") == "snap-qc-replay", name
+    for name in replay.PENDING_SUITES:
+        assert registered[name].get("ci") == "manual", name
+
+
+def test_publish_packs_only_a_live_exact_report_over_the_published_baseline():
+    steps = _steps("replay")
+    names = [step.get("name", "") for step in steps]
+    baseline = next(
+        i for i, step in enumerate(steps)
+        if "oracle_data.py materialize --baseline" in step.get("run", "")
+    )
+    replay_step = next(i for i, step in enumerate(steps) if step.get("id") == "replay")
+    check = next(i for i, step in enumerate(steps) if "snap_qc_replay.py check" in step.get("run", ""))
+    pack = next(i for i, step in enumerate(steps) if step.get("id") == "pack")
+    upload = next(i for i, name in enumerate(names) if name == "Upload refreshed-report bundle")
+    assert baseline < replay_step < check < pack < upload
+    assert steps[baseline]["if"] == "${{ inputs.publish }}"
+    condition = steps[pack]["if"]
+    assert "inputs.publish" in condition and "success()" in condition
+    run = steps[pack]["run"]
+    assert 'scripts/commit_refreshed_report.sh --pack "$RUNNER_TEMP/refreshed" "$SUITE"' in run
+    assert "--publish" not in run and "git push" not in run
+    assert steps[pack]["env"]["PYTHON"].endswith("/.venv/bin/python")
+    assert steps[upload]["if"] == "steps.pack.outputs.bundle == 'true'"
+    assert steps[upload]["with"]["name"] == "refreshed-${{ matrix.suite }}"
+    assert steps[upload]["with"]["path"] == "${{ runner.temp }}/refreshed/${{ matrix.suite }}/"
+    assert steps[upload]["with"]["if-no-files-found"] == "error"
+    # A publishing leg checks out main with the history materialize needs.
+    checkout = next(
+        step for step in steps
+        if step.get("uses", "").startswith("actions/checkout@")
+        and step["with"].get("path") == "axiom-oracles"
+    )
+    assert checkout["with"]["ref"] == "${{ inputs.publish && 'main' || '' }}"
+    assert checkout["with"]["fetch-depth"] == "${{ inputs.publish && '0' || '1' }}"
+    # A publishing call only needs the replays.
+    assert "!inputs.publish" in _workflow()["jobs"]["live-tests"]["if"]
+
+
+def test_a_call_never_shares_the_weekly_runs_concurrency_group():
+    """In a called workflow the github context is the caller's, so keying the
+    group on github.workflow puts the affected rerun's call in its own group,
+    never queued behind (or queued in place of) the weekly run on main."""
+    group = _workflow()["concurrency"]["group"]
+    assert "${{ github.workflow }}" in group and "${{ github.ref }}" in group
+    assert _workflow()["concurrency"]["cancel-in-progress"] is False
+
+
+def test_a_publishing_call_selects_suites_from_main_like_its_legs():
+    checkout = _steps("prepare")[0]
+    assert checkout["with"]["path"] == "axiom-oracles"
+    assert checkout["with"]["ref"] == "${{ inputs.publish && 'main' || '' }}"
+
+
+def test_run_kind_input_overrides_the_trigger_default():
+    env = next(step for step in _steps("replay") if step.get("id") == "replay")["env"]
+    assert env["AXIOM_ORACLES_RUN_KIND"].startswith("${{ inputs.run_kind ||")
 
 
 def test_every_job_checks_rulespec_us_out_under_its_repo_basename():
@@ -481,7 +963,7 @@ def test_engine_is_built_at_the_artifact_pin_and_shared_by_one_key():
         job: [
             step["with"]["key"]
             for step in _steps(job)
-            if (step.get("with") or {}).get("path") == engine
+            if engine in (step.get("with") or {}).get("path", "").splitlines()
         ]
         for job in ("prepare", "replay", "live-tests")
     }
@@ -493,6 +975,31 @@ def test_engine_is_built_at_the_artifact_pin_and_shared_by_one_key():
     assert _workflow()["jobs"]["prepare"]["outputs"]["engine_cache_key"] == (
         keys["prepare"][0]
     )
+
+
+def test_cached_engine_retains_build_receipt_and_every_job_verifies_its_own_bytes():
+    binary = "engine/target/release/axiom-rules-engine"
+    for job in ("prepare", "replay", "live-tests"):
+        steps = _steps(job)
+        cache = next(
+            step for step in steps
+            if binary in (step.get("with") or {}).get("path", "").splitlines()
+        )
+        assert cache["with"]["path"].splitlines() == [
+            binary, binary + ".provenance.json"
+        ]
+        verify = next(
+            step for step in steps
+            if "axiom_oracles.engine_identity inspect" in step.get("run", "")
+        )
+        assert "--expect-commit" in verify["run"]
+        assert "if" not in verify  # Includes cache-hit executions without a checkout.
+        assert binary in verify["run"]
+    build = next(step for step in _steps("prepare") if step.get("name") == "Build axiom-rules-engine")
+    assert "axiom_oracles.engine_identity build" in build["run"]
+    assert "--repo ../engine" in build["run"]
+    assert "-j 4" in build["run"]
+    assert "receipt-v1" in "\n".join(step.get("run", "") for step in _steps("prepare"))
 
 
 def test_every_job_runs_on_one_pinned_image():
@@ -528,8 +1035,51 @@ def test_replay_matrix_never_fails_fast():
     assert strategy["matrix"]["suite"] == "${{ fromJson(needs.prepare.outputs.suites) }}"
 
 
+def _live_test_command() -> str:
+    return next(
+        step["run"] for step in _steps("live-tests")
+        if step.get("name") == "Run engine-gated tests (no skips allowed)"
+    )
+
+
+def test_live_test_job_runs_the_required_overlay_closures():
+    assert (
+        "tests/test_rulespec_overlay.py::"
+        "test_live_overlay_closure_resolves_once_at_the_nominal_month"
+    ) in _live_test_command()
+
+
+@settings(max_examples=40, deadline=None)
+@example(tests=2, skipped=0)
+@example(tests=2 + len(replay.REQUIRED_SUITES), skipped=0)
+@given(tests=st.integers(min_value=0, max_value=20), skipped=st.integers(min_value=0, max_value=20))
+def test_live_test_gate_accepts_only_all_required_cases_without_skips(tests: int, skipped: int):
+    """Property: omitting any required case or skipping any case fails the live gate."""
+    root = ET.Element("testsuites")
+    ET.SubElement(root, "testsuite", tests=str(tests), skipped=str(skipped))
+    script = _live_test_command().split("<<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
+    with (
+        patch.object(sys, "argv", ["check_live_tests.py", "live-tests.xml"]),
+        patch.object(ET, "parse", return_value=ET.ElementTree(root)),
+    ):
+        if tests == 2 + len(replay.REQUIRED_SUITES) and skipped == 0:
+            exec(script, {"__name__": "__main__"})
+        else:
+            with pytest.raises(SystemExit):
+                exec(script, {"__name__": "__main__"})
+
+
+def test_playbook_overlay_recipe_includes_the_packaged_window_mapping():
+    from axiom_oracles.bridges.rulespec_overlay import load_overlay_spec
+
+    playbook = (REPO_ROOT / "docs" / "snap-qc-oracle-playbook.md").read_text()
+    section = playbook.split("## 6. The fiscal-year gap and the overlay", 1)[1].split("## 7.", 1)[0]
+    recipes = [yaml.safe_load(block) for block in re.findall(r"```yaml\n(.*?)\n```", section, re.DOTALL)]
+    mapping = load_overlay_spec("us-co-snap-fy2024").version_windows
+    assert {"version_windows": {"source_fiscal_year": mapping.source_fiscal_year}} in recipes
+
+
 def test_workflow_never_commits():
     text = WORKFLOW.read_text()
     assert "git push" not in text
     assert "contents: write" not in text
-

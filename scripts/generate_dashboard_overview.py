@@ -26,13 +26,13 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DATA = REPO_ROOT / "dashboard" / "public" / "data"
 OUT = DATA / "overview.json"
+WITHDRAWN_REPORT = "axiom-policyengine-uk-tax-benefits-efrs.json"
 
 
-def build() -> dict:
-    manifest = json.loads((DATA / "manifest.json").read_text())
+def build(report_names: list[str]) -> dict:
     reports = []
     sources = {}
-    for name in manifest.get("reports", []):
+    for name in report_names:
         path = DATA / name
         if not path.exists():
             continue
@@ -51,7 +51,12 @@ def _serialize(bundle: dict) -> str:
 
 def main() -> int:
     check = "--check" in sys.argv
-    bundle = build()
+    manifest = json.loads((DATA / "manifest.json").read_text())
+    report_names = manifest.get("reports", [])
+    if WITHDRAWN_REPORT in report_names and not (DATA / WITHDRAWN_REPORT).exists():
+        print(f"{WITHDRAWN_REPORT} was withdrawn. Remove its entry from manifest.json.")
+        return 1
+    bundle = build(report_names)
     if check:
         if not OUT.exists():
             print("overview.json missing; run scripts/generate_dashboard_overview.py")

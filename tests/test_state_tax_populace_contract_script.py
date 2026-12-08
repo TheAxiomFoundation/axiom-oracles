@@ -19,7 +19,7 @@ def test_contract_check_reports_readiness(capsys) -> None:
     assert "43 jurisdictions" in output
     assert "32 ready" in output
     assert "11 blocked" in output
-    assert "134 explicit inputs" in output
+    assert "176 explicit inputs" in output
     assert "0 explicit relations" in output
 
 
@@ -85,7 +85,7 @@ def test_generator_registry_validation_fails_on_drift(monkeypatch) -> None:
         "scripts.check_state_tax_populace_contract.importlib.util.module_from_spec",
         lambda spec: SimpleNamespace(
             _STATES=(),
-            _POPULACE_STATES=tuple(
+            _MICROCOSM_STATES=tuple(
                 item.state for item in contract.jurisdictions
             ),
             VALIDATION_YEAR=2026,
@@ -104,7 +104,7 @@ def test_generator_registry_validation_fails_on_drift(monkeypatch) -> None:
                 item.state: (item.tolerance, item.relative_tolerance)
                 for item in contract.jurisdictions
             },
-            _POPULACE_AGGREGATION={
+            _MICROCOSM_AGGREGATION={
                 item.state: item.comparison_aggregation
                 for item in contract.jurisdictions
             },

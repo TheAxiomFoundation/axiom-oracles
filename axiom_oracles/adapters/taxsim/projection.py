@@ -2,12 +2,48 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import replace
+from math import isnan
 from typing import Any
 
 from ...core.case import Case, Concepts, Entity
+from ...core.filing import separate_filing
 
 
 TAXSIM_MAX_YEAR = 2026
+
+# TAXSIM-35 marital-status codes, as documented under "4. mstat" at
+# https://taxsim.nber.org/taxsimtest/: 1 single or head of household
+# (unmarried), 2 joint (married), 6 separate (married), 8 dependent taxpayer.
+# TAXSIM itself assigns head of household from the dependent columns.
+# Those are the only codes this adapter sends or accepts. The pinned 2.30.0
+# Linux binary is looser: it embeds the message "Marital Status must be in
+# range [1..7]" (it printed "Bad mstat" and STOP 4 when run on 4 and 7), and
+# it ran an mstat 3 row with one child (fiitax 1341.04, exit 0). Whether TAXSIM-35's page still lists 3
+# as an older head-of-household code could not be checked (the page was
+# unreachable when this was written). policyengine-taxsim's emulator maps
+# only 1 and 2 (config/variable_mappings.yaml), so a row outside the codes
+# above could not reach both engines with one meaning.
+TAXSIM_MSTAT_SINGLE = 1
+TAXSIM_MSTAT_JOINT = 2
+TAXSIM_MSTAT_SEPARATE = 6
+TAXSIM_MSTAT_DEPENDENT = 8
+_TAXSIM_MSTAT_CODES = frozenset(
+    {
+        TAXSIM_MSTAT_SINGLE,
+        TAXSIM_MSTAT_JOINT,
+        TAXSIM_MSTAT_SEPARATE,
+        TAXSIM_MSTAT_DEPENDENT,
+    }
+)
+
+# Secondary-taxpayer (spouse) input columns. On the pinned taxsimtest binary
+# (policyengine-taxsim 2.30.0, taxsim_pins.json), a non-zero value in any of
+# them on an mstat 1, 6 or 8 row stops the whole batch with STOP 1 ("Non-joint
+# return with non-zero sage" or "Non-joint return with spousal income"). The
+# binary writes those diagnostics to stdout, which policyengine-taxsim's
+# TaxsimRunner redirects to a temporary file it deletes, raising only the
+# stderr text "STOP 1".
+_TAXSIM_SPOUSE_COLUMNS = ("sage", "swages", "ssemp", "sui", "sbusinc", "sprofinc")
 
 _STATE_FIPS = {
     "AL": 1,
@@ -158,9 +194,13 @@ _ZERO_COLUMNS = (
 # component-level comparisons.
 DEFAULT_IDTL = 2
 
+# Case metadata key listing filer income the TAXSIM row cannot carry, so
+# residual triage can see what TAXSIM computed without.
+TAXSIM_UNPROJECTED_INPUTS_METADATA_KEY = "taxsim_unprojected_inputs"
+
 
 def attach_taxsim_inputs(cases: list[Case]) -> list[Case]:
-    """Attach TAXSIM input rows to cases that do not already carry them."""
+    """Attach missing TAXSIM rows and diagnose dropped inputs on every case."""
 
     projected = []
     for index, case in enumerate(cases, start=1):
@@ -173,6 +213,11 @@ def attach_taxsim_inputs(cases: list[Case]) -> list[Case]:
                 "Case metadata['taxsim_input'] must be a mapping of TAXSIM "
                 "input columns to values."
             )
+        unprojected = taxsim_unprojected_inputs_for_case(case)
+        if unprojected:
+            metadata[TAXSIM_UNPROJECTED_INPUTS_METADATA_KEY] = unprojected
+        elif unprojected is not None:
+            metadata.pop(TAXSIM_UNPROJECTED_INPUTS_METADATA_KEY, None)
         metadata["taxsim_input"] = row
         projected.append(replace(case, metadata=metadata))
     return projected
@@ -187,8 +232,24 @@ def taxsim_input_for_case(
     if not people:
         raise RuntimeError("TAXSIM projection requires at least one person entity.")
 
+    filing = separate_filing(case)
     head = _head(people)
     spouse = _spouse(people, head)
+    if filing.married_filing_separately and spouse is not None:
+        raise RuntimeError(
+            f"Case {case.case_id!r} is a married-filing-separately return but "
+            f"carries a spouse entity ({spouse.entity_id!r}); a separate "
+            "return's Case holds the filer and dependents only."
+        )
+    if filing.married_filing_separately:
+        # One spouse's separate return: the Case holds no spouse entity, so
+        # every secondary-taxpayer column below is 0 and every household sum
+        # covers the filer alone.
+        mstat = TAXSIM_MSTAT_SEPARATE
+    elif spouse is not None:
+        mstat = TAXSIM_MSTAT_JOINT
+    else:
+        mstat = TAXSIM_MSTAT_SINGLE
     dependents = [
         person for person in people if person is not head and person is not spouse
     ]
@@ -203,7 +264,7 @@ def taxsim_input_for_case(
         "taxsimid": taxsimid if taxsimid is not None else case.case_id,
         "year": _year(case.period),
         "state": _taxsim_state_for_case(case),
-        "mstat": 2 if spouse is not None else 1,
+        "mstat": mstat,
         "page": _age(head),
         "sage": _age(spouse) if spouse is not None else 0,
         "depx": len(dependents),
@@ -227,6 +288,15 @@ def taxsim_input_for_case(
         # non-qualified remainder rides in otherprop with the other ordinary
         # NIIT-subject property income so AGI stays whole.
         "dividends": _qualified_dividends(earners),
+        # intrec is "Taxable Interest Received". TAXSIM-35 has no input for
+        # tax-exempt interest (Form 1040 line 2a): its documentation says
+        # "It is an error to include a variable not named above", and the
+        # pinned binary stops on an unknown column (STOP 901). So
+        # Concepts.TAX_EXEMPT_INTEREST_INCOME is deliberately left out of
+        # intrec, otherprop, and nonprop, and TAXSIM computes as if line 2a
+        # were 0; attach_taxsim_inputs records the dropped filer amount
+        # under metadata["taxsim_unprojected_inputs"]
+        # (docs/taxsim-oracle-playbook.md).
         "intrec": _sum_fact(earners, Concepts.INTEREST_INCOME),
         "stcg": _sum_fact(earners, Concepts.SHORT_TERM_CAPITAL_GAINS),
         "ltcg": _sum_fact(earners, Concepts.LONG_TERM_CAPITAL_GAINS),
@@ -254,7 +324,105 @@ def taxsim_input_for_case(
         row[f"age{index}"] = age
     for column in _ZERO_COLUMNS:
         row.setdefault(column, 0)
+    validate_taxsim_row(row, case_id=case.case_id)
     return row
+
+
+def validate_taxsim_row(row: Mapping[str, Any], *, case_id: int | str) -> None:
+    """Reject a TAXSIM input row that would abort the binary's whole batch.
+
+    ``mstat`` must be one of the TAXSIM-35 codes this adapter accepts (1, 2,
+    6, 8; see ``_TAXSIM_MSTAT_CODES`` for why 3 is refused although the pinned
+    binary runs it). A
+    missing ``mstat`` is rejected too: policyengine-taxsim's TaxsimRunner
+    zero-fills absent columns while its emulator's input mapper defaults
+    ``mstat`` to 1, so the two engines would read the row differently.
+
+    Every row that is not a joint return (``mstat`` other than 2) must leave
+    the secondary-taxpayer columns ``sage``, ``swages``, ``ssemp``, ``sui``,
+    ``sbusinc`` and ``sprofinc`` at 0. A missing column, ``None`` or NaN
+    counts as 0, which is what TaxsimRunner writes for them; so does an empty
+    string, which the pinned binary accepts on a separate return.
+
+    Raises ValueError naming ``case_id`` and the offending columns, so one bad
+    row fails before the binary runs rather than as an anonymous STOP 1 for
+    the whole batch.
+    """
+
+    raw_mstat = row.get("mstat")
+    mstat = _mstat_code(raw_mstat)
+    if mstat not in _TAXSIM_MSTAT_CODES:
+        raise ValueError(
+            f"Case {case_id!r}: TAXSIM mstat {raw_mstat!r} is not one of "
+            f"the TAXSIM-35 codes this adapter accepts "
+            f"{sorted(_TAXSIM_MSTAT_CODES)}."
+        )
+    if mstat == TAXSIM_MSTAT_JOINT:
+        return
+    offending = {
+        column: row[column]
+        for column in _TAXSIM_SPOUSE_COLUMNS
+        if _spouse_column_value(row, column, case_id=case_id) != 0
+    }
+    if offending:
+        listed = ", ".join(f"{column}={value!r}" for column, value in offending.items())
+        raise ValueError(
+            f"Case {case_id!r}: a TAXSIM row with mstat {mstat} (not a joint "
+            f"return) must leave the secondary-taxpayer columns at 0, got "
+            f"{listed}. TAXSIM aborts the whole batch on such a row."
+        )
+
+
+def _mstat_code(value: Any) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not number.is_integer():
+        return None
+    return int(number)
+
+
+def _spouse_column_value(
+    row: Mapping[str, Any],
+    column: str,
+    *,
+    case_id: int | str,
+) -> float:
+    value = row.get(column)
+    if value is None or value == "":
+        return 0.0
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(
+            f"Case {case_id!r}: TAXSIM column {column} must be numeric, got {value!r}."
+        ) from None
+    return 0.0 if isnan(number) else number
+
+
+def taxsim_unprojected_inputs_for_case(case: Case) -> dict[str, float] | None:
+    """Head + spouse income the TAXSIM row has no column for.
+
+    Only nonzero amounts are listed, keyed by Case income name, so a unit
+    with nothing dropped carries no entry. Today that is tax-exempt interest
+    alone (see the intrec comment in taxsim_input_for_case).
+    None means person source facts are unavailable on a row-only Case;
+    an empty dict means current filer facts give zero and supersede metadata.
+    """
+
+    people = _people(case)
+    if not people:
+        return None
+    head = _head(people)
+    spouse = _spouse(people, head)
+    earners = [head] + ([spouse] if spouse is not None else [])
+    tax_exempt_interest = _sum_fact(earners, Concepts.TAX_EXEMPT_INTEREST_INCOME)
+    if not tax_exempt_interest:
+        return {}
+    return {"tax_exempt_interest_income": tax_exempt_interest}
 
 
 def _sum_fact(people: list[Entity], concept: str) -> float:
@@ -333,8 +501,10 @@ def _year(period: str) -> int:
     year = int(str(period).split("-", maxsplit=1)[0])
     if year > TAXSIM_MAX_YEAR:
         raise RuntimeError(
-            f"The bundled TAXSIM executable supports tax years through "
-            f"{TAXSIM_MAX_YEAR}; got {year}."
+            "Among pinned TAXSIM executables that have been run, none accepts "
+            f"tax years after {TAXSIM_MAX_YEAR}; got {year}. Each executable's "
+            "range is in adapters/taxsim/taxsim_pins.json (the Linux build "
+            "stops at 2024; the Windows law-year range is unknown)."
         )
     return year
 

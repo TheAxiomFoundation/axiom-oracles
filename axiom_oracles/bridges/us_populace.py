@@ -1,18 +1,23 @@
-"""Generic PE-US Populace comparisons for direct-variable RuleSpec mappings."""
+"""Generic PE-US Microcosm comparisons for direct-variable RuleSpec mappings."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 from calendar import monthrange
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-from .adapters import PolicyEngineUSVarAdapter, get_pe_us_var_adapter
+from .adapters import (
+    PolicyEngineUSVarAdapter,
+    boolean_parameter_reading,
+    get_pe_us_var_adapter,
+)
 from .tax_populace import (
     array,
     bool_value,
@@ -127,21 +132,30 @@ class USVariableComparisonReport:
     output_summary: list[dict[str, Any]]
     projection_notes: list[str]
     dataset_identity: dict[str, Any] | None = None
+    errors: list[dict[str, Any]] = field(default_factory=list)
 
     def to_json(self) -> dict[str, Any]:
-        return {
-            "variables": list(self.variables),
-            "compared_persons": self.compared_persons,
-            "compared_spm_units": self.compared_spm_units,
-            "compared_values": self.compared_values,
-            "skipped_cases": self.skipped_cases,
-            "skipped_reasons": self.skipped_reasons,
-            "mismatch_count": len(self.mismatches),
-            "mismatches": [row.__dict__ for row in self.mismatches],
-            "output_summary": self.output_summary,
-            "projection_notes": self.projection_notes,
-            "dataset_identity": self.dataset_identity,
-        }
+        from axiom_oracles.conformance.observations import json_output_values
+
+        return json_output_values(
+            {
+                "variables": list(self.variables),
+                "compared_persons": self.compared_persons,
+                "compared_spm_units": self.compared_spm_units,
+                "compared_values": self.compared_values,
+                "skipped_cases": self.skipped_cases,
+                "skipped_reasons": self.skipped_reasons,
+                "mismatch_count": len(self.mismatches),
+                "uncompared_mismatches": sum(
+                    row.get("uncompared_mismatches", 0) for row in self.output_summary
+                ),
+                "mismatches": [row.__dict__ for row in self.mismatches],
+                "output_summary": self.output_summary,
+                "projection_notes": self.projection_notes,
+                "dataset_identity": self.dataset_identity,
+                "errors": self.errors,
+            }
+        )
 
 
 def configure_parser(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
@@ -176,7 +190,7 @@ def configure_parser(parser: argparse.ArgumentParser) -> argparse.ArgumentParser
         "--sample-size",
         type=int,
         default=100,
-        help="Number of matching Populace cases per variable; 0 compares all cases.",
+        help="Number of matching Microcosm cases per variable; 0 compares all cases.",
     )
     parser.add_argument(
         "--person-id",
@@ -184,7 +198,7 @@ def configure_parser(parser: argparse.ArgumentParser) -> argparse.ArgumentParser
         action="append",
         default=None,
         dest="person_ids",
-        help="Compare specific Populace person_id values.",
+        help="Compare specific Microcosm person_id values.",
     )
     parser.add_argument(
         "--state",
@@ -200,7 +214,7 @@ def configure_parser(parser: argparse.ArgumentParser) -> argparse.ArgumentParser
         "--populace-year",
         type=int,
         default=DEFAULT_US_POPULACE_YEAR,
-        help="Published US Populace dataset year to load.",
+        help="Published US Microcosm dataset year to load.",
     )
     parser.add_argument(
         "--tolerance",
@@ -409,7 +423,13 @@ def build_variable_request(
                     continue
                 base = input_bases[name]
                 inputs.append(
-                    input_record(f"{base}#input.{name}", entity_id, interval, value)
+                    input_record(
+                        f"{base}#input.{name}",
+                        entity_id,
+                        interval,
+                        value,
+                        entity="Person",
+                    )
                 )
     return {
         "mode": "explain",
@@ -516,6 +536,7 @@ def load_policyengine_variable_data(
                 f"expected person ({len(person_outputs)}) or SPM unit ({len(spm_outputs)})."
             )
     spm_outputs = spm_outputs.set_index("spm_unit_id", drop=False)
+    parameters = sim.tax_benefit_system.parameters(f"{year:04d}-{month:02d}")
     cases_by_variable: dict[str, list[USVariableCase]] = {}
     skipped_reasons: dict[str, int] = {}
     for variable in variables:
@@ -544,6 +565,7 @@ def load_policyengine_variable_data(
                 adapter,
                 row=row,
                 spm_row=spm_row,
+                parameters=parameters,
             )
             if skip_reason is not None:
                 skipped_reasons[skip_reason] = skipped_reasons.get(skip_reason, 0) + 1
@@ -620,6 +642,7 @@ def project_case_inputs(
     *,
     row: Any,
     spm_row: Any,
+    parameters: Any = None,
 ) -> tuple[dict[str, Any], str | None]:
     if variable == "ca_capi":
         return project_ca_capi_inputs(row=row, spm_row=spm_row)
@@ -665,6 +688,16 @@ def project_case_inputs(
         inputs[rule_key] = money(row_value(spm_row, pe_key))
     for rule_key, pe_key in adapter.annual_direct_spm_overrides:
         inputs[rule_key] = money(row_value(spm_row, pe_key)) / 12.0
+    if adapter.boolean_input_parameter_check is not None:
+        # A household's election is its own state's PolicyEngine parameter at
+        # the comparison month, e.g. the SNAP child support election.
+        input_key, parameter_path, value_mode = adapter.boolean_input_parameter_check
+        state = row_value(row, "state", None)
+        if parameters is None or not isinstance(state, str) or not state:
+            return {}, f"{variable}_missing_state_election"
+        inputs[input_key] = boolean_parameter_reading(
+            parameters, parameter_path, value_mode, state
+        )
     for key in adapter.unsupported_truthy_input_keys:
         inputs.setdefault(key, False)
     for key in adapter.unsupported_falsy_input_keys:
@@ -727,6 +760,19 @@ def project_ca_capi_inputs(
     )
 
 
+def returned_number(value: Any) -> float:
+    """A returned PolicyEngine output as a float; NaN when missing or invalid.
+
+    Unlike ``money``, this never turns a missing or NaN return into zero.
+    """
+    if value is None or isinstance(value, str):
+        return math.nan
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return math.nan
+
+
 def compare_outputs(
     *,
     variables: tuple[str, ...],
@@ -739,10 +785,49 @@ def compare_outputs(
     dataset_identity: dict[str, Any] | None = None,
 ) -> USVariableComparisonReport:
     mismatches: list[USVariableComparisonRow] = []
+    errors: list[dict[str, Any]] = []
     summary: dict[str, dict[str, Any]] = {}
     compared_values = 0
     compared_spm_units: set[int] = set()
     compared_person_ids: set[int] = set()
+
+    def record_invalid(
+        case: USVariableCase,
+        mapping: PolicyEngineMapping,
+        axiom_value: float,
+        reason: str,
+    ) -> None:
+        # As for native FIIT (#368) and SNAP (#604): a missing or invalid
+        # return, on either side, is an engine error and an uncompared
+        # diagnostic mismatch, never a comparison, a match or a 0.0 stand-in.
+        pe_value = returned_number(case.pe_outputs[case.variable])
+        entity_id = person_entity_id(case.person_id)
+        for engine, value in (("axiom", axiom_value), ("policyengine", pe_value)):
+            if not math.isfinite(value):
+                errors.append(
+                    {
+                        "engine": engine,
+                        "case_id": entity_id,
+                        "variable": case.variable,
+                        "output": mapping.legal_id,
+                        "error": "missing_or_nonfinite_output",
+                    }
+                )
+        item = summary[mapping.legal_id]
+        item["mismatches"] += 1
+        item["uncompared_mismatches"] += 1
+        mismatches.append(
+            USVariableComparisonRow(
+                variable=case.variable,
+                entity_id=entity_id,
+                output=mapping.legal_id,
+                axiom=axiom_value,
+                policyengine=pe_value,
+                diff=math.nan,
+                reason=reason,
+            )
+        )
+
     for variable in variables:
         cases = cases_by_variable.get(variable, [])
         axiom_outputs = axiom_outputs_by_variable.get(variable, [])
@@ -754,25 +839,14 @@ def compare_outputs(
                     "output": mapping.legal_id,
                     "compared": 0,
                     "mismatches": 0,
+                    "uncompared_mismatches": 0,
                     "max_abs_diff": 0.0,
                     "max_relative_diff": 0.0,
                 }
         for index, case in enumerate(cases):
             if index >= len(axiom_outputs):
                 for mapping in mappings:
-                    item = summary[mapping.legal_id]
-                    item["mismatches"] += 1
-                    mismatches.append(
-                        USVariableComparisonRow(
-                            variable=variable,
-                            entity_id=person_entity_id(case.person_id),
-                            output=mapping.legal_id,
-                            axiom=0.0,
-                            policyengine=money(case.pe_outputs[variable]),
-                            diff=-money(case.pe_outputs[variable]),
-                            reason="missing_axiom_row",
-                        )
-                    )
+                    record_invalid(case, mapping, math.nan, "missing_axiom_row")
                 continue
             compared_person_ids.add(case.person_id)
             if case.spm_unit_id is not None:
@@ -781,22 +855,13 @@ def compare_outputs(
             outputs = result.get("outputs") or {}
             for mapping in mappings:
                 if mapping.legal_id not in outputs:
-                    item = summary[mapping.legal_id]
-                    item["mismatches"] += 1
-                    mismatches.append(
-                        USVariableComparisonRow(
-                            variable=variable,
-                            entity_id=person_entity_id(case.person_id),
-                            output=mapping.legal_id,
-                            axiom=0.0,
-                            policyengine=money(case.pe_outputs[variable]),
-                            diff=-money(case.pe_outputs[variable]),
-                            reason="missing_axiom_output",
-                        )
-                    )
+                    record_invalid(case, mapping, math.nan, "missing_axiom_output")
                     continue
                 axiom_value = output_number(outputs.get(mapping.legal_id))
-                pe_value = money(case.pe_outputs[variable])
+                pe_value = returned_number(case.pe_outputs[variable])
+                if not (math.isfinite(axiom_value) and math.isfinite(pe_value)):
+                    record_invalid(case, mapping, axiom_value, "invalid_output")
+                    continue
                 diff = axiom_value - pe_value
                 abs_diff = abs(diff)
                 compared_values += 1
@@ -833,8 +898,9 @@ def compare_outputs(
         skipped_reasons=dict(sorted(skipped_reasons.items())),
         mismatches=mismatches,
         output_summary=list(summary.values()),
+        errors=errors,
         projection_notes=[
-            "US variable Populace comparison projects existing PolicyEngine component "
+            "US variable Microcosm comparison projects existing PolicyEngine component "
             "values into RuleSpec legal inputs and then executes the real Axiom "
             "Rust rules engine.",
             "Colorado OAP projects PE ssi + ssi_countable_income into the legal "
@@ -845,6 +911,12 @@ def compare_outputs(
             "Minnesota MFIP is compared only on PE-eligible SPM units because the "
             "encoded RuleSpec module covers the post-eligibility grant and cash "
             "issuance calculation.",
+            "SNAP child support (7 CFR 273.9(c)(17) and (d)(5)) projects PE's "
+            "monthly snap_countable_child_support_expense as the payment input. PE "
+            "has already counted and prorated that amount (each member's "
+            "child_support_expense times snap_income_counted_share), so these "
+            "comparisons check the exclusion or deduction treatment after counting "
+            "and proration, not the treatment of raw household payments.",
         ],
         dataset_identity=dataset_identity or None,
     )
@@ -857,7 +929,7 @@ def print_report(
     relative_tolerance: float,
     max_differences: int,
 ) -> None:
-    print("PolicyEngine US Populace variable comparison")
+    print("PolicyEngine US Microcosm variable comparison")
     identity_line = format_dataset_identity(report.dataset_identity)
     if identity_line:
         print(identity_line)
@@ -868,7 +940,16 @@ def print_report(
     print(f"Skipped cases: {report.skipped_cases:,}")
     print(f"Tolerance: {tolerance:g}")
     print(f"Relative tolerance: {relative_tolerance:g}")
-    print(f"Mismatches: {len(report.mismatches):,}")
+    # Uncompared pairs (a missing or nonfinite return) are engine errors kept
+    # as diagnostic mismatch rows; they are not compared values.
+    uncompared = sum(
+        item.get("uncompared_mismatches", 0) for item in report.output_summary
+    )
+    print(f"Mismatches: {max(0, len(report.mismatches) - uncompared):,}")
+    if uncompared:
+        print(f"Uncompared (engine errors): {uncompared:,}")
+    if report.errors:
+        print(f"Errors: {len(report.errors):,}")
     if report.skipped_reasons:
         print("Skipped reasons:")
         for reason, count in report.skipped_reasons.items():
@@ -877,9 +958,16 @@ def print_report(
     print("By output:")
     for item in report.output_summary:
         print(
-            f"  - {item['output']}: {item['mismatches']:,}/{item['compared']:,} "
-            f"mismatch, max_abs_diff={item['max_abs_diff']:.2f}, "
+            f"  - {item['output']}: "
+            f"{max(0, item['mismatches'] - item.get('uncompared_mismatches', 0)):,}"
+            f"/{item['compared']:,} mismatch, "
+            f"max_abs_diff={item['max_abs_diff']:.2f}, "
             f"max_rel_diff={item['max_relative_diff']:.2g}"
+            + (
+                f", uncompared={item['uncompared_mismatches']:,}"
+                if item.get("uncompared_mismatches")
+                else ""
+            )
         )
     if report.mismatches:
         print()
@@ -906,6 +994,8 @@ def calculate_policyengine(sim: Any, name: str, period: str | int) -> Any:
 
 def policyengine_source_period(variable: str, *, year: int, month: int) -> str | int:
     monthly_sources = {
+        # direct_spm_overrides project their source as a monthly amount.
+        "snap_countable_child_support_expense",
         "ssi",
         "ssi_countable_income",
         "ssi_amount_if_eligible",

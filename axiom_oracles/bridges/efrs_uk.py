@@ -1,7 +1,7 @@
-"""Compare UK RuleSpec output against PolicyEngine over Populace.
+"""Compare UK RuleSpec output against PolicyEngine over Microcosm.
 
-The UK counterpart to the US Populace comparators covers mapped surfaces whose
-RuleSpec inputs can be projected from PolicyEngine over Populace, plus scalar
+The UK counterpart to the US Microcosm comparators covers mapped surfaces whose
+RuleSpec inputs can be projected from PolicyEngine over Microcosm, plus scalar
 parameter surfaces whose generated RuleSpec values can be compared against
 PolicyEngine component outputs.
 """
@@ -14,13 +14,19 @@ import json
 import math
 import sys
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any, Callable
 
 import yaml
 
+from .relation_binding import (
+    RelationBinder,
+    merge_relation_binding_diagnostics,
+    public_relation_binding_diagnostics,
+)
+from .rulespec_paths import _canonical_checkout_for
 from .tax_populace import (
     _version_tuple,
     input_record,
@@ -44,6 +50,29 @@ WEEKS_IN_YEAR = 52
 MONTHS_IN_YEAR = 12
 MIN_POLICYENGINE_UK_VERSION = "2.88"
 CATEGORY_THRESHOLD_WEEKLY_TOLERANCE = 1.0
+# Person variables that only newer PolicyEngine UK releases define. The loader
+# skips them on older releases, and the projections that read them fall back to
+# the older release's own semantics. Upstream citations below are to
+# policyengine-uk at POLICYENGINE_UK_EXACT_AGE_COMMIT, the merge of
+# PolicyEngine/policyengine-uk#1899 (first released in 2.111.2).
+POLICYENGINE_UK_EXACT_AGE_COMMIT = "0c7ea8210d39d4c9b42aa452ad7161d6ad1ec738"
+OPTIONAL_POLICYENGINE_UK_PERSON_VARIABLES = frozenset(
+    {
+        # policyengine_uk/variables/household/demographic/
+        # months_since_last_birthday.py: months since the last birthday on
+        # 6 October, which with a whole age places the date of birth.
+        "months_since_last_birthday",
+    }
+)
+# policyengine_uk/utils/dates.py (_LATEST_MONTHS_SINCE_BIRTHDAY,
+# exact_age_in_months) clips months since the last birthday to [0, 12 - 1e-4],
+# so an exact age never rounds onto the next birthday.
+POLICYENGINE_UK_LATEST_MONTHS_SINCE_BIRTHDAY = 12 - 1e-4
+# policyengine_uk/variables/gov/dwp/months_since_state_pension_age.py rounds
+# with np.round(..., 3), to a thousandth of a month, and is_SP_age.py tests the
+# result >= 0, so a person who attains State Pension age at the commencement
+# of 6 October counts despite float error.
+POLICYENGINE_UK_MONTHS_SINCE_STATE_PENSION_AGE_DECIMALS = 3
 
 NATIONAL_INSURANCE_SECTION_1_PROGRAM_PATH = Path("statutes/ukpga/1992/4/1.yaml")
 NATIONAL_INSURANCE_SECTION_1_BASE = "uk:statutes/ukpga/1992/4/1"
@@ -964,6 +993,7 @@ SURFACE_SPECS = {
             "age",
             "gender",
             "is_SP_age",
+            "months_since_last_birthday",
             "state_pension_age",
         ),
     ),
@@ -1902,21 +1932,39 @@ class UKEFRSComparisonReport:
     skipped_surfaces: list[dict[str, str]]
     projection_notes: list[str]
     dataset_identity: dict[str, Any] | None = None
+    errors: list[dict[str, Any]] = field(default_factory=list)
+    relation_binding_diagnostics: dict[str, Any] = field(default_factory=dict)
 
     def to_json(self) -> dict[str, Any]:
-        return {
-            "compared_persons": self.compared_persons,
-            "compared_benunits": self.compared_benunits,
-            "compared_values": self.compared_values,
-            "mismatch_count": len(self.mismatches),
-            "mismatches": [row.__dict__ for row in self.mismatches],
-            "oracle_divergence_count": len(self.oracle_divergences),
-            "oracle_divergences": [row.__dict__ for row in self.oracle_divergences],
-            "output_summary": self.output_summary,
-            "skipped_surfaces": self.skipped_surfaces,
-            "projection_notes": self.projection_notes,
-            "dataset_identity": self.dataset_identity,
-        }
+        from axiom_oracles.conformance.observations import json_output_values
+
+        return json_output_values(
+            {
+                "compared_persons": self.compared_persons,
+                "compared_benunits": self.compared_benunits,
+                "compared_values": self.compared_values,
+                "mismatch_count": len(self.mismatches),
+                "mismatches": [row.__dict__ for row in self.mismatches],
+                "oracle_divergence_count": len(self.oracle_divergences),
+                "oracle_divergences": [row.__dict__ for row in self.oracle_divergences],
+                "output_summary": self.output_summary,
+                "skipped_surfaces": self.skipped_surfaces,
+                "projection_notes": self.projection_notes,
+                "dataset_identity": self.dataset_identity,
+                "errors": self.errors,
+                **(
+                    {
+                        "provenance": {
+                            "relation_binding_diagnostics": public_relation_binding_diagnostics(
+                                self.relation_binding_diagnostics,
+                            ),
+                        }
+                    }
+                    if self.relation_binding_diagnostics.get("count")
+                    else {}
+                ),
+            }
+        )
 
 
 def configure_parser(parser: argparse.ArgumentParser) -> None:
@@ -1944,7 +1992,7 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
         type=int,
         default=100,
         help=(
-            "Number of positive-weight Populace people to compare; "
+            "Number of positive-weight Microcosm people to compare; "
             "0 compares all eligible people"
         ),
     )
@@ -1955,7 +2003,7 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
         default=None,
         dest="person_ids",
         help=(
-            "Compare a specific Populace person_id. Repeat to compare multiple "
+            "Compare a specific Microcosm person_id. Repeat to compare multiple "
             "known residual cases; when provided this bypasses --sample-size."
         ),
     )
@@ -1963,27 +2011,27 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
         "--surface",
         choices=["all", *SURFACE_SPECS],
         default="all",
-        help="UK Populace surface to compare; defaults to all implemented surfaces",
+        help="UK Microcosm surface to compare; defaults to all implemented surfaces",
     )
     parser.add_argument(
         "--dataset",
         default=DEFAULT_DATASET,
         help=(
             "Deprecated local .h5 override for debugging. Omit to load the "
-            "published Populace UK dataset."
+            "published Microcosm UK dataset."
         ),
     )
     parser.add_argument(
         "--data-folder",
         type=Path,
         default=Path(".axiom") / "policyengine-data",
-        help="Deprecated; Populace uses the Hugging Face cache.",
+        help="Deprecated; Microcosm uses the Hugging Face cache.",
     )
     parser.add_argument(
         "--populace-year",
         type=int,
         default=DEFAULT_UK_POPULACE_YEAR,
-        help="Published UK Populace dataset year to load.",
+        help="Published UK Microcosm dataset year to load.",
     )
     parser.add_argument(
         "--universal-credit-program",
@@ -2068,20 +2116,20 @@ def configure_coverage_parser(parser: argparse.ArgumentParser) -> None:
         default=DEFAULT_DATASET,
         help=(
             "Deprecated local .h5 override for --with-populace-activity. "
-            "Omit to load the published Populace UK dataset."
+            "Omit to load the published Microcosm UK dataset."
         ),
     )
     parser.add_argument(
         "--data-folder",
         type=Path,
         default=Path(".axiom") / "policyengine-data",
-        help="Deprecated; Populace uses the Hugging Face cache.",
+        help="Deprecated; Microcosm uses the Hugging Face cache.",
     )
     parser.add_argument(
         "--populace-year",
         type=int,
         default=DEFAULT_UK_POPULACE_YEAR,
-        help="Published UK Populace dataset year to load.",
+        help="Published UK Microcosm dataset year to load.",
     )
     parser.add_argument(
         "--top",
@@ -2095,7 +2143,7 @@ def configure_coverage_parser(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         dest="with_populace_activity",
         help=(
-            "Run PolicyEngine over Populace for missing variables and rank by "
+            "Run PolicyEngine over Microcosm for missing variables and rank by "
             "observed activity"
         ),
     )
@@ -2109,20 +2157,20 @@ def configure_hbai_coverage_parser(parser: argparse.ArgumentParser) -> None:
         default=DEFAULT_DATASET,
         help=(
             "Deprecated local .h5 override for --with-populace-activity. "
-            "Omit to load the published Populace UK dataset."
+            "Omit to load the published Microcosm UK dataset."
         ),
     )
     parser.add_argument(
         "--data-folder",
         type=Path,
         default=Path(".axiom") / "policyengine-data",
-        help="Deprecated; Populace uses the Hugging Face cache.",
+        help="Deprecated; Microcosm uses the Hugging Face cache.",
     )
     parser.add_argument(
         "--populace-year",
         type=int,
         default=DEFAULT_UK_POPULACE_YEAR,
-        help="Published UK Populace dataset year to load.",
+        help="Published UK Microcosm dataset year to load.",
     )
     parser.add_argument(
         "--source-root",
@@ -2145,7 +2193,7 @@ def configure_hbai_coverage_parser(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         dest="with_populace_activity",
         help=(
-            "Run PolicyEngine over Populace and add weighted household-level "
+            "Run PolicyEngine over Microcosm and add weighted household-level "
             "activity for each HBAI component"
         ),
     )
@@ -2225,9 +2273,7 @@ def compare_uk_efrs(
         ):
             program = universal_credit_program.resolve()
             if not program.exists():
-                raise SystemExit(
-                    f"{selected_surface} RuleSpec not found: {program}"
-                )
+                raise SystemExit(f"{selected_surface} RuleSpec not found: {program}")
         else:
             # rulespec-uk moved its content under a top-level ``uk/``
             # jurisdiction directory (canonical-layout cut, 2026-06-12).
@@ -2412,7 +2458,7 @@ def load_policyengine_uk_data(
         command="uk-populace-compare",
         provenance=dataset_identity,
     )
-    log(f"Loading PolicyEngine Populace UK {populace_year} dataset...")
+    log(f"Loading PolicyEngine Microcosm UK {populace_year} dataset...")
     pe_data = load_policyengine_uk_dataset(
         pe_dataset=pe_dataset,
         year=year,
@@ -2423,6 +2469,28 @@ def load_policyengine_uk_data(
     )
     pe_data["dataset_identity"] = dataset_identity
     return pe_data
+
+
+def add_policyengine_uk_person_outputs(
+    merged: Any, sim: Any, *, variables: tuple[str, ...], year: int
+) -> Any:
+    defined_variables = sim.tax_benefit_system.variables
+    for variable in variables:
+        if (
+            variable in OPTIONAL_POLICYENGINE_UK_PERSON_VARIABLES
+            and variable not in defined_variables
+        ):
+            log(
+                f"PolicyEngine UK does not define {variable}; projections "
+                "that read it fall back to this release's semantics."
+            )
+            continue
+        merged[variable] = sim.calculate(
+            variable,
+            period=year,
+            map_to="person",
+        ).values
+    return merged
 
 
 def load_local_policyengine_uk_data(
@@ -2490,12 +2558,9 @@ def load_policyengine_uk_dataset(
         person_columns.append("person_benunit_id")
     merged = person[person_columns].copy()
     log("Running PolicyEngine UK person outputs...")
-    for variable in person_variables:
-        merged[variable] = sim.calculate(
-            variable,
-            period=year,
-            map_to="person",
-        ).values
+    add_policyengine_uk_person_outputs(
+        merged, sim, variables=person_variables, year=year
+    )
     if {"state_pension_reported", "state_pension_type"} & set(person_variables):
         merged["state_pension_reported_data_year"] = sim.calculate(
             "state_pension_reported",
@@ -3153,7 +3218,7 @@ def policyengine_uk_hbai_activity(
         log("Loading local PolicyEngine UK dataset for HBAI activity...")
         pe_dataset = UKSingleYearDataset(file_path=str(local_dataset))
     else:
-        log("Loading PolicyEngine UK Populace for HBAI activity...")
+        log("Loading PolicyEngine UK Microcosm for HBAI activity...")
         pe_dataset = load_populace_dataset(
             "uk",
             year=populace_year,
@@ -3524,7 +3589,7 @@ def policyengine_uk_efrs_activity(
         log("Loading local PolicyEngine UK dataset for coverage activity...")
         pe_dataset = UKSingleYearDataset(file_path=str(local_dataset))
     else:
-        log("Loading PolicyEngine UK Populace for coverage activity...")
+        log("Loading PolicyEngine UK Microcosm for coverage activity...")
         pe_dataset = load_populace_dataset(
             "uk",
             year=populace_year,
@@ -3654,7 +3719,7 @@ def print_uk_efrs_coverage_report(
     *,
     top: int,
 ) -> None:
-    print("PolicyEngine UK Populace coverage")
+    print("PolicyEngine UK Microcosm coverage")
     print(
         "PolicyEngine versions: "
         + ", ".join(
@@ -3696,7 +3761,7 @@ def print_uk_efrs_coverage_report(
             print(f"  - {name}")
     if report.activity:
         print()
-        print(f"Top missing Populace-active PE variables (first {top:,}):")
+        print(f"Top missing Microcosm-active PE variables (first {top:,}):")
         activity_by_name = {item.name: item for item in report.activity}
         missing_by_name = {item.name: item for item in report.missing_variables}
         for activity in report.activity[:top]:
@@ -3710,7 +3775,7 @@ def print_uk_efrs_coverage_report(
                 f"nonfinite={activity.nonfinite_count:,}"
             )
         inactive_count = sum(1 for item in report.activity if item.nonzero_count == 0)
-        print(f"Missing variables with zero nonzero Populace rows: {inactive_count:,}")
+        print(f"Missing variables with zero nonzero Microcosm rows: {inactive_count:,}")
         if activity_by_name:
             print()
     print(f"Missing computed PE variables (first {top:,}):")
@@ -3815,7 +3880,7 @@ def select_person_indices(
         requested_ids=person_ids,
         id_column="person_id",
         weight_column="person_weight",
-        entity_label="Populace person_id",
+        entity_label="Microcosm person_id",
     )
 
 
@@ -3831,7 +3896,7 @@ def select_benunit_indices(
         requested_ids=benunit_ids,
         id_column="benunit_id",
         weight_column="benunit_weight",
-        entity_label="Populace benunit_id",
+        entity_label="Microcosm benunit_id",
     )
 
 
@@ -3932,6 +3997,9 @@ def run_axiom_parameter_outputs(
 def rulespec_scalar_parameter_values(
     program: Path, *, rulespec_root: Path, period_start: str
 ) -> dict[str, float]:
+    # Read imports only from a canonical checkout (or one of its direct
+    # jurisdiction directories), the same rule run_axiom_program applies.
+    _canonical_checkout_for(rulespec_root)
     return _rulespec_scalar_parameter_values(
         program.resolve(),
         rulespec_root=rulespec_root.resolve(),
@@ -4034,6 +4102,7 @@ def build_axiom_request(
     pe_data: dict[str, Any],
     year: int,
     surface: str = "personal-allowance",
+    artifact: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     if surface == "national-insurance-class-1":
         return build_national_insurance_class_1_request(pe_data=pe_data, year=year)
@@ -4051,7 +4120,11 @@ def build_axiom_request(
     if surface == "marriage-allowance":
         return build_marriage_allowance_request(pe_data=pe_data, year=year)
     if surface == "income-tax-income-base":
-        return build_income_tax_income_base_request(pe_data=pe_data, year=year)
+        return build_income_tax_income_base_request(
+            pe_data=pe_data,
+            year=year,
+            artifact=artifact,
+        )
     if surface == "income-tax-section-10-earned-income":
         return build_income_tax_section_10_request(pe_data=pe_data, year=year)
     if surface == "income-tax-section-11d-savings-income":
@@ -4181,9 +4254,12 @@ def build_axiom_request(
             year=year,
             surface=surface,
         )
-    raise ValueError(f"unsupported UK Populace surface: {surface}")
+    raise ValueError(f"unsupported UK Microcosm surface: {surface}")
 
 
+# Input entity kinds follow each RuleSpec's scope. A benefit-unit projection
+# can represent a statutory Person (the claimant), so its ID prefix alone
+# does not determine whether its inputs belong to Person or Family.
 def build_national_insurance_class_1_request(
     *, pe_data: dict[str, Any], year: int
 ) -> dict[str, Any]:
@@ -4217,6 +4293,7 @@ def build_national_insurance_class_1_request(
                     entity_id,
                     interval,
                     value,
+                    entity="Person",
                 )
             )
         queries.append(
@@ -4252,6 +4329,7 @@ def build_national_insurance_class_4_request(
                     entity_id,
                     interval,
                     value,
+                    entity="Person",
                 )
             )
         queries.append(
@@ -4292,6 +4370,7 @@ def build_national_insurance_class_4_final_request(
                     entity_id,
                     interval,
                     value,
+                    entity="Person",
                 )
             )
         queries.append(
@@ -4327,6 +4406,7 @@ def build_national_insurance_final_request(
                     entity_id,
                     interval,
                     value,
+                    entity="Person",
                 )
             )
         queries.append(
@@ -4361,6 +4441,7 @@ def build_personal_allowance_request(
                     entity_id,
                     interval,
                     value,
+                    entity="Person",
                 )
             )
         queries.append(
@@ -4415,6 +4496,7 @@ def build_marriage_allowance_request(
                     entity_id,
                     interval,
                     value,
+                    entity="Person",
                 )
             )
         queries.append(
@@ -4435,12 +4517,13 @@ def build_marriage_allowance_request(
 
 
 def build_income_tax_income_base_request(
-    *, pe_data: dict[str, Any], year: int
+    *, pe_data: dict[str, Any], year: int, artifact: dict[str, Any] | None = None
 ) -> dict[str, Any]:
     interval = tax_year_interval(year)
     inputs: list[dict[str, Any]] = []
     relations: list[dict[str, Any]] = []
     queries: list[dict[str, Any]] = []
+    relation_binder = RelationBinder(artifact)
     for row in rows_for_surface(pe_data, "income-tax-income-base"):
         person_id = int(row_value(row, "person_id"))
         entity_id = person_entity_id(person_id)
@@ -4449,11 +4532,21 @@ def build_income_tax_income_base_request(
                 person_id,
                 str(component["name"]),
             )
+            relation_name = (
+                f"{INCOME_TAX_SECTION_23_BASE}#relation.income_component_of_taxpayer"
+            )
+            roles = {
+                "owner_id": entity_id,
+                "owner_kind": "Person",
+                "related_id": payment_id,
+                "related_kind": "Payment",
+            }
             relations.append(
                 {
-                    "name": f"{INCOME_TAX_SECTION_23_BASE}#relation.income_component_of_taxpayer",
-                    "tuple": [payment_id, entity_id],
+                    "name": relation_name,
+                    "tuple": relation_binder.tuple(relation_name, **roles),
                     "interval": interval,
+                    **({"roles": roles} if artifact is None else {}),
                 }
             )
             inputs.append(
@@ -4462,6 +4555,7 @@ def build_income_tax_income_base_request(
                     payment_id,
                     interval,
                     money(component["amount_charged_to_income_tax"]),
+                    entity="Payment",
                 )
             )
             inputs.append(
@@ -4470,6 +4564,7 @@ def build_income_tax_income_base_request(
                     payment_id,
                     interval,
                     money(component["relief_deducted_under_section_24"]),
+                    entity="Payment",
                 )
             )
         for name, value in project_income_tax_section_23_inputs(row).items():
@@ -4479,6 +4574,7 @@ def build_income_tax_income_base_request(
                     entity_id,
                     interval,
                     value,
+                    entity="Person",
                 )
             )
         queries.append(
@@ -4517,6 +4613,7 @@ def build_income_tax_section_10_request(
                     entity_id,
                     interval,
                     value,
+                    entity="Person",
                 )
             )
         queries.append(
@@ -4555,6 +4652,7 @@ def build_income_tax_section_11d_request(
                     entity_id,
                     interval,
                     value,
+                    entity="Person",
                 )
             )
         queries.append(
@@ -4593,6 +4691,7 @@ def build_income_tax_section_13_request(
                     entity_id,
                     interval,
                     value,
+                    entity="Person",
                 )
             )
         queries.append(
@@ -4627,6 +4726,7 @@ def build_child_benefit_request(
                     entity_id,
                     interval,
                     value,
+                    entity="Person",
                 )
             )
         queries.append(
@@ -4659,6 +4759,7 @@ def build_benefit_cap_relevant_amount_request(
                     entity_id,
                     interval,
                     value,
+                    entity="Family",
                 )
             )
         queries.append(
@@ -4682,7 +4783,7 @@ def build_benefit_cap_relevant_amount_request(
 def build_state_pension_credit_qualifying_age_request(
     *, pe_data: dict[str, Any], year: int
 ) -> dict[str, Any]:
-    interval = day_interval(year)
+    interval = fiscal_mid_year_day_interval(year)
     inputs: list[dict[str, Any]] = []
     queries: list[dict[str, Any]] = []
     for row in rows_for_surface(pe_data, "state-pension-credit-qualifying-age"):
@@ -4696,6 +4797,7 @@ def build_state_pension_credit_qualifying_age_request(
                     entity_id,
                     interval,
                     value,
+                    entity="Person",
                 )
             )
         queries.append(
@@ -4731,6 +4833,7 @@ def build_pension_credit_request(
                     entity_id,
                     interval,
                     value,
+                    entity="Person",
                 )
             )
         queries.append(
@@ -4763,6 +4866,7 @@ def build_pension_credit_child_addition_request(
                     entity_id,
                     interval,
                     value,
+                    entity="Person",
                 )
             )
         queries.append(
@@ -4798,6 +4902,7 @@ def build_pension_credit_deemed_income_request(
                     entity_id,
                     interval,
                     value,
+                    entity="Person",
                 )
             )
         queries.append(
@@ -4839,6 +4944,7 @@ def build_legacy_weekly_tariff_income_request(
                     entity_id,
                     interval,
                     value,
+                    entity="Person",
                 )
             )
         queries.append(
@@ -4929,13 +5035,16 @@ def build_housing_benefit_applicable_amount_request(
     queries: list[dict[str, Any]] = []
     for row in rows_for_surface(pe_data, "housing-benefit-applicable-amount"):
         entity_id = benunit_entity_id(int(row_value(row, "benunit_id")))
-        for name, value in project_housing_benefit_applicable_amount_inputs(row).items():
+        for name, value in project_housing_benefit_applicable_amount_inputs(
+            row
+        ).items():
             inputs.append(
                 input_record(
                     f"{HOUSING_BENEFIT_ENTITLEMENT_BASE}#input.{name}",
                     entity_id,
                     interval,
                     value,
+                    entity="Family",
                 )
             )
         queries.append(
@@ -4973,6 +5082,7 @@ def build_housing_benefit_non_dependant_deductions_request(
                     entity_id,
                     interval,
                     value,
+                    entity="Family",
                 )
             )
         queries.append(
@@ -5008,6 +5118,7 @@ def build_housing_benefit_entitlement_request(
                     entity_id,
                     interval,
                     value,
+                    entity="Family",
                 )
             )
         queries.append(
@@ -5045,6 +5156,7 @@ def build_state_pension_credit_guarantee_credit_request(
                     entity_id,
                     interval,
                     value,
+                    entity="Person",
                 )
             )
         queries.append(
@@ -5084,6 +5196,7 @@ def build_state_pension_credit_savings_credit_request(
                     entity_id,
                     interval,
                     value,
+                    entity="Person",
                 )
             )
         queries.append(
@@ -5147,6 +5260,7 @@ def build_universal_credit_childcare_element_request(
                     entity_id,
                     interval,
                     value,
+                    entity="Family",
                 )
             )
         queries.append(
@@ -5184,6 +5298,7 @@ def build_universal_credit_childcare_work_condition_request(
                     entity_id,
                     interval,
                     value,
+                    entity="Family",
                 )
             )
         queries.append(
@@ -5219,6 +5334,7 @@ def build_universal_credit_award_request(
                     entity_id,
                     interval,
                     value,
+                    entity="Family",
                 )
             )
         queries.append(
@@ -5253,6 +5369,7 @@ def build_universal_credit_housing_costs_request(
                     entity_id,
                     interval,
                     value,
+                    entity="Person",
                 )
             )
         queries.append(
@@ -5290,6 +5407,7 @@ def build_universal_credit_income_deduction_request(
                     entity_id,
                     interval,
                     value,
+                    entity="Family",
                 )
             )
         queries.append(
@@ -5327,6 +5445,7 @@ def build_universal_credit_assessable_capital_request(
                     entity_id,
                     interval,
                     value,
+                    entity="Family",
                 )
             )
         queries.append(
@@ -5362,6 +5481,7 @@ def build_universal_credit_tariff_income_request(
                     entity_id,
                     interval,
                     value,
+                    entity="Person",
                 )
             )
         queries.append(
@@ -5397,6 +5517,7 @@ def build_universal_credit_work_allowance_request(
                     entity_id,
                     interval,
                     value,
+                    entity="Family",
                 )
             )
         queries.append(
@@ -5432,6 +5553,7 @@ def build_student_loan_repayment_request(
                     entity_id,
                     interval,
                     value,
+                    entity="Person",
                 )
             )
         queries.append(
@@ -5469,6 +5591,7 @@ def build_carers_allowance_final_request(
                     entity_id,
                     interval,
                     value,
+                    entity="Person",
                 )
             )
         queries.append(
@@ -5506,6 +5629,7 @@ def build_carer_support_payment_final_request(
                     entity_id,
                     interval,
                     value,
+                    entity="Person",
                 )
             )
         queries.append(
@@ -5541,6 +5665,7 @@ def build_scottish_child_payment_final_request(
                     entity_id,
                     interval,
                     value,
+                    entity="Person",
                 )
             )
         queries.append(
@@ -5574,6 +5699,7 @@ def build_dla_final_request(*, pe_data: dict[str, Any], year: int) -> dict[str, 
                     entity_id,
                     interval,
                     value,
+                    entity="Person",
                 )
             )
         queries.append(
@@ -5598,7 +5724,9 @@ def build_pip_final_request(*, pe_data: dict[str, Any], year: int) -> dict[str, 
     for row in rows_for_surface(pe_data, "personal-independence-payment-final"):
         entity_id = person_entity_id(int(row_value(row, "person_id")))
         for name, value in project_pip_final_inputs(row).items():
-            inputs.append(input_record(name, entity_id, interval, value))
+            inputs.append(
+                input_record(name, entity_id, interval, value, entity="Person")
+            )
         queries.append(
             {
                 "entity_id": entity_id,
@@ -5834,8 +5962,47 @@ def project_state_pension_credit_qualifying_age_inputs(row: Any) -> dict[str, An
         == "FEMALE",
         "pensionable_age": state_pension_age,
         "pensionable_age_for_woman_born_same_day": state_pension_age,
-        "claimant_age": money(row_value(row, "age", 0)),
+        "claimant_age": policyengine_uk_exact_age(row, state_pension_age),
     }
+
+
+def policyengine_uk_exact_age(row: Any, state_pension_age: float) -> float:
+    """The person's exact age on 6 October, as PolicyEngine UK's is_SP_age reads it.
+
+    At policyengine-uk POLICYENGINE_UK_EXACT_AGE_COMMIT (#1899),
+    state_pension_age.py gives the person's own State Pension age from the date
+    of birth that age and months_since_last_birthday place, and is_SP_age.py
+    holds when months_since_state_pension_age.py's 12 * exact age - 12 *
+    state_pension_age, rounded to a thousandth of a month, is at least zero.
+    For a whole age, utils/dates.py's exact age in months is 12 * age +
+    months_since_last_birthday clipped to [0, 12 - 1e-4]; a fractional age is
+    read as the exact age there, which this projection does not reproduce
+    (months_since_last_birthday.py: microdata records age in whole years).
+    The exact age here is floor(age) + months_since_last_birthday / 12 with
+    the same clip. Where that rounds to the
+    State Pension age, the State Pension age is returned itself, so a person
+    who attains it at the commencement of 6 October stays an exact tie instead
+    of landing either side of it by float32 storage error. Earlier releases
+    (2.88.56's is_SP_age.py is age >= state_pension_age) have no
+    months_since_last_birthday, so without it the exact age is the age.
+    """
+    age = money(row_value(row, "age", 0))
+    months_since_last_birthday = row_value(row, "months_since_last_birthday")
+    if months_since_last_birthday is None:
+        return age
+    whole_years = math.floor(age)
+    months = min(
+        max(money(months_since_last_birthday), 0.0),
+        POLICYENGINE_UK_LATEST_MONTHS_SINCE_BIRTHDAY,
+    )
+    months_since_state_pension_age = (
+        MONTHS_IN_YEAR * whole_years + months - MONTHS_IN_YEAR * state_pension_age
+    )
+    # numpy.round, as PolicyEngine UK uses, scales and rounds half to even.
+    scale = 10**POLICYENGINE_UK_MONTHS_SINCE_STATE_PENSION_AGE_DECIMALS
+    if round(months_since_state_pension_age * scale) == 0:
+        return state_pension_age
+    return whole_years + months / MONTHS_IN_YEAR
 
 
 def project_national_insurance_final_inputs(row: Any) -> dict[str, Any]:
@@ -6508,9 +6675,7 @@ def rows_for_surface(pe_data: dict[str, Any], surface: str) -> list[dict[str, An
         ]
     if surface == "marriage-allowance":
         return [
-            row
-            for row in persons
-            if money(row_value(row, "marriage_allowance", 0)) > 0
+            row for row in persons if money(row_value(row, "marriage_allowance", 0)) > 0
         ]
     if SURFACE_SPECS[surface].entity == "benunit":
         return benunits
@@ -6526,6 +6691,8 @@ def compare_outputs(
 ) -> UKEFRSComparisonReport:
     mismatches: list[UKEFRSComparisonRow] = []
     oracle_divergences: list[UKEFRSOracleDivergence] = []
+    errors: list[dict[str, Any]] = []
+    diagnostics: dict[str, Any] = {}
     summary: dict[str, dict[str, Any]] = {
         f"{surface}:{name}": {
             "surface": surface,
@@ -6550,8 +6717,38 @@ def compare_outputs(
                 f"for {len(persons):,} PolicyEngine rows"
             )
         for index, result in enumerate(axiom_outputs):
+            merge_relation_binding_diagnostics(
+                diagnostics,
+                public_relation_binding_diagnostics(
+                    result.get("relation_binding_diagnostics") or {},
+                ),
+            )
             pe_row = persons[index]
             entity_id = entity_id_for_surface(surface, pe_row)
+            if any(
+                result.get(key) for key in ("error", "errors", "skipped", "skip_reason")
+            ) or ("executed" in result and result["executed"] is not True):
+                # Keep stop evidence independently of displayed mismatches,
+                # including results whose returned values would have matched.
+                errors.append(
+                    {
+                        "engine": "axiom",
+                        "case_id": entity_id,
+                        "surface": surface,
+                        **{
+                            key: result[key]
+                            for key in (
+                                "error",
+                                "errors",
+                                "skipped",
+                                "skip_reason",
+                                "executed",
+                            )
+                            if key in result
+                        },
+                    }
+                )
+                continue
             outputs = result.get("outputs") or {}
             for name, spec in output_specs.items():
                 if not output_applies(spec, pe_row):
@@ -6608,6 +6805,8 @@ def compare_outputs(
         oracle_divergences=oracle_divergences,
         output_summary=list(summary.values()),
         dataset_identity=pe_data.get("dataset_identity") or None,
+        errors=errors,
+        relation_binding_diagnostics=diagnostics,
         skipped_surfaces=SKIPPED_SURFACES,
         projection_notes=[
             "Personal allowance projection supplies validation-population adjusted net income "
@@ -6667,13 +6866,50 @@ def compare_outputs(
             "compares the weekly RuleSpec aggregate against PolicyEngine's "
             "annual child_minimum_guarantee_addition divided by 52.",
             "State Pension Credit Act section 1 qualifying-age comparison "
-            "queries RuleSpec's day-level qualifying_age on a representative "
-            "day and supplies PolicyEngine's annual state_pension_age for both "
-            "the pensionable-age leaf and the woman-born-same-day leaf. The "
-            "same projection compares the attained-age judgment against "
-            "PolicyEngine's is_SP_age boolean. Current PolicyEngine UK "
-            "data exposes the modern equalized-age surface rather than "
-            "historical sex-specific age transitions.",
+            "queries RuleSpec's day-level qualifying_age on 6 October of the "
+            "fiscal year and supplies PolicyEngine's state_pension_age for both"
+            " the pensionable-age leaf and the woman-born-same-day leaf (the "
+            "day does not change RuleSpec's result, which takes pensionable age"
+            " as an input). At policyengine-uk 0c7ea821 (the merge of #1899, "
+            "first released in 2.111.2): is_SP_age.py is "
+            "months_since_state_pension_age >= 0; "
+            "months_since_state_pension_age.py rounds 12 x exact age - 12 x "
+            "state_pension_age to a thousandth of a month on 6 October; "
+            "utils/dates.py takes the exact age of a whole age as age plus "
+            "months_since_last_birthday, clipped to [0, 12 - 1e-4] months; and "
+            "state_pension_age.py gives each person's own State Pension age "
+            "from the date of birth those place. The attained-age judgment is "
+            "therefore compared with claimant_age = floor(age) + "
+            "months_since_last_birthday / 12, clipped the same way, not the "
+            "whole age; where that rounds to the State Pension age at a "
+            "thousandth of a month, claimant_age is the State Pension age "
+            "itself, so attaining it at the commencement of 6 October is a tie."
+            " Whole age would put people below a State Pension age they have "
+            "reached whenever it exceeds their whole age. Under Pensions Act "
+            "1995 Sch 4 para 1 rule (7) and table 3 (66 years and 1 to 11 "
+            "months for births from 6 April 1960 to 5 March 1961), that covers "
+            "66-year-olds born 6 April to 5 July 1960 in 2026-27 and 7 October "
+            "1960 to 5 January 1961 in 2027-28. In simulations built from data,"
+            " months_since_last_birthday.py spreads each year of age and sex "
+            "evenly over the year, and state_pension_age.py measures from that "
+            "birth instant to the commencement of the anniversary of the day "
+            "starting at or after it, so a State Pension age of 66 or 67 years "
+            "comes out above that whole number by part of a day, and whole age "
+            "would also miss people who have reached it. PolicyEngine UK "
+            "releases before #1899, including the 2.88.56 that "
+            "uk-tax-benefits-efrs pins, have no months_since_last_birthday: "
+            "is_SP_age there is age >= state_pension_age, with "
+            "state_pension_age set by sex and year, and the projection supplies"
+            " age unchanged. rulespec-uk takes pensionable age as an input "
+            "until Pensions Act 1995 Sch 4 para 1 is encoded (rulespec-uk#369)."
+            " PolicyEngine's Pension Credit age conditions read is_SP_age "
+            "(meets_pension_credit_age_conditions.py), with no separate "
+            "qualifying-age variable, so the woman-born-same-day leaf also "
+            "takes the person's own State Pension age. Under Sch 4 para 1 rule "
+            "(1), men born before 6 December 1953 attain pensionable age at 65;"
+            " men born on or after it follow the same rules as a woman born the "
+            "same day, so the two leaves differ only for those men, who are "
+            "over both from 2019-20.",
             "State Pension Credit Act section 2 guarantee-credit comparison "
             "projects PolicyEngine's annual minimum_guarantee into the "
             "statutory appropriate minimum guarantee by supplying "
@@ -6687,7 +6923,7 @@ def compare_outputs(
             "minimum_guarantee for the amount B reduction.",
             "Universal Credit Regulation 36 comparisons treat the generated "
             "RuleSpec outputs as component table amounts. PolicyEngine annual "
-            "Populace component outputs are divided by 12, and Populace category "
+            "Microcosm component outputs are divided by 12, and Microcosm category "
             "variables select the matching standard-allowance, child-element, "
             "carer, LCWRA, and childcare-cap rows.",
             "Welfare Reform Act 2012 section 8 Universal Credit award "
@@ -6708,7 +6944,7 @@ def compare_outputs(
             "PolicyEngine-aligned Carer's Allowance final comparison projects "
             "PolicyEngine UK's country and reported Carer's Allowance receipt "
             "into a final annual wrapper that uses the RuleSpec weekly rate, "
-            "age gate, and 35-hour care threshold. Current Populace care_hours "
+            "age gate, and 35-hour care threshold. Current Microcosm care_hours "
             "is zero on reported-receipt rows, so positive PolicyEngine or "
             "reported receipt is projected to the statutory minimum care "
             "hours and qualifying-disability-benefit fact; source age "
@@ -6717,7 +6953,7 @@ def compare_outputs(
             "Payment final comparisons project PolicyEngine final-award or "
             "reported-receipt gates into source-shaped runtime facts because "
             "PolicyEngine does not expose every underlying eligibility and "
-            "take-up predicate separately in the Populace oracle data.",
+            "take-up predicate separately in the Microcosm oracle data.",
             "PolicyEngine-aligned Disability Living Allowance final comparison "
             "projects PolicyEngine UK's DLA self-care and mobility category "
             "enums into boolean category leaves for under-16 rows, then "
@@ -6818,7 +7054,7 @@ def compare_outputs(
             "PolicyEngine's uc_childcare_work_condition.",
             "The protected LCWRA Regulation 36 table amount is compared only "
             "when PolicyEngine exposes the raw protected amount. Current "
-            "PolicyEngine UK Populace outputs apply the July 2025 UC rebalancing "
+            "PolicyEngine UK Microcosm outputs apply the July 2025 UC rebalancing "
             "scenario for existing claimants, so those rebalanced health-element "
             "values are not treated as the same surface.",
             "Income Tax Act 2007 section 23 net-income comparison projects "
@@ -6841,7 +7077,7 @@ def compare_outputs(
             "It uses UK income-tax thresholds and savings rates from "
             "PolicyEngine parameters to compare the section 11D band amounts "
             "and aggregate savings income tax, with a 25p output tolerance for "
-            "Populace float precision in PolicyEngine's savings-income arrays.",
+            "Microcosm float precision in PolicyEngine's savings-income arrays.",
             "Income Tax Act 2007 section 13 dividend-income comparison projects "
             "PolicyEngine's dividend tax formula directly: savings after income "
             "allowances occupies rate-band capacity before dividends, the used "
@@ -6863,11 +7099,10 @@ def policyengine_output_value(spec: dict[str, Any], row: Any) -> float:
     if spec.get("pe_transform") == "annual_to_weekly":
         return raw_value / WEEKS_IN_YEAR
     if spec.get("pe_transform") == "annual_to_weekly_per_carer":
-        return (
-            raw_value
-            / WEEKS_IN_YEAR
-            / max(1, int(money(row_value(row, "num_carers", 0))))
-        )
+        carers = row_value(row, "num_carers")
+        if carers is None or not math.isfinite(float(carers)):
+            return math.nan
+        return raw_value / WEEKS_IN_YEAR / max(1, int(carers))
     if spec.get("pe_transform") == "annual_to_monthly":
         return raw_value / MONTHS_IN_YEAR
     return raw_value
@@ -6876,12 +7111,23 @@ def policyengine_output_value(spec: dict[str, Any], row: Any) -> float:
 def policyengine_raw_output_value(spec: dict[str, Any], row: Any) -> float:
     expression = spec.get("pe_expression")
     if expression == "uc_award_before_takeup":
-        maximum_amount = money(row_value(row, "uc_maximum_amount", 0))
-        income_reduction = money(row_value(row, "uc_income_reduction", 0))
+        maximum = row_value(row, "uc_maximum_amount")
+        reduction = row_value(row, "uc_income_reduction")
+        if maximum is None or reduction is None:
+            return math.nan
+        maximum_amount, income_reduction = float(maximum), float(reduction)
+        # max(0, NaN) itself erases a missing return, so validate first.
+        if not all(
+            math.isfinite(value) for value in (maximum_amount, income_reduction)
+        ):
+            return math.nan
         return max(0.0, maximum_amount - income_reduction)
     if expression is not None:
         raise ValueError(f"unsupported PolicyEngine expression: {expression!r}")
-    return money(row_value(row, spec["pe"]))
+    raw_value = row_value(row, spec["pe"])
+    # Preserve an absent/nonfinite returned output through the comparison.
+    # Input money projections may default to zero; output evidence cannot.
+    return math.nan if raw_value is None else float(raw_value)
 
 
 def output_applies(spec: dict[str, Any], row: Any) -> bool:
@@ -7117,7 +7363,7 @@ def print_report(
     tolerance: float,
     relative_tolerance: float,
 ) -> None:
-    print("PolicyEngine UK Populace comparison")
+    print("PolicyEngine UK Microcosm comparison")
     identity_line = format_dataset_identity(report.dataset_identity)
     if identity_line:
         print(identity_line)
@@ -7235,6 +7481,19 @@ def day_interval(year: int) -> dict[str, str]:
         "name": "day",
         "start": f"{year:04d}-04-06",
         "end": f"{year:04d}-04-06",
+    }
+
+
+def fiscal_mid_year_day_interval(year: int) -> dict[str, str]:
+    """6 October of the fiscal year starting in ``year``: the day on which
+    PolicyEngine UK reads State Pension age status and exact age from #1899
+    (is_SP_age.py and months_since_last_birthday.py at
+    POLICYENGINE_UK_EXACT_AGE_COMMIT)."""
+    return {
+        "period_kind": "custom",
+        "name": "day",
+        "start": f"{year:04d}-10-06",
+        "end": f"{year:04d}-10-06",
     }
 
 

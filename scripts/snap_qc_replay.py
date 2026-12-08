@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Drive and gate the live SNAP QC replay lane (.github/workflows/snap-qc-replay.yml).
 
-The weekly comparison matrix and the 6-hourly affected rerun run the SNAP QC
-suites on bare runners. Those runners have no engine binary and no QC
-public-use file, so ``scripts/run_comparison.py`` re-emits the committed
-dashboard report (``provenance.reemitted_report: true``). Those legs stay
-green whether or not the replay still works: the California replay stopped
-compiling after rulespec-us#1176 (2026-07-30) and nothing failed. The live
+The weekly comparison matrix and the 6-hourly affected rerun used to run the
+SNAP QC suites on bare runners. Those runners have no engine binary and no QC
+public-use file, so ``scripts/run_comparison.py`` re-emitted the committed
+dashboard report (``provenance.reemitted_report: true``). Those legs stayed
+green whether or not the replay still worked: the California replay stopped
+compiling after rulespec-us#1176 (2026-07-30) and nothing failed. The suites
+now declare ``ci: snap-qc-replay`` (pending ones ``ci: manual``), so neither
+bare matrix runs them; the affected rerun calls this lane instead. The live
 lane provisions the engine built at rulespec-us's
 ``axiom_artifact_rules_engine_ref``, a rulespec-us checkout, and the pinned
 PUF, runs each suite with ``--require-live``, and then ``check`` accepts only
@@ -22,16 +24,30 @@ Subcommands:
   ``snap-qc-compare`` suite must appear in exactly one of the two, so a new
   suite cannot silently stay out of the lane.
 * ``fetch-puf``: materialize the pinned PUF for each fiscal year the suites
-  replay, re-verifying the kept zip against ``SNAP_QC_PINS`` on every call.
+  replay, re-verifying the kept zip against ``SNAP_QC_PINS`` on every call and
+  checking the extracted CSV against the pin's ``csv_sha256`` when it records
+  one. It prints both hashes. With ``--fiscal-year`` it fetches the years
+  named, including a year whose pin records no ``csv_sha256`` yet, so a
+  maintainer can read the hash to record.
 * ``check``: assert that one suite's report was really computed and is
   exact. That means no re-emission; given the replay log, the log records
   writing this report and no failure; at least one case, every one
   compared; zero benefit mismatches, error cases and error rows; every stage
-  concept compared on every case with no mismatch and no missing side; and
-  the expected rulespec-us SHA and engine binary. On failure it names the
-  suite and every failed check, plus the first benefit-mismatch cases or
-  the replay's exception. The report records no per-case rows for a stage
-  that diverges while the benefit matches, so those fail on counts alone.
+  concept the suite's replay compares (benefit included) listed once, and
+  each compared on every case with no mismatch and no missing side; the
+  expected rulespec-us SHA and engine binary; and a QC CSV hash equal to the
+  fiscal year's pinned ``csv_sha256``, which a live report must record.
+  On failure it names the suite and every failed check, plus the first
+  benefit-mismatch cases or the replay's exception. The report records no
+  per-case rows for a stage that diverges while the benefit matches, so
+  those fail on counts alone.
+
+``suites`` and ``fetch-puf`` without ``--fiscal-year`` take the fiscal years
+from the registered suites and pass each to the loader's ``require_csv_pin``.
+``fetch-puf`` does so first, and ``suites`` does so once it has selected at
+least one suite. A registered suite set to a year the loader refuses then
+stops either command with the loader's error before it computes a cache key
+or touches an archive.
 
 Usage:
     uv run scripts/snap_qc_replay.py suites --rulespec-root ../rulespec-us
@@ -53,7 +69,7 @@ import os
 import re
 import subprocess
 import sys
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
 import yaml
@@ -140,6 +156,13 @@ def composition_path(config: dict) -> Path:
     return QC_JURISDICTIONS[jurisdiction].program
 
 
+def expected_stage_concepts(config: dict) -> dict[str, str]:
+    """Stage -> the concept id the suite's replay compares it under."""
+    from axiom_oracles.bridges.snap_qc_compare import stage_concepts
+
+    return stage_concepts(str(config["runner"]["parameters"]["jurisdiction"]))
+
+
 def fiscal_year(config: dict) -> int:
     # Mirrors run_comparison._run_snap_qc_compare's default.
     return int(config["runner"]["parameters"].get("fiscal_year", 2024))
@@ -150,8 +173,30 @@ def fiscal_years(registered: dict[str, dict]) -> list[int]:
     return sorted({fiscal_year(config) for config in registered.values()})
 
 
+def suite_fiscal_years(registered: dict[str, dict]) -> list[int]:
+    """Every fiscal year a registered suite replays, once the loader accepts each.
+
+    It calls the loader's ``require_csv_pin`` for every year before it returns
+    any, so a year without a pin raises :class:`ValueError` and a pin without
+    ``csv_sha256`` (FY2023) raises ``QcCsvVerificationError``, with the
+    loader's message, before a caller computes a cache key or touches an
+    archive.
+    """
+    from axiom_oracles.populations.snap_qc import require_csv_pin
+
+    years = fiscal_years(registered)
+    for year in years:
+        require_csv_pin(year)
+    return years
+
+
 def puf_cache_key(years: Iterable[int]) -> str:
-    """A CI cache key that changes whenever any of the years' pins changes."""
+    """A CI cache key for the kept zips of ``years``.
+
+    The key hashes each year with its pin's ``url`` and zip ``sha256``, so it
+    changes when a pin names another posting and stays the same when only a
+    pin's ``csv_sha256`` changes.
+    """
     from axiom_oracles.populations.snap_qc import SNAP_QC_PINS
 
     identity = ";".join(
@@ -223,10 +268,17 @@ def check_report(
     report: dict,
     *,
     suite: str,
+    expect_concepts: Mapping[str, str],
     expect_rulespec_sha: str | None = None,
     expect_axiom_binary: Path | None = None,
 ) -> list[str]:
-    """Every reason ``report`` is not a live, exact run of ``suite``."""
+    """Every reason ``report`` is not a live, exact run of ``suite``.
+
+    ``expect_concepts`` maps each stage the replay compares to its concept id
+    (:func:`expected_stage_concepts`). Every one, the benefit included, must
+    be listed under ``concepts`` and then compared on every case, so a report
+    with an empty or partial ``concepts`` list cannot pass vacuously.
+    """
     failures: list[str] = []
     provenance = report.get("provenance") or {}
     summary = report.get("summary") or {}
@@ -267,8 +319,28 @@ def check_report(
         rendered = ", ".join(f"{row.get('stage')}={row.get('count')}" for row in stages)
         failures.append(f"first divergent stages: {rendered}")
 
-    concepts = {row.get("id") for row in report.get("concepts") or []}
-    aggregates = {row.get("concept"): row for row in report.get("aggregates") or []}
+    concept_ids = [row.get("id") for row in report.get("concepts") or []]
+    aggregate_rows = report.get("aggregates") or []
+    concepts = set(concept_ids)
+    aggregates = {row.get("concept"): row for row in aggregate_rows}
+    # A repeated id would let a later clean row shadow a divergent one.
+    for field, ids in (
+        ("concepts", concept_ids),
+        ("aggregates", [row.get("concept") for row in aggregate_rows]),
+    ):
+        repeated = sorted({str(i) for i in ids if ids.count(i) > 1})
+        if repeated:
+            failures.append(f"{field} repeats {', '.join(repeated)}")
+    if not concepts:
+        failures.append("the report lists no stage concepts, so no stage was compared")
+    if BENEFIT_STAGE not in expect_concepts:
+        failures.append(
+            f"no expected {BENEFIT_STAGE} concept to require "
+            f"(expected stages: {', '.join(expect_concepts) or 'none'})"
+        )
+    for stage, concept in expect_concepts.items():
+        if concept not in concepts:
+            failures.append(f"stage {stage} ({concept}) is not among the report's concepts")
     for concept in sorted(concepts - set(aggregates), key=str):
         failures.append(f"stage {concept} was never compared")
     for concept in sorted(aggregates, key=str):
@@ -387,7 +459,7 @@ def committed_case_count(config: dict) -> int | None:
     relative = (DASHBOARD_DATA_DIR / filename).relative_to(REPO_ROOT).as_posix()
     try:
         committed = subprocess.run(
-            ["git", "-C", str(REPO_ROOT), "show", f"HEAD:{relative}"],
+            ["git", "--no-replace-objects", "-C", str(REPO_ROOT), "show", f"HEAD:{relative}"],
             capture_output=True,
             check=True,
             text=True,
@@ -432,7 +504,7 @@ def cmd_suites(args: argparse.Namespace) -> int:
         print(note)
     if not selected:
         raise SystemExit("no SNAP QC suites selected")
-    years = fiscal_years(registered)
+    years = suite_fiscal_years(registered)
 
     print(f"Replaying {len(selected)} suite(s): {', '.join(selected)}")
     for name in landed:
@@ -468,17 +540,69 @@ def cmd_suites(args: argparse.Namespace) -> int:
 
 
 def cmd_fetch_puf(args: argparse.Namespace) -> int:
-    from axiom_oracles.populations.snap_qc import SNAP_QC_PINS, fetch_pinned_puf
+    from axiom_oracles.populations.snap_qc import (
+        SNAP_QC_PINS,
+        fetch_pinned_puf_extraction,
+    )
 
-    for year in args.fiscal_year or fiscal_years(registered_suites()):
-        path = fetch_pinned_puf(year, args.data_dir, archive_dir=args.archive_dir)
+    # A --fiscal-year names a ZIP-pinned year whose CSV hash a maintainer may
+    # still need to record; the suite-derived years pass the loader's check.
+    for year in args.fiscal_year or suite_fiscal_years(registered_suites()):
+        extraction = fetch_pinned_puf_extraction(
+            year, args.data_dir, archive_dir=args.archive_dir
+        )
         pin = SNAP_QC_PINS[year]
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        # The extraction counted and hashed the bytes as it wrote them, so
+        # printing them reads nothing back from the file.
         print(
             f"FY{year}: {pin.url} (zip sha256 {pin.sha256}, verified) -> "
-            f"{path} ({path.stat().st_size} bytes, csv sha256 {digest})"
+            f"{extraction.path} ({extraction.size_bytes} bytes, "
+            f"csv sha256 {extraction.sha256})"
         )
     return 0
+
+
+_SHA256_HEX = re.compile(r"[0-9a-f]{64}")
+
+
+def qc_csv_hash_failures(report: Mapping, year: int) -> list[str]:
+    """Return the failures for the QC CSV hash a live report records.
+
+    A live report records the CSV the loader read at
+    ``summary.provenance.qc_csv``, and its ``sha256`` must be a 64-hex string
+    equal to the FY ``year`` pin's ``csv_sha256``. So a replay that read some
+    other CSV fails, and so does a report that no longer records the hash. A
+    re-emitted report already fails in :func:`check_report`, so it gets no
+    second failure here. A pin that records no ``csv_sha256`` is a failure,
+    not a traceback.
+    """
+    from axiom_oracles.populations.snap_qc import QcCsvVerificationError, require_csv_pin
+
+    provenance = report.get("provenance")
+    if isinstance(provenance, Mapping) and provenance.get("reemitted_report"):
+        return []
+    summary = report.get("summary")
+    summary_provenance = summary.get("provenance") if isinstance(summary, Mapping) else None
+    qc_csv = (
+        summary_provenance.get("qc_csv") if isinstance(summary_provenance, Mapping) else None
+    )
+    actual = qc_csv.get("sha256") if isinstance(qc_csv, Mapping) else None
+    if not (isinstance(actual, str) and _SHA256_HEX.fullmatch(actual)):
+        found = "nothing" if actual is None else repr(actual)
+        return [
+            "the report records no QC CSV sha256 at "
+            f"summary.provenance.qc_csv.sha256 (found {found})"
+        ]
+    try:
+        expected = require_csv_pin(year).csv_sha256
+    except (ValueError, QcCsvVerificationError) as exc:
+        return [f"the FY{year} QC CSV pin cannot be checked: {exc}"]
+    if actual != expected:
+        return [
+            f"QC CSV sha256 {actual!r} does not match the FY{year} pin's "
+            f"csv_sha256 {expected}"
+        ]
+    return []
 
 
 def cmd_check(args: argparse.Namespace) -> int:
@@ -505,6 +629,7 @@ def cmd_check(args: argparse.Namespace) -> int:
         failures = check_report(
             report,
             suite=args.suite,
+            expect_concepts=expected_stage_concepts(config),
             expect_rulespec_sha=args.expect_rulespec_sha,
             expect_axiom_binary=args.expect_axiom_binary,
         )
@@ -523,6 +648,7 @@ def cmd_check(args: argparse.Namespace) -> int:
                 "the replay failed (this report may be from an earlier run): "
                 + (failure_excerpt(log_text).replace("\n", " ") if log_text else "no log")
             )
+        failures.extend(qc_csv_hash_failures(report, fiscal_year(config)))
         summary = report.get("summary") or {}
         case_count = int(report.get("case_count") or 0)
         stage_mismatches = sum(

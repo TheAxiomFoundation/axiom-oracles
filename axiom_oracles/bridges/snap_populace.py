@@ -1,6 +1,6 @@
-"""Compare SNAP RuleSpec output against PolicyEngine over Populace.
+"""Compare SNAP RuleSpec output against PolicyEngine over Microcosm.
 
-The comparator projects PolicyEngine Populace SPM-unit records into a
+The comparator projects PolicyEngine Microcosm SPM-unit records into a
 jurisdiction's SNAP composition input surface, including related member facts,
 runs the Axiom rules engine over the projected records, and compares regular monthly SNAP
 allotments against PolicyEngine's normal allotment. It uses these targets
@@ -31,12 +31,22 @@ from typing import Any
 
 import yaml
 
+from ..engine_identity import EngineIdentityError, engine_receipt, record_engine_receipt
+from ..provenance import checkout_remote_matches_slug
 from . import snapscreener
 from .population import (
     DEFAULT_US_POPULACE_YEAR,
     format_dataset_identity,
     load_populace_dataset,
     populace_data_requirement,
+)
+from .relation_binding import (
+    RelationBinder,
+    attach_relation_binding_diagnostics,
+    bind_materialized_relations,
+    bind_request_relations,
+    merge_relation_binding_diagnostics,
+    public_relation_binding_diagnostics,
 )
 
 try:
@@ -47,6 +57,45 @@ except ImportError:  # pragma: no cover - exercised only without optional oracle
 
 PE_COMPARED_OUTPUT = "snap_normal_allotment"
 COMPARED_AXIOM_OUTPUT = "snap_regular_month_allotment"
+INVALID_OUTPUT_ERROR = "missing_or_nonfinite_output"
+# PolicyEngine values the projections turn into Axiom inputs. A missing or
+# nonfinite one would otherwise become a zero (or a truthy NaN) input, so the
+# loader refuses it before projecting (#604, as #368 did for native FIIT).
+# Compared and diagnostic outputs are not here: they are kept as returned and
+# judged in compare().
+POLICYENGINE_INPUT_SUPPORT_VARIABLES = frozenset(
+    {
+        "gas_expense",
+        "has_usda_elderly_disabled",
+        "heating_cooling_expense",
+        "housing_cost",
+        "is_snap_immigration_status_eligible",
+        "is_snap_ineligible_student",
+        "meets_snap_categorical_eligibility",
+        "meets_snap_work_requirements",
+        "phone_expense",
+        "pre_subsidy_electricity_expense",
+        "sewage_expense",
+        "snap_assets",
+        "snap_child_support_deduction",
+        "snap_child_support_gross_income_deduction",
+        "snap_dependent_care_deduction",
+        "snap_earned_income",
+        "snap_excess_medical_expense_deduction",
+        "snap_max_allotment",
+        "snap_min_allotment",
+        "snap_unearned_income",
+        "snap_unit_size",
+        "ssi",
+        "trash_expense",
+        "water_expense",
+    }
+)
+_PERSON_SUPPORT_VARIABLES = (
+    "is_snap_ineligible_student",
+    "is_snap_immigration_status_eligible",
+    "ssi",
+)
 AXIOM_RELATION_ID_BY_LABEL = {
     "member_of_household": "us:statutes/7/2012/j#relation.member_of_household",
 }
@@ -69,7 +118,6 @@ COMMON_AXIOM_OUTPUT_ID_BY_LABEL = {
 class JurisdictionConfig:
     jurisdiction: str
     state_code: str
-    repo_name: str
     program_relative_path: Path
     output_id_by_label: dict[str, str]
     utility_allowance_labels: tuple[str, ...]
@@ -78,13 +126,13 @@ class JurisdictionConfig:
     temp_prefix: str
     display_name: str
     additional_relation_ids: tuple[str, ...] = ()
+    eligibility_oracle_bridge: bool = False
 
 
 JURISDICTION_CONFIGS = {
     "us-co": JurisdictionConfig(
         jurisdiction="us-co",
         state_code="CO",
-        repo_name="rulespec-us-co",
         program_relative_path=Path(
             "policies/cdhs/snap/fy-2026-benefit-calculation.yaml"
         ),
@@ -118,13 +166,12 @@ JURISDICTION_CONFIGS = {
         ),
         relation_id=AXIOM_RELATION_ID_BY_LABEL["member_of_household"],
         member_entity_type="Person",
-        temp_prefix="co-snap-pe-populace-",
+        temp_prefix="co-snap-pe-microcosm-",
         display_name="Colorado SNAP",
     ),
     "us-ca": JurisdictionConfig(
         jurisdiction="us-ca",
         state_code="CA",
-        repo_name="rulespec-us-ca",
         program_relative_path=Path(
             "policies/cdss/snap/fy-2026-benefit-calculation.yaml"
         ),
@@ -167,14 +214,13 @@ JURISDICTION_CONFIGS = {
             "us:policies/usda/snap/state-plan-composition#relation.member_of_household"
         ),
         member_entity_type="Person",
-        temp_prefix="ca-snap-pe-populace-",
+        temp_prefix="ca-snap-pe-microcosm-",
         display_name="California SNAP",
         additional_relation_ids=(AXIOM_RELATION_ID_BY_LABEL["member_of_household"],),
     ),
     "us-az": JurisdictionConfig(
         jurisdiction="us-az",
         state_code="AZ",
-        repo_name="rulespec-us-az",
         program_relative_path=Path(
             "policies/des/faa5/na-eligibility-and-benefit-determination/"
             "fy-2026-benefit-calculation.yaml"
@@ -198,13 +244,15 @@ JURISDICTION_CONFIGS = {
         utility_allowance_labels=(),
         relation_id=AXIOM_RELATION_ID_BY_LABEL["member_of_household"],
         member_entity_type="Person",
-        temp_prefix="az-snap-pe-populace-",
+        temp_prefix="az-snap-pe-microcosm-",
         display_name="Arizona SNAP",
+        # The projector supplies PE eligibility and benefit inputs to this program.
+        # Remove only when compared outcomes are independent of PE-derived inputs.
+        eligibility_oracle_bridge=True,
     ),
     "us-ga": JurisdictionConfig(
         jurisdiction="us-ga",
         state_code="GA",
-        repo_name="rulespec-us-ga",
         program_relative_path=Path(
             "policies/dfcs/snap/fy-2026-benefit-calculation.yaml"
         ),
@@ -229,14 +277,13 @@ JURISDICTION_CONFIGS = {
             "us:policies/usda/snap/state-plan-composition#relation.member_of_household"
         ),
         member_entity_type="Person",
-        temp_prefix="ga-snap-pe-populace-",
+        temp_prefix="ga-snap-pe-microcosm-",
         display_name="Georgia SNAP",
         additional_relation_ids=(AXIOM_RELATION_ID_BY_LABEL["member_of_household"],),
     ),
     "us-md": JurisdictionConfig(
         jurisdiction="us-md",
         state_code="MD",
-        repo_name="rulespec-us-md",
         program_relative_path=Path(
             "policies/dhs/fia/snap/fy-2026-benefit-calculation.yaml"
         ),
@@ -261,14 +308,13 @@ JURISDICTION_CONFIGS = {
             "us:policies/usda/snap/state-plan-composition#relation.member_of_household"
         ),
         member_entity_type="Person",
-        temp_prefix="md-snap-pe-populace-",
+        temp_prefix="md-snap-pe-microcosm-",
         display_name="Maryland SNAP",
         additional_relation_ids=(AXIOM_RELATION_ID_BY_LABEL["member_of_household"],),
     ),
     "us-tx": JurisdictionConfig(
         jurisdiction="us-tx",
         state_code="TX",
-        repo_name="rulespec-us-tx",
         program_relative_path=Path(
             "policies/hhs/texas-works-handbook/fy-2026-benefit-calculation.yaml"
         ),
@@ -293,14 +339,13 @@ JURISDICTION_CONFIGS = {
             "us:policies/usda/snap/state-plan-composition#relation.member_of_household"
         ),
         member_entity_type="Person",
-        temp_prefix="tx-snap-pe-populace-",
+        temp_prefix="tx-snap-pe-microcosm-",
         display_name="Texas SNAP",
         additional_relation_ids=(AXIOM_RELATION_ID_BY_LABEL["member_of_household"],),
     ),
     "us-ny": JurisdictionConfig(
         jurisdiction="us-ny",
         state_code="NY",
-        repo_name="rulespec-us-ny",
         program_relative_path=Path(
             "policies/otda/snap/fy-2026-benefit-calculation.yaml"
         ),
@@ -367,11 +412,10 @@ JURISDICTION_CONFIGS = {
             "snap_individual_utility_allowance",
         ),
         relation_id=(
-            "us:policies/usda/snap/state-plan-composition"
-            "#relation.member_of_household"
+            "us:policies/usda/snap/state-plan-composition#relation.member_of_household"
         ),
         member_entity_type="Person",
-        temp_prefix="ny-snap-pe-populace-",
+        temp_prefix="ny-snap-pe-microcosm-",
         display_name="New York SNAP",
         additional_relation_ids=(
             AXIOM_RELATION_ID_BY_LABEL["member_of_household"],
@@ -672,15 +716,18 @@ def configure_parser(parser: argparse.ArgumentParser) -> argparse.ArgumentParser
         type=int,
         default=None,
         help=(
-            "Limit after state filtering. Omit to run all matching Populace SPM units."
+            "Limit after state filtering. Omit to run all matching Microcosm SPM units."
         ),
     )
     parser.add_argument(
         "--positive-snap-only",
         action="store_true",
         help=(
-            "Only compare Populace SPM units where PolicyEngine normal allotment "
-            "is positive."
+            "Only compare Microcosm SPM units where PolicyEngine normal allotment "
+            "is positive. A unit whose allotment is missing or nonfinite is kept, "
+            "so it reaches the error ledger: it counts toward the projected units "
+            "(and toward --sample-size, displacing a valid unit) but never toward "
+            "compared pairs."
         ),
     )
     parser.add_argument(
@@ -688,8 +735,8 @@ def configure_parser(parser: argparse.ArgumentParser) -> argparse.ArgumentParser
         choices=("raw-expenses", "policyengine-type"),
         default="raw-expenses",
         help=(
-            "How to project Populace utility facts. raw-expenses uses itemized "
-            "utility expenses from Populace. policyengine-type maps "
+            "How to project Microcosm utility facts. raw-expenses uses itemized "
+            "utility expenses from Microcosm. policyengine-type maps "
             "PolicyEngine's utility-allowance type into jurisdiction utility "
             "facts for oracle parity."
         ),
@@ -698,7 +745,7 @@ def configure_parser(parser: argparse.ArgumentParser) -> argparse.ArgumentParser
         "--populace-year",
         type=int,
         default=DEFAULT_US_POPULACE_YEAR,
-        help="Published US Populace dataset year to load.",
+        help="Published US Microcosm dataset year to load.",
     )
     parser.add_argument(
         "--tolerance",
@@ -813,19 +860,26 @@ def resolve_program_path(
 ) -> Path:
     if override is not None:
         return override.resolve()
-    cwd_program = Path.cwd() / config.program_relative_path
-    if cwd_program.exists():
+    # A CWD program may override the workspace copy only from a country/state
+    # monorepo layout, with a matching upstream identity when a GitHub origin
+    # is available. Bare rsync'd layouts still work without a git remote.
+    # There is no standalone-path fallback; a missing workspace program fails
+    # at load, naming the monorepo path.
+    cwd = Path.cwd()
+    cwd_program = cwd / config.program_relative_path
+    if (
+        cwd.name == config.jurisdiction
+        and (cwd.parent / "us").is_dir()
+        and checkout_remote_matches_slug(cwd.parent, "TheAxiomFoundation/rulespec-us")
+        and cwd_program.exists()
+    ):
         return cwd_program.resolve()
-    # The country monorepo's jurisdiction twin is the canonical copy — it is
-    # the only layout post-hard-cut engines can resolve imports from (a state
-    # repo is not a valid engine root) — so prefer it; the standalone state
-    # repo remains the supervised-machine fallback.
-    monorepo_program = (
-        workspace_root / "rulespec-us" / config.jurisdiction / config.program_relative_path
-    )
-    if monorepo_program.exists():
-        return monorepo_program.resolve()
-    return (workspace_root / config.repo_name / config.program_relative_path).resolve()
+    return (
+        workspace_root
+        / "rulespec-us"
+        / config.jurisdiction
+        / config.program_relative_path
+    ).resolve()
 
 
 def resolve_test_template_path(program: Path, override: Path | None) -> Path:
@@ -863,38 +917,39 @@ def resolve_axiom_binary(workspace_root: Path, override: Path | None) -> Path:
 
 
 def axiom_rules_env(program: Path, workspace_root: Path) -> dict[str, str]:
-    env = os.environ.copy()
-    active_roots: list[Path] = []
-    current_repo = program.resolve()
-    for parent in current_repo.parents:
-        if parent.name.startswith("rulespec-"):
-            active_roots.append(parent)
-            break
-    roots = [
-        workspace_root / "rulespec-us",
-        workspace_root / "_axiom" / "rulespec-us",
-        program.parent,
-        program.parent.parent,
-    ]
-    roots.extend(sorted(workspace_root.glob("rulespec-*")))
-    roots.extend(sorted((workspace_root / "_axiom").glob("rulespec-*")))
-    existing = [path.resolve() for path in roots if path.exists()]
-    configured = [
-        Path(path).resolve()
-        for path in env.get("AXIOM_RULESPEC_REPO_ROOTS", "").split(os.pathsep)
-        if path
-    ]
-    unique_roots = []
-    seen: set[Path] = set()
-    for path in [*active_roots, *configured, *existing]:
-        if path in seen:
-            continue
-        seen.add(path)
-        unique_roots.append(path)
-    env["AXIOM_RULESPEC_REPO_ROOTS"] = os.pathsep.join(
-        str(path) for path in unique_roots
+    """Return the engine environment for ``program``.
+
+    ``AXIOM_RULESPEC_REPO_ROOTS`` lists only canonical checkouts
+    (:mod:`axiom_oracles.rulespec_roots`): the checkout enclosing ``program``
+    first, then the workspace's canonical ``rulespec-*`` children. An
+    inherited value of the variable, the program's own directories and
+    non-canonical worktrees are never forwarded.
+    """
+    from axiom_oracles.rulespec_roots import (
+        canonical_rulespec_root,
+        engine_env,
+        given_path,
     )
-    return env
+
+    candidates: list[Path] = []
+    for parent in given_path(program).parents:
+        if parent.name.startswith("rulespec-"):
+            candidates.append(parent)
+            break
+    candidates.extend(
+        [
+            workspace_root / "rulespec-us",
+            workspace_root / "_axiom" / "rulespec-us",
+        ]
+    )
+    candidates.extend(sorted(workspace_root.glob("rulespec-*")))
+    candidates.extend(sorted((workspace_root / "_axiom").glob("rulespec-*")))
+    roots: list[Path] = []
+    for candidate in candidates:
+        root = canonical_rulespec_root(candidate)
+        if root is not None and root not in roots:
+            roots.append(root)
+    return engine_env(os.environ.copy(), roots)
 
 
 def month_period(year: int, month: int) -> Period:
@@ -1213,7 +1268,7 @@ def load_policyengine_cases(
             "snap-populace-compare"
         ) from exc
 
-    print(f"Loading PolicyEngine Populace US {populace_year} dataset...")
+    print(f"Loading PolicyEngine Microcosm US {populace_year} dataset...")
     dataset = load_populace_dataset(
         "us",
         year=populace_year,
@@ -1238,37 +1293,55 @@ def load_policyengine_cases(
 
     pe_snap = calculate(sim, PE_COMPARED_OUTPUT, period_label)
     state_mask = states == state
+    # A NaN size would fail `>= 1` and drop out as an "empty" unit unseen.
+    for idx in np.flatnonzero(state_mask):
+        require_support_value(snap_unit_size[idx], "snap_unit_size", int(spm_ids[idx]))
     valid_size_mask = snap_unit_size >= 1
     skipped_empty_units = int(np.count_nonzero(state_mask & ~valid_size_mask))
     mask = state_mask & valid_size_mask
     if positive_snap_only:
-        mask &= pe_snap > 0
+        # Keep an invalid (missing or nonfinite) allotment: compare() records
+        # it as an engine error instead of the unit vanishing from the run.
+        returned = [finite_number(value) for value in pe_snap]
+        mask &= np.array([value is None or value > 0 for value in returned], dtype=bool)
 
     indices = np.flatnonzero(mask)
     if sample_size is not None:
         indices = indices[:sample_size]
 
-    print(f"Projecting {len(indices):,} {state} Populace SPM units...")
+    print(f"Projecting {len(indices):,} {state} Microcosm SPM units...")
     if skipped_empty_units:
         print(
-            f"Skipped {skipped_empty_units:,} {state} Populace SPM units "
+            f"Skipped {skipped_empty_units:,} {state} Microcosm SPM units "
             "with SNAP unit size < 1."
         )
 
     person_spm = calculate(sim, "person_spm_unit_id", year)
+    person_values = {
+        "is_snap_ineligible_student": calculate(
+            sim, "is_snap_ineligible_student", year
+        ),
+        "is_snap_immigration_status_eligible": calculate(
+            sim, "is_snap_immigration_status_eligible", period_label
+        ),
+        "ssi": calculate(sim, "ssi", period_label),
+    }
+    selected_spm_ids = {int(spm_ids[idx]) for idx in indices}
+    for name in _PERSON_SUPPORT_VARIABLES:
+        for person_spm_id, value in zip(person_spm, person_values[name], strict=True):
+            if int(person_spm_id) in selected_spm_ids:
+                require_support_value(value, name, int(person_spm_id))
     student_ok_by_spm = any_by_id(
         person_spm,
-        ~calculate(sim, "is_snap_ineligible_student", year).astype(bool),
+        ~person_values["is_snap_ineligible_student"].astype(bool),
     )
     immigration_ok_by_spm = any_by_id(
         person_spm,
-        calculate(sim, "is_snap_immigration_status_eligible", period_label).astype(
-            bool
-        ),
+        person_values["is_snap_immigration_status_eligible"].astype(bool),
     )
     all_members_receive_ssi_by_spm = all_by_id(
         person_spm,
-        calculate(sim, "ssi", period_label) > 0,
+        person_values["ssi"] > 0,
     )
 
     values = {
@@ -1336,8 +1409,13 @@ def load_policyengine_cases(
     member_input_ref_by_name = dict(AXIOM_MEMBER_INPUT_ID_BY_LABEL)
 
     cases: list[ProjectedCase] = []
+    support_names = sorted(POLICYENGINE_INPUT_SUPPORT_VARIABLES & set(values))
+    if config.eligibility_oracle_bridge:
+        support_names.append("is_snap_eligible")
     for idx in indices:
         spm_id = int(spm_ids[idx])
+        for name in support_names:
+            require_support_value(values[name][idx], name, spm_id)
         utility_region = str(
             utility_region_by_household_id.get(int(household_ids[idx]), "")
         )
@@ -1357,10 +1435,6 @@ def load_policyengine_cases(
             **project_income_resource_inputs(config, values, idx),
             "household_size": int(values["snap_unit_size"][idx]),
             "household_shelter_costs_incurred": money(values["housing_cost"][idx]),
-            "household_lives_in_application_state": True,
-            "household_in_project_area_solely_for_vacation": False,
-            "household_contains_individual_participating_in_more_than_one_household_or_project_area": False,
-            "resident_of_battered_women_and_children_shelter_and_prior_abusive_household_member": False,
             **project_deduction_inputs(
                 config,
                 dependent_care_deduction=dependent_care_deduction,
@@ -1370,6 +1444,17 @@ def load_policyengine_cases(
             **project_jurisdiction_household_inputs(config, values, idx),
             **utility_inputs,
         }
+        # The Arizona composition's current first companion case does not
+        # expose these federal residence inputs. Do not inject unbound names:
+        # legalize_inputs would fail before the household can be compared.
+        # This is a coverage limit, not evidence of residence parity.
+        if config.jurisdiction != "us-az":
+            projected_inputs.update(
+                household_lives_in_application_state=True,
+                household_in_project_area_solely_for_vacation=False,
+                household_contains_individual_participating_in_more_than_one_household_or_project_area=False,
+                resident_of_battered_women_and_children_shelter_and_prior_abusive_household_member=False,
+            )
         for input_name, value in projected_inputs.items():
             set_input_value(inputs, input_name, value)
         set_input_value(
@@ -1406,7 +1491,9 @@ def load_policyengine_cases(
         member_inputs["snap_member_is_elderly_or_disabled"] = bool(
             values["has_usda_elderly_disabled"][idx]
         )
-        pe_outputs = {name: native(values[name][idx]) for name in values}
+        # Returned values stay as returned: NaN, infinity and None reach
+        # compare() and become engine errors there, never zeros.
+        pe_outputs = {name: returned_value(values[name][idx]) for name in values}
         pe_outputs["snap_utility_region_str"] = utility_region
         pe_outputs["all_members_receive_ssi"] = bool(
             all_members_receive_ssi_by_spm.get(spm_id, False)
@@ -1452,18 +1539,17 @@ def project_jurisdiction_household_inputs(
         }
     if config.jurisdiction == "us-az":
         return {
-            "na_net_income": money(values["snap_net_income"][idx]),
             "na_budgetary_unit_is_eligible": bool(values["is_snap_eligible"][idx]),
             "budgetary_unit_participant_count": int(values["snap_unit_size"][idx]),
+            "az_utility_allowance_participant_count": int(
+                values["snap_unit_size"][idx]
+            ),
             "thrifty_food_plan_amount_for_budgetary_unit_size": money(
                 values["snap_max_allotment"][idx]
             ),
             "minimum_na_allotment": money(values["snap_min_allotment"][idx]),
             "initial_month_proration_applies": False,
             "prorated_initial_month_na_benefit": 0,
-            "snap_excess_shelter_deduction_for_net_income": money(
-                values["snap_excess_shelter_expense_deduction"][idx]
-            ),
         }
     return {}
 
@@ -1493,7 +1579,26 @@ def project_raw_utility_inputs(
     values: dict[str, np.ndarray],
     idx: int,
     utility_region: str,
-) -> dict[str, bool]:
+) -> dict[str, bool | int]:
+    if config.jurisdiction == "us-az":
+        heating = bool(values["heating_cooling_expense"][idx] > 0)
+        other_bills = [
+            bool(values[name][idx] > 0)
+            for name in (
+                "pre_subsidy_electricity_expense",
+                "water_expense",
+                "sewage_expense",
+                "trash_expense",
+                "gas_expense",
+                "phone_expense",
+            )
+        ]
+        return arizona_utility_inputs(
+            heating=heating,
+            non_heating_count=sum(other_bills),
+            telephone_only=other_bills[-1] and sum(other_bills) == 1 and not heating,
+            elderly_or_disabled=bool(values["has_usda_elderly_disabled"][idx]),
+        )
     if config.jurisdiction == "us-ca":
         return {
             "household_has_heating_and_cooling_costs_separate_from_rent_or_mortgage": bool(
@@ -1544,9 +1649,36 @@ def project_raw_utility_inputs(
     }
 
 
+# PolicyEngine-US's SNAPUtilityAllowanceType values. BUA and TUA are not
+# among them; they are accepted only where a branch below projects them by
+# name (us-ny both, us-az TUA). Anywhere else they would project as "no
+# utility" silently, so they are refused there.
+KNOWN_UTILITY_ALLOWANCE_TYPES = frozenset({"SUA", "LUA", "IUA", "NONE"})
+NAMED_EXTRA_UTILITY_ALLOWANCE_TYPES = {
+    "us-ny": frozenset({"BUA", "TUA"}),
+    "us-az": frozenset({"TUA"}),
+}
+
+
 def project_utility_allowance_type(
     config: JurisdictionConfig, utility_type: str, utility_region: str
-) -> dict[str, bool]:
+) -> dict[str, bool | int]:
+    allowed = KNOWN_UTILITY_ALLOWANCE_TYPES | NAMED_EXTRA_UTILITY_ALLOWANCE_TYPES.get(
+        config.jurisdiction, frozenset()
+    )
+    if utility_type not in allowed:
+        # An unknown value would otherwise project as "no utility" silently.
+        raise ValueError(
+            f"unrecognized PolicyEngine snap_utility_allowance_type {utility_type!r} "
+            f"for {config.jurisdiction}"
+        )
+    if config.jurisdiction == "us-az":
+        return arizona_utility_inputs(
+            heating=utility_type == "SUA",
+            non_heating_count=2 if utility_type == "LUA" else 0,
+            telephone_only=utility_type == "TUA",
+            elderly_or_disabled=False,
+        )
     if config.jurisdiction == "us-ca":
         return {
             "household_has_heating_and_cooling_costs_separate_from_rent_or_mortgage": (
@@ -1590,6 +1722,34 @@ def project_utility_allowance_type(
     return inputs
 
 
+def arizona_utility_inputs(
+    *,
+    heating: bool,
+    non_heating_count: int,
+    telephone_only: bool,
+    elderly_or_disabled: bool,
+) -> dict[str, bool | int]:
+    # Microcosm reports expenses but not DES verification or LIHEAP history.
+    # Treat a reported bill as verified for this diagnostic projection, and
+    # leave the unobserved LIHEAP conditions false. Neither assumption proves
+    # parity for households where those facts determine the allowance.
+    has_bill = heating or non_heating_count > 0 or telephone_only
+    return {
+        "budgetary_unit_billed_separately_for_utility_expenses": has_bill,
+        "budgetary_unit_obligated_to_pay_allowable_utility_expenses": has_bill,
+        "budgetary_unit_has_verified_allowable_utility_expenses": has_bill,
+        "budgetary_unit_obligated_to_pay_heating_or_cooling_expense_separately_from_rent_or_mortgage_on_regular_basis": heating,
+        "budgetary_unit_received_liheap_payment": False,
+        "liheap_annual_payment_amount": 0,
+        "liheap_payment_received_in_application_month_or_lookback_period": False,
+        "budgetary_unit_has_participant_who_is_elderly_or_has_disability": elderly_or_disabled,
+        "budgetary_unit_heating_or_cooling_expenses_exceed_energy_assistance_payments": False,
+        "budgetary_unit_obligated_to_pay_at_least_two_non_heating_or_non_cooling_utility_expenses": non_heating_count
+        >= 2,
+        "budgetary_unit_obligated_to_pay_only_telephone_expense": telephone_only,
+    }
+
+
 def new_york_utility_region_inputs(utility_region: str) -> dict[str, bool]:
     return {
         "household_incurred_or_anticipated_heating_or_cooling_costs_separate_from_rent_or_mortgage": False,
@@ -1613,6 +1773,51 @@ def money(value: Any) -> float:
     if not math.isfinite(value):
         return 0.0
     return round(value, 6)
+
+
+def returned_value(value: Any) -> Any:
+    """A PolicyEngine return as a Python value, without any finite coercion."""
+    if np is not None and isinstance(value, np.generic):
+        value = value.item()
+    return value
+
+
+def is_finite_support(value: Any) -> bool:
+    value = returned_value(value)
+    if isinstance(value, bool):
+        return True
+    if isinstance(value, int | float):
+        return math.isfinite(value)
+    return False
+
+
+def require_support_value(value: Any, variable: str, spm_unit_id: int) -> None:
+    if not is_finite_support(value):
+        raise ValueError(
+            f"PolicyEngine spm_unit_{spm_unit_id} {variable}: missing or nonfinite "
+            f"output ({returned_value(value)!r})"
+        )
+
+
+def finite_number(value: Any) -> float | None:
+    """A returned amount as a float, or None when missing or nonfinite."""
+    value = returned_value(value)
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    value = float(value)
+    return value if math.isfinite(value) else None
+
+
+def eligibility_verdict(value: Any) -> bool | None:
+    """A returned eligibility as a bool, or None when it is not a verdict."""
+    value = returned_value(value)
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return {"holds": True, "not_holds": False}.get(value.strip().lower())
+    if isinstance(value, int | float) and value in (0, 1):
+        return bool(value)
+    return None
 
 
 def native(value: Any) -> Any:
@@ -1643,6 +1848,30 @@ def decimal_literal(value: float) -> str:
     return literal or "0"
 
 
+def _run_receipted_engine(
+    command: list[str], *, expected_receipt: dict[str, Any], **kwargs: Any
+) -> subprocess.CompletedProcess[str]:
+    """Verify and journal the exact executable used by a direct bridge call."""
+    before = engine_receipt(command[0])
+    if any(
+        before.get(field) != expected_receipt.get(field)
+        for field in ("commit", "binary_sha256")
+    ):
+        raise EngineIdentityError("Axiom engine identity changed before SNAP execution")
+    invocation = list(command)
+    if before.get("binary_sha256") is not None:
+        invocation[0] = before["binary_path"]
+    result = subprocess.run(invocation, **kwargs)
+    after = engine_receipt(invocation[0])
+    if any(
+        after.get(field) != before.get(field)
+        for field in ("commit", "binary_sha256")
+    ):
+        raise EngineIdentityError("Axiom engine identity changed during SNAP execution")
+    record_engine_receipt(before)
+    return result
+
+
 def compile_program(
     binary: Path,
     program: Path,
@@ -1663,6 +1892,13 @@ def compile_program(
         stage_pure_root,
     )
 
+    expected_receipt = engine_receipt(binary)
+
+    def execute_engine(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        return _run_receipted_engine(
+            command, expected_receipt=expected_receipt, **kwargs
+        )
+
     program_doc: dict = {}
     try:
         program_doc = yaml.safe_load(Path(program).read_text()) or {}
@@ -1675,7 +1911,7 @@ def compile_program(
     candidates: list[Path | str] = []
     if workspace_root is not None:
         candidates.append(workspace_root)
-    roots = explicit_engine_roots(candidates, program=program)
+    roots = explicit_engine_roots(candidates, program=program, strict=True)
     jurisdictions = import_prefixes(
         [e for e in (program_doc.get("imports") or []) if isinstance(e, str)]
         if isinstance(program_doc, dict)
@@ -1683,7 +1919,7 @@ def compile_program(
     )
     staged_roots: list[Path] = []
     if roots and jurisdictions:
-        with_stage = tempfile.mkdtemp(prefix="snap-populace-roots-")
+        with_stage = tempfile.mkdtemp(prefix="snap-microcosm-roots-")
         staged_roots = [
             stage_pure_root(root, jurisdictions, Path(with_stage)) for root in roots
         ]
@@ -1694,6 +1930,7 @@ def compile_program(
         roots=staged_roots or roots,
         composed=composed,
         env=env,
+        run=execute_engine,
     )
 
 
@@ -1709,6 +1946,7 @@ def run_axiom_cases(
     member_entity_type: str,
     env: dict[str, str],
 ) -> list[dict[str, Any]]:
+    expected_receipt = engine_receipt(binary)
     interval = {
         "start": period.start.isoformat(),
         "end": period.end.isoformat(),
@@ -1719,9 +1957,12 @@ def run_axiom_cases(
         "end": period.end.isoformat(),
         "name": period.label,
     }
+    ambiguities = []
     inputs = []
     relations = []
     queries = []
+    artifact_payload = json.loads(artifact.read_text())
+    relation_binder = RelationBinder(artifact_payload)
     for case in cases:
         entity_id = f"spm-{case.spm_unit_id}"
         for name, value in case.inputs.items():
@@ -1740,7 +1981,14 @@ def run_axiom_cases(
                 relations.append(
                     {
                         "name": current_relation_id,
-                        "tuple": [member_entity_id, entity_id],
+                        "tuple": relation_binder.tuple(
+                            current_relation_id,
+                            owner_id=entity_id,
+                            owner_kind="Household",
+                            related_id=member_entity_id,
+                            related_kind=member_entity_type,
+                            binding_ambiguities=ambiguities,
+                        ),
                         "interval": interval,
                     }
                 )
@@ -1767,8 +2015,16 @@ def run_axiom_cases(
         "dataset": {"inputs": inputs, "relations": relations},
         "queries": queries,
     }
-    result = subprocess.run(
+    request, raw_ambiguities = bind_materialized_relations(
+        request,
+        artifact_payload,
+        materialized=set(range(len(relations))),
+        binder=bind_request_relations,
+    )
+    ambiguities.extend(raw_ambiguities)
+    result = _run_receipted_engine(
         [str(binary), "run-compiled", "--artifact", str(artifact)],
+        expected_receipt=expected_receipt,
         input=json.dumps(request),
         text=True,
         capture_output=True,
@@ -1778,6 +2034,7 @@ def run_axiom_cases(
     if result.returncode != 0:
         raise RuntimeError(result.stderr.strip() or result.stdout.strip())
     payload = json.loads(result.stdout)
+    attach_relation_binding_diagnostics(payload["results"], ambiguities)
     return payload["results"]
 
 
@@ -1786,8 +2043,11 @@ def output_to_python(output: dict[str, Any]) -> Any:
         return output.get("outcome")
     value = output.get("value", {})
     raw = value.get("value")
-    if value.get("kind") == "decimal":
-        return float(raw)
+    if value.get("kind") == "decimal" and raw is not None:
+        try:
+            return float(raw)
+        except (TypeError, ValueError):
+            return None
     return raw
 
 
@@ -1808,9 +2068,11 @@ def compare(
     results: list[dict[str, Any]],
     tolerance: float,
     *,
-    output_id_by_label: dict[str, str],
-    utility_allowance_labels: tuple[str, ...],
+    config: JurisdictionConfig,
 ):
+    output_id_by_label = config.output_id_by_label
+    utility_allowance_labels = config.utility_allowance_labels
+    eligibility_oracle_bridge = config.eligibility_oracle_bridge
     rows = []
     for case, result in zip(cases, results, strict=True):
         raw_outputs = result.get("outputs", {})
@@ -1833,26 +2095,58 @@ def compare(
             label: output_to_python(output_references[output_id])
             for label, output_id in output_id_by_label.items()
         }
-        axiom_snap = float(outputs[COMPARED_AXIOM_OUTPUT])
-        pe_snap = float(case.pe_outputs[PE_COMPARED_OUTPUT])
-        diff = axiom_snap - pe_snap
+        returned_axiom_snap = returned_value(outputs[COMPARED_AXIOM_OUTPUT])
+        returned_pe_snap = returned_value(case.pe_outputs[PE_COMPARED_OUTPUT])
+        axiom_snap = finite_number(returned_axiom_snap)
+        pe_snap = finite_number(returned_pe_snap)
+        axiom_eligible = eligibility_verdict(outputs["snap_eligible"])
+        pe_eligible = eligibility_verdict(case.pe_outputs["is_snap_eligible"])
+        # An invalid return is an engine error on its pair, never a value:
+        # the pair stays out of the comparison and can never match.
+        errors = [
+            {"engine": engine, "output": column, "error": INVALID_OUTPUT_ERROR}
+            for engine, column, valid in (
+                ("axiom", "axiom_snap_allotment", axiom_snap is not None),
+                ("policyengine", "pe_snap", pe_snap is not None),
+                ("axiom", "axiom_snap_eligible", axiom_eligible is not None),
+                ("policyengine", "pe_snap_eligible", pe_eligible is not None),
+            )
+            if not valid
+        ]
+        amount_compared = axiom_snap is not None and pe_snap is not None
+        eligibility_compared = axiom_eligible is not None and pe_eligible is not None
+        diff = axiom_snap - pe_snap if amount_compared else None
+        amount_match = amount_compared and abs(diff) <= tolerance
         row = {
             "spm_unit_id": case.spm_unit_id,
             "household_id": case.household_id,
-            "pe_snap": pe_snap,
-            "axiom_snap_allotment": axiom_snap,
+            # As returned (NaN and infinity included); None when not a number.
+            "pe_snap": _returned_amount(returned_pe_snap),
+            "axiom_snap_allotment": _returned_amount(returned_axiom_snap),
             "difference": diff,
-            "absolute_difference": abs(diff),
-            "match": abs(diff) <= tolerance,
-            "pe_snap_eligible": bool(case.pe_outputs["is_snap_eligible"]),
+            "absolute_difference": abs(diff) if amount_compared else None,
+            "amount_compared": amount_compared,
+            "eligibility_compared": eligibility_compared,
+            "errors": errors,
+            "amount_match": amount_match,
+            "comparison_status": (
+                "not_comparable" if eligibility_oracle_bridge else "comparable"
+            ),
+            "not_comparable_reason": (
+                "PolicyEngine eligibility and benefit inputs are supplied to Axiom"
+                if eligibility_oracle_bridge
+                else ""
+            ),
+            "match": amount_match and not eligibility_oracle_bridge,
+            "pe_snap_eligible": pe_eligible,
             "axiom_snap_eligible": outputs["snap_eligible"],
             "pe_gross_income": case.pe_outputs["snap_gross_income"],
             "axiom_gross_income": outputs["snap_gross_monthly_income"],
             "pe_net_income": case.pe_outputs["snap_net_income"],
             "axiom_net_income": outputs["snap_net_income"],
-            "pe_net_income_before_shelter": (
-                float(case.pe_outputs["snap_net_income"])
-                + float(case.pe_outputs["snap_excess_shelter_expense_deduction"])
+            "pe_net_income_before_shelter": _diagnostic_sum(
+                case.pe_outputs["snap_net_income"],
+                case.pe_outputs["snap_excess_shelter_expense_deduction"],
             ),
             "pe_standard_deduction": case.pe_outputs["snap_standard_deduction"],
             "pe_earned_income_deduction": case.pe_outputs[
@@ -1861,16 +2155,9 @@ def compare(
             "pe_dependent_care_deduction": case.pe_outputs[
                 "snap_dependent_care_deduction"
             ],
-            "pe_child_support_deduction": projected_child_support_payment(
-                {
-                    "snap_child_support_deduction": [
-                        case.pe_outputs["snap_child_support_deduction"]
-                    ],
-                    "snap_child_support_gross_income_deduction": [
-                        case.pe_outputs["snap_child_support_gross_income_deduction"]
-                    ],
-                },
-                0,
+            "pe_child_support_deduction": _diagnostic_sum(
+                case.pe_outputs["snap_child_support_deduction"],
+                case.pe_outputs["snap_child_support_gross_income_deduction"],
             ),
             "pe_medical_deduction": case.pe_outputs[
                 "snap_excess_medical_expense_deduction"
@@ -1878,8 +2165,8 @@ def compare(
             "pe_max_allotment": case.pe_outputs["snap_max_allotment"],
             "axiom_max_allotment": outputs["snap_maximum_allotment"],
             "pe_utility_allowance": case.pe_outputs["snap_utility_allowance"],
-            "axiom_utility_allowance": sum(
-                float(outputs[name]) for name in utility_allowance_labels
+            "axiom_utility_allowance": _diagnostic_sum(
+                *(outputs[name] for name in utility_allowance_labels)
             ),
             "pe_housing_cost": case.pe_outputs["housing_cost"],
             "pe_has_usda_elderly_disabled": case.pe_outputs[
@@ -1904,6 +2191,18 @@ def compare(
     return rows
 
 
+def _returned_amount(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return float(value)
+
+
+def _diagnostic_sum(*values: Any) -> float | None:
+    """Sum diagnostic amounts; None when any part is missing or nonfinite."""
+    parts = [finite_number(value) for value in values]
+    return None if any(part is None for part in parts) else sum(parts)
+
+
 def add_snapscreener_results(
     rows: list[dict[str, Any]],
     payloads: list[dict[str, Any]],
@@ -1915,7 +2214,12 @@ def add_snapscreener_results(
         row["snapscreener_status"] = result.get("status")
         errors = result.get("errors") or []
         row["snapscreener_error"] = "; ".join(str(error) for error in errors)
-        row["snapscreener_comparable"] = primary_oracles_find_eligible(row)
+        eligible_in_primary_oracle = primary_oracles_find_eligible(row)
+        row["snapscreener_comparable"] = (
+            eligible_in_primary_oracle
+            and row.get("comparison_status", "comparable") == "comparable"
+        )
+        row["pe_snapscreener_comparable"] = eligible_in_primary_oracle
         if result.get("status") != "OK":
             row["snapscreener_snap"] = None
             row["snapscreener_eligible"] = None
@@ -1925,14 +2229,26 @@ def add_snapscreener_results(
             row["pe_snapscreener_match"] = False
             continue
         snapscreener_snap = float(result.get("estimated_monthly_benefit") or 0)
-        axiom_difference = row["axiom_snap_allotment"] - snapscreener_snap
-        pe_difference = row["pe_snap"] - snapscreener_snap
+        axiom_value = finite_number(row["axiom_snap_allotment"])
+        pe_value = finite_number(row["pe_snap"])
+        axiom_difference = (
+            None if axiom_value is None else axiom_value - snapscreener_snap
+        )
+        pe_difference = None if pe_value is None else pe_value - snapscreener_snap
         row["snapscreener_snap"] = snapscreener_snap
         row["snapscreener_eligible"] = bool(result.get("estimated_eligibility"))
         row["axiom_snapscreener_difference"] = axiom_difference
         row["pe_snapscreener_difference"] = pe_difference
-        row["axiom_snapscreener_match"] = abs(axiom_difference) <= tolerance
-        row["pe_snapscreener_match"] = abs(pe_difference) <= tolerance
+        row["axiom_snapscreener_match"] = (
+            row["snapscreener_comparable"]
+            and axiom_difference is not None
+            and abs(axiom_difference) <= tolerance
+        )
+        row["pe_snapscreener_match"] = (
+            row["pe_snapscreener_comparable"]
+            and pe_difference is not None
+            and abs(pe_difference) <= tolerance
+        )
 
 
 def primary_oracles_find_eligible(row: dict[str, Any]) -> bool:
@@ -1943,18 +2259,34 @@ def print_summary(
     rows: list[dict[str, Any]], tolerance: float, max_differences: int
 ) -> None:
     total = len(rows)
-    matches = sum(1 for row in rows if row["match"])
-    diffs = sorted(rows, key=lambda row: row["absolute_difference"], reverse=True)
-    mean_abs = sum(row["absolute_difference"] for row in rows) / total if total else 0.0
+    comparable_rows = [
+        row
+        for row in rows
+        if row.get("comparison_status", "comparable") == "comparable"
+    ]
+    matches = sum(1 for row in comparable_rows if row["match"])
+    compared_rows = [row for row in rows if row.get("absolute_difference") is not None]
+    uncompared = total - len(compared_rows)
+    diffs = sorted(
+        compared_rows, key=lambda row: row["absolute_difference"], reverse=True
+    )
+    mean_abs = (
+        sum(row["absolute_difference"] for row in compared_rows) / len(compared_rows)
+        if compared_rows
+        else 0.0
+    )
     print()
-    print(f"Compared {total:,} PolicyEngine Populace SPM units")
+    print(f"Evaluated {total:,} PolicyEngine Microcosm SPM units")
+    print(f"Comparable rows: {len(comparable_rows):,}/{total:,}")
     print(f"Tolerance: ${tolerance:,.2f}")
     print(
-        f"Matches: {matches:,}/{total:,} ({matches / total:.1%})"
-        if total
-        else "No rows"
+        f"Matches: {matches:,}/{len(comparable_rows):,} "
+        f"({matches / len(comparable_rows):.1%})"
+        if comparable_rows
+        else "No comparable rows; parity is not established"
     )
-    print(f"Mean absolute difference: ${mean_abs:,.2f}")
+    print(f"Uncompared rows (invalid returns): {uncompared:,}")
+    print(f"Diagnostic mean absolute difference: ${mean_abs:,.2f}")
     if diffs:
         print(f"Max absolute difference: ${diffs[0]['absolute_difference']:,.2f}")
     print()
@@ -1979,6 +2311,9 @@ def print_snapscreener_summary(
         return
     valid_rows = [row for row in rows if row["snapscreener_status"] == "OK"]
     comparable_rows = [row for row in valid_rows if row["snapscreener_comparable"]]
+    pe_comparable_rows = [
+        row for row in valid_rows if row["pe_snapscreener_comparable"]
+    ]
     noncomparable_positive = [
         row
         for row in valid_rows
@@ -1990,24 +2325,22 @@ def print_snapscreener_summary(
         if bool(row["pe_snap_eligible"]) != (row["axiom_snap_eligible"] == "holds")
     ]
     axiom_matches = sum(1 for row in comparable_rows if row["axiom_snapscreener_match"])
-    pe_matches = sum(1 for row in comparable_rows if row["pe_snapscreener_match"])
+    pe_matches = sum(1 for row in pe_comparable_rows if row["pe_snapscreener_match"])
     disagreement_axiom_matches = sum(
         1 for row in disagreement_rows if row["axiom_snapscreener_match"]
-    )
-    disagreement_pe_matches = sum(
-        1 for row in disagreement_rows if row["pe_snapscreener_match"]
     )
     print()
     print("SnapScreener diagnostic oracle")
     print(f"Rows: {len(valid_rows):,}/{len(rows):,} OK")
     print(
-        f"Comparable rows: {len(comparable_rows):,} "
-        "(PolicyEngine or Axiom marks SNAP eligible)"
+        f"Axiom-comparable rows: {len(comparable_rows):,} "
+        "(eligible in a primary oracle and no oracle-fed outcome bridge)"
     )
+    print(f"PolicyEngine-comparable rows: {len(pe_comparable_rows):,}")
     if noncomparable_positive:
         print(
-            f"Excluded {len(noncomparable_positive):,} row(s) where PE and Axiom "
-            "both mark ineligible but SnapScreener estimates a positive benefit."
+            f"Excluded {len(noncomparable_positive):,} row(s) from Axiom/SnapScreener "
+            "comparison where SnapScreener estimates a positive benefit."
         )
     print(f"Tolerance: ${tolerance:,.2f}")
     if comparable_rows:
@@ -2016,16 +2349,16 @@ def print_snapscreener_summary(
             f"{axiom_matches:,}/{len(comparable_rows):,} "
             f"({axiom_matches / len(comparable_rows):.1%})"
         )
+    if pe_comparable_rows:
         print(
             f"PolicyEngine matches SnapScreener: "
-            f"{pe_matches:,}/{len(comparable_rows):,} "
-            f"({pe_matches / len(comparable_rows):.1%})"
+            f"{pe_matches:,}/{len(pe_comparable_rows):,} "
+            f"({pe_matches / len(pe_comparable_rows):.1%})"
         )
     if disagreement_rows:
         print(
-            f"On PE/Axiom eligibility disagreements: "
-            f"Axiom {disagreement_axiom_matches:,}/{len(disagreement_rows):,}, "
-            f"PolicyEngine {disagreement_pe_matches:,}/{len(disagreement_rows):,} "
+            f"On PE/Axiom eligibility disagreements in Axiom-comparable rows: "
+            f"Axiom {disagreement_axiom_matches:,}/{len(disagreement_rows):,} "
             "match SnapScreener."
         )
     diffs = sorted(
@@ -2049,9 +2382,22 @@ def print_snapscreener_summary(
 def write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="") as output:
-        writer = csv.DictWriter(output, fieldnames=list(rows[0].keys()))
-        writer.writeheader()
-        writer.writerows(rows)
+        write_csv_handle(output, rows)
+
+
+def write_csv_handle(output: Any, rows: list[dict[str, Any]]) -> None:
+    """Write rows; list and dict cells (the error ledger) as strict JSON."""
+    writer = csv.DictWriter(output, fieldnames=list(rows[0].keys()))
+    writer.writeheader()
+    writer.writerows(
+        {
+            key: json.dumps(value, allow_nan=False)
+            if isinstance(value, list | dict)
+            else value
+            for key, value in row.items()
+        }
+        for row in rows
+    )
 
 
 def main(args: argparse.Namespace | None = None) -> int:
@@ -2085,7 +2431,7 @@ def main(args: argparse.Namespace | None = None) -> int:
     if identity_line:
         print(identity_line)
     if not cases:
-        print("No matching Populace SPM units.")
+        print("No matching Microcosm SPM units.")
         return 1
 
     with tempfile.TemporaryDirectory(prefix=config.temp_prefix) as temp_dir:
@@ -2094,7 +2440,7 @@ def main(args: argparse.Namespace | None = None) -> int:
         compile_program(
             axiom_binary, program, artifact, env=env, workspace_root=workspace_root
         )
-        print("Running the Axiom rules engine over projected Populace records...")
+        print("Running the Axiom rules engine over projected Microcosm records...")
         results = run_axiom_cases(
             binary=axiom_binary,
             artifact=artifact,
@@ -2111,9 +2457,19 @@ def main(args: argparse.Namespace | None = None) -> int:
         cases,
         results,
         args.tolerance,
-        output_id_by_label=config.output_id_by_label,
-        utility_allowance_labels=config.utility_allowance_labels,
+        config=config,
     )
+    diagnostics: dict = {}
+    for result in results:
+        merge_relation_binding_diagnostics(
+            diagnostics, result.get("relation_binding_diagnostics", {})
+        )
+    if diagnostics.get("count"):
+        dataset_identity["relation_binding_diagnostics"] = (
+            public_relation_binding_diagnostics(
+                diagnostics,
+            )
+        )
     if "snapscreener" in args.external_oracle:
         bundle = snapscreener.ensure_api_js(
             api_js=args.snapscreener_api_js,
@@ -2148,7 +2504,12 @@ def main(args: argparse.Namespace | None = None) -> int:
             )
             print(f"Wrote {identity_path}")
 
-    match_rate = sum(1 for row in rows if row["match"]) / len(rows) if rows else 0
+    comparable_rows = [row for row in rows if row["comparison_status"] == "comparable"]
+    match_rate = (
+        sum(1 for row in comparable_rows if row["match"]) / len(comparable_rows)
+        if comparable_rows
+        else 0
+    )
     if args.min_match_rate is not None and match_rate < args.min_match_rate:
         print(
             f"Match rate {match_rate:.1%} is below required {args.min_match_rate:.1%}"

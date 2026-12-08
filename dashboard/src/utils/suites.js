@@ -1,3 +1,5 @@
+import { comparedMismatchCount, uncomparedCount } from "./caseMismatches.mjs";
+
 /**
  * Central suite metadata.
  *
@@ -79,6 +81,150 @@ export const FAMILY_LABELS = {
   canada_family_benefits: "Canada family and disability benefits",
 };
 
+/**
+ * SOUTHMOD country models (UNU-WIDER), run on the EUROMOD engine. Their
+ * reports carry engine id "euromod", so the oracle is told apart by the
+ * suite's country prefix: each key is both the suite-slug prefix and the
+ * dashboard region. Add a country here and its region, jurisdiction and
+ * suite labels follow (each suite is its own program; see southmodSuiteMeta).
+ */
+export const SOUTHMOD_MODELS = {
+  gh: {
+    model: "GHAMOD",
+    country: "Ghana",
+    jurisdiction: "GHA",
+    // The input-dataset configuration the comparison runs under (its
+    // uprating and variable list; every household is synthetic). Cited per
+    // the SOUTHMOD_A4.0 Adhesion Agreement, Annex 1.
+    data: "Ghana Statistical Service (GSS) (2020). Ghana Living Standards Survey Round 7 (GLSS7), 2016–2017. Accra: GSS. https://microdata.fao.org/index.php/catalog/1397",
+  },
+  ug: {
+    model: "UGAMOD",
+    country: "Uganda",
+    jurisdiction: "UGA",
+    data: "Uganda Bureau of Statistics (UBOS) (2025). Uganda National Household Survey, 2023/24 (UNHS 2023/24). Kampala: UBOS. https://microdata.ubos.org:7070/index.php/catalog/80/download/275",
+  },
+  zm: {
+    model: "MicroZAMOD",
+    country: "Zambia",
+    jurisdiction: "ZMB",
+    data: "Zambia Statistics Agency (ZamStats) (2024). Living Conditions Monitoring Survey, 2022 (LCMS 2022). Lusaka: ZamStats. https://www.zamstats.gov.zm/wp-content/uploads/2024/07/2022-LCMS-Report-2022.pdf",
+  },
+  et: {
+    model: "ETMOD",
+    country: "Ethiopia",
+    jurisdiction: "ETH",
+    data: "Central Statistical Agency of Ethiopia (CSA) (2024). Ethiopia Socioeconomic Panel Survey, Wave 5 (ESPS-5) 2021–2022. Addis Ababa: CSA. https://microdata.worldbank.org/index.php/catalog/6161",
+  },
+  rw: {
+    model: "RWAMOD",
+    country: "Rwanda",
+    jurisdiction: "RWA",
+    // No input data: the bundle ships no Rwandan microdata, so runs use a
+    // header-only file built locally (scripts/southmod_rw_header.py).
+    data: null,
+  },
+};
+
+/**
+ * The acknowledgement the SOUTHMOD_A4.0 Adhesion Agreement (clause 2,
+ * Annex 1.2) requires on any output that uses the models, naming every
+ * country model the dashboard publishes and the data behind each.
+ */
+export function southmodAcknowledgement() {
+  const models = Object.values(SOUTHMOD_MODELS);
+  const named = models.map((m) => `${m.country} (${m.model})`).join(", ");
+  const data = models
+    .map((m) =>
+      m.data
+        ? `${m.model}: ${m.data}`
+        : `${m.model}: no input data (the bundle ships none; runs use a header-only file and synthetic rows)`,
+    )
+    .join(" ");
+  // Annex 1.2 of the SOUTHMOD_A4.0 Adhesion Agreement with its bracketed
+  // fields filled in ("models", plural, because several countries are
+  // named), followed by the input-data citations clause 8 requires.
+  return (
+    `The results presented here are based on the tax-benefit microsimulation models for ${named} in SOUTHMOD_A4.0. ` +
+    "Models in the SOUTHMOD bundle are developed, maintained and managed by UNU-WIDER in collaboration with SASPRI (Southern African Social Policy Research Insights), the International Inequalities Institute at the London School of Economics and Political Science, and local partners in selected developing countries (Bolivia, Colombia, Ecuador, Egypt, Ethiopia, Ghana, Mozambique, Peru, Rwanda, Mainland Tanzania, Uganda, Viet Nam, Zambia, and Zanzibar) in the scope of the SOUTHMOD project. " +
+    "The results presented here are based on EUROMOD version EM_Executable 1.0.0 (run through the euromod Python connector 0.2.18). " +
+    "Originally maintained, developed and managed by the Institute for Social and Economic Research (ISER), since 2021 EUROMOD is maintained, developed and managed by the Joint Research Centre (JRC) of the European Commission, in collaboration with EUROSTAT and national teams from the EU countries. " +
+    "We are indebted to the many people who have contributed to the development of SOUTHMOD and EUROMOD. " +
+    "The results and their interpretation presented in this publication are solely the Axiom Foundation's responsibility. " +
+    `Input data: the policy systems run under the input-dataset configurations UNU-WIDER built from these surveys; only each dataset's variable list is read, and every comparison household is synthetic. ${data}`
+  );
+}
+
+/**
+ * UKMOD, CeMPA's model for the UK and its four nations, also runs on the
+ * EUROMOD platform, so its reports carry engine id "euromod" too. Every UK
+ * suite on that engine runs this registration-free public release (the
+ * euromod_model_root of comparisons/uk-*-ukmod.yaml); the dashboard test
+ * scripts/test-oracle-attribution.mjs holds the configs and reports to it.
+ */
+export const UKMOD_RELEASE = "B2026.03";
+
+/**
+ * The acknowledgement UKMOD's Terms and Conditions ask of every output that
+ * uses it (microsimulation.ac.uk/ukmod/access): the version, CeMPA as its
+ * developers and the reference paper, plus the changes the comparison
+ * makes, which its CC BY-NC-ND 4.0 licence asks users to indicate.
+ * scripts/test-oracle-attribution.mjs checks every override the UKMOD
+ * configs and reports record is named here.
+ */
+export function ukmodAcknowledgement() {
+  // The Terms' recommended wording, verbatim except for the version and the
+  // author it leaves for the user to fill in.
+  return (
+    `The results presented here are based on UKMOD version ${UKMOD_RELEASE}. ` +
+    "UKMOD is maintained, developed and managed by the Centre for Microsimulation and Policy Analysis (CeMPA) at the University of Essex. " +
+    "The process of extending and updating UKMOD was financially supported by the Nuffield Foundation (2018-2021) and the abrdn Financial Fairness Trust (2023-2024). " +
+    "The results and their interpretation are the Axiom Foundation's sole responsibility. " +
+    "Reference: Richiardi M, Collado D, Popova D (2021). UKMOD – A new tax-benefit model for the four nations of the UK. International Journal of Microsimulation, 14(1): 92-101. DOI: 10.34196/IJM.00231. " +
+    "Changes: the runs override some UKMOD parameters on a temporary overlay of the model, never the model itself. Most benefit suites switch off UKMOD's take-up policies (BTA_uk, random_uk); some set take-up rates to 1; the Scottish Child Payment suite also sets the Universal Credit transition parameter ($UCtransition) to 0. Switching the take-up policies off does not remove UKMOD's take-up draw or its Universal Credit transition, so some Universal Credit, Pension Credit and Housing Benefit results stay zero. " +
+    "Input data: every comparison household is synthetic; of UKMOD's bundled training_data file only the column header is read."
+  );
+}
+
+// Suite-slug words spelled out (or capitalized) in SOUTHMOD suite labels.
+const SOUTHMOD_WORDS = {
+  dispy: "disposable income",
+  paye: "PAYE",
+  vat: "VAT",
+  ssnit: "SSNIT",
+  cbhi: "CBHI",
+  mat: "MAT",
+  napsa: "NAPSA",
+  nhima: "NHIMA",
+  sct: "Social Cash Transfer",
+  nssf: "NSSF",
+  lst: "local service tax",
+  scg: "Senior Citizens Grant",
+};
+
+function southmodSuiteMeta(slug) {
+  const [prefix, ...rest] = slug.split("-");
+  const entry = SOUTHMOD_MODELS[prefix];
+  if (!entry) return null;
+  const words = rest.map((w) => SOUTHMOD_WORDS[w] || w).join(" ");
+  // One program per suite: the dashboard groups reports by family and
+  // labels the group with its first suite, so a shared country family would
+  // file every Ghana comparison under "Ghana income tax rate schedule".
+  return {
+    suite: slug,
+    family: `southmod_${slug.replaceAll("-", "_")}`,
+    jurisdiction: entry.jurisdiction,
+    label: `${entry.country} ${words} (${entry.model})`,
+    region: prefix,
+    kind: "household",
+    order: 700,
+  };
+}
+
+const SOUTHMOD_JURISDICTION_LABELS = Object.fromEntries(
+  Object.values(SOUTHMOD_MODELS).map((m) => [m.jurisdiction, m.country]),
+);
+
 const SUITE_OVERRIDES = {
   "ca-federal-schedule-tax-spsm": {
     family: "canada_personal_income_tax",
@@ -111,6 +257,34 @@ const SUITE_OVERRIDES = {
     region: "us",
     kind: "household",
     order: 202,
+  },
+  // Married filing separately (TAXSIM mstat 6): 13 synthetic Colorado
+  // returns (axiom_oracles/suites/us_mfs.py). The PolicyEngine-vs-TAXSIM leg
+  // is oracle-vs-oracle triage tooling (docs/taxsim-oracle-playbook.md), so
+  // it is diagnostic and stays out of headline numbers.
+  "us-mfs-taxsim": {
+    family: "federal_income_tax",
+    jurisdiction: "US",
+    label: "Married filing separately (vs TAXSIM)",
+    region: "us",
+    kind: "household",
+    order: 13,
+  },
+  "us-mfs-policyengine": {
+    family: "federal_income_tax",
+    jurisdiction: "US",
+    label: "Married filing separately",
+    region: "us",
+    kind: "household",
+    order: 14,
+  },
+  "us-mfs-pe-taxsim": {
+    family: "federal_income_tax",
+    jurisdiction: "US",
+    label: "Married filing separately (PolicyEngine vs TAXSIM)",
+    region: "us",
+    kind: "diagnostic",
+    order: 15,
   },
   "taxcalc-fiit-ecps": {
     family: "federal_income_tax",
@@ -866,22 +1040,22 @@ const SUITE_OVERRIDES = {
   },
 };
 
-// State-tax Populace campaign — one suite per ready state, projected from
+// State-tax Microcosm campaign — one suite per ready state, projected from
 // reports/state-tax-populace-campaign-*.json by
 // scripts/emit_populace_campaign_artifacts.py. Each groups into its
 // state's income-tax program page beside the six-case grid suite; the
-// campaign is the full pinned US Populace (every routed tax unit), so it
+// campaign is the full pinned US Microcosm (every routed tax unit), so it
 // leads the grid in ordering.
-const POPULACE_CAMPAIGN_STATES = [
+const MICROCOSM_CAMPAIGN_STATES = [
   "AL", "AR", "AZ", "CO", "CT", "DE", "GA", "HI", "IA", "IL", "IN", "KS",
   "LA", "MI", "MS", "MT", "NC", "NJ", "NM", "NY", "OH", "OK", "PA", "SC",
   "UT", "VA", "VT", "WV",
 ];
-for (const st of POPULACE_CAMPAIGN_STATES) {
+for (const st of MICROCOSM_CAMPAIGN_STATES) {
   SUITE_OVERRIDES[`${st.toLowerCase()}-income-tax-populace`] = {
     family: "state_income_tax",
     jurisdiction: st,
-    label: `${US_STATE_NAMES[st]} income tax — full Populace`,
+    label: `${US_STATE_NAMES[st]} income tax — full Microcosm`,
     region: "us",
     kind: "household",
     order: 90,
@@ -961,6 +1135,9 @@ export function suiteMeta(suite) {
     };
   }
 
+  const southmod = southmodSuiteMeta(slug);
+  if (southmod) return southmod;
+
   const tanf = slug.match(TANF_ECPS_SUITE_RE);
   if (tanf && US_STATE_NAMES[tanf[1].toUpperCase()]) {
     const abbr = tanf[1].toUpperCase();
@@ -1013,12 +1190,55 @@ export function isAxiomPair(report) {
   return report?.engines?.left === "axiom" || report?.engines?.right === "axiom";
 }
 
-/** The non-Axiom engine in an Axiom-pair report (e.g. policyengine, taxsim). */
+/**
+ * The oracle behind an Axiom-pair report (e.g. policyengine, taxsim): the
+ * non-Axiom engine, named for the model it ran (see platformOracle).
+ */
 export function otherOracle(report) {
   if (!isAxiomPair(report)) return null;
-  return report.engines.left === "axiom"
-    ? report.engines.right
-    : report.engines.left;
+  const engine =
+    report.engines.left === "axiom" ? report.engines.right : report.engines.left;
+  return platformOracle(engine, report.suite);
+}
+
+/**
+ * A report's engine pair as the dashboard names them: each side through
+ * platformOracle, so labels that name both sides ("UKMOD returned no
+ * value") credit the model that ran. Matching against known causes keeps
+ * the raw report.engines.
+ */
+export function displayEngines(report) {
+  const engines = report?.engines || {};
+  return {
+    left: platformOracle(engines.left, report?.suite),
+    right: platformOracle(engines.right, report?.suite),
+  };
+}
+
+/** An engine id named for the model it ran: only "euromod" is refined. */
+export function platformOracle(engine, suite) {
+  return engine === "euromod" ? euromodPlatformModel(suite) : engine;
+}
+
+/**
+ * Which model a EUROMOD-platform suite ran. Every model on the platform
+ * reports engine id "euromod", so the suite's region tells them apart.
+ * SOUTHMOD models are UNU-WIDER's and UKMOD is CeMPA's, each licensed with
+ * its own acknowledgement: never credit either to the European Commission's
+ * EUROMOD. Every other region stays "euromod": Axiom runs the JRC's
+ * EUROMOD J2.0+ release for BE and DK, and for DE in the EUROMOD-vs-GETTSIM
+ * cross-checks.
+ */
+export function euromodPlatformModel(suite) {
+  const region = suiteRegion(suite);
+  if (SOUTHMOD_MODELS[region]) return "southmod";
+  if (region === "uk") return "ukmod";
+  return "euromod";
+}
+
+/** The SOUTHMOD country model behind a suite (e.g. "GHAMOD"), or null. */
+export function southmodModel(suite) {
+  return SOUTHMOD_MODELS[suiteRegion(suite)]?.model || null;
 }
 
 /**
@@ -1076,13 +1296,19 @@ export function topLevelAggregates(aggregates) {
   return rows.filter((agg) => !(agg.parent && concepts.has(agg.parent)));
 }
 
-/** Aggregate one report's aggregates into a single matched/total metric. */
+/**
+ * Aggregate one report's aggregates into a single matched/total metric.
+ * `mismatches` counts compared pairs only; uncompared pairs (engine errors,
+ * which `mismatch_count` includes) are reported apart as `uncompared`.
+ */
 export function reportMetric(report) {
   let total = 0;
   let mismatches = 0;
+  let uncompared = 0;
   for (const agg of topLevelAggregates(report?.aggregates)) {
     total += agg.comparison_count || 0;
-    mismatches += agg.mismatch_count || 0;
+    mismatches += comparedMismatchCount(agg);
+    uncompared += uncomparedCount(agg);
   }
   // The disposition merge (dispositions/<suite>.yaml) stamps the summary
   // with both rates: raw, and explained — matches plus mismatches carrying
@@ -1092,6 +1318,7 @@ export function reportMetric(report) {
   return {
     total,
     mismatches,
+    uncompared,
     matched: total - mismatches,
     rate: total > 0 ? ((total - mismatches) / total) * 100 : null,
     explainedRate:
@@ -1149,6 +1376,7 @@ export function nearMetric(report, threshold = NEAR_THRESHOLD_USD) {
   if (declared == null || list.length !== declared) return null;
   let near = 0;
   for (const m of list) {
+    if (m?.uncompared === true) continue;
     const diff = m?.difference;
     if (typeof diff === "number" && Math.abs(diff) <= threshold) near += 1;
   }
@@ -1168,3 +1396,7 @@ export function rateStatus(rate) {
   if (rate >= 70) return "diverging";
   return "attention";
 }
+
+// SOUTHMOD jurisdiction labels are derived from SOUTHMOD_MODELS (declared
+// after the label tables), so merge them in once the registry exists.
+Object.assign(JURISDICTION_LABELS, SOUTHMOD_JURISDICTION_LABELS);
