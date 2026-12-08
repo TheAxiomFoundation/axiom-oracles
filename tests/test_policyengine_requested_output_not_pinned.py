@@ -1,9 +1,9 @@
 """A variable the run asks PolicyEngine to calculate is never pinned as an input.
 
 PolicyEngine returns an input under a variable's name instead of running that
-variable's rules. ssi-ecps requests ``ssi`` while the runner pinned ``ssi`` from
-the dataset's stored value, so the lane compared Axiom's SSI with the dataset
-rather than with PolicyEngine's SSI rules (axiom-oracles#731). These tests pin
+variable's rules. ssi-ecps requests ``ssi`` while the runner pinned ``ssi`` at
+the SSI value projected into the Case, so the lane compared Axiom's SSI with that
+value rather than with PolicyEngine's SSI rules (axiom-oracles#731). These tests pin
 the input surface on all three evaluation paths: the situation (requested
 month), the household calculator (single case) and the batch dataset rows.
 """
@@ -93,8 +93,7 @@ def test_requested_ssi_is_calculated_not_pinned_on_every_path() -> None:
         assert set(people) == {"head", "spouse"}, path
         for person_id, inputs in people.items():
             assert "ssi" not in inputs, (path, person_id)
-        # Every other income source stays pinned, so PolicyEngine's SSI reads
-        # the same unearned income the Axiom side sees.
+        # Every other mapped income input stays pinned at the Case's value.
         assert people["head"]["social_security"] == 3_600.0, path
         assert people["head"]["dividend_income"] == 150.0, path
         assert people["spouse"]["social_security"] == 0.0, path
