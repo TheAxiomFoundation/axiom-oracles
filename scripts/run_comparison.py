@@ -519,6 +519,8 @@ UK_EFRS_OUTPUT_CONCEPTS: dict[tuple[str, str], dict] = {
 
 
 def main() -> int:
+    from scripts.efrs_publication import EFRS_POPULATIONS, LICENSED_EFRS_SUITES
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "name",
@@ -618,12 +620,25 @@ def main() -> int:
         return _run_sanity(args.name)
 
     config = _load_comparison(args.name)
+    runner = config.get("runner") or {}
+    runner_type = runner.get("type")
+    params = runner.get("parameters") or {}
+    licensed_efrs = (
+        args.name in LICENSED_EFRS_SUITES
+        or runner_type == "axiom-encode-uk-efrs-compare"
+        or params.get("dataset") in EFRS_POPULATIONS
+        or params.get("population") in EFRS_POPULATIONS
+    )
+    if licensed_efrs and (
+        (config.get("dashboard") or {}).get("filename")
+        or (config.get("artifacts") or {}).get("canonical_record")
+    ):
+        raise SystemExit(f"{args.name}: public reports are disabled for licensed eFRS")
     if args.from_report is not None:
         return _republish_from_report(config, args.from_report, summary=args.summary)
     _verify_declared_pins(config)
     if args.sample_size is not None:
-        config["runner"]["parameters"]["sample_size"] = args.sample_size
-    runner_type = config["runner"]["type"]
+        runner["parameters"]["sample_size"] = args.sample_size
     runner_fn = RUNNERS.get(runner_type)
     if runner_fn is None:
         raise SystemExit(
@@ -634,6 +649,8 @@ def main() -> int:
     basename = config["artifacts"]["report_basename"]
     sample = config["runner"]["parameters"].get("sample_size", "all")
     output = args.output_dir / f"{basename}-{sample}-{today}.json"
+    if licensed_efrs and output.parent.resolve() != REPO_ROOT.resolve() / "reports":
+        raise SystemExit(f"{args.name}: licensed eFRS reports must stay under reports/")
     output.parent.mkdir(parents=True, exist_ok=True)
     # Run-private staging file in the SAME directory (same filesystem, so the
     # final publish is an atomic rename): the report stays private through
@@ -1580,24 +1597,39 @@ def _build_run_provenance(config: dict, runner_type: str, output: Path) -> dict:
                 "gettsim_policy_date": "2025-06-30",
             }
     elif runner_type == "snap-qc-compare":
-        # The USDA SNAP QC public-use file is the oracle; its identity is the
-        # pinned posting for the fiscal year (immutable, sha256-verified by the
-        # loader). The bridge's own summary.provenance carries the overlay
-        # identity (file sha256s, patches, module-id rewrites) and the local
-        # paths of the engine binary and rulespec root; it records no engine
-        # commit or binary hash (TheAxiomFoundation/axiom-oracles#584).
+        # The USDA SNAP QC public-use file is the oracle. url and sha256 name
+        # the pinned posting's zip for the fiscal year. The loader checks the
+        # CSV against the pin's csv_sha256 before it reads a row, and a real
+        # run copies the hash the bridge recorded in summary.provenance.qc_csv
+        # into csv_sha256. A re-emit read no CSV in this run, so it records no
+        # csv_sha256 beside the current pin. The bridge's own
+        # summary.provenance carries the overlay identity (file sha256s,
+        # patches, module-id rewrites) and the local paths of the engine binary
+        # and rulespec root; it records no engine commit or binary hash
+        # (TheAxiomFoundation/axiom-oracles#584).
         oracle = {"name": "snap-qc", "fiscal_year": params.get("fiscal_year")}
         try:
             from axiom_oracles.populations.snap_qc import SNAP_QC_PINS
 
-            pin = SNAP_QC_PINS.get(int(params.get("fiscal_year", 0)))
+            # The year _run_snap_qc_compare ran, so a config without
+            # fiscal_year records FY2024 and its pin.
+            oracle["fiscal_year"] = _snap_qc_fiscal_year(params)
+            pin = SNAP_QC_PINS.get(oracle["fiscal_year"])
             if pin is not None:
                 oracle["url"] = pin.url
                 oracle["sha256"] = pin.sha256
+            if not runner.get("_reemitted_report"):
+                written = json.loads(output.read_text())
+                qc_csv = written.get("summary", {}).get("provenance", {}).get("qc_csv")
+                csv_sha256 = qc_csv.get("sha256") if isinstance(qc_csv, dict) else None
+                if isinstance(csv_sha256, str) and re.fullmatch(
+                    r"[0-9a-f]{64}", csv_sha256
+                ):
+                    oracle["csv_sha256"] = csv_sha256
         except Exception:  # provenance must annotate, never fail a run
             pass
 
-    # Dataset identity — reuse the pinned-populace identity (#80/#952) when the
+    # Dataset identity — reuse the pinned-Microcosm identity (#80/#952) when the
     # report carries one.
     dataset = None
     try:
@@ -1609,7 +1641,7 @@ def _build_run_provenance(config: dict, runner_type: str, output: Path) -> dict:
             # The taxsim-csv loader's identity is the whole provenance: the
             # file's full sha256, size, rows, year override, per-state row
             # counts, and origin — dataset_provenance_from_identity keeps only
-            # the populace-shaped fields.
+            # the Microcosm-shaped fields.
             dataset = _taxsim_csv_dataset_provenance(identity)
         else:
             dataset = dataset_provenance_from_identity(identity)
@@ -1976,7 +2008,7 @@ def _run_axiom_encode_tax_ecps_compare(runner: dict, output: Path) -> None:
     runner["_cloned_rulespec_us_sha_toplevel"] = _git_toplevel(rulespec_root)
     params = runner["parameters"]
     pinned = params.get("pinned", True)
-    # PolicyEngine-US 1.729.0 is the model version the certified pinned Populace
+    # PolicyEngine-US 1.729.0 is the model version the certified pinned Microcosm
     # artifact was built with (axiom-encode population.py::POPULACE_PINS, built_with
     # "1.729.0"), and it clears the tax harness's floor (ecps_tax.py
     # MIN_POLICYENGINE_US_VERSION = "1.723"). The previously pinned 1.705.16 is
@@ -1985,10 +2017,10 @@ def _run_axiom_encode_tax_ecps_compare(runner: dict, output: Path) -> None:
     # by the other runners) with an explicit newer -us is why the runner passes
     # --allow-policyengine-us-version to the harness.
     # Oracle PE stack. The pinned versions default to the model version the
-    # certified Populace artifact was built with (1.729.0), but a comparison can
+    # certified Microcosm artifact was built with (1.729.0), but a comparison can
     # override them to validate against a newer certified oracle (the us-pe
     # universe pins policyengine-us 1.767.3). The harness still runs against the
-    # pinned Populace inputs (--allow-policyengine-us-version bypasses the
+    # pinned Microcosm inputs (--allow-policyengine-us-version bypasses the
     # build_with gate), so only the PE computation vintage moves.
     pe_meta = params.get("policyengine_version", "4.11.0")
     pe_us = params.get("policyengine_us_version", "1.729.0")
@@ -2586,7 +2618,7 @@ def _resolve_pe_oracle_pins(params: dict) -> tuple[str, str, str]:
 # Every oracle pin (1.700.0 through 1.784.4) declares ``spm-calculator>=0.2.0``
 # but imports ``spm_calculator.geoadj``, which spm-calculator 1.0.0
 # (2026-09-11) removed. Unpinned, ``uv run --with`` resolves 1.0.x,
-# PolicyEngine-US fails to import, and the populace loader reports "Install the
+# PolicyEngine-US fails to import, and the Microcosm loader reports "Install the
 # US PolicyEngine extra". Pin the version uv.lock resolves; tests keep this,
 # the ``policyengine`` extra and scripts/debug_policyengine_env.py in step.
 _PE_US_COMPANION_PINS = ("spm-calculator==0.3.1",)
@@ -2886,7 +2918,7 @@ def _run_axiom_oracles_compare(runner: dict, output: Path) -> None:
         cmd.extend(["--jurisdiction-fips", str(params["jurisdiction_fips"])])
     if params.get("ecps_dataset"):
         # Population dataset override (path or hf:// URL) — e.g. the certified
-        # populace-us artifact instead of the enhanced CPS.
+        # Microcosm US artifact instead of the enhanced CPS.
         cmd.extend(["--ecps-dataset", str(params["ecps_dataset"])])
     env = dict(os.environ)
     roots_env = params.get("axiom_rulespec_repo_roots")
@@ -4943,6 +4975,15 @@ def _snap_qc_optional_path(raw: str | Path | None) -> Path | None:
     return _expand_path(raw) if raw else None
 
 
+def _snap_qc_fiscal_year(params: dict) -> int:
+    """Return the fiscal year a SNAP QC suite replays: its config's, else 2024.
+
+    The runner and the provenance writer both call this, so a config without
+    ``fiscal_year`` runs FY2024 and records the FY2024 pin.
+    """
+    return int(params.get("fiscal_year", 2024))
+
+
 def _snap_qc_cola_marker_reason(rulespec_root: Path, fiscal_year: int) -> str | None:
     """Confirm ``rulespec_root`` carries the target-year SNAP COLA modules.
 
@@ -4975,26 +5016,27 @@ def _snap_qc_skip_reason(runner: dict, params: dict, fiscal_year: int) -> str | 
     base), and the downloaded QC public-use file. Any probe failure — including
     the bridge module still being mid-build — counts as "not runnable" so the
     runner degrades to the committed-report re-emit rather than raising, exactly
-    like the EUROMOD runner on a bare CI machine.
+    like the EUROMOD runner on a bare CI machine. :func:`_run_snap_qc_compare`
+    checks the fiscal year before it calls the probe, so the probe never sees a
+    year the loader refuses.
     """
     # The bridge and its snap_populace dependency may lack optional deps or still
     # be mid-build; a failed import means "skip", never a hard error.
     try:
-        from axiom_oracles.bridges import snap_populace
+        from axiom_oracles.bridges import snap_populace as snap_microcosm
         from axiom_oracles.bridges.snap_qc_compare import (  # noqa: F401
             run_snap_qc_comparison,
         )
+        from axiom_oracles.populations.snap_qc import qc_csv_path
     except ImportError as exc:
         return f"snap_qc_compare bridge unavailable ({exc})"
 
-    # QC public-use file. Resolution mirrors populations/snap_qc.load_qc_units:
-    # explicit data_dir, then AXIOM_SNAP_QC_DATA_DIR, then the default cache dir.
-    data_dir = _expand_path(
-        params.get("data_dir")
-        or os.environ.get("AXIOM_SNAP_QC_DATA_DIR")
-        or (Path.home() / ".cache" / "axiom-oracles" / "snap-qc")
-    )
-    qc_file = data_dir / f"qc_pub_fy{fiscal_year}.csv"
+    # QC public-use file. qc_csv_path returns the path the loader reads, given
+    # the same data_dir value _run_snap_qc_compare passes to the bridge. The
+    # probe checks that the file exists and leaves the hash to the loader, so a
+    # stale CSV fails the run with the loader's error instead of turning into
+    # a re-emit.
+    qc_file = qc_csv_path(fiscal_year, _snap_qc_optional_path(params.get("data_dir")))
     if not qc_file.exists():
         return f"QC public-use file not found at {qc_file}"
 
@@ -5002,12 +5044,12 @@ def _snap_qc_skip_reason(runner: dict, params: dict, fiscal_year: int) -> str | 
     # helpers the bridge uses so this precondition matches what the bridge would
     # attempt. Resolution must degrade, never crash the runner.
     try:
-        workspace_root = snap_populace.resolve_workspace_root(
+        workspace_root = snap_microcosm.resolve_workspace_root(
             _snap_qc_optional_path(
                 runner.get("workspace_root") or params.get("workspace_root")
             )
         )
-        axiom_binary = snap_populace.resolve_axiom_binary(
+        axiom_binary = snap_microcosm.resolve_axiom_binary(
             workspace_root,
             _snap_qc_optional_path(
                 runner.get("axiom_binary")
@@ -5099,8 +5141,19 @@ def _run_snap_qc_compare(runner: dict, output: Path) -> None:
     where all three exist.
     """
     params = runner["parameters"]
-    fiscal_year = int(params.get("fiscal_year", 2024))
+    fiscal_year = _snap_qc_fiscal_year(params)
     jurisdiction = str(params.get("jurisdiction", "us-co"))
+
+    # The loader refuses a year without a pin (ValueError) or without a CSV
+    # hash (QcCsvVerificationError) before it looks for a file. The runner
+    # raises the same error here, before the skip probe imports the bridge or
+    # looks for the CSV, so such a year stops the run with the loader's message
+    # and never re-emits, even when the bridge fails to import. This import
+    # sits outside the probe's ImportError skip, so a loader that cannot
+    # import stops the run too.
+    from axiom_oracles.populations.snap_qc import require_csv_pin
+
+    require_csv_pin(fiscal_year)
 
     skip_reason = _snap_qc_skip_reason(runner, params, fiscal_year)
     if skip_reason is not None:
@@ -6056,7 +6109,7 @@ def _normalize_dataset_identity(raw: dict) -> dict | None:
 
     `axiom-encode tax-populace-compare --json` emits a top-level
     `dataset_identity` object (added in axiom-encode#952) describing exactly
-    which Populace artifact the PolicyEngine oracle ran against — the pinned
+    which Microcosm artifact the PolicyEngine oracle ran against — the pinned
     revision, the sha256 (first 12 hex), the PolicyEngine model version it was
     built with, and how it resolved (`pinned` / `local-override` / `unpinned`).
     Older harness output (pre-#952) omits the key; a run that fell through an
@@ -6096,7 +6149,7 @@ def _adapt_tax_ecps_to_v2(raw: dict, config: dict, *, suite: str) -> dict:
 
     The encode `dataset_identity` block (axiom-encode#952) is threaded onto the
     report top-level and into each case's metadata so a checked-in FIIT report
-    is self-documenting about which pinned Populace artifact produced it. It is
+    is self-documenting about which pinned Microcosm artifact produced it. It is
     carried at top-level (not only in cases) so it survives dashboard case-row
     slimming, which can drop every case on a clean run.
     """
@@ -6368,7 +6421,7 @@ def _adapt_tax_ecps_to_v2(raw: dict, config: dict, *, suite: str) -> dict:
         outputs_complete=outputs_complete,
     )
     # Thread encode's dataset identity onto the report top-level so the
-    # checked-in FIIT report records which pinned Populace artifact produced
+    # checked-in FIIT report records which pinned Microcosm artifact produced
     # it — and so it survives even when `cases` is slimmed to empty on a run
     # with no mismatches (`_slim_report_for_dashboard`).
     if identity is not None:

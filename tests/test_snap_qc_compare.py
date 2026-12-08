@@ -18,7 +18,7 @@ from types import SimpleNamespace
 import pytest
 from hypothesis import HealthCheck, given, settings, strategies as st
 
-from axiom_oracles.bridges import snap_populace, snap_qc_compare as sc
+from axiom_oracles.bridges import snap_populace as snap_microcosm, snap_qc_compare as sc
 from axiom_oracles.bridges.rulespec_overlay import (
     build_overlay,
     load_overlay_spec,
@@ -517,7 +517,7 @@ def test_build_report_has_v2_shape_and_localizes_first_divergent_stage() -> None
         tolerance=0.0,
         stage_tolerance=1.0,
         exclusion_log=exclusion_log,
-        period=snap_populace.month_period(2026, 1),
+        period=snap_microcosm.month_period(2026, 1),
         overlay_build=overlay_build,
         rulespec_root=Path("/rulespec-us"),
         axiom_binary=Path("/engine"),
@@ -577,6 +577,56 @@ def test_build_report_has_v2_shape_and_localizes_first_divergent_stage() -> None
     )
     assert benefit_row["match_rate"] == 50
     assert len(report["cases"]) == 2
+
+
+def test_report_provenance_records_the_csv_the_loader_read() -> None:
+    from axiom_oracles.populations import snap_qc
+
+    output_id_by_label = {label.label: f"oid://{label.label}" for label in sc._LABELS}
+    source = snap_qc.QcCsvSource(
+        file="qc_pub_fy2024.csv", sha256="a" * 64, size_bytes=92_163_623
+    )
+
+    def build(exclusion_log):
+        return sc._build_report(
+            units=[],
+            results=[],
+            output_id_by_label=output_id_by_label,
+            jurisdiction="us-co",
+            fiscal_year=2024,
+            tolerance=0.0,
+            stage_tolerance=1.0,
+            exclusion_log=exclusion_log,
+            period=snap_microcosm.month_period(2026, 1),
+            overlay_build=SimpleNamespace(provenance={"overlay": "us-co-snap-fy2024"}),
+            rulespec_root=Path("/rulespec-us"),
+            axiom_binary=Path("/engine"),
+            pins=snap_qc.SNAP_QC_PINS[2024],
+            engine={
+                "repository": "TheAxiomFoundation/axiom-rules-engine",
+                "commit": "a" * 40,
+                "binary_sha256": "b" * 64,
+            },
+        )
+
+    summary = build(
+        SimpleNamespace(total_loaded=0, total_excluded=0, counts={}, source=source)
+    )["summary"]
+    assert summary["provenance"]["qc_csv"] == {
+        "file": "qc_pub_fy2024.csv",
+        "sha256": "a" * 64,
+        "size_bytes": 92_163_623,
+    }
+    # The pin dict gains csv_sha256 beside the zip's url and sha256.
+    pin = snap_qc.SNAP_QC_PINS[2024]
+    assert summary["provenance"]["pins"]["csv_sha256"] == pin.csv_sha256
+    assert summary["provenance"]["pins"]["sha256"] == pin.sha256
+    assert set(summary["exclusions"]) == {"total_loaded", "total_excluded", "by_reason"}
+
+    without_source = build(
+        SimpleNamespace(total_loaded=0, total_excluded=0, counts={})
+    )["summary"]
+    assert without_source["provenance"]["qc_csv"] is None
 
 
 def _stub_snap_runtime(monkeypatch, tmp_path):
@@ -685,7 +735,7 @@ def test_snap_checks_same_engine_bytes_at_compile_and_each_chunk(
         sc._run_cases(
             binary=binary, program_path=tmp_path / "program.yaml",
             cases=Cases([object(), object()]),
-            period=snap_populace.month_period(2026, 1), output_ids=[],
+            period=snap_microcosm.month_period(2026, 1), output_ids=[],
             config=sc.QC_JURISDICTIONS["us-co"], env={},
             expected_engine_receipt=expected_receipt,
         )
@@ -747,7 +797,7 @@ def test_live_engine_reproduces_worked_example(tmp_path: Path) -> None:
         ),
     }
 
-    base_inputs = snap_populace.load_base_inputs(_RULESPEC_FY2024 / config.template)
+    base_inputs = snap_microcosm.load_base_inputs(_RULESPEC_FY2024 / config.template)
     base_member = sc._load_base_member(
         _RULESPEC_FY2024 / config.template, config.base.relation_id
     )
@@ -758,7 +808,7 @@ def test_live_engine_reproduces_worked_example(tmp_path: Path) -> None:
     build = build_overlay(
         spec, _RULESPEC_FY2024, overlay_dir, nominal_month=sc.nominal_month()
     )
-    env = snap_populace.axiom_rules_env(build.program_path, _RULESPEC_FY2024.parent)
+    env = snap_microcosm.axiom_rules_env(build.program_path, _RULESPEC_FY2024.parent)
     env["AXIOM_RULESPEC_REPO_ROOTS"] = str(build.overlay_root)
 
     case = sc.map_qc_unit(
@@ -772,17 +822,17 @@ def test_live_engine_reproduces_worked_example(tmp_path: Path) -> None:
         binary=_ENGINE,
         program_path=build.program_path,
         cases=[case],
-        period=snap_populace.month_period(*sc.NOMINAL_PERIOD),
+        period=snap_microcosm.month_period(*sc.NOMINAL_PERIOD),
         output_ids=list(output_id_by_label.values()),
         config=config,
         env=env,
     )
 
-    references = snap_populace.outputs_by_reference(results[0]["outputs"])
+    references = snap_microcosm.outputs_by_reference(results[0]["outputs"])
 
     def value(label: str) -> float:
         output = references[output_id_by_label[label]]
-        return float(snap_populace.output_to_python(output))
+        return float(snap_microcosm.output_to_python(output))
 
     assert value("snap_regular_month_allotment") == 291
     assert value("snap_net_income") == 0

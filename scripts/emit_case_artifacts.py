@@ -457,10 +457,23 @@ def write_artifacts(
 
 
 def emit_suite(suite: str, dashboard_config: dict) -> str:
+    from scripts.efrs_publication import EFRS_POPULATIONS, LICENSED_EFRS_SUITES
+
+    if suite in LICENSED_EFRS_SUITES:
+        return f"skip {suite}: case artifacts are disabled for licensed eFRS"
     basename = dashboard_config["basename"]
     src = latest_full_report(basename)
     full = json.loads(src.read_text()) if src else None
     dash = dashboard_report(basename)
+    # Native UK eFRS reports identify their two comparison populations by
+    # counts before the dashboard adapter labels the population.
+    if any(
+        {"compared_benunits", "compared_persons"} <= report.keys()
+        or report.get("population") in EFRS_POPULATIONS
+        or report.get("dataset") in EFRS_POPULATIONS
+        for report in (full or {}, dash or {})
+    ):
+        return f"skip {suite}: case artifacts are disabled for licensed eFRS"
     if full is None and dash is None:
         return f"skip {suite}: no full report under reports/"
 
@@ -678,7 +691,7 @@ def _canonical_mismatch_payloads(
             "x": normalized.get("right"),
             # Two sign conventions for the served delta coexist on main: this
             # emitter writes the documented right-minus-left dashboard delta,
-            # while the populace-campaign artifacts (AL/MA/NC/SC/TN SNAP,
+            # while the Microcosm-campaign artifacts (AL/MA/NC/SC/TN SNAP,
             # checked by the same CI step) serve the report's stored
             # `difference` (left-minus-right). Both are faithful projections
             # of the same (l, x) pair. The parity check therefore accepts a

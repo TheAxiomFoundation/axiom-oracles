@@ -148,8 +148,8 @@
       "jurisdiction": "uk-pe",
       "oracle": "policyengine-uk_2.89.2/uk",
       "policies_in_scope": 23,
-      "covered": 13,
-      "covered_pct": 56.5217,
+      "covered": 10,
+      "covered_pct": 43.4783,
       "excluded": 10,
       "excluded_by_reason": {
         "input_carrying": 9,
@@ -157,13 +157,16 @@
       },
       "unexplained_total": 0,
       "axiom_attributed_open": 0,
-      "oracle_attributed": 238,
+      "oracle_attributed": 6,
       "bridge_artifacts": 0,
       "conformant": false,
       "covered_with_waived_output_attestation": 0,
       "covered_with_oracle_release_drift": 0,
       "uncovered_policies": [
+        "carer_support_payment",
+        "carers_allowance",
         "child_benefit",
+        "dla",
         "housing_benefit",
         "income_tax",
         "marriage_allowance",
@@ -177,7 +180,7 @@
       "unwitnessed_policies": [],
       "temporal_debt": null,
       "blocking_reasons": [
-        "10 of 23 in-scope policies are not covered by a live suite: child_benefit, housing_benefit, income_tax, marriage_allowance, national_insurance, pension_credit, pip, scottish_child_payment, student_loan_repayments, universal_credit"
+        "13 of 23 in-scope policies are not covered by a live suite: carer_support_payment, carers_allowance, child_benefit, dla, housing_benefit, income_tax, marriage_allowance, national_insurance, pension_credit, pip, scottish_child_payment, student_loan_repayments, universal_credit"
       ],
       "invalid_exclusions": []
     },

@@ -213,11 +213,14 @@ PDF p.18). Demonstration-state components
 
 ## 5. Getting the data (pins, caching, the 403)
 
-- `SNAP_QC_PINS` pins each fiscal year to its CSV-zip URL, sha256, and archive
-  member. FY2024: `https://snapqcdata.net/sites/default/files/2026-08/qcfy2024_csv.zip`,
+- `SNAP_QC_PINS` pins each fiscal year to its CSV-zip URL, zip sha256, archive
+  member, and `csv_sha256`, the sha256 of the CSV that zip extracts to. FY2024:
+  `https://snapqcdata.net/sites/default/files/2026-08/qcfy2024_csv.zip`, zip
   sha256 `b8b29b8593f78aa51c48332c47d2d92fa5bbecf5346570acb45e26f2d9ebd2b5`, member
-  `qc_pub_fy2024.csv`. The loader refuses unpinned fiscal years outright; there
-  is no allow-unpinned escape hatch.
+  `qc_pub_fy2024.csv`, CSV sha256
+  `e871a8e9caca0be72e2003b09bdf71e1d020984b52289d2b74c4c6b88c4f793b`. The FY2023
+  pin records no CSV hash yet. The loader refuses unpinned fiscal years outright
+  and offers no override.
 - Postings are replaced, not edited. USDA re-posted the FY2024 files on
   2026-08-18 to correct the `FYWGT` and `HWGT` weighting variables, replacing the
   May 2026 posting (`2026-05/qcfy2024_csv.zip`, sha256
@@ -228,17 +231,110 @@ PDF p.18). Demonstration-state components
   every input the replay reads are identical, so the re-pin moves only the
   HWGT-weighted totals. Re-pin the same way when a posting is replaced: download
   both, diff every column, and re-pin only if no benefit or input column moved.
-- The loader hashes the zip it downloads, not a CSV it finds already on disk.
-  After a re-pin, delete or replace a cached `qc_pub_fy{YYYY}.csv` from the old
-  posting, or point `AXIOM_SNAP_QC_DATA_DIR` at the new one, or reports will carry
-  the new pin over the old file's weights.
-- The host 403s non-browser user agents. The loader's lazily imported `requests`
-  call sends a Chrome UA string and `Referer: https://snapqcdata.net/datafiles`; a
-  plain `curl`/`urllib` fetch is rejected. Downloads cache under
-  `~/.cache/axiom-oracles/snap-qc/`. Point `AXIOM_SNAP_QC_DATA_DIR` at a directory
-  that already holds `qc_pub_fy{YYYY}.csv` to skip the download entirely — that is
-  also how the engine-gated live test and a local real run pick up the file. The
-  sha256 is verified after download with the populace-style remediation message.
+  A re-pin records the zip hash and the CSV hash together; `fetch-puf` prints
+  both.
+- On every load, the loader reads the CSV it found into memory, compares the
+  sha256 of those bytes with the pin's `csv_sha256`, and parses the same bytes,
+  so a write to the file after the check never reaches the parser. A CSV from
+  another posting stops the load with an error that names the file and both
+  hashes, and the loader downloads nothing to replace it. To recover, run
+  `uv run scripts/snap_qc_replay.py fetch-puf --archive-dir <dir>
+  --data-dir=<the directory that holds the file>` from the repository root
+  (section 10, Data). It rewrites the file with a verified extraction, reuses
+  the zip in the archive directory when that zip's sha256 matches the pin, and
+  otherwise downloads the posting. You can also point
+  `AXIOM_SNAP_QC_DATA_DIR` at a directory that holds the CSV extracted from the
+  pinned zip, from `fetch-puf` or your own unzip, or delete a stale file from
+  the default cache so the next `load_qc_units` call downloads the pinned
+  posting. The loader neither reads nor downloads a CSV for a year whose pin has
+  no `csv_sha256` (FY2023), and the comparison runner checks the year the same
+  way before it looks for the file, so a suite set to FY2023 stops with that
+  error and re-emits nothing. `uv run scripts/snap_qc_replay.py fetch-puf
+  --fiscal-year 2023 --archive-dir <dir> --data-dir=<dir>` checks that year's
+  zip and prints its CSV's sha256 for the pin.
+- The host has answered HTTP 403 to clients that do not look like a browser.
+  The loader's lazily imported `requests` call names itself
+  `axiom-oracles-snap-qc/1 (+https://axiom.org)`, sends no referer and does
+  not pose as a browser. It follows the host's redirects, as `requests` does
+  by default, and sends each hop the same label and no referer. `requests`
+  streams every hop but reads the body of each redirect response before it
+  sends the next request, so only the final response's body stays unread
+  until the loader has its status. When the final response has status 401,
+  403 or 429, the download stops with `SnapQcDownloadRefused` before it reads
+  that body or keeps or extracts anything, and it retries nothing. The error
+  message names the pinned posting and, when `requests` followed a redirect,
+  the URL that answered. It prints each URL as its scheme, host, port and
+  path, without userinfo, path parameters after `;`, query or fragment, since
+  a redirect can carry credentials or a session identifier there. A token
+  inside a plain path segment still prints, and the error's `response_url`
+  holds the full URL. The remedy is a stored copy of the
+  pinned zip: put it at `ARCHIVE/<zip sha256>.zip` and run
+  `uv run scripts/snap_qc_replay.py fetch-puf --fiscal-year {YYYY}
+  --archive-dir ARCHIVE --data-dir=<dir>`, which checks the zip against the
+  pin and downloads nothing. For a year whose pin records `csv_sha256`, it
+  also checks the extracted CSV against that hash; pass `<dir>` as `data_dir`
+  or set `AXIOM_SNAP_QC_DATA_DIR` to it, and a directory that already holds
+  a matching CSV works as well. For FY2023, whose pin records none, it
+  prints the extracted CSV's sha256 to record as the pin's `csv_sha256`, and
+  the loader reads no FY2023 CSV until someone records it.
+- In CI, the replay lane keeps the pinned zip in `puf-archive` and caches
+  that directory under `puf_cache_key`. A `fetch-puf` step downloads the
+  posting whenever the directory holds no zip that matches the pin: in the
+  prepare job when the cache missed, and in any job that runs with a
+  restored zip that fails its sha256 check, even on a cache hit, since
+  `fetch-puf` deletes that zip and downloads the posting. The replay legs and
+  the live-tests job need the prepare job, so they run only after its
+  `fetch-puf` step succeeded, and they stop at their restore step on a cache
+  miss. While the host refuses the loader, each step that downloads fails
+  with `SnapQcDownloadRefused`; when the prepare job's step fails, the replay
+  legs and the live-tests job do not run. A later download that succeeds
+  fills an empty archive directory, and a prepare job that then succeeds
+  after a cache miss saves that directory under the key. A cache hit is
+  never saved again, so an entry whose zip fails its check stays until it is
+  deleted or evicted, or a re-pin changes the key. Until then, each
+  `fetch-puf` step that runs with that entry restored tries the posting. The
+  prepare job runs its step only after its earlier steps succeed. The replay
+  legs and the live-tests job run theirs only when the whole prepare job
+  succeeded, including the engine steps after its download, and the
+  live-tests job does not run in a call that publishes.
+- When the `data_dir` argument or `AXIOM_SNAP_QC_DATA_DIR` names a
+  directory, the loader reads that directory
+  and stops with an error when the directory lacks the CSV; it never falls back
+  to the default cache or downloads. With neither set, for a year whose pin
+  records `csv_sha256`, it reads `~/.cache/axiom-oracles/snap-qc/` and
+  downloads into it when the cache lacks the CSV; for FY2023, whose pin
+  records none, it stops before it looks in the cache. It looks in that
+  cache for the CSV only, never for a zip. It checks
+  the zip after a download and the CSV on every load.
+  Loaders that start together on an empty default cache take turns on a lock
+  file beside the CSV, `.qc_pub_fy{YYYY}.csv.lock`: the first downloads the
+  posting, and the others wait and then read the file it wrote. When that
+  loader's download, extraction or rename fails, the next loader to take the
+  lock tries again. The loader
+  opens the lock file write-only with `O_NOFOLLOW` and refuses a lock file
+  that is a symlink or anything else but a regular file. On a platform that
+  has `fcntl` but no `O_NOFOLLOW`, it stops with an error before it creates
+  the cache directory or downloads. On a platform without `fcntl`, such as
+  native Windows, the loader takes no lock, so loaders that start together
+  there can each download the posting.
+  When the CSV name already holds a regular file, an extraction checks the
+  member against `csv_sha256` first and writes nothing when the check fails.
+  It then rewrites the file in place, so the file keeps its inode, owner,
+  group, ordinary permission bits, ACLs and hard links, and the refresh needs
+  write permission on the file, not on the directory. The filesystem may
+  clear the file's set-user-ID and set-group-ID bits on the write, as it may
+  on any in-place write. A rewrite that stops after it
+  truncates the file and before it writes every byte leaves an incomplete
+  copy, which the loader refuses on its hash check; running `fetch-puf` again
+  rewrites it. Otherwise the extraction, lazy or from `fetch-puf`, writes a
+  partial file of its own beside the CSV and renames it into place; when a
+  step fails, it tries to delete the partial file before the error
+  propagates. The rename
+  replaces a symlink at the CSV name and leaves the symlink's target as it
+  was. A new CSV takes the mode the process gives any new file: 0644 under
+  umask 022, unless a default ACL on the directory shapes it. The
+  engine-gated live test and a local real run pick up the file through
+  `AXIOM_SNAP_QC_DATA_DIR`.
 - The fy-2024-cola modules are on rulespec-us main (rulespec-us#760, merged
   2026-07-09), so any current main checkout serves. Point
   `AXIOM_SNAP_QC_RULESPEC_ROOT` at it when it is not the workspace default, and
@@ -248,6 +344,9 @@ PDF p.18). Demonstration-state components
   prerequisites it re-emits the committed dashboard report, and that report's
   provenance carries `reemitted_report: true` and no `rulespecs` entry. A real
   run's provenance lists the rulespec-us SHA it ran against under `rulespecs`.
+  The report's `summary.provenance.qc_csv` records the name, sha256 and size of
+  the CSV the loader read, and a real run's `provenance.oracle.csv_sha256`
+  repeats that hash beside the pinned zip's `url` and `sha256`.
   A re-emission is never published over a committed report from a real run.
   The affected map lists only rulespec-us for these suites, because the overlay
   copies both `us/` and `us-<st>/` out of that one checkout, so staleness is
@@ -473,9 +572,17 @@ Colorado parameters exactly.
 
 ## 8. Adding a fiscal year
 
-1. **Pin the file.** Add a `SnapQcPin(fiscal_year, url, sha256, archive_member)` to
-   `SNAP_QC_PINS` from that year's `qcfy{YYYY}_csv.zip` posting (compute the sha256
-   from the downloaded zip). FY2023 is already pinned as a second data point.
+1. **Pin the file.** Add a
+   `SnapQcPin(fiscal_year, url, sha256, archive_member)` without `csv_sha256` to
+   `SNAP_QC_PINS` from that year's `qcfy{YYYY}_csv.zip` posting, with the sha256
+   of the downloaded zip. From the repository root, run `uv run
+   scripts/snap_qc_replay.py fetch-puf --fiscal-year {YYYY} --archive-dir <dir>
+   --data-dir=<dir>`, which checks the zip against that pin and prints the
+   extracted CSV's sha256, and record that
+   value as the pin's `csv_sha256`. Until the pin records it, the loader refuses
+   the year, and so do `suites` and `fetch-puf` without `--fiscal-year` once a
+   registered suite replays it. FY2023 carries such a pin as a second data
+   point.
 2. **Encode the COLA.** Add the `maximum-allotments.yaml`, `deductions.yaml`, and
    `income-eligibility-standards.yaml` modules under
    `us/policies/usda/snap/fy-{YYYY}-cola/` to rulespec-us, dated `effective_from
@@ -595,10 +702,15 @@ artifacts.
   did locally with a differently named checkout, or it could resolve against
   some other discoverable rulespec-us tree.
 - **Data.** `scripts/snap_qc_replay.py fetch-puf` calls
-  `populations/snap_qc.fetch_pinned_puf`. It keeps the pinned zip in a cache
-  keyed on the pin and re-verifies it against `SNAP_QC_PINS` before every
-  extraction, so a restored cache is never trusted unverified. A re-pin
-  changes the key.
+  `populations/snap_qc.fetch_pinned_puf_extraction`, which keeps the verified
+  zip in the archive directory under its pinned sha256 and checks the zip
+  against `SNAP_QC_PINS` before every extraction, so it never extracts a
+  restored zip it has not verified. The workflow caches that directory under
+  `puf_cache_key`, which hashes each pin's `url` and zip `sha256`, so a re-pin
+  to another posting changes the key and a change to `csv_sha256` alone keeps
+  it. `fetch-puf` checks each extracted CSV against the pin's `csv_sha256` when
+  the pin records one and prints the sha256 and size the extraction computed,
+  and the replay's loader checks the CSV again before it reads a row.
 - **Run.** Each leg runs
   `run_comparison.py <suite> --summary --require-live --output-dir <dir>`
   with `AXIOM_SNAP_QC_RULESPEC_ROOT`, `AXIOM_SNAP_QC_AXIOM_BINARY`, and

@@ -52,8 +52,20 @@ _CO_STAGE_CONCEPTS = {
 _CONCEPTS = list(_CO_STAGE_CONCEPTS.values())
 
 
+def _co_csv_sha256() -> str:
+    """The pinned ``csv_sha256`` of the fiscal year co-snap-qc replays."""
+    from axiom_oracles.populations.snap_qc import require_csv_pin
+
+    config = replay.registered_suites()["co-snap-qc"]
+    return require_csv_pin(replay.fiscal_year(config)).csv_sha256
+
+
 def _exact_report(case_count: int = 3, *, binary: str = "/engine/bin") -> dict:
-    """A live, exact report in the shape snap_qc_compare._build_report emits."""
+    """A live, exact report in the shape snap_qc_compare._build_report emits.
+
+    Its ``summary.provenance.qc_csv`` names the CSV the loader read, as
+    ``_qc_csv_provenance`` writes it, with the suite's pinned hash.
+    """
     return {
         "schema_version": "axiom.comparison_report.v2",
         "suite": "co-snap-qc",
@@ -76,7 +88,14 @@ def _exact_report(case_count: int = 3, *, binary: str = "/engine/bin") -> dict:
             "mismatch_count": 0,
             "error_case_count": 0,
             "stages": [],
-            "provenance": {"axiom_binary": binary},
+            "provenance": {
+                "axiom_binary": binary,
+                "qc_csv": {
+                    "file": "qc_pub_fy2024.csv",
+                    "sha256": _co_csv_sha256(),
+                    "size_bytes": 1,
+                },
+            },
         },
         "mismatches": [],
         "errors": [],
@@ -188,6 +207,211 @@ def test_puf_cache_key_changes_with_the_pin(monkeypatch):
         snap_qc.SNAP_QC_PINS, 2024, snap_qc.SnapQcPin(2024, pin.url, "c" * 64, pin.archive_member)
     )
     assert replay.puf_cache_key([2024]) != before
+
+
+def test_puf_cache_key_holds_for_the_fy2024_pin(monkeypatch):
+    import dataclasses
+
+    from axiom_oracles.populations import snap_qc
+
+    # The GitHub Actions cache key of the FY2024 PUF zip. A different key would
+    # make the next replay miss the cache and download the zip again.
+    key = "snap-qc-puf-b85155d262ffab0106299aa415b8b144"
+    assert replay.puf_cache_key([2024]) == key
+    # The key reads the url and zip sha256 alone, so csv_sha256 leaves it alone.
+    pin = snap_qc.SNAP_QC_PINS[2024]
+    monkeypatch.setitem(
+        snap_qc.SNAP_QC_PINS, 2024, dataclasses.replace(pin, csv_sha256="d" * 64)
+    )
+    assert replay.puf_cache_key([2024]) == key
+
+
+def test_fetch_puf_prints_the_hash_and_size_the_extraction_computed(
+    tmp_path, monkeypatch, capsys
+):
+    import dataclasses
+    import hashlib
+    import io
+    import types
+    import zipfile
+
+    from axiom_oracles.populations import snap_qc
+
+    csv_bytes = b"STATE,YRMONTH\r\n8,202401\r\n"
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("qc_pub_fy2023.csv", csv_bytes)
+    payload = buffer.getvalue()
+    # The FY2023 pin records no csv_sha256, so the printed CSV hash has to
+    # come from the extraction, as when a maintainer records a new pin.
+    pin = dataclasses.replace(
+        snap_qc.SNAP_QC_PINS[2023], sha256=hashlib.sha256(payload).hexdigest()
+    )
+    assert pin.csv_sha256 is None
+    monkeypatch.setitem(snap_qc.SNAP_QC_PINS, 2023, pin)
+    archive_dir = tmp_path / "archive"
+    archive_dir.mkdir()
+    (archive_dir / f"{pin.sha256}.zip").write_bytes(payload)
+
+    def exploding_get(*args, **kwargs):  # pragma: no cover - must not run
+        raise AssertionError("fetch-puf must reuse the kept zip")
+
+    requests_stub = types.ModuleType("requests")
+    requests_stub.get = exploding_get
+    monkeypatch.setitem(sys.modules, "requests", requests_stub)
+    real_extract = snap_qc._extract_qc_csv
+
+    def extract_then_overwrite(extract_pin, extract_payload, directory):
+        extraction = real_extract(extract_pin, extract_payload, directory)
+        # Anything that read the file back would now see other bytes and
+        # another size.
+        extraction.path.write_bytes(b"written after the extraction\n")
+        return extraction
+
+    monkeypatch.setattr(snap_qc, "_extract_qc_csv", extract_then_overwrite)
+    data_dir = tmp_path / "data"
+
+    argv = ["fetch-puf", "--archive-dir", str(archive_dir), "--data-dir"]
+    argv += [str(data_dir), "--fiscal-year", "2023"]
+    assert replay.main(argv) == 0
+
+    out = capsys.readouterr().out
+    assert f"FY2023: {pin.url} (zip sha256 {pin.sha256}, verified)" in out
+    digest = hashlib.sha256(csv_bytes).hexdigest()
+    assert f"({len(csv_bytes)} bytes, csv sha256 {digest})" in out
+
+
+def _suites_with_one_at(year: int) -> dict[str, dict]:
+    """The registered suites, with the first set to ``year`` and the rest at FY2024."""
+    import copy
+
+    suites = copy.deepcopy(replay.registered_suites())
+    assert len(suites) > 1
+    assert replay.fiscal_years(suites) == [2024]
+    suites[min(suites)]["runner"]["parameters"]["fiscal_year"] = year
+    return suites
+
+
+_REFUSED_SUITE_YEARS = pytest.mark.parametrize(
+    ("year", "error", "message"),
+    [
+        (2023, "QcCsvVerificationError", "no csv_sha256 for FY2023"),
+        (2099, "ValueError", "No SNAP QC pin for fiscal year 2099"),
+    ],
+)
+
+
+def _loader_error(name: str) -> type[Exception]:
+    from axiom_oracles.populations import snap_qc
+
+    return {
+        "QcCsvVerificationError": snap_qc.QcCsvVerificationError,
+        "ValueError": ValueError,
+    }[name]
+
+
+@_REFUSED_SUITE_YEARS
+def test_suites_command_refuses_a_suite_year_before_the_cache_key(
+    tmp_path, monkeypatch, year, error, message
+):
+    root = _rulespec_with(tmp_path)
+    output = tmp_path / "github_output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    suites = _suites_with_one_at(year)
+    monkeypatch.setattr(replay, "registered_suites", lambda *args, **kwargs: suites)
+
+    def exploding_key(years):  # pragma: no cover - must not run
+        raise AssertionError(f"suites computed a cache key for {sorted(years)}")
+
+    monkeypatch.setattr(replay, "puf_cache_key", exploding_key)
+    with pytest.raises(_loader_error(error), match=re.escape(message)):
+        replay.main(["suites", "--rulespec-root", str(root)])
+    assert not output.exists()
+
+
+@_REFUSED_SUITE_YEARS
+def test_fetch_puf_refuses_a_suite_year_before_it_touches_an_archive(
+    tmp_path, monkeypatch, year, error, message
+):
+    import types
+
+    from axiom_oracles.populations import snap_qc
+
+    suites = _suites_with_one_at(year)
+    monkeypatch.setattr(replay, "registered_suites", lambda *args, **kwargs: suites)
+
+    def exploding(*args, **kwargs):  # pragma: no cover - must not run
+        raise AssertionError("fetch-puf provisioned a year before it checked them all")
+
+    requests_stub = types.ModuleType("requests")
+    requests_stub.get = exploding
+    monkeypatch.setitem(sys.modules, "requests", requests_stub)
+    monkeypatch.setattr(snap_qc, "_fetch_verified_archive", exploding)
+    monkeypatch.setattr(snap_qc, "fetch_pinned_puf_extraction", exploding)
+    archive_dir = tmp_path / "archive"
+    archive_dir.mkdir()
+    # A kept zip that fails its pin, which any provisioning would read and
+    # delete.
+    kept = archive_dir / f"{snap_qc.SNAP_QC_PINS[2024].sha256}.zip"
+    kept.write_bytes(b"a kept zip\n")
+    data_dir = tmp_path / "data"
+
+    argv = ["fetch-puf", "--archive-dir", str(archive_dir), "--data-dir"]
+    with pytest.raises(_loader_error(error), match=re.escape(message)):
+        replay.main([*argv, str(data_dir)])
+    assert kept.read_bytes() == b"a kept zip\n"
+    assert sorted(path.name for path in archive_dir.iterdir()) == [kept.name]
+    assert not data_dir.exists()
+
+
+def test_fetch_puf_extracts_an_explicit_fy2023_from_a_verified_archive(
+    tmp_path, monkeypatch, capsys
+):
+    import dataclasses
+    import hashlib
+    import io
+    import types
+    import zipfile
+
+    from axiom_oracles.populations import snap_qc
+
+    csv_bytes = b"STATE,YRMONTH\r\n8,202401\r\n"
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("qc_pub_fy2023.csv", csv_bytes)
+    payload = buffer.getvalue()
+    pin = dataclasses.replace(
+        snap_qc.SNAP_QC_PINS[2023], sha256=hashlib.sha256(payload).hexdigest()
+    )
+    assert pin.csv_sha256 is None
+    monkeypatch.setitem(snap_qc.SNAP_QC_PINS, 2023, pin)
+    fetched: list[int] = []
+
+    def verified_archive(fetched_pin):
+        fetched.append(fetched_pin.fiscal_year)
+        return payload
+
+    def exploding(*args, **kwargs):  # pragma: no cover - must not run
+        raise AssertionError("an explicit --fiscal-year reads no suite and no URL")
+
+    monkeypatch.setattr(snap_qc, "_fetch_verified_archive", verified_archive)
+    requests_stub = types.ModuleType("requests")
+    requests_stub.get = exploding
+    monkeypatch.setitem(sys.modules, "requests", requests_stub)
+    monkeypatch.setattr(replay, "registered_suites", exploding)
+    archive_dir = tmp_path / "archive"
+    data_dir = tmp_path / "data"
+
+    argv = ["fetch-puf", "--archive-dir", str(archive_dir), "--data-dir"]
+    assert replay.main([*argv, str(data_dir), "--fiscal-year", "2023"]) == 0
+
+    out = capsys.readouterr().out
+    digest = hashlib.sha256(csv_bytes).hexdigest()
+    assert fetched == [2023]
+    assert (data_dir / "qc_pub_fy2023.csv").read_bytes() == csv_bytes
+    assert (archive_dir / f"{pin.sha256}.zip").read_bytes() == payload
+    assert f"({len(csv_bytes)} bytes, csv sha256 {digest})" in out
 
 
 # --------------------------------------------------------------------------- #
@@ -425,6 +649,85 @@ def test_check_passes_a_live_exact_report(tmp_path, monkeypatch, capsys):
     assert "co-snap-qc: PASS" in out
     assert "::error" not in out
     assert "### co-snap-qc: PASS" in summary.read_text()
+
+
+@pytest.mark.parametrize("matches", [True, False])
+def test_check_compares_report_csv_hash_to_the_suite_pin(tmp_path, capsys, matches):
+    from axiom_oracles.populations.snap_qc import require_csv_pin
+
+    config = replay.registered_suites()["co-snap-qc"]
+    pin = require_csv_pin(replay.fiscal_year(config))
+    report = _exact_report(case_count=replay.committed_case_count(config) or 3)
+    actual = pin.csv_sha256 if matches else "0" * 64
+    report["summary"]["provenance"]["qc_csv"] = {"sha256": actual}
+    _write_report(tmp_path, report)
+
+    code = replay.main(["check", "co-snap-qc", "--report-dir", str(tmp_path)])
+
+    out = capsys.readouterr().out
+    assert code == (0 if matches else 1), out
+    if not matches:
+        assert "QC CSV sha256" in out
+        assert actual in out
+        assert pin.csv_sha256 in out
+
+
+_ABSENT = object()
+
+
+@pytest.mark.parametrize(
+    "qc_csv",
+    [
+        pytest.param(_ABSENT, id="no-qc-csv-key"),
+        pytest.param(None, id="null"),
+        pytest.param({}, id="empty"),
+        pytest.param("renamed", id="renamed-key"),
+        pytest.param("upper", id="not-lowercase-hex"),
+        pytest.param("sha256", id="a-string"),
+    ],
+)
+def test_check_fails_a_live_report_that_records_no_csv_hash(tmp_path, capsys, qc_csv):
+    pin_sha = _co_csv_sha256()
+    report = _exact_report(
+        case_count=replay.committed_case_count(replay.registered_suites()["co-snap-qc"]) or 3
+    )
+    provenance = report["summary"]["provenance"]
+    if qc_csv is _ABSENT:
+        del provenance["qc_csv"]
+    elif qc_csv == "renamed":
+        provenance["qc_csv"] = {"sha_256": pin_sha}
+    elif qc_csv == "upper":
+        provenance["qc_csv"] = {"sha256": pin_sha.upper()}
+    else:
+        provenance["qc_csv"] = qc_csv
+    _write_report(tmp_path, report)
+
+    code = replay.main(["check", "co-snap-qc", "--report-dir", str(tmp_path)])
+
+    out = capsys.readouterr().out
+    assert code == 1, out
+    assert "the report records no QC CSV sha256 at summary.provenance.qc_csv.sha256" in out
+
+
+def test_check_adds_no_csv_hash_failure_to_a_re_emitted_report(tmp_path, capsys):
+    report = _exact_report()
+    del report["summary"]["provenance"]["qc_csv"]
+    report["provenance"]["reemitted_report"] = True
+    _write_report(tmp_path, report)
+
+    code = replay.main(["check", "co-snap-qc", "--report-dir", str(tmp_path)])
+
+    out = capsys.readouterr().out
+    assert code == 1, out
+    assert "re-emitted the committed report" in out
+    assert "QC CSV sha256" not in out
+
+
+def test_csv_hash_check_reports_a_year_without_a_csv_pin_as_a_failure():
+    failures = replay.qc_csv_hash_failures(_exact_report(), 2023)
+
+    assert len(failures) == 1
+    assert failures[0].startswith("the FY2023 QC CSV pin cannot be checked: ")
 
 
 def test_check_without_a_report_quotes_the_replay_error(tmp_path, capsys):
