@@ -7,6 +7,19 @@ prints a headline summary. `.github/workflows/comparisons.yml` matrix-runs
 every config in the registry that does not declare `ci:` routing (below) on
 a weekly schedule.
 
+## RuleSpec PR profiles
+
+`pr-oracle-suites.toml` registers the live profiles for RuleSpec PR CI.
+Each profile links to the affected-suite registry for repository scope and
+declares the root modules to follow through RuleSpec imports and fixtures.
+The combined SNAP work-requirements profile compares person-level eligibility.
+The scheduled ABAWD suite continues to score the standalone exception.
+
+When updating a PR profile runtime, change the pins in its
+`comparisons/runtime/*.in` file and regenerate the corresponding hash lock
+using the command in that file. The workflow synchronizes from the lock,
+including the package file URLs and hashes, and records its SHA-256.
+
 ## How to run one locally
 
 Materialize the latest published data first when the run should use current

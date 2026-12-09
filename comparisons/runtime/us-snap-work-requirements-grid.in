@@ -1,0 +1,7 @@
+# Runtime for the combined work-requirements PR profile.
+# Regenerate the hash lock with:
+# uv --no-config pip compile --universal --python-version 3.13 --generate-hashes --no-annotate comparisons/runtime/us-snap-work-requirements-grid.in -o comparisons/runtime/pylock.us-snap-work-requirements-grid.toml
+policyengine-us==2.165.5
+policyengine-core==3.42.0
+spm-calculator==1.1.0
+pyyaml==6.0.3

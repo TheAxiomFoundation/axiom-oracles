@@ -1,0 +1,17 @@
+# PR profiles use the affected registry for repository ownership and expand
+# their RuleSpec roots through imports and companion fixtures at both commits.
+[suites.us-snap-work-requirements-grid]
+affected_suite = "us-snap-abawd-grid"
+modules = ["us/regulations/7-cfr/273/24.yaml"]
+generator = "scripts/generate_snap_abawd_boundary.py"
+generator_args = ["--compare-work-requirements"]
+dispositions = "dispositions/us-snap-abawd-grid.yaml"
+requirements = "comparisons/runtime/pylock.us-snap-work-requirements-grid.toml"
+python = "3.13"
+standalone_policyengine_us = true
+
+# The daily suite scores the narrower exception on its historical runtime.
+# This profile scores combined work requirements and has its own runtime.
+# Remove this override once 273.24 and its imported 273.7 have signed singular
+# citations. The regular RuleSpec toolchain rejects their plural fields.
+legacy_citation_engine = "ffd8213271947b0189a9dd61a055c1e0e78908a0"
