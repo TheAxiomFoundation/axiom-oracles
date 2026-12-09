@@ -266,9 +266,13 @@ class PolicyEngineRunner(EngineAdapter):
         Outputs PolicyEngine cannot answer for that period are left out of
         the calculation and reported per case as not comparable.
         """
-        refused = _not_comparable_variables(
-            _policyengine(), pe_variables, str(cases[0].period)
-        )
+        try:
+            pe = _policyengine()
+        except RuntimeError:
+            # No PolicyEngine here: the batch reports its own error.
+            refused: dict[str, str] = {}
+        else:
+            refused = _not_comparable_variables(pe, pe_variables, str(cases[0].period))
         variables = [variable for variable in pe_variables if variable not in refused]
         if not variables:
             return [
