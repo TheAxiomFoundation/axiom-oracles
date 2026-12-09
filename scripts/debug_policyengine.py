@@ -96,7 +96,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     variables = args.variables or DEFAULT_VARIABLES
-    runner = PolicyEngineRunner(batch_size=len(target_cases))
+    runner = PolicyEngineRunner(
+        batch_size=len(target_cases), recalculate_requested_income=False
+    )
     for case in target_cases:
         print(f"\n=== {case.case_id} ===")
         for variable in variables:
