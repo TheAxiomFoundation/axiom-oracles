@@ -16,6 +16,7 @@ from axiom_oracles.adapters.prd import PrdPackageRunner
 from axiom_oracles.adapters.taxsim import TaxsimPackageRunner
 from axiom_oracles.adapters.taxsim.pins import pinned_version
 from axiom_oracles.core.case import Case, Concepts, Entity
+from axiom_oracles.core.results import EngineResult
 
 
 class _FakeVariable:
@@ -147,41 +148,211 @@ def test_policyengine_year_output_with_declared_annual_basis_is_served() -> None
     )
 
 
-def test_policyengine_runner_refuses_year_output_before_calculating(
+class _MixedPeriodModel:
+    """A model whose variables have the definitions the test names."""
+
+    def __init__(self, definitions: dict[str, tuple[str, type]]) -> None:
+        self.definitions = definitions
+
+    def get_variable(self, variable: str) -> _FakeVariable:
+        period, value_type = self.definitions[variable]
+        return _FakeVariable(period, value_type=value_type)
+
+
+def _medicaid_case(case_id: str, period: str = "2026-01") -> Case:
+    return Case(
+        case_id=case_id,
+        period=period,
+        entities=(
+            Entity(entity_id="head", kind="person", facts={Concepts.PERSON_AGE: 0}),
+        ),
+    )
+
+
+def test_policyengine_runner_reports_year_output_not_comparable_per_row(
     monkeypatch,
 ) -> None:
-    """The refusal comes before any PolicyEngine calculation, in both paths."""
+    """A refused output is a typed per-case row; the run goes on (#441).
+
+    Nothing is calculated for it, every case gets the typed signature, and
+    other outputs of the same cases are still calculated.
+    """
+    calculated = []
 
     class FakeUS:
-        model = _FakePolicyEngineModel("year")
+        model = _MixedPeriodModel(
+            {
+                "is_infant_for_medicaid": ("year", bool),
+                "snap_min_allotment": ("month", float),
+            }
+        )
 
         @staticmethod
         def calculate_household(**kwargs):
-            raise AssertionError("calculated a year-defined output for a month")
+            calculated.append(tuple(kwargs["extra_variables"]))
+            return {"spm_unit": {"snap_min_allotment": 286.08}}
+
+    class FakeSimulation:
+        tax_benefit_system = SimpleNamespace(
+            variables={"snap_min_allotment": _FakeVariable("month")}
+        )
+        populations = {"spm_unit": SimpleNamespace(ids=["case_0__spm_unit"])}
+
+        @staticmethod
+        def calculate(variable, period):
+            return [23.84]
 
     monkeypatch.setattr(
         policyengine_runner_module,
         "_policyengine",
         lambda: SimpleNamespace(us=FakeUS()),
     )
-    case = Case(
-        case_id="medicaid-january",
-        period="2026-01",
-        entities=(
-            Entity(entity_id="head", kind="person", facts={Concepts.PERSON_AGE: 0}),
+    monkeypatch.setattr(
+        policyengine_runner_module,
+        "_policyengine_us_simulation",
+        lambda _situation: FakeSimulation(),
+    )
+    from axiom_oracles.comparison.report import engine_error_signature
+
+    only_refused = PolicyEngineRunner().run_cases(
+        [_medicaid_case("a"), _medicaid_case("b")],
+        variables=["is_infant_for_medicaid"],
+    )
+    assert calculated == []
+    assert [result.household_id for result in only_refused] == ["a", "b"]
+    for result in only_refused:
+        assert result.values == {}
+        assert (
+            engine_error_signature(result.errors)
+            == "year-defined-variable-at-monthly-period"
+        )
+        assert "is_infant_for_medicaid" in " ".join(result.errors)
+
+    mixed = PolicyEngineRunner().run_case(
+        _medicaid_case("c"), ["is_infant_for_medicaid", "snap_min_allotment"]
+    )
+    assert calculated == [("snap_min_allotment",)]
+    assert mixed.values == {"snap_min_allotment": 23.84}
+    assert (
+        engine_error_signature(mixed.errors)
+        == "year-defined-variable-at-monthly-period"
+    )
+
+
+def test_policyengine_runner_serves_declared_annual_output_for_a_month(
+    monkeypatch,
+) -> None:
+    """``period_basis: year`` lets a year-defined output through the pre-check."""
+    calculated = []
+
+    class FakeUS:
+        model = _FakePolicyEngineModel("year")
+
+        @staticmethod
+        def calculate_household(**kwargs):
+            calculated.append(tuple(kwargs["extra_variables"]))
+            return {"spm_unit": {"ca_tanf": 9600.0}}
+
+    monkeypatch.setattr(
+        policyengine_runner_module,
+        "_policyengine",
+        lambda: SimpleNamespace(us=FakeUS()),
+    )
+    result = PolicyEngineRunner().run_case(_medicaid_case("ca"), ["ca_tanf"])
+    assert result.errors == ()
+    assert result.values == {"ca_tanf": 9600.0}
+    assert calculated == [("ca_tanf",)]
+
+    monkeypatch.setattr(
+        policyengine_runner_module,
+        "_policyengine_year_basis_variables",
+        lambda: frozenset(),
+    )
+    refused = PolicyEngineRunner().run_case(_medicaid_case("ca2"), ["ca_tanf"])
+    assert refused.values == {}
+    assert refused.errors[0] == (
+        "policyengine-not-comparable:year-defined-variable-at-monthly-period"
+    )
+    assert calculated == [("ca_tanf",)]
+
+
+def test_policyengine_runner_refuses_month_boolean_at_a_year(monkeypatch) -> None:
+    """A month-defined boolean has no year value: "any month" is refused."""
+
+    class FakeUS:
+        model = _MixedPeriodModel({"is_snap_eligible": ("month", bool)})
+
+        @staticmethod
+        def calculate_household(**kwargs):
+            raise AssertionError("calculated a month boolean for a year")
+
+    monkeypatch.setattr(
+        policyengine_runner_module,
+        "_policyengine",
+        lambda: SimpleNamespace(us=FakeUS()),
+    )
+    from axiom_oracles.comparison.report import engine_error_signature
+
+    for result in (
+        PolicyEngineRunner().run_case(
+            _medicaid_case("y1", "2026"), ["is_snap_eligible"]
+        ),
+        PolicyEngineRunner().run_cases(
+            [_medicaid_case("y2", "2026")], variables=["is_snap_eligible"]
+        )[0],
+    ):
+        assert result.values == {}
+        assert (
+            engine_error_signature(result.errors)
+            == "month-defined-boolean-at-annual-period"
+        )
+
+
+def test_policyengine_runner_batches_each_comparison_month(monkeypatch) -> None:
+    """Cases at two months run as two batches and keep their input order."""
+    batches = []
+
+    def fake_batch(self, cases, variables):
+        batches.append([case.period for case in cases])
+        return [
+            EngineResult(
+                engine="policyengine",
+                household_id=case.case_id,
+                values={"is_snap_eligible": case.period == "2026-03"},
+            )
+            for case in cases
+        ]
+
+    monkeypatch.setattr(
+        policyengine_runner_module,
+        "_policyengine",
+        lambda: SimpleNamespace(
+            us=SimpleNamespace(
+                model=_MixedPeriodModel({"is_snap_eligible": ("month", bool)})
+            )
         ),
     )
-    for run in (
-        lambda: PolicyEngineRunner().run_case(case, ["is_infant_for_medicaid"]),
-        lambda: PolicyEngineRunner().run_cases(
-            [case], variables=["is_infant_for_medicaid"]
-        ),
-    ):
-        with pytest.raises(
-            policyengine_runner_module.PolicyEnginePeriodNotComparable,
-            match="year-defined-variable-at-monthly-period",
-        ):
-            run()
+    monkeypatch.setattr(PolicyEngineRunner, "_run_case_batch", fake_batch)
+    cases = [
+        _medicaid_case("a", "2026-01"),
+        _medicaid_case("a@2026-03", "2026-03"),
+        _medicaid_case("b", "2026-01"),
+        _medicaid_case("b@2026-03", "2026-03"),
+    ]
+    results = PolicyEngineRunner().run_cases(cases, variables=["is_snap_eligible"])
+    assert batches == [["2026-01", "2026-01"], ["2026-03", "2026-03"]]
+    assert [result.household_id for result in results] == [
+        "a",
+        "a@2026-03",
+        "b",
+        "b@2026-03",
+    ]
+    assert [result.values["is_snap_eligible"] for result in results] == [
+        False,
+        True,
+        False,
+        True,
+    ]
 
 
 def test_policyengine_runner_reads_month_boolean_across_mid_year_change(

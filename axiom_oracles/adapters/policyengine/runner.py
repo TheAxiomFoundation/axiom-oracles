@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import gc
+from dataclasses import replace
 from collections.abc import Collection, Mapping, Sequence
 from functools import lru_cache
 from typing import Any
@@ -42,17 +43,41 @@ _MISSING_REQUESTED_PERIOD_VALUE = object()
 #: declare an intentionally annual comparison (axiom-oracles#441).
 YEAR_DEFINED_AT_MONTHLY_PERIOD = "year-defined-variable-at-monthly-period"
 
+#: Typed reason for a month-defined boolean requested for a year:
+#: policyengine-core would answer "true in any month" (``calculate_add``),
+#: which is no single month's value (axiom-oracles#441).
+MONTH_BOOLEAN_AT_ANNUAL_PERIOD = "month-defined-boolean-at-annual-period"
+
+#: Prefix of the per-case error that marks an output as not comparable. The
+#: report reads ``<engine>-not-comparable:<reason>`` as the row's signature.
+NOT_COMPARABLE_ERROR_PREFIX = "policyengine-not-comparable:"
+
 #: ``period_basis`` value on a ``policyengine`` concept target that declares
 #: the comparison annual on purpose (for example an annualized benefit), so a
 #: year-defined variable may be read for a case whose period is a month.
 _YEAR_PERIOD_BASIS = "year"
 
+_NOT_COMPARABLE_EXPLANATIONS = {
+    YEAR_DEFINED_AT_MONTHLY_PERIOD: (
+        "PolicyEngine defines {variable!r} per year, so it has no value for "
+        "month {period!r}; refusing to serve the year value as the month's. "
+        f"Declare period_basis: {_YEAR_PERIOD_BASIS} on the concept's "
+        "policyengine target only when the comparison is annual by design."
+    ),
+    MONTH_BOOLEAN_AT_ANNUAL_PERIOD: (
+        "PolicyEngine defines boolean {variable!r} per month, so for year "
+        "{period!r} it would answer 'true in any month'; refusing to serve "
+        "that as the year's value. Compare it at a month."
+    ),
+}
+
 
 class PolicyEnginePeriodNotComparable(RuntimeError):
     """A requested PolicyEngine output has no value for the requested period.
 
-    Raised before any calculation, so the comparison fails closed instead of
-    serving a year value as the month's value. ``reason`` is a stable code.
+    ``reason`` is a stable code. The runner reports such an output per case
+    as not comparable (see :func:`_not_comparable_errors`); the exception
+    remains the fail-closed guard of the value normalization.
     """
 
     def __init__(
@@ -65,11 +90,10 @@ class PolicyEnginePeriodNotComparable(RuntimeError):
         self.requested_period = requested_period
         self.reason = reason
         super().__init__(
-            f"period-not-comparable:{reason}: PolicyEngine defines {variable!r} "
-            f"per year, so it has no value for month {requested_period!r}; "
-            "refusing to serve the year value as the month's. Declare "
-            f"period_basis: {_YEAR_PERIOD_BASIS} on the concept's policyengine "
-            "target only when the comparison is annual by design."
+            f"period-not-comparable:{reason}: "
+            + _NOT_COMPARABLE_EXPLANATIONS[reason].format(
+                variable=variable, period=requested_period
+            )
         )
 
 
@@ -218,14 +242,48 @@ class PolicyEngineRunner(EngineAdapter):
                     for case in cases
                 ]
 
-        periods = {str(case.period) for case in cases}
-        if len(periods) != 1:
-            return [self.run_case(case, pe_variables) for case in cases]
+        # One batch stream per comparison period (a suite may compare a
+        # second month); results return in the input order.
+        by_period: dict[str, list[int]] = {}
+        for index, case in enumerate(cases):
+            by_period.setdefault(str(case.period), []).append(index)
+        placed: list[EngineResult | None] = [None] * len(cases)
+        for indices in by_period.values():
+            group = [cases[index] for index in indices]
+            for index, result in zip(
+                indices, self._run_period_group(group, pe_variables), strict=True
+            ):
+                placed[index] = result
+        return [result for result in placed if result is not None]
 
+    def _run_period_group(
+        self,
+        cases: list[Case],
+        pe_variables: list[str],
+    ) -> list[EngineResult]:
+        """Run cases that share one period, in batches.
+
+        Outputs PolicyEngine cannot answer for that period are left out of
+        the calculation and reported per case as not comparable.
+        """
+        refused = _not_comparable_variables(
+            _policyengine(), pe_variables, str(cases[0].period)
+        )
+        variables = [variable for variable in pe_variables if variable not in refused]
+        if not variables:
+            return [
+                EngineResult(
+                    engine=self.name,
+                    household_id=case.case_id,
+                    values={},
+                    errors=_not_comparable_errors(refused, str(case.period)),
+                )
+                for case in cases
+            ]
         results: list[EngineResult] = []
         for start in range(0, len(cases), self.batch_size):
             batch = cases[start : start + self.batch_size]
-            results.extend(self._run_case_batch(batch, pe_variables))
+            results.extend(self._run_case_batch(batch, variables))
             # Each batch builds a PolicyEngine-US Microsimulation whose
             # populations, holders and tax-benefit system refer back to it, so
             # it is freed only by a full collection. `compare` disables
@@ -234,13 +292,32 @@ class PolicyEngineRunner(EngineAdapter):
             # shared tax-benefit system still pins the last simulation built,
             # so at most one batch's simulation survives this call.
             gc.collect()
+        if refused:
+            results = [
+                replace(
+                    result,
+                    errors=(
+                        *result.errors,
+                        *_not_comparable_errors(refused, str(case.period)),
+                    ),
+                )
+                for case, result in zip(cases, results, strict=True)
+            ]
         return results
 
     def run_case(self, case: Case, variables: list[str]) -> EngineResult:
         pe = _policyengine()
-        _require_comparable_periods(pe, variables, str(case.period))
+        refused = _not_comparable_variables(pe, variables, str(case.period))
+        variables = [variable for variable in variables if variable not in refused]
         values = {}
-        errors = []
+        errors = list(_not_comparable_errors(refused, str(case.period)))
+        if not variables:
+            return EngineResult(
+                engine=self.name,
+                household_id=case.case_id,
+                values={},
+                errors=tuple(errors),
+            )
         household_input = self._build_household_calculator_input_from_case(
             case,
             variables=variables,
@@ -598,7 +675,6 @@ class PolicyEngineRunner(EngineAdapter):
         from microdf import MicroDataFrame
 
         pe = _policyengine()
-        _require_comparable_periods(pe, variables, str(cases[0].period))
         year = int(str(cases[0].period).split("-", 1)[0])
         (
             person_rows,
@@ -1202,31 +1278,66 @@ def _normalize_value_for_requested_period(
     return requested_value
 
 
-def _require_comparable_periods(
+def _not_comparable_variables(
     pe,
     variables: Sequence[str],
     requested_period: str,
-) -> None:
-    """Fail closed, before calculating, on an output with no month value.
+) -> dict[str, str]:
+    """Outputs PolicyEngine has no value for at ``requested_period``, by reason.
 
-    A year-defined PolicyEngine variable asked for a month would be served as
-    the year's value (policyengine-core divides or repeats it). Unless its
-    concept declares an annual comparison, raise
-    :class:`PolicyEnginePeriodNotComparable`.
+    A year-defined variable asked for a month would be served as the year's
+    value (unless its concept declares ``period_basis: year``); a
+    month-defined boolean asked for a year would be "true in any month".
     """
-    if "-" not in requested_period:
-        return
     allowed = _policyengine_year_basis_variables()
+    monthly = "-" in requested_period
+    refused: dict[str, str] = {}
     for variable in variables:
-        if variable in allowed:
-            continue
         try:
             definition_period = _policyengine_definition_period(pe, variable)
         except Exception:
             # An unknown variable fails in the calculation, with its own error.
             continue
-        if definition_period == "year":
-            raise PolicyEnginePeriodNotComparable(variable, requested_period)
+        if monthly and definition_period == "year" and variable not in allowed:
+            refused[variable] = YEAR_DEFINED_AT_MONTHLY_PERIOD
+        elif (
+            not monthly
+            and definition_period == "month"
+            and _policyengine_variable_is_boolean(pe, variable)
+        ):
+            refused[variable] = MONTH_BOOLEAN_AT_ANNUAL_PERIOD
+    return refused
+
+
+def _not_comparable_errors(
+    refused: Mapping[str, str],
+    requested_period: str,
+) -> tuple[str, ...]:
+    """Per-case errors for refused outputs: a typed signature, then the detail."""
+    errors: list[str] = []
+    for variable, reason in refused.items():
+        errors.append(f"{NOT_COMPARABLE_ERROR_PREFIX}{reason}")
+        errors.append(
+            f"{variable}: "
+            + _NOT_COMPARABLE_EXPLANATIONS[reason].format(
+                variable=variable, period=requested_period
+            )
+        )
+    return tuple(errors)
+
+
+def _policyengine_variable_is_boolean(pe, variable: str) -> bool:
+    model = getattr(getattr(pe, "us", None), "model", None)
+    if model is None:
+        return False
+    try:
+        definition = model.get_variable(variable)
+    except Exception:
+        return False
+    return (
+        getattr(definition, "value_type", None) is bool
+        or getattr(definition, "data_type", None) is bool
+    )
 
 
 @lru_cache(maxsize=1)

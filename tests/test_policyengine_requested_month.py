@@ -186,3 +186,43 @@ def test_policyengine_runner_reads_arizona_snap_eligibility_for_the_month() -> N
         values[period] = result.values["is_snap_eligible"]
 
     assert values == {"2026-01": False, "2026-03": True}
+
+
+def test_extra_period_appends_each_case_at_the_extra_month() -> None:
+    """``--extra-period`` keeps primary ids and adds ``<id>@<month>`` rows."""
+    import click
+
+    from axiom_oracles.cli import _with_extra_periods
+
+    cases = [
+        Case(case_id="ecps-1", period="2026-01", metadata={"x": 1}),
+        Case(case_id="ecps-2", period="2026-01"),
+    ]
+    out = _with_extra_periods(cases, "2026-01", ("2026-03",))
+    assert [(case.case_id, case.period) for case in out] == [
+        ("ecps-1", "2026-01"),
+        ("ecps-2", "2026-01"),
+        ("ecps-1@2026-03", "2026-03"),
+        ("ecps-2@2026-03", "2026-03"),
+    ]
+    assert out[2].metadata == {"x": 1, "comparison_period": "2026-03"}
+    assert _with_extra_periods(cases, "2026-01", ("2026-01",)) == cases
+    for bad in ("2027-03", "2026"):
+        with pytest.raises(click.ClickException):
+            _with_extra_periods(cases, "2026-01", (bad,))
+
+
+def test_az_snap_ecps_compares_a_month_on_each_side_of_the_200_percent_change() -> None:
+    """Arizona's BBCE limit moves 185% -> 200% on 2026-03-01 (#441)."""
+    from pathlib import Path
+
+    import yaml
+
+    config = yaml.safe_load(
+        (
+            Path(__file__).resolve().parents[1] / "comparisons" / "az-snap-ecps.yaml"
+        ).read_text()
+    )
+    parameters = config["runner"]["parameters"]
+    assert str(parameters["period"]) < "2026-03"
+    assert "2026-03" in [str(month) for month in parameters["additional_periods"]]
