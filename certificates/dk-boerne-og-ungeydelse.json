@@ -13,7 +13,7 @@
       "artifact": "conformance/exercise-census.json",
       "claim": "exercise census",
       "mode": "computed",
-      "sha256": "2d1c45e8b9e686fe305aca435e9f4b23f3fa4628b7c913b08335c3fb5e347911"
+      "sha256": "992c4c708a2cf1b7df7784734eb68b82a79a7520ebef94fe007bd7a340c20fbc"
     },
     {
       "artifact": "dashboard/public/data/axiom-euromod-dk-child-youth-benefit.json",
