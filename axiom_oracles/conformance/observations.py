@@ -335,8 +335,8 @@ class OutputEvidence:
         row's own tolerance. Without a usable declaration only exactly equal,
         present values can retain a match. A recorded residual must equal
         the values' difference. A disagreeing row marks its case and concept
-        contradicted. Case and top-level copies of one comparison share an
-        identity, and the summary's mismatch and match counts must account
+        contradicted. Case and top-level copies with the same raw case ID
+        and concept share an identity. The summary's verdict counts must account
         for every retained identity, including scored sum members; a
         compacted report that drops successful rows still reconciles.
         One kind of row is exempt from the recompute, though still counted:
@@ -347,10 +347,10 @@ class OutputEvidence:
         including any match, is checked like any other report's.
         A second kind is exempt the same way: a retained mismatch marked
         ``"uncompared": true`` when the report's ``errors`` list records an
-        engine error under the same string case id and concept, as the SNAP
-        adapter writes them. It is a failed return kept as
-        a diagnostic, not a verdict on its values, so values that happen to
-        agree do not contradict it. The engine error already refuses the
+        engine error for the same case ID and concept. For this lookup,
+        an integer and its string form name the same case, and a boolean
+        names none. The SNAP adapter keeps the failed return for diagnosis,
+        so equal values do not contradict it. The engine error invalidates the
         report's execution evidence. A match never carries the exemption, and
         an error on another case or concept exempts nothing.
         """
@@ -375,10 +375,10 @@ class OutputEvidence:
         ]
         errors = report.get("errors")
         errored = {
-            (error["case_id"], error["concept"])
+            (str(error["case_id"]), error["concept"])
             for error in (errors if isinstance(errors, list) else ())
             if isinstance(error, dict)
-            and isinstance(error.get("case_id"), str)
+            and valid_case_id(error.get("case_id"))
             and isinstance(error.get("concept"), str)
         }
         verdicts = defaultdict(set)
@@ -391,7 +391,8 @@ class OutputEvidence:
             verdicts[identity].add(matched)
             if self.native_fiit and not matched and "output" in row:
                 continue
-            if not matched and row.get("uncompared") is True and identity in errored:
+            if (not matched and row.get("uncompared") is True
+                    and (str(case_id), row["concept"]) in errored):
                 continue
             if not _scalar_row_valid(row, matched, authorities.get(row["concept"])):
                 self.contradicted_scalar_comparisons.add(identity)
