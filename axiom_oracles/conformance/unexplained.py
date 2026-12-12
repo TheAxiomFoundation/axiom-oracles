@@ -99,13 +99,15 @@ def published_unexplained(
     for field in ("comparison_count", "match_count"):
         if field in summary:
             require_count(summary[field], field, suite)
-    mismatch = require_count(
-        summary.get("mismatch_count", len(rows)), "mismatch_count", suite
+    mismatch = (
+        require_count(summary["mismatch_count"], "mismatch_count", suite)
+        if "mismatch_count" in summary else None
     )
-    uncompared = require_count(
-        summary.get("uncompared_mismatches", 0), "uncompared_mismatches", suite
+    uncompared = (
+        require_count(summary["uncompared_mismatches"], "uncompared_mismatches", suite)
+        if "uncompared_mismatches" in summary else None
     )
-    if uncompared > mismatch:
+    if mismatch is not None and uncompared is not None and uncompared > mismatch:
         raise ValueError(
             f"{suite}: uncompared_mismatches {uncompared} exceeds mismatch_count {mismatch}"
         )
@@ -121,7 +123,7 @@ def published_unexplained(
         require_count(raw, f"counts.{kind}", suite)
     if "unexplained_count" in block:
         require_count(block["unexplained_count"], "unexplained_count", suite)
-    if "mismatch_count" in summary:
+    if mismatch is not None:
         if len(rows) > mismatch:
             raise ValueError(f"{suite}: {len(rows)} mismatch rows are listed but mismatch_count is {mismatch}")
         classified = sum(counts.get(kind, 0) for kind in CLASSIFIED_DISPOSITION_KINDS)
@@ -130,15 +132,27 @@ def published_unexplained(
         for raw in (block.get("unexplained_count", 0), counts.get("unexplained", 0)):
             if raw > mismatch:
                 raise ValueError(f"{suite}: unexplained count ({raw}) exceeds mismatches ({mismatch})")
+    # The rows provide lower bounds for report-wide summary counts.
+    listed_uncompared = sum(
+        isinstance(row, dict) and row.get("uncompared") is True for row in rows
+    )
+    listed_compared = len(rows) - listed_uncompared
+    if uncompared is not None and listed_uncompared > uncompared:
+        raise ValueError(
+            f"{suite}: listed uncompared rows ({listed_uncompared}) "
+            f"exceed uncompared_mismatches ({uncompared})"
+        )
+    compared = listed_compared
+    if mismatch is not None:
+        compared = mismatch - (listed_uncompared if uncompared is None else uncompared)
+        if listed_compared > compared:
+            raise ValueError(
+                f"{suite}: listed compared rows ({listed_compared}) exceed compared mismatches ({compared})"
+            )
     if view == "scoreboard":
         if block:
             return require_count(block.get("unexplained_count", 0), "unexplained_count", suite)
-        # Use row flags only when the rows supply both counts.
-        if "mismatch_count" not in summary and "uncompared_mismatches" not in summary:
-            uncompared = sum(
-                isinstance(row, dict) and row.get("uncompared") is True for row in rows
-            )
-        return mismatch - uncompared
+        return compared
     if block.get("dispositions_file") and "unexplained_count" in block:
         return require_count(block["unexplained_count"], "unexplained_count", suite)
     count = 0

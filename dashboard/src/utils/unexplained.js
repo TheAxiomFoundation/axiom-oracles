@@ -87,10 +87,10 @@ export function publishedUnexplained(report, {
     if (has(summary, field)) requireCount(summary[field], field, suite);
   }
   const mismatch = has(summary, "mismatch_count")
-    ? requireCount(summary.mismatch_count, "mismatch_count", suite) : rows.length;
+    ? requireCount(summary.mismatch_count, "mismatch_count", suite) : null;
   const uncompared = has(summary, "uncompared_mismatches")
-    ? requireCount(summary.uncompared_mismatches, "uncompared_mismatches", suite) : 0;
-  if (uncompared > mismatch) {
+    ? requireCount(summary.uncompared_mismatches, "uncompared_mismatches", suite) : null;
+  if (mismatch !== null && uncompared !== null && uncompared > mismatch) {
     throw new Error(`${suite}: uncompared_mismatches ${uncompared} exceeds mismatch_count ${mismatch}`);
   }
   const block = summary.dispositioned ?? {};
@@ -99,7 +99,7 @@ export function publishedUnexplained(report, {
   if (!object(counts)) throw new Error(`${suite}: disposition counts must be an object`);
   for (const [kind, raw] of Object.entries(counts)) requireCount(raw, `counts.${kind}`, suite);
   if (has(block, "unexplained_count")) requireCount(block.unexplained_count, "unexplained_count", suite);
-  if (has(summary, "mismatch_count")) {
+  if (mismatch !== null) {
     if (rows.length > mismatch) throw new Error(`${suite}: ${rows.length} mismatch rows are listed but mismatch_count is ${mismatch}`);
     const classified = CLASSIFIED_KINDS.reduce((sum, kind) => sum + (counts[kind] ?? 0), 0);
     if (classified > mismatch) throw new Error(`${suite}: classified rows (${classified}) exceed mismatches (${mismatch})`);
@@ -107,13 +107,24 @@ export function publishedUnexplained(report, {
       if (raw > mismatch) throw new Error(`${suite}: unexplained count (${raw}) exceeds mismatches (${mismatch})`);
     }
   }
+  // The rows provide lower bounds for report-wide summary counts.
+  const listedUncompared = rows.reduce(
+    (count, row) => count + (object(row) && row.uncompared === true ? 1 : 0), 0,
+  );
+  const listedCompared = rows.length - listedUncompared;
+  if (uncompared !== null && listedUncompared > uncompared) {
+    throw new Error(`${suite}: listed uncompared rows (${listedUncompared}) exceed uncompared_mismatches (${uncompared})`);
+  }
+  let compared = listedCompared;
+  if (mismatch !== null) {
+    compared = mismatch - (uncompared ?? listedUncompared);
+    if (listedCompared > compared) {
+      throw new Error(`${suite}: listed compared rows (${listedCompared}) exceed compared mismatches (${compared})`);
+    }
+  }
   if (view === "scoreboard") {
     if (truthy(block)) return requireCount(has(block, "unexplained_count") ? block.unexplained_count : 0, "unexplained_count", suite);
-    // Use row flags only when the rows supply both counts.
-    if (!has(summary, "mismatch_count") && !has(summary, "uncompared_mismatches")) {
-      return rows.reduce((n, row) => n + (row?.uncompared === true ? 0 : 1), 0);
-    }
-    return mismatch - uncompared;
+    return compared;
   }
   if (truthy(block.dispositions_file) && has(block, "unexplained_count")) {
     return requireCount(block.unexplained_count, "unexplained_count", suite);
