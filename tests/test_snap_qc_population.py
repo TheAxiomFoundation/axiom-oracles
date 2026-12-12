@@ -22,6 +22,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import types
 import zipfile
 from pathlib import Path
@@ -409,6 +410,7 @@ def _install_fake_requests(monkeypatch, *, on_get):
 
     stub = types.ModuleType("requests")
     stub.get = get
+    stub.HTTPError = _FakeHTTPError
     monkeypatch.setitem(sys.modules, "requests", stub)
 
 
@@ -1053,6 +1055,48 @@ def test_a_redirected_refusal_prints_no_credentials_query_or_fragment(
     for hidden in ("user", "secret", "SYNTHETICSESSION123", "?", "#frag"):
         assert hidden not in message
     _assert_nothing_kept(archive_dir, data_dir)
+
+
+@pytest.mark.parametrize("status", [404, 500])
+def test_redirected_http_errors_redact_urls(tmp_path, monkeypatch, status) -> None:
+    import requests
+
+    pin = dataclasses.replace(
+        _csv_pinned(_fixture_csv_text()), url="https://posting.example/file.zip"
+    )
+    monkeypatch.setitem(SNAP_QC_PINS, 2024, pin)
+    redirect = (
+        "https://demo_user:demo_pass@mirror.example/path;sid=demo_path/"
+        "file.zip;id=demo_file?session=demo_query#demo_fragment"
+    )
+    body = _TransportBody(b"error")
+    sent, streams = _install_fake_transport(
+        monkeypatch,
+        {
+            pin.url: (302, {"Location": redirect}, _TransportBody()),
+            redirect: (status, {}, body),
+        },
+    )
+    archive_dir = tmp_path / "archive"
+    data_dir = tmp_path / "data"
+    with pytest.raises(requests.HTTPError) as excinfo:
+        fetch_pinned_puf(2024, data_dir, archive_dir=archive_dir)
+
+    assert [request.url for request in sent] == [pin.url, redirect]
+    assert streams == [True, True]
+    error = excinfo.value
+    assert error.response.status_code == status
+    assert error.response.url == redirect
+    assert error.response.raw is body
+    assert error.request is sent[-1]
+    assert body.reads == 0
+    assert body.closed
+    _assert_nothing_kept(archive_dir, data_dir)
+
+    for diagnostic in (str(error), "".join(traceback.format_exception(error))):
+        assert "demo_" not in diagnostic
+        assert str(status) in diagnostic
+        assert "https://mirror.example/path/file.zip" in diagnostic
 
 
 def test_a_respelled_url_without_a_redirect_is_not_called_a_redirect(
