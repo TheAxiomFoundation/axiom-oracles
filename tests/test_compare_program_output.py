@@ -265,3 +265,4 @@ def test_an_exclusion_keeps_a_full_match_from_exiting_0(tmp_path):
     assert latest["counts"] == {
         "raw_match": 1, "classified_difference": 0, "open_error": 0, "excluded": 1
     }
+    assert latest["denominator"] == 2

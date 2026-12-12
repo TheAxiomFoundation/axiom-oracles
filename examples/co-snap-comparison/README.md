@@ -24,15 +24,16 @@ and output for all three pairs. Each period starts January 1.
 | Request helper | Feb 1 | Feb 1 | 298 | 158 | Reject query period |
 | Helper with only the query end changed | Jan 31 | Feb 1 | 298 | 153 | Reject request digest |
 
-The last two runs isolate the query end. The engine took the proration branch
-for the application case and skipped it for the ongoing case. The script
-reads the captured outputs offline.
-It neither runs the engine nor checks any deployment.
+By the producer's account, the last two runs differ only in the query end. The
+engine took the proration branch for the application case and skipped it for the
+ongoing case. The script reads the captured outputs offline. It neither runs the
+engine nor checks any deployment.
 
-The producer of these runs reported both date columns. The observation files
-hold the query period and a digest of each request, but not the request itself.
-You can confirm from this repository that two requests differ. You cannot
-confirm which dates differ, or the fact and relation ends.
+The producer of these runs reported both date columns. Each observation file
+holds the query period and request digests that the producer declared, not the
+requests. You can confirm from this repository that the declared query periods
+and digests differ between runs. You cannot confirm that the engine ran those
+requests, which dates differ inside them, or the fact and relation ends.
 
 ## Why January ends on January 31
 
