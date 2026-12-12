@@ -97,8 +97,6 @@ def test_k40es_exact_mappings_override_broad_kansas_p4_fallback() -> None:
     assert exact is not None
     assert exact.match_type == "exact"
     assert exact.mapping_type == "direct_variable"
-    assert fallback is not None
-    assert fallback.legal_id == "us-ks:"
-    assert fallback.match_type == "prefix"
-    assert fallback.mapping_type == "not_comparable"
-    assert fallback.candidate_priority == "P4"
+    # The jurisdiction-wide "us-xx:" fallback was split by program (2026-12):
+    # this output is now unmapped, so rulespec-us declares it pending.
+    assert fallback is None
