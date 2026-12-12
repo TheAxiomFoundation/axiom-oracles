@@ -266,6 +266,18 @@ def _init_rulespec_checkout(checkout: Path, repo_name: str | None = None) -> Non
             config.write(f'[remote "origin"]\n\turl = ../{repo_name}.git\n')
 
 
+def test_routing_ignores_inherited_git_paths(tmp_path, monkeypatch):
+    checkout = tmp_path / "renamed"
+    _init_rulespec_checkout(checkout, "rulespec-zz")
+    (checkout / "zz").mkdir()
+
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / "nonexistent-git-dir"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(tmp_path / "nonexistent-work-tree"))
+
+    assert iter_jurisdiction_content_dirs(checkout) == [("zz", checkout / "zz")]
+    assert canonical_rulespec_repo_name(checkout) == "rulespec-zz"
+
+
 def test_git_fixture_environment_drops_outer_repository_selectors(monkeypatch):
     selectors = {
         "GIT_DIR",
@@ -476,6 +488,25 @@ def test_rulespec_named_subdirectory_does_not_inherit_checkout_identity(
 
     assert iter_jurisdiction_content_dirs(export) == []
     assert canonical_rulespec_repo_name(export) is None
+
+
+def test_workspace_link_to_plain_copy_inside_rulespec_worktree(tmp_path):
+    consumer = tmp_path / "consumer"
+    _init_rulespec_checkout(consumer, "rulespec-uk")
+    copy = consumer / "_axiom" / "rulespec-us"
+    (copy / "us-al").mkdir(parents=True)
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    link = workspace / "rulespec-us"
+    link.symlink_to(copy, target_is_directory=True)
+
+    assert iter_jurisdiction_content_dirs(workspace) == []
+
+    _init_rulespec_checkout(copy, "rulespec-us")
+    assert iter_jurisdiction_content_dirs(workspace) == [
+        ("us-al", link / "us-al"),
+        ("us", link),
+    ]
 
 
 @pytest.mark.parametrize("target_kind", ["same-worktree", "independent"])

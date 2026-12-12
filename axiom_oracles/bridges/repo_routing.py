@@ -103,6 +103,10 @@ def iter_jurisdiction_content_dirs(workspace_root: Path) -> list[tuple[str, Path
     partially migrated checkout) contributes the root under the country
     prefix as well — callers walking such a root should skip the jurisdiction
     subdirectories via ``jurisdiction_subdir_names``.
+
+    Inside a RuleSpec Git worktree, a nested checkout needs its own Git
+    root. Linking to a plain copy or crate there does not give it a
+    separate jurisdiction. Standalone exports can use directory names.
     """
     out: list[tuple[str, Path]] = []
     seen: set[Path] = set()
