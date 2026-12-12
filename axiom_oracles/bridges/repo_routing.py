@@ -22,6 +22,8 @@ import subprocess
 from functools import lru_cache
 from pathlib import Path
 
+from axiom_oracles.provenance import _git_read_env, _git_toplevel
+
 
 def jurisdiction_country(prefix: str) -> str:
     """Return the country portion of a jurisdiction repo prefix (us-ca -> us)."""
@@ -61,6 +63,8 @@ def canonical_rulespec_repo_name(path: Path) -> str | None:
     origin_name = _git_origin_repo_name(str(base))
     if origin_name and origin_name.startswith("rulespec-"):
         checkout_name = origin_name
+        if root is None and (toplevel := _git_toplevel(current)):
+            root = Path(toplevel)
     elif base.name.startswith("rulespec-"):
         checkout_name = base.name
     else:
@@ -112,17 +116,7 @@ def iter_jurisdiction_content_dirs(workspace_root: Path) -> list[tuple[str, Path
             seen.add(resolved)
             out.append((prefix, content_dir))
 
-    root = Path(workspace_root)
-    candidate_checkouts = []
-    if (
-        root.is_dir()
-        and root.name.startswith("rulespec-")
-        and not (root / root.name).is_dir()
-    ):
-        candidate_checkouts.append(root)
-    candidate_checkouts.extend(sorted(root.glob("rulespec-*")))
-
-    for checkout in candidate_checkouts:
+    for checkout in _workspace_checkouts(Path(workspace_root)):
         if not checkout.is_dir():
             continue
         suffix = _checkout_suffix(checkout)
@@ -134,6 +128,29 @@ def iter_jurisdiction_content_dirs(workspace_root: Path) -> list[tuple[str, Path
         if suffix not in subdir_names:
             add(suffix, checkout)
     return out
+
+
+def _workspace_checkouts(root: Path) -> list[Path]:
+    """Distinguish a direct checkout from a workspace containing checkouts."""
+    if not root.is_dir():
+        return []
+    children = sorted(root.glob("rulespec-*"))
+    origin = _git_origin_repo_name(str(root))
+    if origin and origin.startswith("rulespec-"):
+        # Subdirectories inherit the same origin. Only a worktree root can
+        # claim it, and a crate in that worktree is not a second checkout.
+        toplevel = _git_toplevel(root)
+        if toplevel == str(root.resolve()):
+            return [root] + [
+                child
+                for child in children
+                if child.name != origin or _git_toplevel(child) != toplevel
+            ]
+
+    # Keep name-based discovery for exports and same-named CI wrappers.
+    if root.name.startswith("rulespec-") and not (root / root.name).is_dir():
+        return [root, *children]
+    return children
 
 
 def _is_jurisdiction_dir_name(name: str, suffix: str) -> bool:
@@ -185,6 +202,7 @@ def _git_origin_repo_name(root: str) -> str | None:
             capture_output=True,
             text=True,
             timeout=2,
+            env=_git_read_env(),
         )
     except (OSError, subprocess.SubprocessError):
         return None

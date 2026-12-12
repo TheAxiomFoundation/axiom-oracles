@@ -14,7 +14,10 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
 from pathlib import Path
+
+import pytest
 
 from axiom_oracles.bridges.coverage import (
     build_policyengine_coverage_report,
@@ -280,6 +283,37 @@ def test_direct_monorepo_root_is_enumerated(tmp_path):
         "us-al:policies/dhr/poe#brand_new_state_helper_xyz"
     ]
     assert {item["repo"] for item in report["items"]} == {"rulespec-us-al"}
+
+
+@pytest.mark.parametrize("dirname", ["nz-fix", "rulespec-nz-clean.abcd", "rulespec-nz"])
+def test_coverage_routes_checkout_by_origin(tmp_path, dirname):
+    root = tmp_path / dirname
+    subprocess.run(["git", "init", "-q", root], check=True)
+    origin = "https://example.invalid/rulespec-nz.git"
+    subprocess.run(["git", "-C", root, "remote", "add", "origin", origin], check=True)
+    _write(root / "nz/acts/example.yaml", _UNMAPPED_US_RULESPEC)
+    _write(root / "rulespec-nz/Cargo.toml", '[package]\nname = "rulespec-nz"\n')
+    _write(root / "rulespec-nz/fixtures/stray.yaml", _UNMAPPED_US_RULESPEC)
+
+    report = build_policyengine_coverage_report(root)
+
+    assert [item["legal_id"] for item in report["items"]] == [
+        "nz:acts/example#brand_new_state_helper_xyz"
+    ]
+    assert report["items"][0]["repo"] == "rulespec-nz"
+
+    # A subdirectory inherits the origin but is not a checkout.
+    assert build_policyengine_coverage_report(root / "nz")["items"] == []
+
+    # A separate checkout in the same location must remain discoverable.
+    subprocess.run(["git", "init", "-q", root / "rulespec-nz"], check=True)
+    _write(root / "nz-test/acts/local.yaml", _UNMAPPED_US_RULESPEC)
+    report = build_policyengine_coverage_report(root)
+    assert {item["legal_id"]: item["repo"] for item in report["items"]} == {
+        "nz:acts/example#brand_new_state_helper_xyz": "rulespec-nz",
+        "nz:fixtures/stray#brand_new_state_helper_xyz": "rulespec-nz",
+        "nz-test:acts/local#brand_new_state_helper_xyz": "rulespec-nz-test",
+    }
 
 
 def test_same_named_workspace_wrapper_does_not_become_country_root(tmp_path):
