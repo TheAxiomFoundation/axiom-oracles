@@ -409,7 +409,9 @@ jobs:
       - name: Install package with a policyengine-us that has #9586
         run: |
           uv sync --extra dev
-          uv pip install "policyengine-us==2.15.13"
+          # PyPI dropped this version from its index. Verify the original wheel.
+          pin=$(uv run --no-sync python -m axiom_oracles.pinned_artifacts "policyengine-us==2.15.13")
+          uv pip install "$pin"
 
       - name: PolicyEngine live adapter tests
         env:
