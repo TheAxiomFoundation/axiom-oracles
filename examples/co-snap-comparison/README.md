@@ -1,6 +1,6 @@
 # Compare two January 2026 Colorado SNAP allotments
 
-Run the offline comparison from the repository root with a local Python 3.14 interpreter.
+Run the offline comparison from the repository root with Python 3.13 or later.
 
 ```sh
 python3 scripts/compare_program_output.py examples/co-snap-comparison/history.json
@@ -28,6 +28,41 @@ The last two runs isolate the query end. The engine took the proration branch
 for the application case and skipped it for the ongoing case. The script
 reads the captured outputs offline.
 It neither runs the engine nor checks any deployment.
+
+The producer of these runs reported both date columns. The observation files
+hold the query period and a digest of each request, but not the request itself.
+You can confirm from this repository that two requests differ. You cannot
+confirm which dates differ, or the fact and relation ends.
+
+## Why January ends on January 31
+
+The engine's month ends on its last day.
+[`Period::month`](https://github.com/TheAxiomFoundation/axiom-rules-engine/blob/c8e8db1f6066d9aea9611505087403f38f0e7e67/src/model.rs#L23-L38)
+takes the first day of the next month and subtracts one. `period_end` then
+returns that date unchanged. The encoded rule
+[adds one day to it](https://github.com/TheAxiomFoundation/rulespec-us/blob/02556c1fa300a30118a91f7e8e648421414ba002/us-co/regulations/10-ccr-2506-1/4.207.2.yaml#L97-L124)
+when it counts days.
+
+| Query end | Days in the month | Days from January 16 | Prorated USD |
+| --- | ---: | ---: | --- |
+| Jan 31 | 31 | 16 | floor(298 x 16 / 31) = 153 |
+| Feb 1 | 32 | 17 | floor(298 x 17 / 32) = 158 |
+
+The rule's own
+[companion test](https://github.com/TheAxiomFoundation/rulespec-us/blob/02556c1fa300a30118a91f7e8e648421414ba002/us-co/regulations/10-ccr-2506-1/4.207.2.test.yaml#L29-L42)
+expects 31 days, 16 days and 153. An exploratory run came before this plan, so
+the plan is no evidence that anyone chose January 31 blind. The choice rests on
+the engine and the rule.
+
+## How the January 31 requests were built
+
+The request builder pinned in `adapter_sha256` ends a month on the first day of
+the next one. The Request helper row sends its output unchanged. For the January
+calendar row, the third adapter (fixture projection) took the same output and set
+the query end and every fact and relation end to January 31. It changed nothing
+else. For the last row, the exporter changed only the query end. The five adapter
+digests are the same in all three files, so they do not show which of these
+steps ran.
 
 Both companion examples assume eligible cases for this comparison. The adapter
 omitted four member inputs from the requests.
@@ -64,22 +99,26 @@ WASM executable and direct artifact digests here.
    sent to the engine for `wire_sha256`.
 3. Commit the plan before running the candidate. Supply its exact file SHA-256
    independently with `--plan-sha256` and its path with `--plan`. Start a new
-   history for each plan. This example follows an exploratory run. The plan
-   commit predates the replay here. `source_plan_sha256` identifies the earlier
-   local plan.
+   history for each plan. Here the plan commit predates the retained replay.
+   `source_plan_sha256` identifies the earlier local plan.
 4. Retain each observation alongside the history. Append its filename and exact
-   file SHA-256 to `history.json` in run order. For a failed or skipped run,
-   record only `plan_sha256` and `status` (`failed` or `skipped`). Each replay
-   recomputes the latest status and last full success from those files.
+   file SHA-256 to `history.json` in run order. A failed or skipped run gets its
+   own observation file too, holding only `plan_sha256` and `status` (`failed` or
+   `skipped`). Each replay recomputes the latest status and last full success from those files.
 
 Every observed case needs one typed decimal output, even for exclusions. A plan
 may reference an existing exclusion by `exclude_sha256` or a classification by
 `classification` with `actual` and `evidence_sha256`. Only that exact differing
 amount counts as a classified difference. Other differences count as open
 errors. Neither exclusions nor classifications increase the raw match count.
+Excluded cases stay in the denominator, so a plan with an exclusion can never
+exit 0. The script checks that a disposition digest is well formed. It does not
+look for the evidence behind it. Amounts compare as exact decimals, so `153.00`
+matches `153`.
 
 The script trusts the publisher's history order, execution records and evidence
-references. It checks consistency against the plan. It cannot authenticate the
-producer, validate the underlying disposition or reconstruct build lineage from
+references. It compares the query period and digests that the producer declared
+with the plan's. It cannot see the period or the facts that were sent. It cannot
+authenticate the producer, validate the underlying disposition or reconstruct build lineage from
 digests. This repository contains only the comparison inputs and observations
 needed to replay the report.

@@ -157,3 +157,111 @@ def test_bytes_and_unique_json_keys(tmp_path):
     result = compare.report(PLAN, PIN, log)
     assert result["latest"]["reason"] == "observation digest mismatch"
     assert result["last_success"]["sequence"] == 1
+
+
+def repinned(tmp_path, mutate):
+    """Report on JANUARY under a changed plan that carries its own new pin."""
+    plan = json.loads(PLAN)
+    mutate(plan)
+    raw = json.dumps(plan).encode()
+    return compare.report(raw, sha256(raw).hexdigest(), history(tmp_path, JANUARY))
+
+
+def _both_dispositions(plan):
+    plan["cases"][0].update(
+        exclude_sha256="a" * 64, classification={"actual": "1", "evidence_sha256": "b" * 64}
+    )
+
+
+@pytest.mark.parametrize("mutate, reason", [
+    (_both_dispositions, "conflicting dispositions"),
+    (lambda p: p["cases"][0].update(exclude_sha256="evidence.md"), "invalid SHA-256"),
+    (lambda p: p["cases"][1].update(classification={"actual": "158", "evidence_sha256": "x"}), "invalid SHA-256"),
+    (lambda p: p["cases"][1].update(proration="not_holds"), "both ongoing and prorated"),
+    (lambda p: p["cases"][1].update(proration="maybe"), "invalid proration"),
+    (lambda p: p["cases"][1].update(id=p["cases"][0]["id"]), "duplicate case"),
+    (lambda p: p["cases"][1].update(request_sha256=p["cases"][0]["request_sha256"]), "duplicate request_sha256"),
+    (lambda p: p["cases"][1].update(wire_sha256=p["cases"][0]["wire_sha256"]), "duplicate wire_sha256"),
+    (lambda p: p["cases"][1].update(expected=153), "decimal string"),
+    (lambda p: p["reference"].update(path="other.test.yaml"), "invalid companion reference"),
+    (lambda p: p["reference"].update(version="main"), "invalid companion reference"),
+    (lambda p: p["context"]["adapter_sha256"].pop(), "expected five adapters"),
+    (lambda p: p["context"]["period"].update(end="2026-02-01"), "wrong output scope"),
+    (lambda p: p["context"].update(unit="CAD"), "wrong output scope"),
+    (lambda p: p.update(scope="eligibility"), "unexpected comparison scope"),
+    (lambda p: p.update(schema="v2"), "unexpected comparison scope"),
+    (lambda p: p.update(note="extra"), "unexpected or missing fields"),
+])
+def test_a_repinned_plan_is_still_validated(tmp_path, mutate, reason):
+    with pytest.raises(ValueError, match=reason):
+        repinned(tmp_path, mutate)
+
+
+def test_an_invalid_plan_exits_2(tmp_path, capsys):
+    log = history(tmp_path, JANUARY)
+    changed = tmp_path / "plan.txt"
+    changed.write_bytes(PLAN + b" ")
+    with pytest.raises(SystemExit) as stop:
+        compare.main([str(log), "--plan", str(changed)])
+    assert stop.value.code == 2
+    assert "plan digest mismatch" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("name", ["../january.json", "january.txt", "sub/january.json", ".json", 7])
+def test_history_names_stay_in_its_directory(tmp_path, name):
+    log = tmp_path / "history.json"
+    log.write_text(json.dumps([{"file": name, "sha256": sha256(JANUARY).hexdigest()}]))
+    latest = compare.report(PLAN, PIN, log)["latest"]
+    assert latest == {"sequence": 1, "status": "rejected", "reason": "expected observation filename"}
+
+
+@pytest.mark.parametrize("kind", ["missing", "symlink", "directory"])
+def test_history_needs_a_regular_file(tmp_path, kind):
+    log = history(tmp_path, JANUARY)
+    observation = tmp_path / "0.json"
+    observation.unlink()
+    if kind == "symlink":
+        (tmp_path / "target").write_bytes(JANUARY)
+        observation.symlink_to(tmp_path / "target")
+    elif kind == "directory":
+        observation.mkdir()
+    latest = compare.report(PLAN, PIN, log)["latest"]
+    assert latest == {"sequence": 1, "status": "rejected", "reason": "missing observation"}
+
+
+def test_an_unreadable_observation_is_rejected(tmp_path, monkeypatch):
+    log = history(tmp_path, JANUARY)
+    read = type(log).read_bytes
+
+    def refuse(path):
+        if path.name == "0.json":
+            raise PermissionError
+        return read(path)
+
+    monkeypatch.setattr(type(log), "read_bytes", refuse)
+    latest = compare.report(PLAN, PIN, log)["latest"]
+    assert latest == {"sequence": 1, "status": "rejected", "reason": "unreadable observation"}
+
+
+def test_a_later_success_replaces_the_last_one(tmp_path):
+    boundary = (EXAMPLES / "boundary-control.json").read_bytes()
+    result = compare.report(PLAN, PIN, history(tmp_path, JANUARY, boundary, JANUARY))
+    assert result["latest"]["status"] == "success"
+    assert result["last_success"]["sequence"] == result["latest"]["sequence"] == 3
+
+
+def test_an_exclusion_keeps_a_full_match_from_exiting_0(tmp_path):
+    plan = json.loads(PLAN)
+    plan["cases"][0]["exclude_sha256"] = "a" * 64
+    raw = json.dumps(plan).encode()
+    pin = sha256(raw).hexdigest()
+    run = json.loads(JANUARY)
+    run["plan_sha256"] = pin
+    log = history(tmp_path, run)
+    path = tmp_path / "plan.txt"
+    path.write_bytes(raw)
+    assert compare.main([str(log), "--plan", str(path), "--plan-sha256", pin]) == 1
+    latest = compare.report(raw, pin, log)["latest"]
+    assert latest["counts"] == {
+        "raw_match": 1, "classified_difference": 0, "open_error": 0, "excluded": 1
+    }
