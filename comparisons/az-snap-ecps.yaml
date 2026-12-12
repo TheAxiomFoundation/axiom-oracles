@@ -26,6 +26,13 @@ runner:
       - us:statutes/7/2014/u#snap_benefit
     sample_size: 0
     period: 2026-01
+    # Arizona's SNAP gross income limit (BBCE) moves from 185% to 200% of
+    # poverty on 2026-03-01 (DES FAA6.J02B.04). Compare a month on each side
+    # of the change, so a January-only comparison cannot hide a difference
+    # that starts in March (axiom-oracles#441). Extra-month rows are
+    # "<case_id>@2026-03".
+    additional_periods:
+      - 2026-03
     population: enhanced-cps
     python: "3.13"
     policyengine_version: "4.18.9"

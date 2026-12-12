@@ -473,6 +473,16 @@ def sanity_check(
     ),
 )
 @click.option(
+    "--extra-period",
+    "extra_periods",
+    multiple=True,
+    help=(
+        "Also compare every case at this month (repeatable), for example a "
+        "month after a dated rule change. Rows keep the --period case ids; "
+        "an extra month's rows are '<case_id>@<YYYY-MM>' (axiom-oracles#441)."
+    ),
+)
+@click.option(
     "--ecps-dataset",
     type=click.Path(dir_okay=False),
     help=(
@@ -651,6 +661,7 @@ def compare(
     population: str,
     sample_size: int,
     period: str | None,
+    extra_periods: tuple[str, ...],
     ecps_dataset: str | None,
     taxsim_csv: str | None,
     taxsim_csv_sha256: str | None,
@@ -773,6 +784,7 @@ def compare(
             raise click.ClickException(
                 "No cases found for the resolved target scope and population."
             )
+        cases = _with_extra_periods(cases, period, extra_periods)
         case_locales = set(locales) if locales else _case_locales(cases)
         requested_concepts = set(concepts) or _case_output_concepts(cases) or None
         if (
@@ -1337,6 +1349,41 @@ def _transform_bridged_value(value, spec):
 def _batched(cases: list[Case], batch_size: int):
     for start in range(0, len(cases), batch_size):
         yield cases[start : start + batch_size]
+
+
+def _with_extra_periods(
+    cases: list[Case],
+    period: str,
+    extra_periods: tuple[str, ...],
+) -> list[Case]:
+    """Append each case again at every extra comparison month.
+
+    The primary period's rows keep their case ids, so dispositions bound to
+    them still select them; an extra month's copy is ``<case_id>@<month>``.
+    Inputs are the same household; only the period (and so the law in
+    force) changes, which is what a month on each side of a dated rule
+    change needs.
+    """
+    months = [str(extra) for extra in extra_periods if str(extra) != str(period)]
+    for month in months:
+        if len(month) != 7 or month[4] != "-" or str(period)[:4] != month[:4]:
+            raise click.ClickException(
+                f"--extra-period {month!r} must be a YYYY-MM month in the "
+                f"--period year {str(period)[:4]!r}"
+            )
+    if not months:
+        return cases
+    extra = [
+        replace(
+            case,
+            case_id=f"{case.case_id}@{month}",
+            period=month,
+            metadata={**case.metadata, "comparison_period": month},
+        )
+        for month in months
+        for case in cases
+    ]
+    return [*cases, *extra]
 
 
 def _load_population(

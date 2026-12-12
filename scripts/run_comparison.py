@@ -2842,6 +2842,10 @@ def _run_axiom_oracles_compare(runner: dict, output: Path) -> None:
         if population == "taxsim-csv" and params.get("period") is None
         else ["--period", str(params["period"])]
     )
+    # Extra comparison months (axiom-oracles#441): a suite whose program has
+    # a dated rule change compares a month on each side of it.
+    for extra_period in params.get("additional_periods") or ():
+        period_args += ["--extra-period", str(extra_period)]
     cmd = [
         "uv",
         "run",
