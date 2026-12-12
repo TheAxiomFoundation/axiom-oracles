@@ -78,10 +78,9 @@ def published_unexplained(
 ) -> int:
     """The existing public number, with conservative semantics default off.
 
-    The dashboard's historical view counts concept-keyed stored rows when
-    there is no backing disposition file. The scoreboard's historical view
-    uses its declared summary, otherwise all mismatches. These disagree on
-    some committed reports; enabling the correction changes public numbers.
+    Without a governing disposition count, the dashboard counts retained
+    compared rows with a concept and no known cause. The scoreboard counts
+    all compared mismatches, even when the report omits some rows.
     """
     if view not in ("dashboard", "scoreboard"):
         raise ValueError(f"unknown unexplained publication view {view!r}")
@@ -97,9 +96,19 @@ def published_unexplained(
     rows = report.get("mismatches", [])
     if not isinstance(rows, list):
         raise ValueError(f"{suite}: mismatches must be an array")
-    for field in ("comparison_count", "match_count", "mismatch_count"):
+    for field in ("comparison_count", "match_count"):
         if field in summary:
             require_count(summary[field], field, suite)
+    mismatch = require_count(
+        summary.get("mismatch_count", len(rows)), "mismatch_count", suite
+    )
+    uncompared = require_count(
+        summary.get("uncompared_mismatches", 0), "uncompared_mismatches", suite
+    )
+    if uncompared > mismatch:
+        raise ValueError(
+            f"{suite}: uncompared_mismatches {uncompared} exceeds mismatch_count {mismatch}"
+        )
     block = summary.get("dispositioned")
     if block is None:
         block = {}
@@ -113,7 +122,6 @@ def published_unexplained(
     if "unexplained_count" in block:
         require_count(block["unexplained_count"], "unexplained_count", suite)
     if "mismatch_count" in summary:
-        mismatch = require_count(summary["mismatch_count"], "mismatch_count", suite)
         if len(rows) > mismatch:
             raise ValueError(f"{suite}: {len(rows)} mismatch rows are listed but mismatch_count is {mismatch}")
         classified = sum(counts.get(kind, 0) for kind in CLASSIFIED_DISPOSITION_KINDS)
@@ -125,13 +133,20 @@ def published_unexplained(
     if view == "scoreboard":
         if block:
             return require_count(block.get("unexplained_count", 0), "unexplained_count", suite)
-        return require_count(summary.get("mismatch_count", len(rows)), "mismatch_count", suite)
+        # Use row flags only when the rows supply both counts.
+        if "mismatch_count" not in summary and "uncompared_mismatches" not in summary:
+            uncompared = sum(
+                isinstance(row, dict) and row.get("uncompared") is True for row in rows
+            )
+        return mismatch - uncompared
     if block.get("dispositions_file") and "unexplained_count" in block:
         return require_count(block["unexplained_count"], "unexplained_count", suite)
     count = 0
     for row in rows:
         if not isinstance(row, dict):
             raise ValueError(f"{suite}: mismatch row must be an object")
+        if row.get("uncompared") is True:
+            continue
         concept = row.get("concept")
         if concept and cause_for(known_causes, report, concept, row.get("kind"), suite) is None:
             count += 1

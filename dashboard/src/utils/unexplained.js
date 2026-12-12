@@ -83,8 +83,15 @@ export function publishedUnexplained(report, {
   const rows = has(report, "mismatches") ? report.mismatches : [];
   if (!object(summary)) throw new Error(`${suite}: summary must be an object`);
   if (!Array.isArray(rows)) throw new Error(`${suite}: mismatches must be an array`);
-  for (const field of ["comparison_count", "match_count", "mismatch_count"]) {
+  for (const field of ["comparison_count", "match_count"]) {
     if (has(summary, field)) requireCount(summary[field], field, suite);
+  }
+  const mismatch = has(summary, "mismatch_count")
+    ? requireCount(summary.mismatch_count, "mismatch_count", suite) : rows.length;
+  const uncompared = has(summary, "uncompared_mismatches")
+    ? requireCount(summary.uncompared_mismatches, "uncompared_mismatches", suite) : 0;
+  if (uncompared > mismatch) {
+    throw new Error(`${suite}: uncompared_mismatches ${uncompared} exceeds mismatch_count ${mismatch}`);
   }
   const block = summary.dispositioned ?? {};
   if (!object(block)) throw new Error(`${suite}: dispositioned must be an object`);
@@ -93,7 +100,6 @@ export function publishedUnexplained(report, {
   for (const [kind, raw] of Object.entries(counts)) requireCount(raw, `counts.${kind}`, suite);
   if (has(block, "unexplained_count")) requireCount(block.unexplained_count, "unexplained_count", suite);
   if (has(summary, "mismatch_count")) {
-    const mismatch = requireCount(summary.mismatch_count, "mismatch_count", suite);
     if (rows.length > mismatch) throw new Error(`${suite}: ${rows.length} mismatch rows are listed but mismatch_count is ${mismatch}`);
     const classified = CLASSIFIED_KINDS.reduce((sum, kind) => sum + (counts[kind] ?? 0), 0);
     if (classified > mismatch) throw new Error(`${suite}: classified rows (${classified}) exceed mismatches (${mismatch})`);
@@ -103,7 +109,11 @@ export function publishedUnexplained(report, {
   }
   if (view === "scoreboard") {
     if (truthy(block)) return requireCount(has(block, "unexplained_count") ? block.unexplained_count : 0, "unexplained_count", suite);
-    return requireCount(has(summary, "mismatch_count") ? summary.mismatch_count : rows.length, "mismatch_count", suite);
+    // Use row flags only when the rows supply both counts.
+    if (!has(summary, "mismatch_count") && !has(summary, "uncompared_mismatches")) {
+      return rows.reduce((n, row) => n + (row?.uncompared === true ? 0 : 1), 0);
+    }
+    return mismatch - uncompared;
   }
   if (truthy(block.dispositions_file) && has(block, "unexplained_count")) {
     return requireCount(block.unexplained_count, "unexplained_count", suite);
@@ -111,6 +121,7 @@ export function publishedUnexplained(report, {
   let count = 0;
   for (const row of rows) {
     if (!object(row)) throw new Error(`${suite}: mismatch row must be an object`);
+    if (row.uncompared === true) continue;
     if (truthy(row.concept) && !causeFor(known_causes, report, row.concept, row.kind, suite)) count += 1;
   }
   return count;
