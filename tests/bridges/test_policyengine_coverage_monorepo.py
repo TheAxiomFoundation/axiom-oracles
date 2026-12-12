@@ -490,7 +490,10 @@ def test_rulespec_named_subdirectory_does_not_inherit_checkout_identity(
     assert canonical_rulespec_repo_name(export) is None
 
 
-def test_workspace_link_to_plain_copy_inside_rulespec_worktree(tmp_path):
+@pytest.mark.parametrize("root_kind", ["direct", "workspace"])
+def test_workspace_link_to_plain_copy_inside_rulespec_worktree(
+    tmp_path, monkeypatch, root_kind
+):
     consumer = tmp_path / "consumer"
     _init_rulespec_checkout(consumer, "rulespec-uk")
     copy = consumer / "_axiom" / "rulespec-us"
@@ -500,12 +503,37 @@ def test_workspace_link_to_plain_copy_inside_rulespec_worktree(tmp_path):
     link = workspace / "rulespec-us"
     link.symlink_to(copy, target_is_directory=True)
 
-    assert iter_jurisdiction_content_dirs(workspace) == []
+    (consumer / "uk").mkdir()
+    _write(copy / "programs/us-al/example/period.yaml", "")
+    monkeypatch.setattr(
+        coverage, "load_policyengine_registry", PolicyEngineOracleRegistry
+    )
+    monkeypatch.setattr(
+        coverage,
+        "_load_program_spec_payload",
+        lambda _: {"program": "us-al/example", "outputs": ["example_output"]},
+    )
+    root = workspace if root_kind == "workspace" else copy
+
+    assert iter_jurisdiction_content_dirs(root) == []
+    report = build_policyengine_coverage_report(root)
+    assert report["items"] == []
+    assert report["total_outputs"] == 0
+    assert report["repos"] == []
 
     _init_rulespec_checkout(copy, "rulespec-us")
-    assert iter_jurisdiction_content_dirs(workspace) == [
-        ("us-al", link / "us-al"),
-        ("us", link),
+    checkout = link if root_kind == "workspace" else copy
+    assert iter_jurisdiction_content_dirs(root) == [
+        ("us-al", checkout / "us-al"),
+        ("us", checkout),
+    ]
+    report = build_policyengine_coverage_report(root)
+    assert [item["legal_id"] for item in report["items"]] == [
+        "us-al:programs/example/period#example_output"
+    ]
+    assert report["total_outputs"] == 1
+    assert report["repos"] == [
+        {"repo": "rulespec-us", "total_outputs": 1, "status_counts": {"unmapped": 1}}
     ]
 
 

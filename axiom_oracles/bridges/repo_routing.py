@@ -170,16 +170,23 @@ def _jurisdiction_subdir_under(
     return head if _is_jurisdiction_dir_name(head, suffix) else None
 
 
+def checkout_candidate_name(checkout: Path) -> str | None:
+    """Name a checkout or export, excluding subdirectories of a RuleSpec worktree.
+
+    A workspace link to a copy or crate inside a worktree still belongs to
+    that worktree. A nested repository with its own Git root is independent.
+    """
+    git_checkout = _rulespec_git_checkout(checkout)
+    if git_checkout is None:
+        return checkout.name
+    root, name = git_checkout
+    return name if checkout.resolve() == root else None
+
+
 def _checkout_suffix(checkout: Path) -> str | None:
     """Return a checkout's jurisdiction suffix (Git origin beats dir name)."""
-    name = checkout.name
-    git_checkout = _rulespec_git_checkout(checkout)
-    if git_checkout is not None:
-        root, name = git_checkout
-        # This also covers a workspace symlink targeting a worktree subdirectory.
-        if checkout.resolve() != root:
-            return None
-    if not name.startswith("rulespec-"):
+    name = checkout_candidate_name(checkout)
+    if not name or not name.startswith("rulespec-"):
         return None
     return name.removeprefix("rulespec-") or None
 

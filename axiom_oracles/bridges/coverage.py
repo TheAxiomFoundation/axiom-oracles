@@ -15,6 +15,7 @@ import yaml
 
 from .repo_routing import (
     canonical_rulespec_repo_name,
+    checkout_candidate_name,
     iter_jurisdiction_content_dirs,
     jurisdiction_subdir_names,
     legacy_checkout_name,
@@ -998,6 +999,8 @@ def _program_spec_dirs(root: Path) -> list[tuple[Path, Path]]:
     seen: set[Path] = set()
     out: list[tuple[Path, Path]] = []
     for programs_dir, checkout_dir in candidates:
+        if checkout_candidate_name(checkout_dir) is None:
+            continue
         resolved = programs_dir.resolve()
         if resolved in seen:
             continue
