@@ -589,6 +589,7 @@ def test_uk_pe_covered_programs_name_a_live_pe_suite():
         "uk-fuel-duty",
         "uk-tv-licence",
         "uk-lbtt-ltt",
+        "uk-national-insurance-pe",
     }
     covered_suites = {
         p.suite for p in universe.in_scope() if p.suite is not None
@@ -601,7 +602,6 @@ def test_uk_pe_covered_programs_name_a_live_pe_suite():
     by_name = universe.by_name()
     for program in (
         "income_tax",
-        "national_insurance",
         "universal_credit",
         "housing_benefit",
         "pip",
@@ -619,6 +619,9 @@ def test_uk_pe_covered_programs_name_a_live_pe_suite():
     ):
         assert by_name[program].suite is not None, program
         assert by_name[program].in_scope, program
+    # National Insurance is re-registered on its synthetic 2026-27 to 2030-31
+    # case grid, whose report retains same-case Axiom and PolicyEngine values.
+    assert by_name["national_insurance"].suite == "uk-national-insurance-pe"
 
 
 # ---------------------------------------------------------------------------
