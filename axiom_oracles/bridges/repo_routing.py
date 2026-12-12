@@ -22,6 +22,8 @@ import subprocess
 from functools import lru_cache
 from pathlib import Path
 
+from axiom_oracles.provenance import _git_read_env, _git_toplevel
+
 
 def jurisdiction_country(prefix: str) -> str:
     """Return the country portion of a jurisdiction repo prefix (us-ca -> us)."""
@@ -41,38 +43,33 @@ def legacy_checkout_name(prefix: str) -> str:
 def canonical_rulespec_repo_name(path: Path) -> str | None:
     """Return the canonical `rulespec-*` repo name for a checkout when known.
 
-    Temp checkouts resolve through their Git origin (``rulespec-us-clean.abcd``
-    with origin ``rulespec-us`` -> ``rulespec-us``). Paths under a first-level
-    jurisdiction directory of a country monorepo resolve to that
-    jurisdiction's canonical legacy repo name:
+    A RuleSpec Git worktree takes its checkout name from its origin.
+    Paths under a first-level jurisdiction directory of a country monorepo
+    resolve to that jurisdiction's canonical legacy repo name:
     ``<rulespec-us>/us-ca/...`` -> ``rulespec-us-ca``.
     """
     current = Path(path).resolve()
     if current.is_file():
         current = current.parent
 
-    root: Path | None = None
-    for candidate in (current, *current.parents):
-        if candidate.name.startswith("rulespec-"):
-            root = candidate
-            break
-
-    base = root if root is not None else current
-    origin_name = _git_origin_repo_name(str(base))
-    if origin_name and origin_name.startswith("rulespec-"):
-        checkout_name = origin_name
-    elif base.name.startswith("rulespec-"):
-        checkout_name = base.name
+    git_checkout = _rulespec_git_checkout(current)
+    if git_checkout is not None:
+        root, checkout_name = git_checkout
     else:
-        return None
-
-    if root is not None:
-        suffix = checkout_name.removeprefix("rulespec-")
-        subdir = _jurisdiction_subdir_under(root, current, suffix=suffix)
-        if subdir is not None:
-            return f"rulespec-{subdir}"
-        if current != root and jurisdiction_subdir_names(root):
+        root = next(
+            (p for p in (current, *current.parents) if p.name.startswith("rulespec-")),
+            None,
+        )
+        if root is None:
             return None
+        checkout_name = root.name
+
+    suffix = checkout_name.removeprefix("rulespec-")
+    subdir = _jurisdiction_subdir_under(root, current, suffix=suffix)
+    if subdir is not None:
+        return f"rulespec-{subdir}"
+    if current != root and _jurisdiction_subdir_names(root, suffix):
+        return None
     return checkout_name
 
 
@@ -84,7 +81,11 @@ def jurisdiction_subdir_names(checkout: Path) -> set[str]:
     """
     checkout = Path(checkout)
     suffix = _checkout_suffix(checkout)
-    if suffix is None or not checkout.is_dir():
+    return _jurisdiction_subdir_names(checkout, suffix) if suffix else set()
+
+
+def _jurisdiction_subdir_names(checkout: Path, suffix: str) -> set[str]:
+    if not checkout.is_dir():
         return set()
     return {
         child.name
@@ -102,6 +103,10 @@ def iter_jurisdiction_content_dirs(workspace_root: Path) -> list[tuple[str, Path
     partially migrated checkout) contributes the root under the country
     prefix as well — callers walking such a root should skip the jurisdiction
     subdirectories via ``jurisdiction_subdir_names``.
+
+    Inside a RuleSpec Git worktree, a nested checkout needs its own Git
+    root. Linking to a plain copy or crate there does not give it a
+    separate jurisdiction. Standalone exports can use directory names.
     """
     out: list[tuple[str, Path]] = []
     seen: set[Path] = set()
@@ -112,28 +117,33 @@ def iter_jurisdiction_content_dirs(workspace_root: Path) -> list[tuple[str, Path
             seen.add(resolved)
             out.append((prefix, content_dir))
 
-    root = Path(workspace_root)
-    candidate_checkouts = []
-    if (
-        root.is_dir()
-        and root.name.startswith("rulespec-")
-        and not (root / root.name).is_dir()
-    ):
-        candidate_checkouts.append(root)
-    candidate_checkouts.extend(sorted(root.glob("rulespec-*")))
-
-    for checkout in candidate_checkouts:
+    for checkout in _workspace_checkouts(Path(workspace_root)):
         if not checkout.is_dir():
             continue
         suffix = _checkout_suffix(checkout)
         if suffix is None:
             continue
-        subdir_names = jurisdiction_subdir_names(checkout)
+        subdir_names = _jurisdiction_subdir_names(checkout, suffix)
         for name in sorted(subdir_names):
             add(name, checkout / name)
         if suffix not in subdir_names:
             add(suffix, checkout)
     return out
+
+
+def _workspace_checkouts(root: Path) -> list[Path]:
+    """Return checkout candidates for a direct checkout or a workspace."""
+    if not root.is_dir():
+        return []
+    children = sorted(root.glob("rulespec-*"))
+    git_checkout = _rulespec_git_checkout(root)
+    if git_checkout is not None and root.resolve() == git_checkout[0]:
+        return [root, *children]
+
+    # Keep name-based discovery for exports and same-named CI wrappers.
+    if root.name.startswith("rulespec-") and not (root / root.name).is_dir():
+        return [root, *children]
+    return children
 
 
 def _is_jurisdiction_dir_name(name: str, suffix: str) -> bool:
@@ -145,11 +155,9 @@ def _jurisdiction_subdir_under(
     repo_root: Path,
     descendant: Path,
     *,
-    suffix: str | None = None,
+    suffix: str,
 ) -> str | None:
     """Return the first-level jurisdiction dir of ``repo_root`` holding ``descendant``."""
-    if suffix is None:
-        suffix = _checkout_suffix(repo_root)
     if not suffix:
         return None
     try:
@@ -162,17 +170,36 @@ def _jurisdiction_subdir_under(
     return head if _is_jurisdiction_dir_name(head, suffix) else None
 
 
+def checkout_candidate_name(checkout: Path) -> str | None:
+    """Name a checkout or export, excluding subdirectories of a RuleSpec worktree.
+
+    A workspace link to a copy or crate inside a worktree still belongs to
+    that worktree. A nested repository with its own Git root is independent.
+    """
+    git_checkout = _rulespec_git_checkout(checkout)
+    if git_checkout is None:
+        return checkout.name
+    root, name = git_checkout
+    return name if checkout.resolve() == root else None
+
+
 def _checkout_suffix(checkout: Path) -> str | None:
     """Return a checkout's jurisdiction suffix (Git origin beats dir name)."""
-    origin_name = _git_origin_repo_name(str(checkout))
-    name = (
-        origin_name
-        if origin_name and origin_name.startswith("rulespec-")
-        else checkout.name
-    )
-    if not name.startswith("rulespec-"):
+    name = checkout_candidate_name(checkout)
+    if not name or not name.startswith("rulespec-"):
         return None
     return name.removeprefix("rulespec-") or None
+
+
+def _rulespec_git_checkout(path: Path) -> tuple[Path, str] | None:
+    """Return the enclosing Git worktree and its RuleSpec origin name."""
+    toplevel = _git_toplevel(path)
+    if toplevel is None:
+        return None
+    origin_name = _git_origin_repo_name(toplevel)
+    if origin_name and origin_name.startswith("rulespec-"):
+        return Path(toplevel), origin_name
+    return None
 
 
 @lru_cache(maxsize=256)
@@ -185,6 +212,7 @@ def _git_origin_repo_name(root: str) -> str | None:
             capture_output=True,
             text=True,
             timeout=2,
+            env=_git_read_env(),
         )
     except (OSError, subprocess.SubprocessError):
         return None
