@@ -3750,7 +3750,7 @@ def test_taxsim_person_table_mirrors_the_microcosm_tax_unit_loader() -> None:
 
     loader_tax_unit_table = {
         **microcosm_us._PERSON_NON_WAGE_VARIABLES,
-        **microcosm_us._TAX_UNIT_PERSON_NON_WAGE_VARIABLES,
+        **microcosm_us._STRICT_PERSON_NON_WAGE_VARIABLES,
     }
     benefit_only = {Concepts.SSI_BENEFITS, Concepts.SSI_COUNTABLE_RESOURCES}
     campaign_table = {
