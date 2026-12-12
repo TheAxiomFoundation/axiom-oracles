@@ -77,6 +77,7 @@ EXPECTED_ROWS = {
     "1.752.2": "7e30468ae369ddd14e5d834c12cacbc5b5159c809b0990caf204c0747ef4c096",
     "1.764.6": "2b2c5c02c26ab212270948db1f30129728b625fc6109fc9ca0c604b714546909",
     "1.767.3": "777be3f3a66cbd266959791b007571a8fce94b1d0c2d13f40f8e991ca106fa6f",
+    "2.15.13": "c261dd4fce8d5d236615ce2d5b6c8170789101d74741b1edc368666168785da7",
 }
 EXPECTED_URL_DIGESTS = {
     "1.700.0": "49e92837a0d98e99efaf4d82aade276eee6eeff419df614863f08e3512961d2d",
@@ -85,6 +86,7 @@ EXPECTED_URL_DIGESTS = {
     "1.752.2": "7f85bbee92f747a382779bae41a67da39fa5a8592d068853a64226279e6c32a7",
     "1.764.6": "e25a0566666f30ad06e416f0cf25b24bdee73acd71897fb2de3c0ac43b59e3e3",
     "1.767.3": "d19eb2685b9ab9639d81a29d7da7fa02619d2e9b916f65ec4ef6d6c9230744a6",
+    "2.15.13": "b25885ffd5832008ff644a5e5476124abbba3b396c49b770def96299cb81bc90",
 }
 
 
@@ -129,9 +131,8 @@ def test_every_runtime_policyengine_us_pin_is_listed_or_recorded():
     assert unrecorded == {
         # comparisons/ri-income-tax-liability.yaml: no recorded wheel (#659).
         "1.784.4",
-        # .github/workflows/ci.yml's live-engine job: listed on PyPI's index.
-        "2.15.13",
     }
+    assert ("policyengine-us", "2.15.13") in pins
 
 
 def test_table_agrees_with_uv_lock():
