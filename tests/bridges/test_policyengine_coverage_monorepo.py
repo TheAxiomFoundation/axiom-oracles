@@ -245,10 +245,55 @@ def _write(path: Path, content: str) -> Path:
     return path
 
 
-def _init_rulespec_checkout(checkout: Path, repo_name: str) -> None:
+def _isolate_git_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in tuple(os.environ):
+        if name.startswith("GIT_"):
+            monkeypatch.delenv(name)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "none")
+
+
+@pytest.fixture(autouse=True)
+def isolated_git_environment(monkeypatch):
+    _isolate_git_environment(monkeypatch)
+
+
+def _init_rulespec_checkout(checkout: Path, repo_name: str | None = None) -> None:
     subprocess.run(["git", "init", "-q", "--template=", checkout], check=True)
-    with (checkout / ".git/config").open("a", encoding="utf-8") as config:
-        config.write(f'[remote "origin"]\n\turl = ../{repo_name}.git\n')
+    if repo_name is not None:
+        with (checkout / ".git/config").open("a", encoding="utf-8") as config:
+            config.write(f'[remote "origin"]\n\turl = ../{repo_name}.git\n')
+
+
+def test_git_fixture_environment_drops_outer_repository_selectors(monkeypatch):
+    selectors = {
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_COMMON_DIR",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_CEILING_DIRECTORIES",
+        "GIT_NAMESPACE",
+        "GIT_PREFIX",
+        "GIT_CONFIG_COUNT",
+        "GIT_CONFIG_PARAMETERS",
+    }
+    for name in selectors:
+        monkeypatch.setenv(name, "nonexistent-synthetic-selector")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "nonexistent-synthetic-config")
+
+    _isolate_git_environment(monkeypatch)
+
+    active_git_names = {name for name in os.environ if name.startswith("GIT_")}
+    assert selectors.isdisjoint(active_git_names)
+    expected = {
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_ALLOW_PROTOCOL": "none",
+    }
+    assert all(os.environ.get(name) == value for name, value in expected.items())
 
 
 def _malformed_doubled_ids(report: dict) -> list[str]:
@@ -322,9 +367,7 @@ def test_coverage_routes_checkout_by_origin(tmp_path, dirname):
     assert build_policyengine_coverage_report(root / "nz")["items"] == []
 
     # A separate checkout in the same location must remain discoverable.
-    subprocess.run(
-        ["git", "init", "-q", "--template=", root / "rulespec-nz"], check=True
-    )
+    _init_rulespec_checkout(root / "rulespec-nz")
     _write(root / "nz-test/acts/local.yaml", _UNMAPPED_US_RULESPEC)
     report = build_policyengine_coverage_report(root)
     assert {item["legal_id"]: item["repo"] for item in report["items"]} == {
@@ -342,12 +385,20 @@ def renamed_rulespec_checkout(tmp_path):
 
 
 @pytest.mark.parametrize("root_kind", ["direct", "workspace"])
+@pytest.mark.parametrize("nested_kind", ["same-worktree", "independent"])
 def test_coverage_labels_renamed_checkout_under_rulespec_parent(
-    tmp_path, monkeypatch, renamed_rulespec_checkout, root_kind
+    tmp_path, monkeypatch, renamed_rulespec_checkout, root_kind, nested_kind
 ):
     checkout = renamed_rulespec_checkout
     fixture_file = "nz/acts/example.yaml"
     _write(checkout / fixture_file, "")
+    nested = checkout / "rulespec-nz-engine"
+    nested_file = f"{nested.name}/fixtures/stray.yaml"
+    _write(checkout / nested_file, "")
+    if nested_kind == "independent":
+        _init_rulespec_checkout(nested, "rulespec-nz-test")
+    else:
+        _write(nested / "Cargo.toml", '[package]\nname = "rulespec-nz-engine"\n')
     monkeypatch.setattr(
         coverage, "load_policyengine_registry", PolicyEngineOracleRegistry
     )
@@ -362,19 +413,26 @@ def test_coverage_labels_renamed_checkout_under_rulespec_parent(
         root = tmp_path / "workspace"
         root.mkdir()
         (root / "rulespec-nz").symlink_to(checkout, target_is_directory=True)
+        (root / nested.name).symlink_to(nested, target_is_directory=True)
         fixture_file = f"rulespec-nz/{fixture_file}"
 
     report = build_policyengine_coverage_report(root)
 
-    assert [item["legal_id"] for item in report["items"]] == [
-        "nz:acts/example#nz_example_amount"
-    ]
-    assert [item["repo"] for item in report["items"]] == ["rulespec-nz"]
-    assert [item["file"] for item in report["items"]] == [fixture_file]
-    assert report["total_outputs"] == 1
+    expected = {"nz:acts/example#nz_example_amount": ("rulespec-nz", fixture_file)}
+    if nested_kind == "independent":
+        expected["nz-test:fixtures/stray#nz_example_amount"] = (
+            "rulespec-nz-test",
+            nested_file,
+        )
+    observed = {
+        item["legal_id"]: (item["repo"], item["file"]) for item in report["items"]
+    }
+    assert observed == expected
+    assert report["total_outputs"] == len(expected)
     assert report["duplicate_outputs_collapsed"] == 0
     assert report["repos"] == [
-        {"repo": "rulespec-nz", "total_outputs": 1, "status_counts": {"unmapped": 1}}
+        {"repo": repo, "total_outputs": 1, "status_counts": {"unmapped": 1}}
+        for repo, _ in expected.values()
     ]
 
 
@@ -406,6 +464,18 @@ def test_renamed_directory_without_git_is_not_a_checkout(tmp_path):
     (root / "nz").mkdir(parents=True)
 
     assert iter_jurisdiction_content_dirs(root) == []
+
+
+def test_rulespec_named_subdirectory_does_not_inherit_checkout_identity(
+    renamed_rulespec_checkout,
+):
+    checkout = renamed_rulespec_checkout
+    (checkout / "nz").mkdir()
+    export = checkout / "rulespec-nz-export"
+    (export / "nz").mkdir(parents=True)
+
+    assert iter_jurisdiction_content_dirs(export) == []
+    assert canonical_rulespec_repo_name(export) is None
 
 
 @pytest.mark.parametrize("target_kind", ["same-worktree", "independent"])
@@ -441,6 +511,20 @@ def test_same_named_workspace_wrapper_does_not_become_country_root(tmp_path):
         "us-al:policies/dhr/poe#brand_new_state_helper_xyz"
     ]
     assert {item["repo"] for item in report["items"]} == {"rulespec-us-al"}
+
+
+def test_named_export_is_discovered_inside_unrelated_git_workspace(tmp_path):
+    workspace = tmp_path / "rulespec-nz"
+    _init_rulespec_checkout(workspace, "unrelated-workspace")
+    checkout = workspace / workspace.name
+    jurisdiction = checkout / "nz-test"
+    jurisdiction.mkdir(parents=True)
+
+    assert iter_jurisdiction_content_dirs(workspace) == [
+        ("nz-test", jurisdiction),
+        ("nz", checkout),
+    ]
+    assert canonical_rulespec_repo_name(jurisdiction) == "rulespec-nz-test"
 
 
 def test_direct_legacy_root_is_enumerated(tmp_path):
