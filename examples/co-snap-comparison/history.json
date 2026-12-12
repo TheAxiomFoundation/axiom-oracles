@@ -1,0 +1,14 @@
+[
+  {
+    "file": "january.json",
+    "sha256": "6e8a0c09eca028a0af192b10d8201cdd703f66cca6f852996870792bfcb9746b"
+  },
+  {
+    "file": "boundary-control.json",
+    "sha256": "c1aa776239f5da742659e834b279274e968d4aae1ae1eec07245f1df89aa9058"
+  },
+  {
+    "file": "query-only-control.json",
+    "sha256": "510ae7ff387a23e35f45eff69fe16a22256675e198093411797bd68e351c19b4"
+  }
+]

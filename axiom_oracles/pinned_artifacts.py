@@ -19,7 +19,8 @@ agreement.
 
 Each row's ``found_in`` says where its URL and SHA-256 were found: a
 ``uv.lock`` this repository committed, a ``uv.lock`` in PolicyEngine's
-policyengine-us-data repository, or an archived snapshot of PyPI's JSON API.
+policyengine-us-data repository, an archived snapshot of PyPI's JSON API, or
+the release publisher's log.
 Integrity does not rest on that field. A files.pythonhosted.org URL's path is
 the file's blake2b-256 digest, each row's digests were checked against the
 downloaded bytes when it was added (``tests/test_pinned_artifacts.py`` pins
@@ -126,6 +127,20 @@ PRUNED_ARTIFACTS: tuple[PinnedArtifact, ...] = (
         ),
         sha256="777be3f3a66cbd266959791b007571a8fce94b1d0c2d13f40f8e991ca106fa6f",
         found_in="PyPI JSON API via Wayback snapshot 20260715063216",
+    ),
+    PinnedArtifact(
+        name="policyengine-us",
+        version="2.15.13",
+        url=(
+            "https://files.pythonhosted.org/packages/b2/58/"
+            "85ffd5832008ff644a5e5476124abbba3b396c49b770def96299cb81bc90/"
+            "policyengine_us-2.15.13-py3-none-any.whl"
+        ),
+        sha256="c261dd4fce8d5d236615ce2d5b6c8170789101d74741b1edc368666168785da7",
+        found_in=(
+            "PolicyEngine/policyengine-us at 5586b18d0b6c53e4f087cd3131d6e392e3be726c, "
+            "https://github.com/PolicyEngine/policyengine-us/actions/runs/36446106779/job/109023982590"
+        ),
     ),
 )
 
