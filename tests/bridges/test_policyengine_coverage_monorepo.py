@@ -19,9 +19,21 @@ from pathlib import Path
 
 import pytest
 
+from axiom_oracles.bridges import coverage
 from axiom_oracles.bridges.coverage import (
     build_policyengine_coverage_report,
 )
+from axiom_oracles.bridges.jurisdiction import jurisdiction_prefix
+from axiom_oracles.bridges.registry import PolicyEngineOracleRegistry
+from axiom_oracles.bridges.repo_routing import (
+    canonical_rulespec_repo_name,
+    iter_jurisdiction_content_dirs,
+)
+from axiom_oracles.bridges.rulespec_paths import (
+    _rulespec_public_item_keys,
+    _rulespec_repo_alias_parent,
+)
+from axiom_oracles.rulespec_roots import NonCanonicalRuleSpecRoot
 
 # An output with no registry mapping stays ``unmapped`` regardless of layout,
 # which keeps these assertions independent of the packaged mapping registry.
@@ -233,6 +245,12 @@ def _write(path: Path, content: str) -> Path:
     return path
 
 
+def _init_rulespec_checkout(checkout: Path, repo_name: str) -> None:
+    subprocess.run(["git", "init", "-q", "--template=", checkout], check=True)
+    with (checkout / ".git/config").open("a", encoding="utf-8") as config:
+        config.write(f'[remote "origin"]\n\turl = ../{repo_name}.git\n')
+
+
 def _malformed_doubled_ids(report: dict) -> list[str]:
     """Return IDs whose jurisdiction prefix is doubled (``us:us-...``)."""
     pattern = re.compile(r"^([a-z]{2}):\1[-/]")
@@ -288,9 +306,7 @@ def test_direct_monorepo_root_is_enumerated(tmp_path):
 @pytest.mark.parametrize("dirname", ["nz-fix", "rulespec-nz-clean.abcd", "rulespec-nz"])
 def test_coverage_routes_checkout_by_origin(tmp_path, dirname):
     root = tmp_path / dirname
-    subprocess.run(["git", "init", "-q", root], check=True)
-    origin = "https://example.invalid/rulespec-nz.git"
-    subprocess.run(["git", "-C", root, "remote", "add", "origin", origin], check=True)
+    _init_rulespec_checkout(root, "rulespec-nz")
     _write(root / "nz/acts/example.yaml", _UNMAPPED_US_RULESPEC)
     _write(root / "rulespec-nz/Cargo.toml", '[package]\nname = "rulespec-nz"\n')
     _write(root / "rulespec-nz/fixtures/stray.yaml", _UNMAPPED_US_RULESPEC)
@@ -306,7 +322,9 @@ def test_coverage_routes_checkout_by_origin(tmp_path, dirname):
     assert build_policyengine_coverage_report(root / "nz")["items"] == []
 
     # A separate checkout in the same location must remain discoverable.
-    subprocess.run(["git", "init", "-q", root / "rulespec-nz"], check=True)
+    subprocess.run(
+        ["git", "init", "-q", "--template=", root / "rulespec-nz"], check=True
+    )
     _write(root / "nz-test/acts/local.yaml", _UNMAPPED_US_RULESPEC)
     report = build_policyengine_coverage_report(root)
     assert {item["legal_id"]: item["repo"] for item in report["items"]} == {
@@ -314,6 +332,98 @@ def test_coverage_routes_checkout_by_origin(tmp_path, dirname):
         "nz:fixtures/stray#brand_new_state_helper_xyz": "rulespec-nz",
         "nz-test:acts/local#brand_new_state_helper_xyz": "rulespec-nz-test",
     }
+
+
+@pytest.fixture
+def renamed_rulespec_checkout(tmp_path):
+    checkout = tmp_path / "rulespec-scratch" / "nz-fix"
+    _init_rulespec_checkout(checkout, "rulespec-nz")
+    return checkout
+
+
+@pytest.mark.parametrize("root_kind", ["direct", "workspace"])
+def test_coverage_labels_renamed_checkout_under_rulespec_parent(
+    tmp_path, monkeypatch, renamed_rulespec_checkout, root_kind
+):
+    checkout = renamed_rulespec_checkout
+    fixture_file = "nz/acts/example.yaml"
+    _write(checkout / fixture_file, "")
+    monkeypatch.setattr(
+        coverage, "load_policyengine_registry", PolicyEngineOracleRegistry
+    )
+    monkeypatch.setattr(
+        coverage,
+        "_load_rulespec_payload",
+        lambda _: {"rules": [{"name": "nz_example_amount", "kind": "derived"}]},
+    )
+
+    root = checkout
+    if root_kind == "workspace":
+        root = tmp_path / "workspace"
+        root.mkdir()
+        (root / "rulespec-nz").symlink_to(checkout, target_is_directory=True)
+        fixture_file = f"rulespec-nz/{fixture_file}"
+
+    report = build_policyengine_coverage_report(root)
+
+    assert [item["legal_id"] for item in report["items"]] == [
+        "nz:acts/example#nz_example_amount"
+    ]
+    assert [item["repo"] for item in report["items"]] == ["rulespec-nz"]
+    assert [item["file"] for item in report["items"]] == [fixture_file]
+    assert report["total_outputs"] == 1
+    assert report["duplicate_outputs_collapsed"] == 0
+    assert report["repos"] == [
+        {"repo": "rulespec-nz", "total_outputs": 1, "status_counts": {"unmapped": 1}}
+    ]
+
+
+def test_renamed_checkout_naming_callers(renamed_rulespec_checkout):
+    checkout = renamed_rulespec_checkout
+    (checkout / "nz").mkdir()
+    local = checkout / "nz-test"
+    local.mkdir()
+    programs = checkout / "programs"
+    programs.mkdir()
+
+    assert canonical_rulespec_repo_name(checkout) == "rulespec-nz"
+    assert canonical_rulespec_repo_name(local) == "rulespec-nz-test"
+    assert canonical_rulespec_repo_name(programs) is None
+    assert jurisdiction_prefix(local) == "nz-test"
+    original_id = "nz-fix:nz/acts/example#nz_example_amount"
+    assert _rulespec_public_item_keys(
+        {"id": original_id}, policy_repo_path=checkout
+    ) == {
+        original_id,
+        "nz:acts/example#nz_example_amount",
+    }
+    with pytest.raises(NonCanonicalRuleSpecRoot):
+        _rulespec_repo_alias_parent(checkout)
+
+
+def test_renamed_directory_without_git_is_not_a_checkout(tmp_path):
+    root = tmp_path / "nz-fix"
+    (root / "nz").mkdir(parents=True)
+
+    assert iter_jurisdiction_content_dirs(root) == []
+
+
+@pytest.mark.parametrize("target_kind", ["same-worktree", "independent"])
+def test_same_named_checkout_symlink_respects_git_boundary(
+    renamed_rulespec_checkout, target_kind
+):
+    checkout = renamed_rulespec_checkout
+    (checkout / "nz").mkdir()
+    target = checkout / "linked"
+    (target / "nz-test").mkdir(parents=True)
+    link = checkout / "rulespec-nz"
+    link.symlink_to(target, target_is_directory=True)
+    expected = [("nz", checkout / "nz")]
+    if target_kind == "independent":
+        _init_rulespec_checkout(target, "rulespec-nz-test")
+        expected.append(("nz-test", link / "nz-test"))
+
+    assert iter_jurisdiction_content_dirs(checkout) == expected
 
 
 def test_same_named_workspace_wrapper_does_not_become_country_root(tmp_path):
@@ -754,7 +864,8 @@ def test_fake_monorepo_produces_no_malformed_country_doubled_ids(tmp_path):
     }
 
 
-def test_multi_checkout_symlink_layout_matches_ci(tmp_path):
+@pytest.mark.parametrize("with_git", [False, True], ids=["exports", "git-checkouts"])
+def test_multi_checkout_symlink_layout_matches_ci(tmp_path, with_git):
     """Mirror CI: the workspace root holds a real consumer monorepo checkout
     plus a sibling-checkout symlink to a nested second monorepo. Both walk
     correctly, output IDs are not doubled, and the symlinked checkout's outputs
@@ -787,6 +898,9 @@ def test_multi_checkout_symlink_layout_matches_ci(tmp_path):
         nested_us / "us" / "statutes" / "26" / "9999.yaml",
         _UNMAPPED_US_RULESPEC,
     )
+    if with_git:
+        _init_rulespec_checkout(consumer, "rulespec-uk")
+        _init_rulespec_checkout(nested_us, "rulespec-us")
     os.symlink(nested_us, workspace / "rulespec-us")
 
     report = build_policyengine_coverage_report(workspace)

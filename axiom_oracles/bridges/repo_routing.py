@@ -43,10 +43,9 @@ def legacy_checkout_name(prefix: str) -> str:
 def canonical_rulespec_repo_name(path: Path) -> str | None:
     """Return the canonical `rulespec-*` repo name for a checkout when known.
 
-    Temp checkouts resolve through their Git origin (``rulespec-us-clean.abcd``
-    with origin ``rulespec-us`` -> ``rulespec-us``). Paths under a first-level
-    jurisdiction directory of a country monorepo resolve to that
-    jurisdiction's canonical legacy repo name:
+    A RuleSpec Git origin limits the directory-name search to its worktree.
+    Paths under a first-level jurisdiction directory of a country monorepo
+    resolve to that jurisdiction's canonical legacy repo name:
     ``<rulespec-us>/us-ca/...`` -> ``rulespec-us-ca``.
     """
     current = Path(path).resolve()
@@ -54,19 +53,26 @@ def canonical_rulespec_repo_name(path: Path) -> str | None:
         current = current.parent
 
     root: Path | None = None
+    origin_name = _git_origin_repo_name(str(current))
+    if (
+        origin_name
+        and origin_name.startswith("rulespec-")
+        and (toplevel := _git_toplevel(current))
+    ):
+        root = Path(toplevel)
+
     for candidate in (current, *current.parents):
+        if candidate == root:
+            break
         if candidate.name.startswith("rulespec-"):
             root = candidate
+            origin_name = _git_origin_repo_name(str(root))
             break
 
-    base = root if root is not None else current
-    origin_name = _git_origin_repo_name(str(base))
     if origin_name and origin_name.startswith("rulespec-"):
         checkout_name = origin_name
-        if root is None and (toplevel := _git_toplevel(current)):
-            root = Path(toplevel)
-    elif base.name.startswith("rulespec-"):
-        checkout_name = base.name
+    elif root is not None:
+        checkout_name = root.name
     else:
         return None
 
