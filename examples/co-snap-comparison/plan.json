@@ -27,7 +27,7 @@
     }
   ],
   "context": {
-    "inventory_sha256": "232b5b752eb127231435235ea9afbdd4ba678ba5f1bb17cbaf42b215f879e6da",
+    "inventory_sha256": "36ebedbd672525023f34f6137af1fc64684d9a43c1a1b2b481d24c4c731e24f0",
     "effective_sha256": "699cc667166f3588c8da0248107e3759dec59e65abec7466606b64e1a7e00883",
     "registry_sha256": "8b784cafb377860a005d3603b3be26808e99cb0b914690dd58f9f2eff9a75fad",
     "adapter_sha256": [
