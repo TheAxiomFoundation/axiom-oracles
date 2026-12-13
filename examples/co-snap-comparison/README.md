@@ -58,7 +58,9 @@ the engine and the rule.
 ## How the January 31 requests were built
 
 The request builder pinned in `adapter_sha256` ends a month on the first day of
-the next one. The Request helper row sends its output unchanged. For the January
+the next one. A later version ends the query on the month's last day and leaves
+the fact and relation ends alone, as in the table's last row. The Request helper
+row sends the pinned version's output unchanged. For the January
 calendar row, the third adapter (fixture projection) took the same output and set
 the query end and every fact and relation end to January 31. It changed nothing
 else. For the last row, the exporter changed only the query end. The five adapter
