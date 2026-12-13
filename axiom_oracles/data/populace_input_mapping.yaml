@@ -132,7 +132,12 @@ mappings:
 
   # Interest counts whatever its federal tax treatment: 7 CFR 273.9(b)(2)(v)
   # lists "dividends, interest, royalties", and no 273.9(c) exclusion turns
-  # on 26 USC 103. Keep Florida interest in this pre-exclusion amount.
+  # on 26 USC 103. Florida excludes dividends and interest on countable
+  # assets under the 273.9(c)(19) option (ESS 1810.1000). That exclusion
+  # belongs in the separate snap_income_exclusions input of 7 CFR 273.10.
+  # Nothing feeds it until rulespec-us#1646 encodes the rule. This gross
+  # total keeps Florida's interest, as PolicyEngine does (policyengine-us#10080).
+  # Both engines overstate income for Florida households with interest.
   - match: { kind: substring, value: snap_total_monthly_unearned_income }
     scope: household
     source:
@@ -150,19 +155,6 @@ mappings:
         - INTEREST_INCOME
         - TAX_EXEMPT_INTEREST_INCOME
       aggregate: sum_over_people
-
-  # Florida ESS 1810.1000, 7 CFR 273.9(c)(19) and 273.10(e)(1)(i)(A).
-  # Assume lines 2a and 2b are returns on countable assets. The population
-  # lacks resource provenance. Never deduct other sources such as government
-  # benefits, pensions or potentially excepted trust dividends (i)-(ix).
-  # rulespec-us#1646 tracks the underlying state rule.
-  - match: { kind: suffix, value: snap_income_exclusions }
-    scope: household
-    source:
-      kind: derived
-      transform: snap_income_exclusions
-      state_fips: "12"
-      from_facts: [INTEREST_INCOME, TAX_EXEMPT_INTEREST_INCOME]
 
   - match: { kind: substring, value: snap_gross_monthly_income }
     scope: household

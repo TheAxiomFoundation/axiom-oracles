@@ -42,8 +42,8 @@ amount": "Interest | UNEARNED – income received on investments. | E" and
 "Dividend | UNEARNED – share of company profits received by a policyholder or
 shareholder | I".
 
-Florida SNAP keeps both interest sources in unearned income and deducts
-the assumed countable-asset interest through snap_income_exclusions.
+Florida SNAP keeps both interest sources in gross unearned income. The
+mapping leaves snap_income_exclusions to the program (rulespec-us#1646).
 See docs/tax-exempt-interest-benefit-lanes.md for the state rules.
 
 The tests check these invariants:
@@ -265,14 +265,30 @@ def test_property_colorado_snap_pools_interest_as_unearned(taxable, exempt):
     assert inputs[prefix + "4.403#input.employee_wages_received"] == 0
 
 
+@pytest.fixture(scope="module")
+def snap_income_mapping():
+    return load_populace_mapping_for_program(
+        _program(["snap_total_monthly_unearned_income", "snap_income_exclusions"])
+    )
+
+
 @PROPERTY_SETTINGS
-@given(people=PEOPLE, exempt=AMOUNT)
-def test_property_florida_snap_deducts_only_interest(people, exempt):
-    """Wages, benefits, pensions and possible trust dividends stay outside the deduction."""
-    interest = sum(p[Concepts.INTEREST_INCOME] for p in people) + exempt
-    facts = _household([*people, {Concepts.TAX_EXEMPT_INTEREST_INCOME: exempt}])
+@given(amounts=st.lists(st.tuples(AMOUNT, AMOUNT), min_size=1, max_size=5))
+def test_property_florida_snap_keeps_interest_in_gross(snap_income_mapping, amounts):
+    """Pool both lines across people without deriving a Florida exclusion."""
+    facts = _household(
+        [
+            {
+                Concepts.INTEREST_INCOME: taxable,
+                Concepts.TAX_EXEMPT_INTEREST_INCOME: exempt,
+            }
+            for taxable, exempt in amounts
+        ]
+    )
     facts["__metadata__"] = {"scope": {"type": "census_state", "geoid": "12"}}
-    assert _mapper("snap_income_exclusions")(facts, None) == round(interest / 12, 2)
+    gross = snap_income_mapping["snap_total_monthly_unearned_income"]
+    assert gross(facts, None) == round(sum(t + e for t, e in amounts) / 12, 2)
+    assert "snap_income_exclusions" not in snap_income_mapping
 
 
 @pytest.mark.parametrize("slot", sorted(COUNTING_SLOTS))

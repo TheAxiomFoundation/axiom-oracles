@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from axiom_oracles.adapters.axiom.generic_inputs import project_case_inputs
 from axiom_oracles.adapters.axiom.populace_mapping_loader import (
     load_populace_mapping_for_program,
 )
@@ -286,25 +287,56 @@ def test_medicaid_excludes_nonfiling_child_income_but_keeps_household_size(incom
 
 
 @pytest.mark.parametrize(
-    "interest", [Concepts.INTEREST_INCOME, Concepts.TAX_EXEMPT_INTEREST_INCOME]
+    ("taxable", "exempt", "monthly"),
+    [(1_200, 0, 350), (0, 1_200, 350), (1_200, 600, 400)],
 )
-def test_florida_snap_excludes_only_interest_on_assumed_countable_assets(interest):
+def test_florida_snap_keeps_interest_in_gross_without_mapping_an_exclusion(
+    taxable, exempt, monthly
+):
     gross = "snap_total_monthly_unearned_income"
     excluded = "us:regulations/7-cfr/273/10#input.snap_income_exclusions"
     mapping = load_populace_mapping_for_program(_program([gross, excluded]))
     facts = {
         "__metadata__": {"scope": {"type": "census_county", "geoid": "12086"}},
         "__people__": [
-            {interest: 1_200, Concepts.YEARLY_EARNED_INCOME: 12_000},
-            {Concepts.PENSION_INCOME: 2_400, Concepts.SSI_BENEFITS: 600},
+            {Concepts.INTEREST_INCOME: taxable, Concepts.YEARLY_EARNED_INCOME: 12_000},
+            {
+                Concepts.TAX_EXEMPT_INTEREST_INCOME: exempt,
+                Concepts.PENSION_INCOME: 2_400,
+                Concepts.SSI_BENEFITS: 600,
+            },
         ],
     }
-    assert mapping[gross](facts, None) == 350
-    assert mapping[excluded](facts, None) == 100
-    facts["__metadata__"]["scope"] = {"type": "census_state", "geoid": "06"}
-    assert mapping[excluded](facts, None) == 0
-    facts["snap_income_exclusions"] = 15
-    assert mapping[excluded](facts, None) == 15
+    assert mapping[gross](facts, None) == monthly
+    assert excluded not in mapping
+
+
+@pytest.mark.parametrize(
+    ("explicit", "expected"), [({}, 0), ({"snap_income_exclusions": 15}, 15)]
+)
+def test_california_snap_exclusions_use_explicit_facts_or_default(explicit, expected):
+    excluded = "us:regulations/7-cfr/273/10#input.snap_income_exclusions"
+    program = {
+        "derived": [
+            {
+                "entity": "Household",
+                "dtype": "decimal",
+                "expr": {"kind": "input", "name": excluded},
+            }
+        ]
+    }
+    [record] = project_case_inputs(
+        compiled_program=program,
+        ecps_mapping=load_populace_mapping_for_program(program),
+        household_id="household",
+        person_ids=["head"],
+        case_facts={
+            "__metadata__": {"scope": {"type": "census_state", "geoid": "06"}},
+            "__people__": [{Concepts.INTEREST_INCOME: 1_200}],
+            **explicit,
+        },
+    )
+    assert record.value == expected
 
 
 @pytest.mark.parametrize(

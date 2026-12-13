@@ -24,7 +24,6 @@ from typing import Any, Callable
 import yaml
 
 from ...core.case import Concepts
-from ...core.geography import scope_contains
 from .generic_inputs import EcpsMapping, InputSlot, enumerate_inputs
 
 
@@ -117,29 +116,6 @@ def _build_mapper(slot: InputSlot, rule: dict) -> Callable[..., Any]:
         return fact_mapper
 
     if kind == "derived":
-        if source.get("transform") == "snap_income_exclusions":
-            interest = [_resolve_concept(n) for n in source["from_facts"]]
-            state = {"type": "census_state", "geoid": source["state_fips"]}
-
-            def snap_exclusions(case_facts, person_facts):
-                # Preserve explicit exclusions accepted by the generic projector.
-                facts = case_facts or {}
-                for name in (slot.name, "snap_income_exclusions"):
-                    if name in facts:
-                        return facts[name]
-                metadata = facts.get("__metadata__") or {}
-                area = metadata.get("scope") or facts.get(Concepts.GEOGRAPHY_SCOPE)
-                if area is None:
-                    in_state = facts.get(Concepts.STATE_CODE) == "FL"
-                else:
-                    in_state = scope_contains(state, area)
-                if not in_state:
-                    return 0.0
-                annual = _gather_facts(interest, facts, None, "sum_over_people")
-                return round(max(0.0, annual) / 12, 2)
-
-            return snap_exclusions
-
         return _build_derived_mapper(scope, source)
 
     return lambda case_facts, person_facts: None

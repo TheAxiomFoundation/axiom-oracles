@@ -7,7 +7,7 @@ Household Cases carry `Concepts.TAX_EXEMPT_INTEREST_INCOME` (Form 1040 line 2a, 
 | Program | Suites | Counts interest? | Axiom input projection |
 |---|---|---|---|
 | SNAP | al, az, ca, ga, ma, nc, ny, sc, tn | Yes | Both interest facts in every SNAP income slot |
-| SNAP | fl | Excludes qualifying interest | Both in monthly unearned income and in the separate Florida exclusion, assuming countable assets |
+| SNAP | fl | No (state option) | Both interest facts; neither engine applies Florida's exclusion yet (rulespec-us#1646, policyengine-us#10080) |
 | TANF | al, ca, co, de, mn, ny, wa | Yes | Both interest facts in each state's income slots |
 | TANF | az | Yes, when paid out | Both interest facts, as an upper bound |
 | TANF | ga | No | Neither interest fact; dividends stay |
@@ -51,9 +51,9 @@ The sc-snap and tn-snap suites leave out two small-amount rules whose current fo
 
 > Payments of dividends and interest on countable assets, including interest on bank accounts, are excluded as unearned income. This includes interest on a trust account when the interest is either paid to the assistance group, or allowed to accrue to the account at the option of the recipient. Royalties are counted as unearned income.
 
-[Florida ESS 1810.1000](https://ffic.myflfamilies.com/manual/1810.pdf#page=25) covers countable assets. Passage 1820.1000 gives cash assistance the matching rule. Axiom keeps interest in `snap_total_monthly_unearned_income` and supplies its monthly amount once through `snap_income_exclusions` for Florida. [7 CFR 273.10(e)(1)(i)(A)](https://www.law.cornell.edu/cfr/text/7/273.10) subtracts exclusions when determining gross income.
+[Florida ESS 1810.1000](https://ffic.myflfamilies.com/manual/1810.pdf#page=25) excludes interest on countable assets. Passage 1820.1000 gives cash assistance the matching rule. Axiom's composed Florida SNAP program does not yet encode the exclusion. Nothing feeds the separate `snap_income_exclusions` input of [7 CFR 273.10](https://www.law.cornell.edu/cfr/text/7/273.10), so Axiom counts both kinds of interest in `snap_total_monthly_unearned_income`. PolicyEngine counts both too.
 
-The population does not identify the paying asset. We assume lines 2a and 2b are investment returns on countable assets. The exclusion draws only on those lines. [7 CFR 273.9(c)(19)(i)–(ix)](https://www.law.cornell.edu/cfr/text/7/273.9) protects wages, self-employment receipts, specified benefits, regular government payments, workers' compensation, support, pensions and certain trust withdrawals and dividends from the state option. We cannot distinguish dividends from excluded trusts, so the adapter leaves dividends in income. [rulespec-us#1646](https://github.com/TheAxiomFoundation/rulespec-us/issues/1646) tracks the state encoding. Agreement on these approximations cannot establish correct treatment of an unidentified asset.
+For Florida SNAP households with interest, the engines' agreement reflects a shared error. Do not cite it as agreement with Florida law. [rulespec-us#1646](https://github.com/TheAxiomFoundation/rulespec-us/issues/1646) tracks the missing encoding and [policyengine-us#10080](https://github.com/PolicyEngine/policyengine-us/issues/10080) tracks the PolicyEngine fix.
 
 **Colorado default CLI route.** Outside the 22 generic suites, `snap_co_projection.py` sends the household's monthly total of both lines to Colorado 4.404's `other_gain_or_benefit_payments`. This feeds unearned income. Wages and the earned-income deduction stay unchanged.
 
