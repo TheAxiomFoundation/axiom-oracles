@@ -26,7 +26,15 @@ def test_invalid_state_code_raises_value_error(state_code):
     fixture = SanityFixture(
         "invalid-state", "", {"household": {"state_code": state_code}}, {}
     )
-    with pytest.raises(ValueError, match="state_code"):
+    with pytest.raises(ValueError, match="'invalid-state': state_code must be CA or CO"):
+        fixture_to_case(fixture, concept="test:eligibility", period="2026-01")
+
+
+@pytest.mark.parametrize("household", [{}, {"state_code": "CO"}])
+def test_state_concept_cannot_replace_state_code(household):
+    household = {**household, Concepts.STATE_CODE: "CO"}
+    fixture = SanityFixture("state-concept", "", {"household": household}, {})
+    with pytest.raises(ValueError, match="'state-concept': set the state with state_code"):
         fixture_to_case(fixture, concept="test:eligibility", period="2026-01")
 
 
@@ -37,7 +45,6 @@ def test_invalid_state_code_raises_value_error(state_code):
         ({"state_code": "CO"}, "CO", "08"),
         ({"state_code": "ca"}, "CA", "06"),
         ({"state_code": "co"}, "CO", "08"),
-        ({"state_code": "Co", Concepts.STATE_CODE: "CA"}, "CO", "08"),
         ({}, "CA", "06"),
     ],
 )

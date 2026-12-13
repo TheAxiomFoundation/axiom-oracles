@@ -106,7 +106,8 @@ def fixture_to_case(
     """Build an engine-neutral Case from a fixture's hand-written facts.
 
     Household ``state_code`` accepts CA and CO, ignoring case, and defaults
-    to CA when omitted. Other values raise ``ValueError``.
+    to CA when omitted. Other values raise ``ValueError``, as does setting
+    ``Concepts.STATE_CODE`` directly, because the scope comes from ``state_code``.
 
     Person facts use ``Concepts.X`` keys so the generic projector's YAML
     mapping resolves them the same way it resolves real ECPS facts —
@@ -114,10 +115,17 @@ def fixture_to_case(
     cases, which is the whole point of using them as a tripwire.
     """
     household_facts = dict(fixture.facts.get("household", {}))
+    if Concepts.STATE_CODE in household_facts:
+        raise ValueError(
+            f"fixture {fixture.id!r}: set the state with state_code, "
+            f"not {Concepts.STATE_CODE!r}"
+        )
     raw_state = household_facts.pop("state_code", "CA")
     state_code = raw_state.upper() if isinstance(raw_state, str) else None
     if state_code not in _STATE_GEOIDS:
-        raise ValueError(f"state_code must be CA or CO, got {raw_state!r}")
+        raise ValueError(
+            f"fixture {fixture.id!r}: state_code must be CA or CO, got {raw_state!r}"
+        )
 
     members = fixture.facts.get("members", []) or []
     entities: list[Entity] = []
