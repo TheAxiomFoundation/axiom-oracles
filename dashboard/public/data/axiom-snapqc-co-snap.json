@@ -229,7 +229,7 @@
       "version": "0.1.2",
       "working_tree": "clean"
     },
-    "generated_at": "2026-12-12T01:04:37Z",
+    "generated_at": "2026-12-13T18:46:09Z",
     "generated_by": "scripts/run_comparison.py::co-snap-qc",
     "oracle": {
       "csv_sha256": "e871a8e9caca0be72e2003b09bdf71e1d020984b52289d2b74c4c6b88c4f793b",
@@ -242,7 +242,7 @@
       {
         "dirty": false,
         "repo": "TheAxiomFoundation/rulespec-us",
-        "sha": "80668176b0537af67afe010aa13a3ebca4deb99c",
+        "sha": "309e9d974d336c2b63253c17b2d85bb83a7b6f9d",
         "sha_toplevel": "/home/runner/work/axiom-oracles/axiom-oracles/rulespec-us",
         "worktree_toplevel": "/home/runner/work/axiom-oracles/axiom-oracles/rulespec-us"
       }
