@@ -132,11 +132,7 @@ mappings:
 
   # Interest counts whatever its federal tax treatment: 7 CFR 273.9(b)(2)(v)
   # lists "dividends, interest, royalties", and no 273.9(c) exclusion turns
-  # on 26 USC 103. Florida excludes "dividends and interest on countable
-  # assets" under the 273.9(c)(19) option (ESS manual 1810.1000); that
-  # belongs in the separate snap_income_exclusions input of 7 CFR 273.10,
-  # which nothing feeds yet (rulespec-us#1646), so this gross total keeps
-  # Florida's interest, as PolicyEngine does (policyengine-us#10080).
+  # on 26 USC 103. Keep Florida interest in this pre-exclusion amount.
   - match: { kind: substring, value: snap_total_monthly_unearned_income }
     scope: household
     source:
@@ -154,6 +150,19 @@ mappings:
         - INTEREST_INCOME
         - TAX_EXEMPT_INTEREST_INCOME
       aggregate: sum_over_people
+
+  # Florida ESS 1810.1000, 7 CFR 273.9(c)(19) and 273.10(e)(1)(i)(A).
+  # Assume lines 2a and 2b are returns on countable assets. The population
+  # lacks resource provenance. Never deduct other sources such as government
+  # benefits, pensions or potentially excepted trust dividends (i)-(ix).
+  # rulespec-us#1646 tracks the underlying state rule.
+  - match: { kind: suffix, value: snap_income_exclusions }
+    scope: household
+    source:
+      kind: derived
+      transform: snap_income_exclusions
+      state_fips: "12"
+      from_facts: [INTEREST_INCOME, TAX_EXEMPT_INTEREST_INCOME]
 
   - match: { kind: substring, value: snap_gross_monthly_income }
     scope: household
@@ -551,8 +560,8 @@ mappings:
     scope: person
     source:
       kind: derived
-      transform: sum
-      from_facts:
+      transform: ssi_unearned_income
+      from_facts: &ssi_unearned_sources
         - SOCIAL_SECURITY_BENEFITS
         - PENSION_INCOME
         - RENTAL_INCOME
@@ -569,11 +578,7 @@ mappings:
       kind: derived
       transform: ssi_earned_after_unused_general_exclusion
       from_facts: [YEARLY_EARNED_INCOME, SELF_EMPLOYMENT_INCOME]
-      unearned_facts:
-        - SOCIAL_SECURITY_BENEFITS
-        - PENSION_INCOME
-        - RENTAL_INCOME
-        - UNEMPLOYMENT_INSURANCE_INCOME
+      unearned_facts: *ssi_unearned_sources
 
   # Citizenship/residency: ECPS lacks the columns; assume citizen residents.
   - match: { kind: suffix, value: citizen_of_united_states }
@@ -608,7 +613,10 @@ mappings:
     source: { kind: derived, transform: abd_adult_with_abd_adult_partner }
   - match: { kind: suffix, value: individual_and_spouse_income_not_excluded_pursuant_to_section_1382a_b }
     scope: person
-    source: { kind: derived, transform: ssi_couple_countable_income }
+    source:
+      kind: derived
+      transform: ssi_couple_countable_income
+      unearned_facts: *ssi_unearned_sources
 
   # Resources (42 USC 1382b(a) countable resources, net of the statutory
   # exclusions). The certified Microcosm US artifact DOES carry SSI countable
@@ -927,11 +935,17 @@ mappings:
   # clause (ii) adds back "any amount of interest received or accrued by the
   # taxpayer during the taxable year which is exempt from tax", so tax-exempt
   # interest counts here beside the taxable interest already in AGI.
+  # Apply 42 CFR 435.603(d)(2) to each person's entire MAGI before summing.
+  # We have tax roles but no filing requirement or parent link. Approximate
+  # by counting only tax-unit heads and spouses. This omits dependents who
+  # must file. Fall back to household roles when tax roles are unavailable.
+  # Everyone still contributes to household size.
   - match: { kind: exact, value: household_income_as_fraction_of_fpl }
     scope: household
     source:
       kind: derived
       transform: fpl_ratio
+      include_tax_unit_roles: [HeadOfHousehold, Spouse]
       fpg_base: 15960
       fpg_per_person: 5680
       from_facts:
@@ -1321,6 +1335,9 @@ mappings:
       table: { 1: 247, 2: 453, 3: 652, 4: 829, 5: 1002, 6: 1224, 7: 1333, 8: 1510, 9: 1688, 10: 1869 }
       per_additional: 182
       max_size: 10
+  # Minn. Stat. 256P.05 subds. 2 and 4: budget annual net rent like other
+  # self-employment earnings. Test each person's sources separately so a
+  # loss cannot hide investment interest (256P.06 subd. 3(2)(i)).
   - match: { kind: suffix, value: net_earned_income_in_budget_month }
     scope: household
     source:
@@ -1329,29 +1346,28 @@ mappings:
       flat: 65
       flat_per_earner: true
       rate: 0.5
-      aggregate: sum_over_people
-      from_facts: [YEARLY_EARNED_INCOME, SELF_EMPLOYMENT_INCOME]
+      aggregate: sum_positive_over_people
+      from_facts: &mfip_earned [YEARLY_EARNED_INCOME, SELF_EMPLOYMENT_INCOME, RENTAL_INCOME]
   - match: { kind: suffix, value: unearned_income_in_budget_month }
     scope: household
     source:
       kind: derived
       transform: monthly
-      aggregate: sum_over_people
-      from_facts:
+      aggregate: sum_positive_over_people
+      from_facts: &mfip_unearned
         - SOCIAL_SECURITY_BENEFITS
         - PENSION_INCOME
         - INTEREST_INCOME
         - TAX_EXEMPT_INTEREST_INCOME
         - DIVIDEND_INCOME
         - QUALIFIED_DIVIDEND_INCOME
-        - RENTAL_INCOME
         - UNEMPLOYMENT_INSURANCE_INCOME
   - match: { kind: suffix, value: unit_receives_no_income_other_than_mfip }
     scope: household
     source:
       kind: derived
       transform: sum_is_zero
-      aggregate: sum_over_people
+      aggregate: sum_positive_over_people
       from_facts:
         - YEARLY_EARNED_INCOME
         - SELF_EMPLOYMENT_INCOME
@@ -1368,33 +1384,17 @@ mappings:
     source:
       kind: derived
       transform: sum_positive_and_zero
-      aggregate: sum_over_people
-      from_facts:
-        - SOCIAL_SECURITY_BENEFITS
-        - PENSION_INCOME
-        - INTEREST_INCOME
-        - TAX_EXEMPT_INTEREST_INCOME
-        - DIVIDEND_INCOME
-        - QUALIFIED_DIVIDEND_INCOME
-        - RENTAL_INCOME
-        - UNEMPLOYMENT_INSURANCE_INCOME
-      zero_facts: [YEARLY_EARNED_INCOME, SELF_EMPLOYMENT_INCOME]
+      aggregate: sum_positive_over_people
+      from_facts: *mfip_unearned
+      zero_facts: *mfip_earned
   - match: { kind: suffix, value: unit_has_earned_income_only }
     scope: household
     source:
       kind: derived
       transform: sum_positive_and_zero
-      aggregate: sum_over_people
-      from_facts: [YEARLY_EARNED_INCOME, SELF_EMPLOYMENT_INCOME]
-      zero_facts:
-        - SOCIAL_SECURITY_BENEFITS
-        - PENSION_INCOME
-        - INTEREST_INCOME
-        - TAX_EXEMPT_INTEREST_INCOME
-        - DIVIDEND_INCOME
-        - QUALIFIED_DIVIDEND_INCOME
-        - RENTAL_INCOME
-        - UNEMPLOYMENT_INSURANCE_INCOME
+      aggregate: sum_positive_over_people
+      from_facts: *mfip_earned
+      zero_facts: *mfip_unearned
   # Contextually correct: this branch is only reached after the
   # earned-only test fails, so "has both" reduces to "has earned income".
   - match: { kind: suffix, value: unit_has_both_earned_and_unearned_income }
@@ -1402,8 +1402,8 @@ mappings:
     source:
       kind: derived
       transform: positive
-      aggregate: sum_over_people
-      from_facts: [YEARLY_EARNED_INCOME, SELF_EMPLOYMENT_INCOME]
+      aggregate: sum_positive_over_people
+      from_facts: *mfip_earned
   - match: { kind: suffix, value: unit_is_applicant_case }
     scope: household
     source: { kind: constant, value: false }

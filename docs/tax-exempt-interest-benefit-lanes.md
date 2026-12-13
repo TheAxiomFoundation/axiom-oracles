@@ -1,27 +1,25 @@
 # Tax-exempt interest in the benefit lanes
 
-Household Cases carry `Concepts.TAX_EXEMPT_INTEREST_INCOME` (Form 1040 line 2a: interest that 26 USC 103 keeps out of federal gross income, mostly state and municipal bond interest) beside the taxable `Concepts.INTEREST_INCOME` (line 2b). PolicyEngine receives both. The Axiom input projection (`axiom_oracles/data/populace_input_mapping.yaml`) gives line 2a the same treatment as line 2b in every benefit program: it counts both where the program's income definition counts interest and leaves both out of Georgia TANF and SSI, whose definitions exclude it. Florida SNAP also excludes interest, but its composed program reads a federal input that has no place for the state exclusion, so the projection counts both there (see Florida below).
-
-None of the programs behind the 22 benefit suites (axiom-oracles#567) distinguishes taxable from tax-exempt interest: each either counts interest or does not.
+Household Cases carry `Concepts.TAX_EXEMPT_INTEREST_INCOME` (Form 1040 line 2a, mostly state and municipal bond interest) alongside taxable `Concepts.INTEREST_INCOME` (line 2b). PolicyEngine receives both. The Axiom projection treats the two lines alike within each program when the underlying asset, filing requirement and household inclusion stay the same. For Medicaid a change in taxable income can itself change a dependent's filing requirement.
 
 ## Summary
 
 | Program | Suites | Counts interest? | Axiom input projection |
 |---|---|---|---|
 | SNAP | al, az, ca, ga, ma, nc, ny, sc, tn | Yes | Both interest facts in every SNAP income slot |
-| SNAP | fl | No (state option) | Both interest facts, since rulespec-us does not encode the exclusion yet (rulespec-us#1646) |
+| SNAP | fl | Excludes qualifying interest | Both in monthly unearned income and in the separate Florida exclusion, assuming countable assets |
 | TANF | al, ca, co, de, mn, ny, wa | Yes | Both interest facts in each state's income slots |
 | TANF | az | Yes, when paid out | Both interest facts, as an upper bound |
 | TANF | ga | No | Neither interest fact; dividends stay |
 | TANF | ks | Yes | No income slot; the suite compares only the maximum benefit |
-| SSI | ssi | No, nor dividends | Neither interest fact, nor dividends |
-| Medicaid MAGI | medicaid-magi-co | Yes | Both interest facts |
+| SSI | ssi | Depends on the resource | Omits interest and dividends under the countable-resource assumption |
+| Medicaid MAGI | medicaid-magi-co | Yes | Both interest facts for tax-unit heads and spouses |
 
 PolicyEngine counts taxable and tax-exempt interest in all four programs (`interest_income` adds the two; Medicaid MAGI adds tax-exempt interest to adjusted gross income). Where the law does not, we filed a PolicyEngine issue: SSI (PolicyEngine/policyengine-us#10079), Florida SNAP and TCA (#10080) and Georgia TANF (#10081).
 
 ## Sources
 
-We retrieved every quotation below on 2026-10-10 from the source linked or named beside it. We fetched the federal texts and Georgia's TANF chart ourselves. The other state texts come from the research and adversarial-verification runs for #567, which quoted the official source where they could reach it and Cornell LII where they could not. Each date gives the edition or revision the source states.
+The original #567 research recorded the quotations on 2026-10-10, using official sources where available and Cornell LII otherwise. The review corrections below link to the relevant provisions, including the complete California qualification. Each edition or revision date comes from the source.
 
 ## SNAP
 
@@ -53,7 +51,11 @@ The sc-snap and tn-snap suites leave out two small-amount rules whose current fo
 
 > Payments of dividends and interest on countable assets, including interest on bank accounts, are excluded as unearned income. This includes interest on a trust account when the interest is either paid to the assistance group, or allowed to accrue to the account at the option of the recipient. Royalties are counted as unearned income.
 
-Passage 1820.1000 gives cash assistance the matching rule, as 273.9(c)(19) requires. Florida's composed SNAP program takes unearned income through the shared federal input `snap_total_monthly_unearned_income`. Nothing feeds the separate `snap_income_exclusions` input of 7 CFR 273.10, so Axiom counts Florida's interest, as PolicyEngine does. The two engines agree, and both overstate income. rulespec-us#1646 covers the missing exclusion.
+[Florida ESS 1810.1000](https://ffic.myflfamilies.com/manual/1810.pdf#page=25) covers countable assets. Passage 1820.1000 gives cash assistance the matching rule. Axiom keeps interest in `snap_total_monthly_unearned_income` and supplies its monthly amount once through `snap_income_exclusions` for Florida. [7 CFR 273.10(e)(1)(i)(A)](https://www.law.cornell.edu/cfr/text/7/273.10) subtracts exclusions when determining gross income.
+
+The population does not identify the paying asset. We assume lines 2a and 2b are investment returns on countable assets. The exclusion draws only on those lines. [7 CFR 273.9(c)(19)(i)–(ix)](https://www.law.cornell.edu/cfr/text/7/273.9) protects wages, self-employment receipts, specified benefits, regular government payments, workers' compensation, support, pensions and certain trust withdrawals and dividends from the state option. We cannot distinguish dividends from excluded trusts, so the adapter leaves dividends in income. [rulespec-us#1646](https://github.com/TheAxiomFoundation/rulespec-us/issues/1646) tracks the state encoding. Agreement on these approximations cannot establish correct treatment of an unidentified asset.
+
+**Colorado default CLI route.** Outside the 22 generic suites, `snap_co_projection.py` sends the household's monthly total of both lines to Colorado 4.404's `other_gain_or_benefit_payments`. This feeds unearned income. Wages and the earned-income deduction stay unchanged.
 
 ## TANF
 
@@ -61,7 +63,7 @@ Passage 1820.1000 gives cash assistance the matching rule, as 273.9(c)(19) requi
 |---|---|---|
 | AL | "Only currently available gross income is taken into consideration ... unless specifically excluded according to State and Federal law or as otherwise provided for in program operating manuals."; "Interest is considered available to the account holder" | Ala. Admin. Code r. 660-2-2-.30(1); Public Assistance Payment Manual §3225E |
 | AZ | Unearned income counts "Minus those types of income excluded under R6-12-503", which lists "Dividends, interest, and royalty payments left on deposit or converted into additional securities" | A.A.C. R6-12-501(B)(3)–(4), R6-12-503(29) |
-| CA | "All interest received is net income" (personal property: interest on money, stocks, bonds) | CDSS MPP 44-113.1(e) |
+| CA | "All interest received is net income, except interest on savings accounts as provided in W&IC 11009." | [CDSS MPP 44-113.1(e), p. 397](https://cdss.ca.gov/ord/entres/getinfo/pdf/10EAS.pdf#page=36) |
 | CO | "Unless otherwise specified, any unearned income is countable"; the list includes "Dividends and interest received on savings bonds, leases, etc." | 9 CCR 2503-6 §3.605.3 and §3.605.3.A.15 |
 | DE | "Interest or dividends from a potential resource that is not yet available is counted as income." | DSSM (16 Del. Admin. Code 4000) §4002.1 |
 | GA | Interest: "UNEARNED – income received on investments.", treatment E, "excluded (E) in determining financial eligibility and benefit amount"; Dividend: treatment I | DFCS TANF Policy Manual (PAMMS) §1530, Chart 1530.1 (effective February 2025) |
@@ -71,6 +73,10 @@ Passage 1820.1000 gives cash assistance the matching rule, as 273.9(c)(19) requi
 | WA | "Unearned income is income you get from a source other than employment or self-employment."; "Count interest income as unearned income" | WAC 388-450-0025(1); DSHS EA-Z Manual, Treatment of Income |
 
 **Arizona.** The population carries annual interest totals and does not record whether the holder took the interest or left it on deposit, so the projection counts every dollar, and both engines overstate income wherever interest stayed on deposit.
+
+**California.** The savings-account qualification does not apply to the municipal bond interest modeled on line 2a. The population cannot identify qualifying savings accounts within line 2b, so counting that entire line can overstate income.
+
+**Minnesota.** [Minn. Stat. §256P.05, subds. 2 and 4](https://www.revisor.mn.gov/statutes/cite/256P.05) subjects rent to self-employment rules. MFIP budgets positive annual net rent with earnings using the monthly average. Each positive source counts separately for the budgeting branches. A rental loss cannot conceal [investment interest](https://www.revisor.mn.gov/statutes/cite/256P.06) beside wages.
 
 **Georgia.** Georgia's TANF program reads its own income slot, `assistance_unit_included_income`, so the projection follows the chart: interest out, dividends in. PolicyEngine's Georgia TANF uses the federal source list, which counts interest (PolicyEngine/policyengine-us#10081). rulespec-us does not encode the chart yet (rulespec-us#1648).
 
@@ -88,7 +94,11 @@ Passage 1820.1000 gives cash assistance the matching rule, as 273.9(c)(19) requi
 
 20 CFR 416.1201(b) gives stocks, bonds and financial institution accounts as examples of "ordinarily liquid" resources, and POMS SI 01140.250 B counts bonds as resources: "Municipal, corporate, and government bonds are negotiable and transferable. Therefore, their value as a resource is their CMV."
 
-The SSI program spec computes countable unearned income as the input `annual_income_not_paid_on_basis_of_need` less the $20 monthly general exclusion, and rulespec-us encodes only 1382a(b)(2) and (b)(4). So the projection carries the (b)(23) exclusion: it leaves interest and dividends out of that input and out of the couple transform, treating all of a person's interest and dividends as income from countable resources. 1382b(a) sets other rules for income from a resource it excludes, and the projection does not model them. rulespec-us#1645 covers encoding (b)(23). PolicyEngine counts the income (PolicyEngine/policyengine-us#10079). The ssi-ecps suite can't show that: the PolicyEngine runner supplies `ssi` as an input from the Case, so PolicyEngine returns the dataset's stored value (axiom-oracles#731).
+The projection treats all interest and dividends as income from countable resources and omits them from individual and couple unearned income. Resources excluded under 1382b(a) have separate rules the population cannot model. rulespec-us#1645 tracks (b)(23).
+
+[SSA SI 00830.505(B)(2)](https://secure.ssa.gov/poms.nsf/lnx/0500830505) limits excess rental expenses to rental income. Each person's annual net rent has a zero floor before we combine income sources or spouses. The $20 monthly general exclusion reduces unearned income first. Its remainder reduces earnings before the $65 monthly exclusion and halving. A couple shares both exclusions. Annual totals assume steady monthly receipts.
+
+The [#690 A/B runs](https://github.com/TheAxiomFoundation/axiom-oracles/issues/690) supplied stored `ssi` as a PolicyEngine input (#731). Since [#732](https://github.com/TheAxiomFoundation/axiom-oracles/pull/732) the runner removes requested outputs from pinned inputs. PolicyEngine calculates `ssi` for `ssi-ecps` and still receives stored SSI when calculating SNAP. The live test probes `ssi_countable_income` separately (PolicyEngine/policyengine-us#10079).
 
 ## Medicaid MAGI
 
@@ -100,6 +110,8 @@ The SSI program spec computes countable unearned income as the input `annual_inc
 
 Colorado's rule lists "Interest (includes tax exempt interest)" among MAGI income (10 CCR 2505-10 §8.100.4.C.1.b.i).
 
+[42 CFR 435.603(d)(2)](https://www.law.cornell.edu/cfr/text/42/435.603) excludes the entire MAGI of a child in a parent's household who has no filing requirement, even if the child files voluntarily. The population supplies tax roles but lacks parent links and filing requirements. We sum all modeled sources for tax-unit heads and spouses only, keeping everyone in household size. This proxy misses dependents required to file. With a $28,000 parent and an eight-year-old dependent, $3,000 of exempt interest belonging to the child leaves the ratio at $28,000 / $21,640.
+
 ## Dashboards and dispositions
 
 The 22 benefit suites run outside CI (`ci: manual`), and their committed dashboard reports predate the projection above. We change a suite's dispositions only together with a refreshed report:
@@ -108,9 +120,24 @@ The 22 benefit suites run outside CI (`ci: manual`), and their committed dashboa
 - `conformance/legacy-engine-identity.json` freezes each of these reports byte for byte.
 - An edited report must carry a receipt-bound engine identity (`docs/engine-publication-identity.md`).
 
-We ran all 22 suites with and without the projection. axiom-oracles#690 records the results, the toolchain each arm ran, and what the next identity-bound refresh of each report owes.
+At the next identity-bound refresh, rerun `ssi-ecps` with the current runner and verify that `ssi` is absent from the PolicyEngine inputs. Investigate the new mismatches before assigning causes or changing dispositions. The stored-value comparison cannot establish current mismatch behavior.
+
+## Historical A/B evidence
+
+The 22 suite rows in [axiom-oracles#690](https://github.com/TheAxiomFoundation/axiom-oracles/issues/690) give these historical mismatch totals. Sum each column by program. In each row, before plus new minus cleared equals after.
+
+| Program | Before | After | New | Cleared |
+|---|---:|---:|---:|---:|
+| SNAP | 2,810 | 2,788 | 6 | 28 |
+| TANF | 431 | 430 | 0 | 1 |
+| Medicaid | 43 | 43 | 0 | 0 |
+| SSI | 2,981 | 3,108 | 136 | 9 |
+
+The 13,354-person audit of nonzero exempt interest (none negative), dividend overlap, row-level movements, rerun identity and dependency drift analysis are historical observations from those A/B runs. This checkout lacks the paired raw reports, cache harness and receipts needed to reproduce them. The counts predate the review corrections.
+
+The current mapping has 21 entries naming both dividend concepts, across 20 `from_facts` lists and one `zero_facts` list. Count entries after parsing the YAML so shared lists count once per use. This tally says nothing about overlap in the underlying population.
 
 ## Tests
 
-- `tests/test_tax_exempt_interest_benefit_inputs.py`: for every income slot the 22 compiled programs read, moving interest between line 2b and line 2a changes nothing; the projection leaves interest and dividends out of the SSI inputs, and interest but not dividends out of Georgia's TANF input; an SSI couple's earnings share one $780 exclusion; Minnesota's earned-income-only test sees interest beside wages; no mapping entry names one interest fact without the other.
+- `tests/test_tax_exempt_interest_benefit_inputs.py` checks interchangeability with filing and inclusion held fixed, state exclusions, signed income and SSI pooling. `tests/test_populace_mapping_loader.py` and `tests/test_axiom_adapter.py` cover the review examples and both engines' default Colorado SNAP inputs.
 - `tests/test_tax_exempt_interest_policyengine_live.py` (CI's `policyengine-live` job): PolicyEngine gives the two kinds of interest the same weight in SNAP, TANF and Medicaid MAGI, and still counts interest in SSI. When PolicyEngine fixes PolicyEngine/policyengine-us#10079, the SSI test fails. Retire the test then.

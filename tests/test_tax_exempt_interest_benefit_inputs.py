@@ -42,19 +42,15 @@ amount": "Interest | UNEARNED – income received on investments. | E" and
 "Dividend | UNEARNED – share of company profits received by a policyholder or
 shareholder | I".
 
-The other state rules behind the SNAP and TANF slots count interest without
-regard to federal tax status, except Florida's: its SNAP manual excludes
-interest, but its composed SNAP program reads the shared federal input, so
-the projection counts the interest there as PolicyEngine does
-(rulespec-us#1646). docs/tax-exempt-interest-benefit-lanes.md quotes each
-rule with its source. No state distinguishes taxable from tax-exempt
-interest.
+Florida SNAP keeps both interest sources in unearned income and deducts
+the assumed countable-asset interest through snap_income_exclusions.
+See docs/tax-exempt-interest-benefit-lanes.md for the state rules.
 
 The tests check these invariants:
 
 * The projection maps tax-exempt interest into every SNAP, Medicaid MAGI
   and TANF input (Georgia's aside) exactly as it maps the same amount of
-  taxable interest.
+  taxable interest when filing requirements and household inclusion stay fixed.
 * It leaves interest, taxable or not, out of Georgia's TANF income input and
   still counts dividends there.
 * It leaves interest and dividends, taxable or not, out of both SSI inputs,
@@ -72,6 +68,7 @@ shipped mapping table, first match winning, as the projector does.
 
 from __future__ import annotations
 
+from functools import cache
 from pathlib import Path
 
 import pytest
@@ -82,7 +79,8 @@ from hypothesis import strategies as st
 from axiom_oracles.adapters.axiom.populace_mapping_loader import (
     load_populace_mapping_for_program,
 )
-from axiom_oracles.core.case import Concepts
+from axiom_oracles.adapters.axiom.snap_co_projection import attach_axiom_snap_co_inputs
+from axiom_oracles.core.case import Case, Concepts, Entity
 
 PROPERTY_SETTINGS = settings(max_examples=200, deadline=None, derandomize=True)
 
@@ -156,6 +154,7 @@ def _program(inputs: list[str]) -> dict:
     }
 
 
+@cache
 def _mapper(slot: str):
     mapping = load_populace_mapping_for_program(_program([slot]))
     assert slot in mapping, f"{slot} resolves to no mapping entry"
@@ -202,11 +201,19 @@ def _household(people: list[dict]) -> dict:
 def test_property_tax_exempt_interest_projects_like_taxable_interest(
     slot, people, who, amount
 ) -> None:
-    """Moving any amount of a person's interest from line 2b to line 2a
-    leaves every SNAP, TANF and MAGI input unchanged: none of these programs
-    looks at federal tax status, so the two must be interchangeable."""
+    """Lines 2a and 2b are interchangeable for a fixed filing requirement
+    and household inclusion. A dependent's filing requirement can change."""
     mapper = _mapper(slot)
     who %= len(people)
+    if slot == "household_income_as_fraction_of_fpl":
+        # A working head required to file even with no taxable interest.
+        people = list(people)
+        people[who] = {
+            **people[who],
+            Concepts.PERSON_AGE: 40,
+            Concepts.TAX_UNIT_RELATION: "HeadOfHousehold",
+            Concepts.YEARLY_EARNED_INCOME: 100_000,
+        }
     taxable = list(people)
     taxable[who] = _with(
         people[who],
@@ -218,13 +225,70 @@ def test_property_tax_exempt_interest_projects_like_taxable_interest(
     assert mapper(_household(exempt), None) == mapper(_household(taxable), None)
 
 
+@PROPERTY_SETTINGS
+@given(child=PERSON, exempt=AMOUNT, spouse=AMOUNT)
+def test_property_medicaid_sums_only_included_members(child, exempt, spouse):
+    """The tax-role proxy filters every MAGI source before the FPL division."""
+    ratio = _mapper("household_income_as_fraction_of_fpl")
+    people = [
+        {
+            **child,
+            Concepts.TAX_UNIT_RELATION: "Child",
+            Concepts.PERSON_AGE: 8,
+            Concepts.TAX_EXEMPT_INTEREST_INCOME: exempt,
+        },
+        {
+            Concepts.TAX_UNIT_RELATION: "HeadOfHousehold",
+            Concepts.YEARLY_EARNED_INCOME: 28_000,
+        },
+        {
+            Concepts.TAX_UNIT_RELATION: "Spouse",
+            Concepts.TAX_EXEMPT_INTEREST_INCOME: spouse,
+        },
+    ]
+    assert ratio(_household(people), None) == round((28_000 + spouse) / 27_320, 6)
+
+
+@settings(max_examples=25, deadline=None, derandomize=True)
+@given(taxable=AMOUNT, exempt=AMOUNT)
+def test_property_colorado_snap_pools_interest_as_unearned(taxable, exempt):
+    people = (
+        Entity("head", "person", {Concepts.INTEREST_INCOME: taxable}),
+        Entity("other", "person", {Concepts.TAX_EXEMPT_INTEREST_INCOME: exempt}),
+    )
+    [case] = attach_axiom_snap_co_inputs([Case("co", "2026-01", entities=people)])
+    inputs = {r["name"]: r["value"] for r in case.metadata["axiom_input_records"]}
+    prefix = "us-co:regulations/10-ccr-2506-1/"
+    assert inputs[prefix + "4.404#input.other_gain_or_benefit_payments"] == round(
+        (taxable + exempt) / 12, 2
+    )
+    assert inputs[prefix + "4.403#input.employee_wages_received"] == 0
+
+
+@PROPERTY_SETTINGS
+@given(people=PEOPLE, exempt=AMOUNT)
+def test_property_florida_snap_deducts_only_interest(people, exempt):
+    """Wages, benefits, pensions and possible trust dividends stay outside the deduction."""
+    interest = sum(p[Concepts.INTEREST_INCOME] for p in people) + exempt
+    facts = _household([*people, {Concepts.TAX_EXEMPT_INTEREST_INCOME: exempt}])
+    facts["__metadata__"] = {"scope": {"type": "census_state", "geoid": "12"}}
+    assert _mapper("snap_income_exclusions")(facts, None) == round(interest / 12, 2)
+
+
 @pytest.mark.parametrize("slot", sorted(COUNTING_SLOTS))
 def test_tax_exempt_interest_alone_reaches_every_counting_slot(slot) -> None:
     """A household with no income but 12,000 a year of municipal-bond
     interest has income on every counting slot, and none on its earned
     side (the MN earned-only test fails, the unearned-only test passes)."""
     mapper = _mapper(slot)
-    bonds_only = _household([{Concepts.TAX_EXEMPT_INTEREST_INCOME: 12_000}])
+    bonds_only = _household(
+        [
+            {
+                Concepts.TAX_UNIT_RELATION: "HeadOfHousehold",
+                Concepts.TAX_EXEMPT_INTEREST_INCOME: 12_000,
+            }
+        ]
+    )
     nothing = _household([{}])
 
     expected = {
@@ -263,6 +327,30 @@ def test_tax_exempt_interest_alone_reaches_every_counting_slot(slot) -> None:
         assert mapper(nothing, None) is True
     elif not isinstance(expected, bool):
         assert mapper(nothing, None) == 0
+
+
+@PROPERTY_SETTINGS
+@given(
+    taxable=st.integers(-50_000, 50_000),
+    exempt=st.integers(-50_000, 50_000),
+    rent=st.integers(-50_000, 50_000),
+    pension=st.integers(-50_000, 50_000),
+)
+def test_property_mfip_checks_each_unearned_source(taxable, exempt, rent, pension):
+    facts = _household(
+        [
+            {
+                Concepts.YEARLY_EARNED_INCOME: 12_000,
+                Concepts.RENTAL_INCOME: rent,
+                Concepts.INTEREST_INCOME: taxable,
+                Concepts.TAX_EXEMPT_INTEREST_INCOME: exempt,
+            },
+            {Concepts.PENSION_INCOME: pension},
+        ]
+    )
+    assert _mapper("unit_has_earned_income_only")(facts, None) == (
+        max(taxable, exempt, pension) <= 0
+    )
 
 
 @pytest.mark.parametrize(
@@ -430,6 +518,25 @@ def test_property_ssi_inputs_apply_the_general_exclusion_in_order(person) -> Non
     assert program_assembly == pytest.approx(expected, abs=0.01)
 
 
+@PROPERTY_SETTINGS
+@given(loss=st.integers(1, 250_000), rent=AMOUNT, pension=AMOUNT)
+def test_property_ssi_rental_loss_cannot_offset_other_income(loss, rent, pension):
+    """Even a spouse's positive rent survives the other person's loss."""
+    spouse = {Concepts.PERSON_AGE: 68, Concepts.RENTAL_INCOME: rent}
+    head = {
+        Concepts.PERSON_AGE: 70,
+        Concepts.YEARLY_EARNED_INCOME: 12_000,
+        Concepts.PENSION_INCOME: pension,
+        Concepts.RENTAL_INCOME: -loss,
+        "__others__": [spouse],
+    }
+    assert _mapper(SSI_INDIVIDUAL_SLOT)({}, head) == pension
+    assert _mapper(SSI_EARNED_SLOT)({}, head) == 12_000 - max(0, 240 - pension)
+    assert _mapper(SSI_COUPLE_SLOT)({}, head) == _ssi_countable_reference(
+        pension + rent, 12_000
+    )
+
+
 def test_ssi_unused_general_exclusion_reduces_earnings() -> None:
     """An aged couple with 12,000 of earnings and only excluded interest:
     (12,000 - 240 - 780) / 2 = 5,490 countable. With 100 of countable
@@ -473,6 +580,7 @@ def test_ssi_earned_input_lists_the_unearned_input_sources() -> None:
     earned_source = by_value[SSI_EARNED_SLOT]["source"]
 
     assert earned_source["unearned_facts"] == unearned_list
+    assert by_value[SSI_COUPLE_SLOT]["source"]["unearned_facts"] == unearned_list
     assert [getattr(Concepts, name) for name in unearned_list] == list(
         SSI_UNEARNED_SOURCES
     )

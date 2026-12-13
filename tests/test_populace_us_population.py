@@ -199,6 +199,45 @@ def test_loader_projects_sampled_ecps_households_to_cases() -> None:
     assert cases[0].entities[0].facts[Concepts.BENEFITS_MEDICAID] is True
 
 
+def test_household_keeps_tax_roles_independent_of_member_order() -> None:
+    def factory(dataset):
+        sim = FakeMicrosimulation(dataset)
+        sim.person_data.update(
+            household_id=[101, 101, 101],
+            tax_unit_id=[1001, 1001, 1001],
+            age=[8, 35, 36],
+            is_tax_unit_head=[False, True, False],
+            is_tax_unit_spouse=[False, False, True],
+            is_tax_unit_dependent=[True, False, False],
+        )
+        return sim
+
+    [case] = load_populace_us_cases(period="2026", microsimulation_factory=factory)
+    assert [p.fact(Concepts.TAX_UNIT_RELATION) for p in case.entities] == [
+        "Child",
+        "HeadOfHousehold",
+        "Spouse",
+    ]
+    assert [p.fact(Concepts.HOUSEHOLD_RELATION) for p in case.entities] == [
+        "HeadOfHousehold",
+        "Other",
+        "Other",
+    ]
+
+
+def test_missing_tax_roles_leave_household_relation_available_as_fallback() -> None:
+    def factory(dataset):
+        sim = FakeMicrosimulation(dataset)
+        for role in ("head", "spouse", "dependent"):
+            del sim.person_data[f"is_tax_unit_{role}"]
+        return sim
+
+    cases = load_populace_us_cases(period="2026", microsimulation_factory=factory)
+    head = cases[0].entities[0]
+    assert Concepts.TAX_UNIT_RELATION not in head.facts
+    assert head.fact(Concepts.HOUSEHOLD_RELATION) == "HeadOfHousehold"
+
+
 def test_loader_can_project_sampled_ecps_tax_units_to_cases() -> None:
     cases = load_populace_us_cases(
         period="2026",
@@ -260,10 +299,9 @@ def test_cases_carry_tax_exempt_interest_for_nonzero_persons(case_unit) -> None:
 
 @pytest.mark.parametrize("case_unit", ["tax_unit", "household"])
 def test_tax_exempt_interest_keeps_the_sign_it_is_given(case_unit) -> None:
-    """Same cleaning as the shared table: the loader never floors; floors
-    belong to the projections. (The pinned Microcosm US person table has 13,354
-    nonzero values and none negative, counted 2026-10-10; this fake-population
-    test does not audit that artifact.)"""
+    """The loader preserves signs for the projections. The #690 A/B runs
+    reported 13,354 nonzero values and none negative on 2026-10-10. This
+    fake-population test does not repeat that historical audit."""
 
     def factory(dataset):
         sim = FakeMicrosimulation(dataset)

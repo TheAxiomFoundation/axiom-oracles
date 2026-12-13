@@ -61,6 +61,7 @@ class Concepts:
 
     PERSON_AGE = "axiom:demographics/person#age"
     HOUSEHOLD_RELATION = "axiom:demographics/person#household_relation"
+    TAX_UNIT_RELATION = "axiom:demographics/person#tax_unit_relation"
     YEARLY_EARNED_INCOME = "axiom:income/person#yearly_earned_income"
     PREGNANT = "axiom:demographics/person#pregnant"
     BLIND = "axiom:demographics/person#blind"

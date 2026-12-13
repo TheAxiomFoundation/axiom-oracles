@@ -243,6 +243,101 @@ def test_default_yaml_maps_snap_income_slots_separately() -> None:
     ) is True
 
 
+@pytest.mark.parametrize("couple", [False, True])
+def test_ssi_rental_losses_do_not_free_the_general_exclusion(couple) -> None:
+    unearned = "annual_income_not_paid_on_basis_of_need"
+    earned = "earned_income_not_excluded_by_preceding_paragraphs"
+    joint = "individual_and_spouse_income_not_excluded_pursuant_to_section_1382a_b"
+    mapping = load_populace_mapping_for_program(_program([unearned, earned, joint]))
+    for rent in (0, -240):
+        person = {
+            Concepts.PERSON_AGE: 70,
+            Concepts.YEARLY_EARNED_INCOME: 12_000,
+            Concepts.PENSION_INCOME: 240,
+            Concepts.RENTAL_INCOME: rent,
+        }
+        if couple:
+            person["__others__"] = [{Concepts.PERSON_AGE: 68}]
+            countable = mapping[joint]({}, person)
+        else:
+            countable = max(0, mapping[unearned]({}, person) - 240) + (
+                max(0, mapping[earned]({}, person) - 780) / 2
+            )
+        assert countable == 5_610
+        assert mapping[unearned]({}, person) == 240
+
+
+@pytest.mark.parametrize(
+    "income", [Concepts.TAX_EXEMPT_INTEREST_INCOME, Concepts.YEARLY_EARNED_INCOME]
+)
+def test_medicaid_excludes_nonfiling_child_income_but_keeps_household_size(income):
+    slot = "household_income_as_fraction_of_fpl"
+    ratio = load_populace_mapping_for_program(_program([slot]))[slot]
+    parent = {
+        Concepts.HOUSEHOLD_RELATION: "HeadOfHousehold",
+        Concepts.YEARLY_EARNED_INCOME: 28_000,
+    }
+    child = {
+        Concepts.HOUSEHOLD_RELATION: "Child",
+        Concepts.PERSON_AGE: 8,
+        income: 3_000,
+    }
+    assert ratio({"__people__": [parent, child]}, None) == round(28_000 / 21_640, 6)
+
+
+@pytest.mark.parametrize(
+    "interest", [Concepts.INTEREST_INCOME, Concepts.TAX_EXEMPT_INTEREST_INCOME]
+)
+def test_florida_snap_excludes_only_interest_on_assumed_countable_assets(interest):
+    gross = "snap_total_monthly_unearned_income"
+    excluded = "us:regulations/7-cfr/273/10#input.snap_income_exclusions"
+    mapping = load_populace_mapping_for_program(_program([gross, excluded]))
+    facts = {
+        "__metadata__": {"scope": {"type": "census_county", "geoid": "12086"}},
+        "__people__": [
+            {interest: 1_200, Concepts.YEARLY_EARNED_INCOME: 12_000},
+            {Concepts.PENSION_INCOME: 2_400, Concepts.SSI_BENEFITS: 600},
+        ],
+    }
+    assert mapping[gross](facts, None) == 350
+    assert mapping[excluded](facts, None) == 100
+    facts["__metadata__"]["scope"] = {"type": "census_state", "geoid": "06"}
+    assert mapping[excluded](facts, None) == 0
+    facts["snap_income_exclusions"] = 15
+    assert mapping[excluded](facts, None) == 15
+
+
+@pytest.mark.parametrize(
+    "interest", [Concepts.INTEREST_INCOME, Concepts.TAX_EXEMPT_INTEREST_INCOME]
+)
+def test_mfip_positive_interest_survives_rental_and_other_losses(interest):
+    slot = "unit_has_earned_income_only"
+    earned_only = load_populace_mapping_for_program(_program([slot]))[slot]
+    for loss in (Concepts.RENTAL_INCOME, Concepts.PENSION_INCOME):
+        person = {Concepts.YEARLY_EARNED_INCOME: 12_000, interest: 1_200, loss: -1_200}
+        assert earned_only({"__people__": [person]}, None) is False
+
+
+def test_mfip_treats_rent_as_self_employment():
+    earned = "net_earned_income_in_budget_month"
+    unearned = "unearned_income_in_budget_month"
+    mapping = load_populace_mapping_for_program(
+        _program(
+            [
+                earned,
+                unearned,
+                "unit_has_earned_income_only",
+                "unit_receives_unearned_income_only",
+            ]
+        )
+    )
+    facts = {"__people__": [{Concepts.RENTAL_INCOME: 12_000}]}
+    assert mapping["unit_has_earned_income_only"](facts, None) is True
+    assert mapping["unit_receives_unearned_income_only"](facts, None) is False
+    assert mapping[earned](facts, None) == (1_000 - 65) / 2
+    assert mapping[unearned](facts, None) == 0
+
+
 def test_default_yaml_maps_ecps_snap_cases_as_non_initial_months() -> None:
     program = _program(["household_initial_month"])
     mapping = load_populace_mapping_for_program(program)

@@ -622,6 +622,15 @@ def _person_entity(
         Concepts.VETERAN: person.veteran,
         Concepts.BENEFITS_MEDICAID: person.benefits_medicaid,
     }
+    if case_unit == "household" and (
+        person.is_tax_unit_head or person.is_tax_unit_spouse or person.is_tax_unit_dependent
+    ):
+        # The household's first person need not be the tax-unit head.
+        # Medicaid uses tax roles independently of household relationships.
+        # Leave the fact absent when the dataset supplies no role.
+        facts[Concepts.TAX_UNIT_RELATION] = _relation_for_person(
+            person, index, case_unit="tax_unit"
+        )
     for concept, value in person.non_wage_income.items():
         if value:
             facts[concept] = value

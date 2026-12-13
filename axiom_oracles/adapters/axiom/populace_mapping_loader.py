@@ -24,6 +24,7 @@ from typing import Any, Callable
 import yaml
 
 from ...core.case import Concepts
+from ...core.geography import scope_contains
 from .generic_inputs import EcpsMapping, InputSlot, enumerate_inputs
 
 
@@ -116,6 +117,29 @@ def _build_mapper(slot: InputSlot, rule: dict) -> Callable[..., Any]:
         return fact_mapper
 
     if kind == "derived":
+        if source.get("transform") == "snap_income_exclusions":
+            interest = [_resolve_concept(n) for n in source["from_facts"]]
+            state = {"type": "census_state", "geoid": source["state_fips"]}
+
+            def snap_exclusions(case_facts, person_facts):
+                # Preserve explicit exclusions accepted by the generic projector.
+                facts = case_facts or {}
+                for name in (slot.name, "snap_income_exclusions"):
+                    if name in facts:
+                        return facts[name]
+                metadata = facts.get("__metadata__") or {}
+                area = metadata.get("scope") or facts.get(Concepts.GEOGRAPHY_SCOPE)
+                if area is None:
+                    in_state = facts.get(Concepts.STATE_CODE) == "FL"
+                else:
+                    in_state = scope_contains(state, area)
+                if not in_state:
+                    return 0.0
+                annual = _gather_facts(interest, facts, None, "sum_over_people")
+                return round(max(0.0, annual) / 12, 2)
+
+            return snap_exclusions
+
         return _build_derived_mapper(scope, source)
 
     return lambda case_facts, person_facts: None
@@ -129,6 +153,16 @@ SSI_ANNUAL_GENERAL_EXCLUSION = 240.0
 def _ssi_unused_general_exclusion(unearned: float) -> float:
     """The part of the annual general exclusion unearned income leaves unused."""
     return SSI_ANNUAL_GENERAL_EXCLUSION - min(SSI_ANNUAL_GENERAL_EXCLUSION, max(0.0, unearned))
+
+
+def _ssi_unearned_income(person: Mapping[str, Any], keys: list[str]) -> float:
+    """Apply SI 00830.505(B)(2) before pooling sources or spouses."""
+    total = 0.0
+    for key in keys:
+        value = float(person.get(key, 0) or 0)
+        # Excess rental expenses can offset only this person's rent.
+        total += max(0.0, value) if key == Concepts.RENTAL_INCOME else value
+    return total
 
 
 def _build_derived_mapper(scope: str, source: dict) -> Callable[..., Any]:
@@ -146,6 +180,7 @@ def _build_derived_mapper(scope: str, source: dict) -> Callable[..., Any]:
             key = _resolve_concept(entry)
         from_facts.append(key)
     aggregate = source.get("aggregate")
+    unearned_keys = [_resolve_concept(n) for n in source.get("unearned_facts", [])]
     constant = source.get("constant")
     geoids = tuple(str(value) for value in source.get("geoids", ()))
 
@@ -210,6 +245,9 @@ def _build_derived_mapper(scope: str, source: dict) -> Callable[..., Any]:
             ]
             return len(others) == 1
 
+        if transform == "ssi_unearned_income":
+            return round(_ssi_unearned_income(person_facts or {}, from_facts), 2)
+
         if transform == "ssi_couple_countable_income":
             # Combined countable income for an SSI eligible couple (this
             # person + the single other ABD adult): unearned less the $240
@@ -225,27 +263,15 @@ def _build_derived_mapper(scope: str, source: dict) -> Callable[..., Any]:
             members = [facts] + [
                 f for f in facts.get("__others__", []) if _abd2(f)
             ][:1]
-            # Same sources as the individual slot
-            # (annual_income_not_paid_on_basis_of_need): 42 USC 1382a(b)(23)
-            # and 20 CFR 416.1124(c)(22) leave interest and dividends from
-            # countable resources out of income, taxable or tax-exempt.
-            unearned_keys = [
-                Concepts.SOCIAL_SECURITY_BENEFITS,
-                Concepts.PENSION_INCOME,
-                Concepts.RENTAL_INCOME,
-                Concepts.UNEMPLOYMENT_INSURANCE_INCOME,
-            ]
             earned_keys = [
                 Concepts.YEARLY_EARNED_INCOME,
                 Concepts.SELF_EMPLOYMENT_INCOME,
             ]
-            unearned = sum(
-                float(m.get(k, 0) or 0) for m in members for k in unearned_keys
-            )
+            unearned = sum(_ssi_unearned_income(m, unearned_keys) for m in members)
             earned = sum(
                 float(m.get(k, 0) or 0) for m in members for k in earned_keys
             )
-            countable_unearned = max(0.0, unearned - 240.0)
+            countable_unearned = max(0.0, unearned - SSI_ANNUAL_GENERAL_EXCLUSION)
             # The part of the $240 general exclusion the unearned income does
             # not use reduces earned income (20 CFR 416.1124(c)(12),
             # 416.1112(c)(4)), before the $780 and the half.
@@ -262,11 +288,8 @@ def _build_derived_mapper(scope: str, source: dict) -> Callable[..., Any]:
             # same sources as the unearned input
             # annual_income_not_paid_on_basis_of_need.
             facts = person_facts or {}
-            unearned_keys = [
-                _resolve_concept(name) for name in source.get("unearned_facts", [])
-            ]
             earned = sum(float(facts.get(k, 0) or 0) for k in from_facts)
-            unearned = sum(float(facts.get(k, 0) or 0) for k in unearned_keys)
+            unearned = _ssi_unearned_income(facts, unearned_keys)
             return round(max(0.0, earned - _ssi_unused_general_exclusion(unearned)), 2)
 
         if transform == "count_age_below":
@@ -390,8 +413,7 @@ def _build_derived_mapper(scope: str, source: dict) -> Callable[..., Any]:
             return float(value) <= 0
 
         if transform == "sum_positive_and_zero":
-            # True when from_facts sum positive AND zero_facts sum to zero —
-            # e.g. MFIP's "unearned income only" budgeting branch.
+            # MFIP uses positive amounts per person and source for both lists.
             value = _gather_facts(from_facts, case_facts, person_facts, aggregate)
             zero_keys = [_resolve_concept(n) for n in source.get("zero_facts", [])]
             zero_sum = _gather_facts(zero_keys, case_facts, person_facts, aggregate)
@@ -422,7 +444,19 @@ def _build_derived_mapper(scope: str, source: dict) -> Callable[..., Any]:
             # published FPG table.
             people = (case_facts or {}).get("__people__") or []
             total = 0.0
-            for person in people:
+            roles = source.get("include_tax_unit_roles")
+            for index, person in enumerate(people):
+                if roles:
+                    # Older Cases only have a household relation. The first
+                    # member is the implicit head if neither role is supplied.
+                    role = person.get(
+                        Concepts.TAX_UNIT_RELATION,
+                        person.get(Concepts.HOUSEHOLD_RELATION),
+                    )
+                    if role is None and index == 0:
+                        role = "HeadOfHousehold"
+                    if role not in roles:
+                        continue
                 for key in from_facts:
                     total += float(person.get(key, 0) or 0)
             base = float(source.get("fpg_base", 0) or 0)
@@ -532,12 +566,15 @@ def _gather_facts(
 ) -> float:
     """Read fact values either from a single person or summed over people."""
     scales = scales or {}
-    if aggregate == "sum_over_people":
+    if aggregate in ("sum_over_people", "sum_positive_over_people"):
         people = (case_facts or {}).get("__people__") or []
         total = 0.0
         for person in people:
             for key in fact_keys:
-                total += float(person.get(key, 0) or 0) * scales.get(key, 1.0)
+                amount = float(person.get(key, 0) or 0) * scales.get(key, 1.0)
+                if aggregate == "sum_positive_over_people" and amount <= 0:
+                    continue
+                total += amount
         return total
     facts = person_facts if person_facts is not None else (case_facts or {})
     return sum(float((facts or {}).get(key, 0) or 0) for key in fact_keys)

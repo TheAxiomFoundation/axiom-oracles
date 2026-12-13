@@ -10,12 +10,14 @@ household the same way wherever the law lets them:
 
 * SNAP, TANF (the federal source list) and Medicaid MAGI give a dollar of
   tax-exempt interest and a dollar of taxable interest the same weight.
-* SSI counts both in countable income, which 42 USC 1382a(b)(23) does not
-  allow (PolicyEngine/policyengine-us#10079). The last test trips when
-  PolicyEngine fixes that: whether PolicyEngine drops the sources or excludes
-  them downstream, the countable income falls to zero and the test fails.
-  Retire it then. The ssi-ecps suite can't show this rule: the runner
-  supplies PolicyEngine's ssi as an input (axiom-oracles#731).
+* SSI counts both even though 42 USC 1382a(b)(23) excludes interest on
+  the countable resources assumed here (PolicyEngine/policyengine-us#10079).
+  When PolicyEngine drops the sources or excludes them downstream,
+  countable income falls to zero and the last test fails.
+  Retire it then. The earlier #690 A/B runs pinned the stored ssi value
+  (axiom-oracles#731). Since #732 the runner omits requested outputs from
+  pinned inputs, so ssi-ecps now asks PolicyEngine to calculate ssi. Rerun
+  the suite before attributing any current mismatch to this rule.
 
 Expected amounts come from the inputs alone: 12,000 a year is 1,000 a month;
 a filer with no other income has AGI equal to the taxable interest; and SSI
@@ -49,8 +51,8 @@ def _simulation(**person_income):
         "people": {
             "adult": {
                 # Aged, so SNAP counts the member's income in full (no work-
-                # requirement proration), with SSI pinned to zero as the
-                # oracle's PolicyEngine runner pins every mapped income source.
+                # requirement proration). This isolated countable-income
+                # probe pins SSI to zero. It never requests the SSI award.
                 "age": {YEAR: 70},
                 "ssi": {YEAR: 0},
                 **{name: {YEAR: value} for name, value in person_income.items()},
