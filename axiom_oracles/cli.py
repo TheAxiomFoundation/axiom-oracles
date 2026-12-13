@@ -424,6 +424,12 @@ def sanity_check(
             )
 
     print_summary(summary)
+    if not summary.results:
+        click.echo(
+            "Nothing was checked: no fixture expects a result from these engines.",
+            err=True,
+        )
+        sys.exit(2)
     sys.exit(0 if summary.passed else 1)
 
 

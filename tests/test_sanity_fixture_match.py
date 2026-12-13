@@ -155,6 +155,38 @@ def test_check_declared_engines_only_even_when_filtered(tmp_path, runner_calls):
     )
 
 
+def test_missing_engine_result_fails(tmp_path, runner_calls, monkeypatch):
+    build = cli._build_runner
+
+    class SkipFirstCase:
+        def __init__(self, *args, **kwargs):
+            self.runner = build(*args, **kwargs)
+
+        def run_cases(self, cases, variables):
+            return self.runner.run_cases(cases[1:], variables)
+
+    monkeypatch.setattr(cli, "_build_runner", SkipFirstCase)
+    fixtures = [_fixture("a", "CO", 0, True), _fixture("b", "CO", 200000, False)]
+    result = _run(tmp_path, fixtures)
+
+    missing = [
+        "[FAIL] a",
+        "FAIL axiom: ERROR no result returned",
+        "FAIL policyengine: ERROR no result returned",
+    ]
+    _assert_summary(result, 4, 2, missing + _passed("b", False))
+
+
+@pytest.mark.parametrize("expected", [{}, {"axiom": True}])
+def test_run_that_checks_nothing_fails(tmp_path, runner_calls, expected):
+    fixture = {**_fixture("a", "CO", 0, True), "expected": expected}
+    result = _run(tmp_path, [fixture], "--left", "policyengine")
+
+    assert result.exit_code == 2
+    assert "Total checks: 0; failed: 0" in result.output
+    assert "Nothing was checked" in result.output
+
+
 def test_duplicate_fixture_id_fails_before_building_runners(tmp_path, runner_calls):
     fixtures = [_fixture("a", "CA", 0, True), _fixture("a", "CO", 200000, False)]
     result = _run(tmp_path, fixtures)
