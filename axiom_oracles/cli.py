@@ -306,7 +306,14 @@ def sanity_check(
         click.echo("No fixtures to run.", err=True)
         sys.exit(2)
 
+    fixture_ids: set[str] = set()
+    for fixture in fixtures:
+        if fixture.id in fixture_ids:
+            raise click.ClickException(f"Duplicate fixture id {fixture.id!r}")
+        fixture_ids.add(fixture.id)
+
     cases = [fixture_to_case(f, concept=concept, period=period) for f in fixtures]
+    case_ids = {case.case_id for case in cases}
     concept_ids = (concept,)
 
     left_runner = _build_runner(
@@ -341,13 +348,23 @@ def sanity_check(
     except RuntimeError as exc:
         raise click.ClickException(str(exc)) from exc
 
+    prepared_ids: set[int | str] = set()
+    for case in prepared:
+        if case.case_id not in case_ids:
+            raise click.ClickException(f"Unknown prepared case id {case.case_id!r}")
+        if case.case_id in prepared_ids:
+            raise click.ClickException(f"Duplicate prepared case id {case.case_id!r}")
+        prepared_ids.add(case.case_id)
+
     left_results = left_runner.run_cases(prepared, list(concept_ids))
     right_results = right_runner.run_cases(prepared, list(concept_ids))
 
     summary = SanitySummary(concept=concept, period=period)
     by_left = {r.household_id: r for r in left_results}
     by_right = {r.household_id: r for r in right_results}
-    for fixture, case in zip(fixtures, prepared, strict=False):
+    # Preparation can filter or reorder cases. Keep the original fixture order.
+    for fixture, case in zip(fixtures, cases, strict=True):
+        filtered = case.case_id not in prepared_ids
         for engine_name, results_by_id in ((left, by_left), (right, by_right)):
             # Fixtures declare which engines they assert against; missing
             # entries mean "this fixture doesn't have a confident expected
@@ -356,7 +373,7 @@ def sanity_check(
                 continue
             expected = bool(fixture.expected[engine_name])
             engine_result = results_by_id.get(case.case_id)
-            if engine_result is None:
+            if filtered or engine_result is None:
                 summary.results.append(
                     SanityResult(
                         fixture_id=fixture.id,
@@ -364,7 +381,12 @@ def sanity_check(
                         expected=expected,
                         actual=None,
                         matched=False,
-                        error="no result returned",
+                        error=(
+                            "case was filtered out before the engines ran "
+                            f"(state: {case.fact(Concepts.STATE_CODE)})"
+                            if filtered
+                            else "no result returned"
+                        ),
                     )
                 )
                 continue
