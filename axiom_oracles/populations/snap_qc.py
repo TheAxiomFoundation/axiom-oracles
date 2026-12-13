@@ -747,9 +747,10 @@ def _fetch_verified_archive(pin: SnapQcPin) -> bytes:
     whose body breaks off still reports its status and remedy. The final
     response can come from a URL other than the pin's; when the response's
     ``history`` records a redirect, the refusal names both. Any other error
-    status raises from ``raise_for_status``. A success reads the whole body
-    and checks it against the pin's zip sha256. The ``with`` block closes the
-    response either way.
+    status raises ``requests.HTTPError`` with the status and the final URL
+    from :func:`_url_for_message`. The exception keeps the original response.
+    A success reads the whole body and checks it against the pin's zip sha256.
+    The ``with`` block closes the response either way.
 
     ``requests`` is imported lazily inside this function so the rest of the
     loader (and its tests) never require the dependency at import time and can
@@ -774,7 +775,13 @@ def _fetch_verified_archive(pin: SnapQcPin) -> bytes:
                 response_url=response.url,
                 status=status,
             )
-        response.raise_for_status()
+        try:
+            response.raise_for_status()
+        except requests.HTTPError as error:
+            # Replace the message in place so no chained error prints the raw URL.
+            _, url = _url_for_message(response.url)
+            error.args = (f"HTTP {status} for {url}",)
+            raise
         payload = response.content
     _verify_sha256(payload, expected=pin.sha256, source=pin.url)
     return payload
@@ -784,7 +791,7 @@ def _url_for_message(url: object) -> tuple[str, str]:
     """Return a URL's host and its ``scheme://host[:port]/path`` form for a message.
 
     A redirect can carry credentials or a session identifier in its URL, and
-    a refusal message reaches stderr and CI logs. The form drops the userinfo
+    an HTTP error message reaches stderr and CI logs. The form drops the userinfo
     (``user:password@``), the query and the fragment, and cuts each path
     segment at its first ``;``, where a server can put a session parameter.
     It keeps the scheme, the host (an IPv6 address inside its brackets), the

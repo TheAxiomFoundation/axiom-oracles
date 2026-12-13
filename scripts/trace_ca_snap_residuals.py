@@ -343,7 +343,7 @@ class _InputOverrideRunner:
                         row.update(spm_unit)
                 return tuple(rows)
 
-        self.runner = Runner(batch_size=10_000)
+        self.runner = Runner(batch_size=10_000, recalculate_requested_income=False)
 
     def run_cases(self, cases, variables):
         return self.runner.run_cases(cases, variables=list(variables))
@@ -527,7 +527,6 @@ def main() -> int:
     case_ids = {row["case_id"] for row in residuals}
     compact = _load_compact_evidence(case_ids)
 
-    from axiom_oracles.adapters.policyengine.runner import PolicyEngineRunner
     from axiom_oracles.core.geography import GeographyScope
     from axiom_oracles.populations.populace_us import load_populace_us_cases
 
@@ -542,12 +541,7 @@ def main() -> int:
         raise ValueError(f"Live Microcosm loader is missing residual cases: {missing}")
     cases = [cases_by_id[row["case_id"]] for row in residuals]
 
-    baseline = _result_values(
-        PolicyEngineRunner(batch_size=10_000).run_cases(
-            cases,
-            variables=list(TRACE_VARIABLES),
-        )
-    )
+    baseline = _result_values(_InputOverrideRunner().run_cases(cases, TRACE_VARIABLES))
     zero_self_employment = _result_values(
         _InputOverrideRunner(
             person={
