@@ -267,6 +267,15 @@ def repos_for_registry_config(config: dict) -> set[str]:
     if runner.get("type") == "snap-qc-compare":
         return snap_qc_repos(config)
 
+    # The pending UI grid runs PolicyEngine alone. Materialize rulespec-us
+    # for dispatch as soon as the first Axiom output has been mapped.
+    if runner.get("type") == "state-ui-grid":
+        outputs = params.get("outputs") or {}
+        if not any(output.get("axiom_output") for output in outputs.values()):
+            return set()
+        if not (runner.get("rulespec_root") or params.get("rulespec_root")):
+            repos.add(_slug("rulespec-us"))
+
     remote = runner.get("rulespec_remote") or params.get("rulespec_remote")
     if remote:
         slug = _repo_from_remote(str(remote))
@@ -446,6 +455,10 @@ def build_map() -> dict:
         }
         if lane:
             entry["lane"] = lane
+        # Keep a registry name for an explicit comparisons.yml dispatch.
+        # Affected reruns select only scheduled entries, including force_all.
+        if config.get("scheduled") is False:
+            entry["scheduled"] = False
         pinned = pinned_repos_for_registry_config(config)
         if pinned:
             # Freshness for these repos is judged against the pin, not HEAD

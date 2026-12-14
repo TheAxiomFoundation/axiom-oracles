@@ -6,7 +6,7 @@ reports' provenance, emit the suites whose affected repos have moved past the
 SHA their report last ran against — i.e. the reports that are now stale because
 the rules underneath them changed. The 6-hourly workflow reruns only these;
 the weekly full matrix is a CI signal (it uploads reports as artifacts and never
-commits them) for every suite without ``ci:`` routing. A ``ci: manual`` suite's
+commits them) for scheduled suites without ``ci:`` routing. A ``ci: manual`` suite's
 committed report refreshes only through a supervised run, and a ``ci: <lane>``
 suite is run by that lane's workflow.
 
@@ -46,8 +46,8 @@ affected repo:
 A suite whose every affected repo's HEAD equals what its report already ran
 against (or whose pin equals what it ran against, for pinned repos) is fresh
 and skipped. ``--force-all`` bypasses the staleness logic. Both modes exclude
-suites whose public reports were intentionally withdrawn and apply the same
-validation and dispatch rules.
+suites marked ``scheduled: false`` and suites whose public reports were
+intentionally withdrawn. Both apply the same validation and dispatch rules.
 
 Selection is per report suite, but the rerun matrix must dispatch each entry's
 ``name``. The two often coincide but not always (dashboard suite
@@ -263,6 +263,15 @@ def load_reports(affected_map: dict) -> dict[str, dict]:
     return reports_by_suite
 
 
+def include_by_schedule(name: str | None, entry: dict, *, only: str = "") -> bool:
+    """Only a named comparisons.yml dispatch can override the schedule.
+
+    CI routing still applies separately. Affected reruns always use the
+    unfiltered schedule, even force_all.
+    """
+    return name == only if only else entry.get("scheduled") is not False
+
+
 def _tracked_entries(affected_map: dict) -> Iterator[tuple[dict, str | None]]:
     """Validate the map before selecting suites with tracked public reports."""
     from scripts.efrs_publication import WITHDRAWN_EFRS_SUITES
@@ -270,6 +279,8 @@ def _tracked_entries(affected_map: dict) -> Iterator[tuple[dict, str | None]]:
     for entry in affected_map.get("suites", []):
         name = _registry_name(entry)
         _lane(entry, name)
+        if not include_by_schedule(name, entry):
+            continue
         if entry["suite"] in WITHDRAWN_EFRS_SUITES or not entry.get("repos"):
             continue
         yield entry, name

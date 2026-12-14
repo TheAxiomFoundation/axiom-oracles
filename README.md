@@ -63,6 +63,10 @@ The current implementation includes:
 - generic `compare <left> <right>` CLI
 - thin package-runner adapters for TAXSIM and PRD
 - Axiom RuleSpec adapter backed by `axiom-rules`
+- `state-ui-grid` for synthetic unemployment insurance wage histories.
+  The [Utah grid](comparisons/ut-ui-grid.yaml) records PolicyEngine-US
+  observations while Axiom encoding is pending. Use `only: ut-ui-grid`
+  in a manual Oracle Comparisons workflow run.
 
 ## Install
 

@@ -3,9 +3,10 @@
 Each `*.yaml` in this directory declares one oracle comparison — a head-to-head
 between two engines over a validation population. `scripts/run_comparison.py`
 reads a config, dispatches to the right runner type, writes a JSON report, and
-prints a headline summary. `.github/workflows/comparisons.yml` matrix-runs
-every config in the registry that does not declare `ci:` routing (below) on
-a weekly schedule.
+prints a headline summary. `.github/workflows/comparisons.yml` runs scheduled
+configs without `ci:` routing (below) weekly. Top-level `scheduled: false`
+excludes a suite from unfiltered runs and affected reruns, including
+`force_all`. A named `workflow_dispatch` with `only` can still run it.
 
 ## How to run one locally
 
@@ -299,6 +300,15 @@ cloned main HEAD and died on "pinned federal rulespec snapshot tree mismatch"
 on every sweep after upstream moved. The affected-rerun selector judges these
 suites against the pin, not HEAD (see above), so a green refresh settles them
 until the next deliberate re-pin.
+
+### `state-ui-grid`
+
+Runs one person per synthetic wage history under the suite's PolicyEngine-US
+and core pins. Dispatch [Utah](ut-ui-grid.yaml) with `only: ut-ui-grid`.
+Pending outputs record only PolicyEngine observations. Once the modules land,
+fill in `axiom_inputs` and each `axiom_output` with absolute RuleSpec IDs and
+remove the corresponding `status: pending-encoding`. The runner then evaluates
+those outputs with the receipted engine. Diagnostics never count as comparisons.
 
 ### `snap-abawd-boundary-grid`
 
