@@ -1,4 +1,4 @@
-"""Pinned PolicyEngine artifacts that PyPI's index no longer lists.
+"""Pinned PolicyEngine artifacts protected against PyPI index pruning.
 
 PolicyEngine prunes old ``policyengine-us`` releases from PyPI's index. A
 pruned release no longer resolves by version (``uv run --with
@@ -19,12 +19,10 @@ agreement.
 
 Each row's ``found_in`` says where its URL and SHA-256 were found: a
 ``uv.lock`` this repository committed, a ``uv.lock`` in PolicyEngine's
-policyengine-us-data repository, an archived snapshot of PyPI's JSON API, or
+policyengine-us-data repository, PyPI's JSON API or an archived snapshot, or
 the release publisher's log.
 Integrity does not rest on that field. A files.pythonhosted.org URL's path is
-the file's blake2b-256 digest, each row's digests were checked against the
-downloaded bytes when it was added (``tests/test_pinned_artifacts.py`` pins
-them), and ``fetch`` checks the SHA-256 on every download.
+the file's blake2b-256 digest, and ``fetch`` checks the SHA-256 on every download.
 ``scripts/check_pinned_artifacts.py`` fails, naming the file that pins it,
 when a recorded file stops downloading or when a runtime pin is neither on
 the index nor in this table.
@@ -141,6 +139,39 @@ PRUNED_ARTIFACTS: tuple[PinnedArtifact, ...] = (
             "PolicyEngine/policyengine-us at 5586b18d0b6c53e4f087cd3131d6e392e3be726c, "
             "https://github.com/PolicyEngine/policyengine-us/actions/runs/36446106779/job/109023982590"
         ),
+    ),
+    PinnedArtifact(
+        name="policyengine-us",
+        version="2.224.31",
+        url=(
+            "https://files.pythonhosted.org/packages/e0/6c/"
+            "9bc13f44ea5b1c5c1a7b06116238fcf61c20ccafece602796fd8bbd274d4/"
+            "policyengine_us-2.224.31-py3-none-any.whl"
+        ),
+        sha256="d4f85e79bb71df3bc297cf3ccefec2a57fcef3b6f0a5864b367f755e81d7b738",
+        found_in="PyPI JSON API, 2026-12-14",
+    ),
+    PinnedArtifact(
+        name="policyengine-core",
+        version="3.49.8",
+        url=(
+            "https://files.pythonhosted.org/packages/75/8a/"
+            "ecba98238156280e3445d520ebf902aa961a753f0156910f7958982cf744/"
+            "policyengine_core-3.49.8-py3-none-any.whl"
+        ),
+        sha256="aeb6a81866724ec7cb8e23dff0a2a01b657a9924bf955e02a2d24b1f4f179954",
+        found_in="PyPI JSON API, 2026-12-14",
+    ),
+    PinnedArtifact(
+        name="spm-calculator",
+        version="1.1.0",
+        url=(
+            "https://files.pythonhosted.org/packages/35/91/"
+            "12a744eb7f3445db8899dc187bbd193c884f9fe4c373851c0ddb24cc0f5e/"
+            "spm_calculator-1.1.0-py3-none-any.whl"
+        ),
+        sha256="c528ec0f06eeb1188b7d6cf456ff3a9b73a0fd8856b3938358251cc5f9be83e8",
+        found_in="PyPI JSON API, 2026-12-14",
     ),
 )
 

@@ -1538,6 +1538,8 @@ def _build_run_provenance(config: dict, runner_type: str, output: Path) -> dict:
             "policyengine_us": pins[1].split("==", 1)[-1],
             "policyengine_core": pins[2].split("==", 1)[-1],
         }
+    elif runner_type == "state-ui-grid":
+        oracle = _state_ui_grid_oracle(params)
     elif runner_type == "state-income-tax-liability-grid":
         pins = _resolve_pe_oracle_pins(params)
         oracle = {
@@ -3462,6 +3464,8 @@ def _run_gettsim_synthetic_compare(runner: dict, output: Path) -> None:
 
 def _resolve_state_income_tax_grid_repos(
     params: dict | None = None,
+    *,
+    grid: str = "state income-tax grid",
 ) -> tuple[Path, Path]:
     """Resolve and verify the exact clean repos used by the state grid.
 
@@ -3495,7 +3499,7 @@ def _resolve_state_income_tax_grid_repos(
         ("axiom-rules-engine", axiom_rules_repo),
     ):
         if not repo.is_dir():
-            raise SystemExit(f"state income-tax grid {label} repo not found: {repo}")
+            raise SystemExit(f"{grid} {label} repo not found: {repo}")
         try:
             status = subprocess.run(
                 ["git", "-C", str(repo), "status", "--porcelain"],
@@ -3506,11 +3510,11 @@ def _resolve_state_income_tax_grid_repos(
             ).stdout
         except (OSError, subprocess.CalledProcessError) as exc:
             raise SystemExit(
-                f"cannot verify state income-tax grid {label} repo {repo}: {exc}"
+                f"cannot verify {grid} {label} repo {repo}: {exc}"
             ) from exc
         if status.strip():
             raise SystemExit(
-                f"state income-tax grid {label} repo has working-tree changes: "
+                f"{grid} {label} repo has working-tree changes: "
                 f"{repo}"
             )
     _ensure_engine_binary(axiom_rules_repo, kind="release")
@@ -3519,7 +3523,7 @@ def _resolve_state_income_tax_grid_repos(
     )
     if not binary.is_file():
         raise SystemExit(
-            "state income-tax grid axiom-rules-engine binary not found: "
+            f"{grid} axiom-rules-engine binary not found: "
             f"{binary}"
         )
     return rulespec_root, axiom_rules_repo
@@ -3583,6 +3587,72 @@ def _run_state_income_tax_liability_grid(runner: dict, output: Path) -> None:
     subprocess.run(cmd, check=True, cwd=REPO_ROOT, env=env)
     source = REPO_ROOT / "dashboard" / "public" / "data" / f"{basename}.json"
     output.write_text(source.read_text())
+
+
+def _state_ui_grid_pins(params: dict) -> tuple[str, str, str]:
+    # The shared meta package requires US 1.x. UI has its own US 2.x
+    # companion pin, so neither default belongs in the UI environment.
+    if not params.get("policyengine_us_version") or not params.get(
+        "policyengine_core_version"
+    ):
+        raise ValueError("state-ui-grid requires explicit PolicyEngine US and core pins")
+    _, us, core = _resolve_pe_oracle_pins(params)
+    return us, core, "spm-calculator==1.1.0"
+
+
+def _state_ui_grid_oracle(params: dict) -> dict:
+    oracle = {"name": "policyengine"}
+    for pin in _state_ui_grid_pins(params):
+        package, version = pin.split("==")
+        oracle[package.replace("-", "_")] = version
+    return oracle
+
+
+def _state_ui_grid_engine(params: dict) -> tuple[Path, dict]:
+    from axiom_oracles.engine_identity import engine_receipt
+
+    root, repo = _resolve_state_income_tax_grid_repos(
+        {"rulespec_roots": ["$HOME/rulespec-us"], **params}, grid="state UI grid"
+    )
+    return root, engine_receipt(repo / "target" / "release" / "axiom-rules-engine")
+
+
+def _run_state_ui_grid(runner: dict, output: Path) -> None:
+    """Run the state's synthetic wage histories in an isolated US 2.x environment."""
+    params = runner["parameters"]
+    pins = _state_ui_grid_pins(params)
+    engine_args = []
+    if any(entry["axiom_output"] is not None for entry in params["outputs"].values()):
+        root, receipt = _state_ui_grid_engine(params)
+        params["rulespec_roots"] = [str(root)]
+        runner["_engine_receipt"] = receipt
+        engine_args = [
+            "--rulespec-root", str(root), "--engine-binary", receipt["binary_path"]
+        ]
+
+    # A fresh path prevents a failed generation from reusing a dashboard copy.
+    with tempfile.TemporaryDirectory(dir=output.parent) as scratch:
+        source = Path(scratch).resolve() / "grid.json"
+        cmd = [
+            "uv",
+            "run",
+            "--python",
+            "3.14",
+            "--no-project",
+            "--isolated",
+            "--with-editable",
+            str(REPO_ROOT),
+            *pinned_artifacts.with_args(pins),
+            "python",
+            str(REPO_ROOT / "scripts" / "generate_state_ui_grid.py"),
+            "--state",
+            params["state"],
+            "--output",
+            str(source),
+            *engine_args,
+        ]
+        subprocess.run(cmd, check=True, cwd=REPO_ROOT)
+        shutil.copyfile(source, output)
 
 
 _VERIFIED_RULESPEC_UPSTREAM_SHA = "_verified_rulespec_upstream_sha"
@@ -5263,6 +5333,7 @@ RUNNERS = {
     "snap-qc-compare": _run_snap_qc_compare,
     "spsm-ca-compare": _run_spsm_ca_compare,
     "state-income-tax-liability-grid": _run_state_income_tax_liability_grid,
+    "state-ui-grid": _run_state_ui_grid,
     "uk-council-tax-reduction-grid": _run_uk_council_tax_reduction_grid,
     "uk-capital-gains-tax-grid": _run_uk_capital_gains_tax_grid,
     "uk-business-rates-grid": _run_uk_business_rates_grid,
@@ -5635,6 +5706,8 @@ def _print_summary(output: Path) -> None:
             print(f"  {surf:30s}  {c - m}/{c} ({p:6.2f}%)  differences={m}")
     elif "case_count" in data:
         cc = data.get("case_count", 0)
+        if coverage := (data.get("summary") or {}).get("output_coverage"):
+            print(coverage)
         mm = sum(len(c.get("mismatches", []) or []) for c in data.get("cases", []))
         if not mm:
             # Reports whose case rows carry no per-case mismatch lists (the

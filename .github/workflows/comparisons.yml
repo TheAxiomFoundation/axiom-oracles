@@ -1,7 +1,7 @@
 name: Oracle Comparisons
 
-# Matrix-runs every comparison declared in comparisons/*.yaml. Adding a new
-# comparison is a YAML edit — no workflow change required. Reports are
+# Matrix-runs scheduled comparisons declared in comparisons/*.yaml. Adding
+# a comparison is a YAML edit — no workflow change required. Reports are
 # uploaded as workflow artifacts; headline agreement numbers land in each
 # job's run summary. Reports stay gitignored by repo convention.
 #
@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "Run only this comparison name (blank = all)"
+        description: "Run only this comparison name (blank = scheduled comparisons)"
         required: false
         default: ""
   schedule:
@@ -49,13 +49,16 @@ jobs:
         # CI-runnable; the affected-rerun selector leaves those to the manual
         # lane for the same reason) or `ci: <lane>` (run by that lane's own
         # workflow, e.g. snap-qc-replay.yml, which provisions what these bare
-        # runners lack).
+        # runners lack). A registry entry with `scheduled: false` stays
+        # available to an explicit `only` dispatch but skips both the weekly
+        # schedule and a workflow_dispatch with an empty filter.
         run: |
           python3 - <<'PY'
           import json
           import os
           from pathlib import Path
           import yaml
+          from scripts.select_affected_suites import include_by_schedule
           only = os.environ.get("ONLY", "").strip()
           names = []
           routed = {}
@@ -70,7 +73,8 @@ jobs:
               if config.get("ci"):
                   routed[path.stem] = config["ci"]
                   continue
-              names.append(path.stem)
+              if include_by_schedule(path.stem, config, only=only):
+                  names.append(path.stem)
           if only:
               if only in routed:
                   route = routed[only]
@@ -82,7 +86,6 @@ jobs:
                   raise SystemExit(
                       f"{only} declares ci: {route} (see comparisons/{only}.yaml); {hint}"
                   )
-              names = [n for n in names if n == only]
               if not names:
                   raise SystemExit(f"unknown comparison: {only}")
           matrix = {"include": [{"name": n} for n in names]}
@@ -257,6 +260,9 @@ jobs:
               print(f'agreement:       {pct:.4f}%')
           elif 'case_count' in d:
               cc = d.get('case_count', 0)
+              summary = d.get('summary')
+              if isinstance(summary, dict) and summary.get('output_coverage'):
+                  print(summary['output_coverage'])
               mm = sum(len(c.get('mismatches', []) or []) for c in d.get('cases', []))
               print(f'cases:            {cc}')
               print(f'mismatch_entries: {mm}')

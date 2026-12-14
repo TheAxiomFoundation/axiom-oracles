@@ -67,9 +67,8 @@ def test_table_entries_are_unique_hashed_wheels():
         assert artifact.found_in
 
 
-# Each pruned release a comparison pins, with the SHA-256 checked against the
-# downloaded bytes and the blake2b-256 digest in the URL path when the row was
-# added. A row that drifts from these fails here, offline.
+# Lock the PolicyEngine-US SHA-256 and the blake2b-256 digest from each URL
+# offline. scripts/check_pinned_artifacts.py verifies the downloaded bytes in CI.
 EXPECTED_ROWS = {
     "1.700.0": "7633d8aefcaf02d7628f841bc56750606f1d7fe409ff3ae7b0ef7e364a88e945",
     "1.705.1": "9db5121748d62961cb4867f18dab03da1be9abc986676e12e147e19afc6fd6aa",
@@ -78,6 +77,7 @@ EXPECTED_ROWS = {
     "1.764.6": "2b2c5c02c26ab212270948db1f30129728b625fc6109fc9ca0c604b714546909",
     "1.767.3": "777be3f3a66cbd266959791b007571a8fce94b1d0c2d13f40f8e991ca106fa6f",
     "2.15.13": "c261dd4fce8d5d236615ce2d5b6c8170789101d74741b1edc368666168785da7",
+    "2.224.31": "d4f85e79bb71df3bc297cf3ccefec2a57fcef3b6f0a5864b367f755e81d7b738",
 }
 EXPECTED_URL_DIGESTS = {
     "1.700.0": "49e92837a0d98e99efaf4d82aade276eee6eeff419df614863f08e3512961d2d",
@@ -87,6 +87,7 @@ EXPECTED_URL_DIGESTS = {
     "1.764.6": "e25a0566666f30ad06e416f0cf25b24bdee73acd71897fb2de3c0ac43b59e3e3",
     "1.767.3": "d19eb2685b9ab9639d81a29d7da7fa02619d2e9b916f65ec4ef6d6c9230744a6",
     "2.15.13": "b25885ffd5832008ff644a5e5476124abbba3b396c49b770def96299cb81bc90",
+    "2.224.31": "e06c9bc13f44ea5b1c5c1a7b06116238fcf61c20ccafece602796fd8bbd274d4",
 }
 
 
@@ -608,12 +609,11 @@ def test_check_fails_when_a_recorded_file_stops_downloading(monkeypatch):
     monkeypatch.setattr(check, "scan", lambda: ({}, {}, []))
     monkeypatch.setattr(requests, "Session", lambda: _Session())
     failures, _warnings = check.check()
-    assert len(failures) == len(pinned_artifacts.PRUNED_ARTIFACTS)
-    assert all(
-        failure.startswith("axiom_oracles/pinned_artifacts.py: policyengine-us==")
-        and "[gone]" in failure
-        for failure in failures
-    )
+    assert failures == [
+        f"axiom_oracles/pinned_artifacts.py: {artifact.name}=={artifact.version}: "
+        f"[gone] {artifact.filename}: HTTP 404"
+        for artifact in pinned_artifacts.PRUNED_ARTIFACTS
+    ]
 
 
 def test_check_fails_on_scan_problems(monkeypatch):

@@ -16,6 +16,8 @@ name: Affected suite rerun
 # rulespec-us checkout and the pinned QC file, and packs a `refreshed-<suite>`
 # bundle only for a report its `check` accepts as live and exact. The same
 # publish job applies those bundles.
+# Suites marked `scheduled: false` run only by name through comparisons.yml.
+# The selector excludes them from both stale sweeps and force_all runs.
 #
 # Selection is deterministic and committed:
 #   comparisons/affected_map.json   suite → affected rulespec repos
@@ -52,7 +54,7 @@ on:
     inputs:
       force_all:
         description: >-
-          Rerun every CI-runnable mapped suite regardless of freshness
+          Rerun every scheduled CI-runnable mapped suite regardless of freshness
           (suites without a CI-runnable registry name are reported, not
           dispatched)
         required: false
