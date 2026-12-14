@@ -73,7 +73,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from axiom_oracles.adapters.axiom.populace_mapping_loader import (
@@ -345,28 +345,66 @@ def test_tax_exempt_interest_alone_reaches_every_counting_slot(slot) -> None:
         assert mapper(nothing, None) == 0
 
 
+SIGNED_AMOUNT = st.integers(-50_000, 50_000)
+
+
 @PROPERTY_SETTINGS
 @given(
-    taxable=st.integers(-50_000, 50_000),
-    exempt=st.integers(-50_000, 50_000),
-    rent=st.integers(-50_000, 50_000),
-    pension=st.integers(-50_000, 50_000),
+    taxable=SIGNED_AMOUNT,
+    exempt=SIGNED_AMOUNT,
+    rent=SIGNED_AMOUNT,
+    pension=SIGNED_AMOUNT,
+    wages=st.sampled_from([0, 12_000]) | SIGNED_AMOUNT,
+    business=SIGNED_AMOUNT,
+    other_business=SIGNED_AMOUNT,
 )
-def test_property_mfip_checks_each_unearned_source(taxable, exempt, rent, pension):
+@example(
+    taxable=0, exempt=500, rent=-1_200, pension=0, wages=0, business=1_200, other_business=0
+)
+def test_property_mfip_checks_each_unearned_source(
+    taxable, exempt, rent, pension, wages, business, other_business
+):
+    """Only one person's business and rent can offset each other."""
     facts = _household(
         [
             {
-                Concepts.YEARLY_EARNED_INCOME: 12_000,
+                Concepts.YEARLY_EARNED_INCOME: wages,
+                Concepts.SELF_EMPLOYMENT_INCOME: business,
                 Concepts.RENTAL_INCOME: rent,
                 Concepts.INTEREST_INCOME: taxable,
                 Concepts.TAX_EXEMPT_INTEREST_INCOME: exempt,
             },
-            {Concepts.PENSION_INCOME: pension},
+            {
+                Concepts.PENSION_INCOME: pension,
+                Concepts.SELF_EMPLOYMENT_INCOME: other_business,
+            },
         ]
     )
-    assert _mapper("unit_has_earned_income_only")(facts, None) == (
-        max(taxable, exempt, pension) <= 0
+    first = max(0, wages) + max(0, business + rent)
+    second = max(0, other_business)
+    earners = (first > 0) + (second > 0)
+    monthly = (first + second) / 12
+    unearned = sum(max(0, amount) for amount in (taxable, exempt, pension))
+    assert _mapper("net_earned_income_in_budget_month")(facts, None) == round(
+        max(0, monthly - 65 * earners) / 2, 2
     )
+    assert _mapper("unearned_income_in_budget_month")(facts, None) == round(
+        unearned / 12, 2
+    )
+    assert _mapper("unit_has_earned_income_only")(facts, None) == (
+        earners > 0 and unearned == 0
+    )
+    assert _mapper("unit_receives_unearned_income_only")(facts, None) == (
+        earners == 0 and unearned > 0
+    )
+    assert _mapper("unit_receives_no_income_other_than_mfip")(facts, None) == (
+        earners == 0 and unearned == 0
+    )
+    # The program checks the earned-only branch before asking about both.
+    if unearned > 0:
+        assert _mapper("unit_has_both_earned_and_unearned_income")(facts, None) == (
+            earners > 0
+        )
 
 
 @pytest.mark.parametrize(
@@ -611,7 +649,10 @@ def _listed_facts(entry: dict) -> list[str]:
     listed = []
     for key in ("from_facts", "zero_facts"):
         for item in source.get(key) or []:
-            listed.append(item if isinstance(item, str) else item.get("fact"))
+            if isinstance(item, dict) and "net" in item:
+                listed.extend(item["net"])
+            else:
+                listed.append(item if isinstance(item, str) else item.get("fact"))
     return listed
 
 

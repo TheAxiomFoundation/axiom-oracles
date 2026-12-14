@@ -370,6 +370,47 @@ def test_mfip_treats_rent_as_self_employment():
     assert mapping[unearned](facts, None) == 0
 
 
+@pytest.mark.parametrize("interest", [0, 500])
+def test_mfip_offsetting_business_and_rent_leave_only_interest(interest):
+    person = {
+        Concepts.SELF_EMPLOYMENT_INCOME: 1_200,
+        Concepts.RENTAL_INCOME: -1_200,
+        Concepts.INTEREST_INCOME: interest,
+    }
+    expected = {
+        "net_earned_income_in_budget_month": 0,
+        "unearned_income_in_budget_month": round(interest / 12, 2),
+        "unit_receives_no_income_other_than_mfip": interest == 0,
+        "unit_receives_unearned_income_only": interest > 0,
+        "unit_has_earned_income_only": False,
+        "unit_has_both_earned_and_unearned_income": False,
+    }
+    mapping = load_populace_mapping_for_program(_program(list(expected)))
+    facts = {"__people__": [person]}
+    assert {slot: mapping[slot](facts, None) for slot in expected} == expected
+
+
+def test_mfip_business_loss_offsets_only_the_same_persons_rent():
+    slot = "net_earned_income_in_budget_month"
+    earned = load_populace_mapping_for_program(_program([slot]))[slot]
+    rent = {Concepts.RENTAL_INCOME: 2_000}
+    loss = {Concepts.SELF_EMPLOYMENT_INCOME: -500}
+    assert earned({"__people__": [rent, loss]}, None) == round((2_000 / 12 - 65) / 2, 2)
+    assert earned({"__people__": [rent | loss]}, None) == (1_500 / 12 - 65) / 2
+
+
+def test_mfip_losses_preserve_wages_and_only_actual_earners_get_a_disregard():
+    slot = "net_earned_income_in_budget_month"
+    earned = load_populace_mapping_for_program(_program([slot]))[slot]
+    worker = {
+        Concepts.YEARLY_EARNED_INCOME: 12_000,
+        Concepts.SELF_EMPLOYMENT_INCOME: -3_000,
+    }
+    other = {Concepts.SELF_EMPLOYMENT_INCOME: 1_200, Concepts.RENTAL_INCOME: -1_200}
+    assert earned({"__people__": [worker]}, None) == (1_000 - 65) / 2
+    assert earned({"__people__": [worker, other]}, None) == (1_000 - 65) / 2
+
+
 def test_default_yaml_maps_ecps_snap_cases_as_non_initial_months() -> None:
     program = _program(["household_initial_month"])
     mapping = load_populace_mapping_for_program(program)

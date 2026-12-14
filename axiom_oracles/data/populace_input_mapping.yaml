@@ -137,7 +137,8 @@ mappings:
   # belongs in the separate snap_income_exclusions input of 7 CFR 273.10.
   # Nothing feeds it until rulespec-us#1646 encodes the rule. This gross
   # total keeps Florida's interest, as PolicyEngine does (policyengine-us#10080).
-  # Both engines overstate income for Florida households with interest.
+  # Both engines overstate income for Florida households receiving interest
+  # on countable assets.
   - match: { kind: substring, value: snap_total_monthly_unearned_income }
     scope: household
     source:
@@ -927,11 +928,14 @@ mappings:
   # clause (ii) adds back "any amount of interest received or accrued by the
   # taxpayer during the taxable year which is exempt from tax", so tax-exempt
   # interest counts here beside the taxable interest already in AGI.
-  # Apply 42 CFR 435.603(d)(2) to each person's entire MAGI before summing.
-  # We have tax roles but no filing requirement or parent link. Approximate
-  # by counting only tax-unit heads and spouses. This omits dependents who
-  # must file. Fall back to household roles when tax roles are unavailable.
-  # Everyone still contributes to household size.
+  # When no return is required, 42 CFR 435.603(d)(2)(i) excludes the MAGI
+  # of a child living with a parent. Paragraph (d)(2)(ii) covers other tax
+  # dependents with no filing requirement. We lack parent links and filing
+  # requirements. Counting only tax-unit heads and spouses (household roles
+  # as fallback) omits all dependent income, even for those who must file.
+  # We include everyone in household size. Under (f)(2)(i), a dependent's
+  # Medicaid household can differ from the taxpayer's. One size and one
+  # income sum cannot represent both determinations.
   - match: { kind: exact, value: household_income_as_fraction_of_fpl }
     scope: household
     source:
@@ -1327,9 +1331,13 @@ mappings:
       table: { 1: 247, 2: 453, 3: 652, 4: 829, 5: 1002, 6: 1224, 7: 1333, 8: 1510, 9: 1688, 10: 1869 }
       per_additional: 182
       max_size: 10
-  # Minn. Stat. 256P.05 subds. 2 and 4: budget annual net rent like other
-  # self-employment earnings. Test each person's sources separately so a
-  # loss cannot hide investment interest (256P.06 subd. 3(2)(i)).
+  # Rent follows self-employment rules (Minn. Stat. 256P.05 subd. 4,
+  # Combined Manual 0017.15.33.30). We have annual net amounts, so we
+  # average them monthly under the tax-form method. We cannot model the
+  # 50%-of-gross option (256P.05 subds. 2–3). Losses offset only the same
+  # person's other self-employment earnings (0017.15.33.03). They cannot
+  # reduce wages or unearned income. A rental loss cannot hide investment
+  # interest (256P.06 subd. 3(2)(i)).
   - match: { kind: suffix, value: net_earned_income_in_budget_month }
     scope: household
     source:
@@ -1339,7 +1347,9 @@ mappings:
       flat_per_earner: true
       rate: 0.5
       aggregate: sum_positive_over_people
-      from_facts: &mfip_earned [YEARLY_EARNED_INCOME, SELF_EMPLOYMENT_INCOME, RENTAL_INCOME]
+      from_facts: &mfip_earned
+        - YEARLY_EARNED_INCOME
+        - &mfip_self_employment { net: [SELF_EMPLOYMENT_INCOME, RENTAL_INCOME] }
   - match: { kind: suffix, value: unearned_income_in_budget_month }
     scope: household
     source:
@@ -1362,14 +1372,13 @@ mappings:
       aggregate: sum_positive_over_people
       from_facts:
         - YEARLY_EARNED_INCOME
-        - SELF_EMPLOYMENT_INCOME
+        - *mfip_self_employment
         - SOCIAL_SECURITY_BENEFITS
         - PENSION_INCOME
         - INTEREST_INCOME
         - TAX_EXEMPT_INTEREST_INCOME
         - DIVIDEND_INCOME
         - QUALIFIED_DIVIDEND_INCOME
-        - RENTAL_INCOME
         - UNEMPLOYMENT_INSURANCE_INCOME
   - match: { kind: suffix, value: unit_receives_unearned_income_only }
     scope: household

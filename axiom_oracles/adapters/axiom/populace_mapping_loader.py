@@ -143,18 +143,17 @@ def _ssi_unearned_income(person: Mapping[str, Any], keys: list[str]) -> float:
 
 def _build_derived_mapper(scope: str, source: dict) -> Callable[..., Any]:
     transform = source.get("transform")
-    # from_facts entries are either a bare concept name or
-    # {fact: NAME, scale: <float>} for facts that enter the slot scaled
-    # (e.g. self-employment income netted of production costs).
+    # from_facts accepts bare names and {fact: NAME, scale: <float>}.
+    # In either from_facts or zero_facts, {net: [NAME, ...]} supplies one
+    # signed amount per person before sum_positive_over_people floors it.
     from_facts = []
     fact_scales = {}
     for entry in source.get("from_facts", []):
+        key = _fact_key(entry)
         if isinstance(entry, dict):
-            key = _resolve_concept(entry["fact"])
             fact_scales[key] = float(entry.get("scale", 1.0))
-        else:
-            key = _resolve_concept(entry)
         from_facts.append(key)
+    zero_keys = [_fact_key(entry) for entry in source.get("zero_facts", [])]
     aggregate = source.get("aggregate")
     unearned_keys = [_resolve_concept(n) for n in source.get("unearned_facts", [])]
     constant = source.get("constant")
@@ -300,7 +299,7 @@ def _build_derived_mapper(scope: str, source: dict) -> Callable[..., Any]:
             # first and a rate of the remainder is then disregarded
             # (CalWORKs recipient: (gross - $600) x 50%). With
             # flat_per_earner, the flat applies once per member with
-            # positive income from from_facts (MFIP's $65 per wage earner).
+            # positive income after netting (MFIP's $65 per earner).
             value = _gather_facts(from_facts, case_facts, person_facts, aggregate)
             monthly = float(value) / 12
             flat = float(source.get("flat", 0))
@@ -308,7 +307,7 @@ def _build_derived_mapper(scope: str, source: dict) -> Callable[..., Any]:
                 people = (case_facts or {}).get("__people__") or []
                 earners = sum(
                     1 for p in people
-                    if any(float(p.get(k, 0) or 0) > 0 for k in from_facts)
+                    if any(_fact_amount(p, k) > 0 for k in from_facts)
                 )
                 flat *= max(1, earners)
             rate = float(source.get("rate", 0))
@@ -389,9 +388,7 @@ def _build_derived_mapper(scope: str, source: dict) -> Callable[..., Any]:
             return float(value) <= 0
 
         if transform == "sum_positive_and_zero":
-            # MFIP uses positive amounts per person and source for both lists.
             value = _gather_facts(from_facts, case_facts, person_facts, aggregate)
-            zero_keys = [_resolve_concept(n) for n in source.get("zero_facts", [])]
             zero_sum = _gather_facts(zero_keys, case_facts, person_facts, aggregate)
             return float(value) > 0 and float(zero_sum) <= 0
 
@@ -533,12 +530,29 @@ def _cast(value: Any, cast: str | None) -> Any:
     return value
 
 
+_FactKey = str | tuple[str, ...]
+
+
+def _fact_key(entry: str | dict) -> _FactKey:
+    if isinstance(entry, str):
+        return _resolve_concept(entry)
+    if "net" in entry:
+        return tuple(_resolve_concept(name) for name in entry["net"])
+    return _resolve_concept(entry["fact"])
+
+
+def _fact_amount(person: Mapping[str, Any], key: _FactKey) -> float:
+    if isinstance(key, tuple):
+        return sum(float(person.get(k, 0) or 0) for k in key)
+    return float(person.get(key, 0) or 0)
+
+
 def _gather_facts(
-    fact_keys: list[str],
+    fact_keys: list[_FactKey],
     case_facts: Mapping[str, Any] | None,
     person_facts: Mapping[str, Any] | None,
     aggregate: str | None,
-    scales: Mapping[str, float] | None = None,
+    scales: Mapping[_FactKey, float] | None = None,
 ) -> float:
     """Read fact values either from a single person or summed over people."""
     scales = scales or {}
@@ -547,13 +561,13 @@ def _gather_facts(
         total = 0.0
         for person in people:
             for key in fact_keys:
-                amount = float(person.get(key, 0) or 0) * scales.get(key, 1.0)
+                amount = _fact_amount(person, key) * scales.get(key, 1.0)
                 if aggregate == "sum_positive_over_people" and amount <= 0:
                     continue
                 total += amount
         return total
     facts = person_facts if person_facts is not None else (case_facts or {})
-    return sum(float((facts or {}).get(key, 0) or 0) for key in fact_keys)
+    return sum(_fact_amount(facts, key) for key in fact_keys)
 
 
 # Deprecated alias — the loader was renamed from ``ecps_mapping_loader`` to

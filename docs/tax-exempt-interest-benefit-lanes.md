@@ -7,7 +7,7 @@ Household Cases carry `Concepts.TAX_EXEMPT_INTEREST_INCOME` (Form 1040 line 2a, 
 | Program | Suites | Counts interest? | Axiom input projection |
 |---|---|---|---|
 | SNAP | al, az, ca, ga, ma, nc, ny, sc, tn | Yes | Both interest facts in every SNAP income slot |
-| SNAP | fl | No (state option) | Both interest facts; neither engine applies Florida's exclusion yet (rulespec-us#1646, policyengine-us#10080) |
+| SNAP | fl | No for interest on countable assets (state option) | Both interest facts. Neither engine applies Florida's exclusion yet (rulespec-us#1646, policyengine-us#10080) |
 | TANF | al, ca, co, de, mn, ny, wa | Yes | Both interest facts in each state's income slots |
 | TANF | az | Yes, when paid out | Both interest facts, as an upper bound |
 | TANF | ga | No | Neither interest fact; dividends stay |
@@ -53,7 +53,7 @@ The sc-snap and tn-snap suites leave out two small-amount rules whose current fo
 
 [Florida ESS 1810.1000](https://ffic.myflfamilies.com/manual/1810.pdf#page=25) excludes interest on countable assets. Passage 1820.1000 gives cash assistance the matching rule. Axiom's composed Florida SNAP program does not yet encode the exclusion. Nothing feeds the separate `snap_income_exclusions` input of [7 CFR 273.10](https://www.law.cornell.edu/cfr/text/7/273.10), so Axiom counts both kinds of interest in `snap_total_monthly_unearned_income`. PolicyEngine counts both too.
 
-For Florida SNAP households with interest, the engines' agreement reflects a shared error. Do not cite it as agreement with Florida law. [rulespec-us#1646](https://github.com/TheAxiomFoundation/rulespec-us/issues/1646) tracks the missing encoding and [policyengine-us#10080](https://github.com/PolicyEngine/policyengine-us/issues/10080) tracks the PolicyEngine fix.
+For Florida SNAP households with interest on countable assets, the engines' agreement reflects a shared error. Do not cite it as agreement with Florida law. [rulespec-us#1646](https://github.com/TheAxiomFoundation/rulespec-us/issues/1646) tracks the missing encoding and [policyengine-us#10080](https://github.com/PolicyEngine/policyengine-us/issues/10080) tracks the PolicyEngine fix.
 
 **Colorado default CLI route.** Outside the 22 generic suites, `snap_co_projection.py` sends the household's monthly total of both lines to Colorado 4.404's `other_gain_or_benefit_payments`. This feeds unearned income. Wages and the earned-income deduction stay unchanged.
 
@@ -74,9 +74,9 @@ For Florida SNAP households with interest, the engines' agreement reflects a sha
 
 **Arizona.** The population carries annual interest totals and does not record whether the holder took the interest or left it on deposit, so the projection counts every dollar, and both engines overstate income wherever interest stayed on deposit.
 
-**California.** The savings-account qualification does not apply to the municipal bond interest modeled on line 2a. The population cannot identify qualifying savings accounts within line 2b, so counting that entire line can overstate income.
+**California.** MPP 44-113.1(e) still refers to W&IC 11009. The Legislature repealed that section in 1971 Cal. Stat. ch. 578, section 21.5. W&IC 11155.2 provides the current exception for restricted accounts. The savings-account qualification does not apply to the municipal bond interest modeled on line 2a. The population cannot identify qualifying accounts within line 2b, so counting that entire line can overstate income.
 
-**Minnesota.** [Minn. Stat. §256P.05, subds. 2 and 4](https://www.revisor.mn.gov/statutes/cite/256P.05) subjects rent to self-employment rules. MFIP budgets positive annual net rent with earnings using the monthly average. Each positive source counts separately for the budgeting branches. A rental loss cannot conceal [investment interest](https://www.revisor.mn.gov/statutes/cite/256P.06) beside wages.
+**Minnesota.** Rent follows MFIP self-employment rules ([Minn. Stat. §256P.05, subd. 4](https://www.revisor.mn.gov/statutes/cite/256P.05), Combined Manual 0017.15.33.30). The population reports annual net amounts, so we chose the tax-form method and average those amounts monthly. We cannot model the alternative of counting 50% of gross receipts (§256P.05, subds. 2–3). Under the tax-form method, a loss offsets the same person's other self-employment earnings (Combined Manual 0017.15.33.03). For both the monthly amount and the budgeting branches, we count each person's positive wages plus any positive balance after combining business and rental income. Losses cannot reduce wages or unearned income. In particular, a rental loss cannot hide [investment interest](https://www.revisor.mn.gov/statutes/cite/256P.06) (§256P.06, subd. 3(2)(i)).
 
 **Georgia.** Georgia's TANF program reads its own income slot, `assistance_unit_included_income`, so the projection follows the chart: interest out, dividends in. PolicyEngine's Georgia TANF uses the federal source list, which counts interest (PolicyEngine/policyengine-us#10081). rulespec-us does not encode the chart yet (rulespec-us#1648).
 
@@ -110,7 +110,11 @@ The [#690 A/B runs](https://github.com/TheAxiomFoundation/axiom-oracles/issues/6
 
 Colorado's rule lists "Interest (includes tax exempt interest)" among MAGI income (10 CCR 2505-10 §8.100.4.C.1.b.i).
 
-[42 CFR 435.603(d)(2)](https://www.law.cornell.edu/cfr/text/42/435.603) excludes the entire MAGI of a child in a parent's household who has no filing requirement, even if the child files voluntarily. The population supplies tax roles but lacks parent links and filing requirements. We sum all modeled sources for tax-unit heads and spouses only, keeping everyone in household size. This proxy misses dependents required to file. With a $28,000 parent and an eight-year-old dependent, $3,000 of exempt interest belonging to the child leaves the ratio at $28,000 / $21,640.
+[42 CFR 435.603(d)(2)(i)](https://www.law.cornell.edu/cfr/text/42/435.603) excludes the MAGI of a child living with a parent when the child has no filing requirement. Paragraph (d)(2)(ii) also excludes the income of other tax dependents covered by (f)(2)(i) who have no filing requirement. Voluntary filing does not change either exclusion.
+
+The population supplies tax roles but lacks parent links and filing requirements. We sum all modeled sources for tax-unit heads and spouses only, keeping everyone in household size. Omitting every dependent's income covers both exclusions but misses dependents who must file. With a $28,000 parent and an eight-year-old dependent, $3,000 of exempt interest belonging to the child leaves the ratio at $28,000 / $21,640.
+
+Under (f)(2)(i), a dependent's own Medicaid household can differ from the taxpayer's. One household size and one income sum for everyone cannot represent both eligibility determinations.
 
 ## Dashboards and dispositions
 
