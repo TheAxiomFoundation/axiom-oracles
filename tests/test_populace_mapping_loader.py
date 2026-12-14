@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from axiom_oracles.adapters.axiom.generic_inputs import project_case_inputs
 from axiom_oracles.adapters.axiom.populace_mapping_loader import (
     load_populace_mapping_for_program,
 )
@@ -241,6 +242,173 @@ def test_default_yaml_maps_snap_income_slots_separately() -> None:
     assert mapping["state_agency_rounds_thirty_percent_net_income_up"](
         case_facts, None
     ) is True
+
+
+@pytest.mark.parametrize("couple", [False, True])
+def test_ssi_rental_losses_do_not_free_the_general_exclusion(couple) -> None:
+    unearned = "annual_income_not_paid_on_basis_of_need"
+    earned = "earned_income_not_excluded_by_preceding_paragraphs"
+    joint = "individual_and_spouse_income_not_excluded_pursuant_to_section_1382a_b"
+    mapping = load_populace_mapping_for_program(_program([unearned, earned, joint]))
+    for rent in (0, -240):
+        person = {
+            Concepts.PERSON_AGE: 70,
+            Concepts.YEARLY_EARNED_INCOME: 12_000,
+            Concepts.PENSION_INCOME: 240,
+            Concepts.RENTAL_INCOME: rent,
+        }
+        if couple:
+            person["__others__"] = [{Concepts.PERSON_AGE: 68}]
+            countable = mapping[joint]({}, person)
+        else:
+            countable = max(0, mapping[unearned]({}, person) - 240) + (
+                max(0, mapping[earned]({}, person) - 780) / 2
+            )
+        assert countable == 5_610
+        assert mapping[unearned]({}, person) == 240
+
+
+@pytest.mark.parametrize(
+    "income", [Concepts.TAX_EXEMPT_INTEREST_INCOME, Concepts.YEARLY_EARNED_INCOME]
+)
+def test_medicaid_excludes_nonfiling_child_income_but_keeps_household_size(income):
+    slot = "household_income_as_fraction_of_fpl"
+    ratio = load_populace_mapping_for_program(_program([slot]))[slot]
+    parent = {
+        Concepts.HOUSEHOLD_RELATION: "HeadOfHousehold",
+        Concepts.YEARLY_EARNED_INCOME: 28_000,
+    }
+    child = {
+        Concepts.HOUSEHOLD_RELATION: "Child",
+        Concepts.PERSON_AGE: 8,
+        income: 3_000,
+    }
+    assert ratio({"__people__": [parent, child]}, None) == round(28_000 / 21_640, 6)
+
+
+@pytest.mark.parametrize(
+    ("taxable", "exempt", "monthly"),
+    [(1_200, 0, 350), (0, 1_200, 350), (1_200, 600, 400)],
+)
+def test_florida_snap_keeps_interest_in_gross_without_mapping_an_exclusion(
+    taxable, exempt, monthly
+):
+    gross = "snap_total_monthly_unearned_income"
+    excluded = "us:regulations/7-cfr/273/10#input.snap_income_exclusions"
+    mapping = load_populace_mapping_for_program(_program([gross, excluded]))
+    facts = {
+        "__metadata__": {"scope": {"type": "census_county", "geoid": "12086"}},
+        "__people__": [
+            {Concepts.INTEREST_INCOME: taxable, Concepts.YEARLY_EARNED_INCOME: 12_000},
+            {
+                Concepts.TAX_EXEMPT_INTEREST_INCOME: exempt,
+                Concepts.PENSION_INCOME: 2_400,
+                Concepts.SSI_BENEFITS: 600,
+            },
+        ],
+    }
+    assert mapping[gross](facts, None) == monthly
+    assert excluded not in mapping
+
+
+@pytest.mark.parametrize(
+    ("explicit", "expected"), [({}, 0), ({"snap_income_exclusions": 15}, 15)]
+)
+def test_california_snap_exclusions_use_explicit_facts_or_default(explicit, expected):
+    excluded = "us:regulations/7-cfr/273/10#input.snap_income_exclusions"
+    program = {
+        "derived": [
+            {
+                "entity": "Household",
+                "dtype": "decimal",
+                "expr": {"kind": "input", "name": excluded},
+            }
+        ]
+    }
+    [record] = project_case_inputs(
+        compiled_program=program,
+        ecps_mapping=load_populace_mapping_for_program(program),
+        household_id="household",
+        person_ids=["head"],
+        case_facts={
+            "__metadata__": {"scope": {"type": "census_state", "geoid": "06"}},
+            "__people__": [{Concepts.INTEREST_INCOME: 1_200}],
+            **explicit,
+        },
+    )
+    assert record.value == expected
+
+
+@pytest.mark.parametrize(
+    "interest", [Concepts.INTEREST_INCOME, Concepts.TAX_EXEMPT_INTEREST_INCOME]
+)
+def test_mfip_positive_interest_survives_rental_and_other_losses(interest):
+    slot = "unit_has_earned_income_only"
+    earned_only = load_populace_mapping_for_program(_program([slot]))[slot]
+    for loss in (Concepts.RENTAL_INCOME, Concepts.PENSION_INCOME):
+        person = {Concepts.YEARLY_EARNED_INCOME: 12_000, interest: 1_200, loss: -1_200}
+        assert earned_only({"__people__": [person]}, None) is False
+
+
+def test_mfip_treats_rent_as_self_employment():
+    earned = "net_earned_income_in_budget_month"
+    unearned = "unearned_income_in_budget_month"
+    mapping = load_populace_mapping_for_program(
+        _program(
+            [
+                earned,
+                unearned,
+                "unit_has_earned_income_only",
+                "unit_receives_unearned_income_only",
+            ]
+        )
+    )
+    facts = {"__people__": [{Concepts.RENTAL_INCOME: 12_000}]}
+    assert mapping["unit_has_earned_income_only"](facts, None) is True
+    assert mapping["unit_receives_unearned_income_only"](facts, None) is False
+    assert mapping[earned](facts, None) == (1_000 - 65) / 2
+    assert mapping[unearned](facts, None) == 0
+
+
+@pytest.mark.parametrize("interest", [0, 500])
+def test_mfip_offsetting_business_and_rent_leave_only_interest(interest):
+    person = {
+        Concepts.SELF_EMPLOYMENT_INCOME: 1_200,
+        Concepts.RENTAL_INCOME: -1_200,
+        Concepts.INTEREST_INCOME: interest,
+    }
+    expected = {
+        "net_earned_income_in_budget_month": 0,
+        "unearned_income_in_budget_month": round(interest / 12, 2),
+        "unit_receives_no_income_other_than_mfip": interest == 0,
+        "unit_receives_unearned_income_only": interest > 0,
+        "unit_has_earned_income_only": False,
+        "unit_has_both_earned_and_unearned_income": False,
+    }
+    mapping = load_populace_mapping_for_program(_program(list(expected)))
+    facts = {"__people__": [person]}
+    assert {slot: mapping[slot](facts, None) for slot in expected} == expected
+
+
+def test_mfip_business_loss_offsets_only_the_same_persons_rent():
+    slot = "net_earned_income_in_budget_month"
+    earned = load_populace_mapping_for_program(_program([slot]))[slot]
+    rent = {Concepts.RENTAL_INCOME: 2_000}
+    loss = {Concepts.SELF_EMPLOYMENT_INCOME: -500}
+    assert earned({"__people__": [rent, loss]}, None) == round((2_000 / 12 - 65) / 2, 2)
+    assert earned({"__people__": [rent | loss]}, None) == (1_500 / 12 - 65) / 2
+
+
+def test_mfip_losses_preserve_wages_and_only_actual_earners_get_a_disregard():
+    slot = "net_earned_income_in_budget_month"
+    earned = load_populace_mapping_for_program(_program([slot]))[slot]
+    worker = {
+        Concepts.YEARLY_EARNED_INCOME: 12_000,
+        Concepts.SELF_EMPLOYMENT_INCOME: -3_000,
+    }
+    other = {Concepts.SELF_EMPLOYMENT_INCOME: 1_200, Concepts.RENTAL_INCOME: -1_200}
+    assert earned({"__people__": [worker]}, None) == (1_000 - 65) / 2
+    assert earned({"__people__": [worker, other]}, None) == (1_000 - 65) / 2
 
 
 def test_default_yaml_maps_ecps_snap_cases_as_non_initial_months() -> None:

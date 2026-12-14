@@ -5,7 +5,7 @@ declares >340 fully-namespaced ``#input.X`` slots across federal SNAP statutes,
 USDA policies, 7-CFR regulations, and the 10-CCR-2506-1 Colorado SNAP manual.
 This module ships a baseline drawn from the upstream test fixture and lets a
 Case override the small set of facts the ECPS population actually carries
-(household size, member ages, citizenship, earned income).
+(household size, member ages, citizenship, wages and interest).
 
 Use ``attach_axiom_snap_co_inputs(cases)`` from the CLI when a SNAP comparison
 is requested and the cases scope to Colorado. The runner picks the input
@@ -34,6 +34,7 @@ _SNAP_HOUSEHOLD_ENTITY = "Household"
 _MEMBER_RELATION = "us:statutes/7/2012/j#relation.member_of_household"
 _MEMBER_RELATION_RUNTIME = "member_of_household"
 _WAGES_INPUT = "us-co:regulations/10-ccr-2506-1/4.403#input.employee_wages_received"
+_OTHER_GAIN_INPUT = "us-co:regulations/10-ccr-2506-1/4.404#input.other_gain_or_benefit_payments"
 _HOUSEHOLD_SIZE_INPUT = "us-co:regulations/10-ccr-2506-1/4.207.3#input.household_size"
 _FEDERAL_NET_INCOME_DEFAULTS = {
     "us:policies/usda/snap/fy-2026-cola/deductions#input.household_size": None,
@@ -146,10 +147,15 @@ def attach_axiom_snap_co_inputs(cases: list[Case]) -> list[Case]:
 
         # Tax-unit/household level inputs: start from the test-fixture
         # baseline, then override the few fields the Case carries.
-        monthly_income = _monthly_income(people)
+        monthly_income = _monthly_income(people, Concepts.YEARLY_EARNED_INCOME)
         inputs = dict(BASE_INPUTS)
         inputs[_HOUSEHOLD_SIZE_INPUT] = household_size
         inputs[_WAGES_INPUT] = monthly_income
+        # 4.404 adds these payments to countable unearned income, outside
+        # the earned-income deduction (7 CFR 273.9(b)(2)(v)).
+        inputs[_OTHER_GAIN_INPUT] = _monthly_income(
+            people, Concepts.INTEREST_INCOME, Concepts.TAX_EXEMPT_INTEREST_INCOME
+        )
         for input_name, default in _FEDERAL_NET_INCOME_DEFAULTS.items():
             if default is None:
                 value = monthly_income if "income" in input_name else household_size
@@ -221,10 +227,10 @@ def _people(case: Case) -> list[Entity]:
     ]
 
 
-def _monthly_income(people: list[Entity]) -> float:
-    """CO SNAP wage input is the household's anticipated monthly wages."""
+def _monthly_income(people: list[Entity], *concepts: str) -> float:
+    """Convert annual amounts to monthly income after pooling the household."""
     annual = sum(
-        _number(person.fact(Concepts.YEARLY_EARNED_INCOME, 0)) for person in people
+        _number(person.fact(concept, 0)) for person in people for concept in concepts
     )
     return round(annual / 12, 2)
 
