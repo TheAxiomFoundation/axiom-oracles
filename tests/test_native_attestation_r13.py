@@ -107,7 +107,11 @@ def test_fiit_clean_sibling_cannot_mask_a_stopped_result(
         "engine": "axiom", "case_id": "person_2", "surface": "employee-medicare",
         **flags,
     }]
-    assert report["errors"] == raw["errors"]
+    assert report["errors"] == [{
+        "engine": "axiom", "case_id": "ecps-person_2", "surface": "employee-medicare",
+        "concept": "us:tax/payroll#employee_medicare",
+        **flags,
+    }]
     assert report["summary"]["error_count"] == 1
     assert report["summary"]["errors_by_engine"] == {"axiom": 1}
 

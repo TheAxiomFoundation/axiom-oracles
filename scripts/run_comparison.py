@@ -6417,13 +6417,24 @@ def _adapt_tax_ecps_to_v2(raw: dict, config: dict, *, suite: str) -> dict:
         )
     ]
 
+    def with_report_keys(row: dict) -> dict:
+        case_id = row.get("case_id")
+        return {
+            **row,
+            "case_id": f"ecps-{case_id}" if valid_case_id(case_id) else case_id,
+            "concept": FIIT_SURFACE_CONCEPT_IDS.get(row.get("surface")),
+        }
+
     report = {
         "aggregates": aggregates,
         "case_count": raw.get("compared_tax_units", 0),
         "cases": cases,
         "concepts": concepts,
         "engines": {"left": "axiom", "right": "policyengine"},
-        "errors": raw.get("errors") or [],
+        "errors": [
+            with_report_keys(row) if isinstance(row, dict) else row
+            for row in raw.get("errors") or []
+        ],
         "locales": [],
         "mismatches": flat_mismatches,
         # Preserve the producer's output-level evidence; surface aggregates
@@ -6431,15 +6442,7 @@ def _adapt_tax_ecps_to_v2(raw: dict, config: dict, *, suite: str) -> dict:
         "output_summary": raw.get("output_summary", []),
         # Preserve actual returned values, including invalid diagnostics.
         "observed_outputs": [
-            {
-                **row,
-                "case_id": (
-                    f"ecps-{row['case_id']}"
-                    if valid_case_id(row.get("case_id"))
-                    else row.get("case_id")
-                ),
-                "concept": FIIT_SURFACE_CONCEPT_IDS.get(row.get("surface")),
-            }
+            with_report_keys(row)
             for row in raw.get("observed_outputs") or []
             if isinstance(row, dict)
         ],
