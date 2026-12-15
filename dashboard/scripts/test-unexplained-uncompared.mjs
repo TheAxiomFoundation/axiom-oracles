@@ -24,25 +24,53 @@ if (process.argv.includes("--outcomes")) {
   assert.equal(CONSERVATIVE_UNEXPLAINED_ENABLED, false);
   const suite = "al-snap-ecps";
   const difference = { concept: "benefit", kind: "amount_difference" };
-  const skipped = { concept: "benefit", uncompared: true };
+  const error = { case_id: 7, concept: "benefit" };
+  const errors = [error];
+  const skipped = { ...error, uncompared: true };
+  const unsupported = { ...skipped, case_id: 8 };
+
+  const errorCases = [
+    [[], 1],
+    [[{ case_id: 7, concept: "tax" }], 1],
+    [errors, 0],
+    [[{ case_id: "7", concept: "benefit" }], 0],
+    [[{ id: 7, concept: "benefit" }], 1],
+    [[{ case_id: 8, concept: "benefit" }], 1],
+    [[null, { case_id: 7, concept: ["benefit"] }], 1],
+    [error, 1],
+  ];
+  assert.deepEqual(
+    errorCases.map(([errors]) => counts({ mismatches: [skipped], errors })),
+    errorCases.map(([, expected]) => [expected, expected]),
+  );
+  for (const case_id of [null, "", true, 1.5]) {
+    const invalid = { ...error, case_id };
+    assert.deepEqual(counts({
+      mismatches: [{ ...invalid, uncompared: true }], errors: [invalid],
+    }), [1, 1]);
+  }
+  assert.deepEqual(counts({
+    mismatches: [unsupported], errors, summary: { mismatch_count: 1, uncompared_mismatches: 0 },
+  }), [1, 1]);
 
   const mismatches = [difference, skipped];
-  assert.deepEqual(counts({ mismatches }), [1, 1]);
-  assert.deepEqual(counts({ mismatches: [{ ...difference, uncompared: 1 }] }), [1, 1]);
-  assert.deepEqual(counts({ mismatches, summary: { uncompared_mismatches: 1 } }), [1, 1]);
+  assert.deepEqual(counts({ mismatches, errors }), [1, 1]);
+  assert.deepEqual(counts({ mismatches: [skipped] }), [1, 1]);
+  assert.deepEqual(counts({ mismatches: [{ ...error, uncompared: 1 }], errors }), [1, 1]);
+  assert.deepEqual(counts({ mismatches, errors, summary: { uncompared_mismatches: 1 } }), [1, 1]);
   assert.deepEqual(counts({
     mismatches: [difference], summary: { uncompared_mismatches: 1 },
   }), [1, 1]);
   assert.deepEqual(counts({
-    mismatches: [skipped, difference], summary: { uncompared_mismatches: 3 },
+    mismatches: [skipped, difference], errors, summary: { uncompared_mismatches: 3 },
   }), [1, 1]);
-  assert.deepEqual(counts({ mismatches, summary: { mismatch_count: 2 } }), [1, 1]);
+  assert.deepEqual(counts({ mismatches, errors, summary: { mismatch_count: 2 } }), [1, 1]);
   assert.deepEqual(counts({
-    mismatches: [skipped, difference], summary: { mismatch_count: 5 },
+    mismatches: [skipped, difference], errors, summary: { mismatch_count: 5 },
   }), [1, 4]);
   assert.deepEqual(counts({ summary: { mismatch_count: 2 } }), [0, 2]);
   const summary = { mismatch_count: 5, uncompared_mismatches: 2 };
-  const report = { suite, summary, mismatches };
+  const report = { suite, summary, mismatches, errors };
   assert.deepEqual(counts(report), [1, 3]);
   const causes = [{ suite, ...difference }];
   assert.deepEqual(counts(report, causes), [0, 3]);
@@ -52,6 +80,10 @@ if (process.argv.includes("--outcomes")) {
   assert.deepEqual(counts(report, causes), [2, 2]);
 
   const inconsistent = [
+    [
+      { mismatch_count: 1, uncompared_mismatches: 1 }, [unsupported],
+      "listed compared rows (1) exceed compared mismatches (0)",
+    ],
     [
       { mismatch_count: 2, uncompared_mismatches: 1 }, [difference, difference],
       "listed compared rows (2) exceed compared mismatches (1)",
@@ -71,7 +103,7 @@ if (process.argv.includes("--outcomes")) {
   ];
   for (const view of views) {
     for (const [summary, mismatches, diagnostic] of inconsistent) {
-      assert.throws(() => publishedUnexplained({ summary, mismatches }, { view }), {
+      assert.throws(() => publishedUnexplained({ summary, mismatches, errors }, { view }), {
         message: `<unknown>: ${diagnostic}`,
       });
     }
@@ -97,7 +129,7 @@ if (process.argv.includes("--outcomes")) {
         uncompared_mismatches: 1,
       };
       const report = {
-        suite, summary,
+        suite, summary, errors,
         aggregates: [{ concept: "benefit", ...summary }],
         mismatches: differences ? [difference, skipped] : [skipped],
       };
