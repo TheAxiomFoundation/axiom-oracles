@@ -15,17 +15,35 @@ from axiom_oracles.conformance.unexplained import (
 BUN = shutil.which("bun")
 SCRIPT = Path(__file__).parents[1] / "dashboard/scripts/test-unexplained-uncompared.mjs"
 DIFFERENCE = {"concept": "benefit", "kind": "amount_difference"}
-UNCOMPARED = {"concept": "benefit", "uncompared": True}
+ERROR = {"case_id": 7, "concept": "benefit"}
+UNCOMPARED = {**ERROR, "uncompared": True}
+UNSUPPORTED = {**UNCOMPARED, "case_id": 8}
 VIEWS = ("dashboard", "scoreboard")
 BUN_FLAGS = ("--no-env-file", "--no-install")
 
+ERROR_CASES = [
+    ([], 1),
+    ([{"case_id": 7, "concept": "tax"}], 1),
+    ([ERROR], 0),
+    ([{"case_id": "7", "concept": "benefit"}], 0),
+    ([{"id": 7, "concept": "benefit"}], 1),
+    ([{"case_id": 8, "concept": "benefit"}], 1),
+    ([None, {"case_id": 7, "concept": ["benefit"]}], 1),
+    (ERROR, 1),
+]
 PARTIAL_CASES = [
+    ({"mismatch_count": 1, "uncompared_mismatches": 0}, [UNSUPPORTED], [1, 1]),
     ({"uncompared_mismatches": 1}, [DIFFERENCE], [1, 1]),
     ({"uncompared_mismatches": 3}, [UNCOMPARED, DIFFERENCE], [1, 1]),
     ({"mismatch_count": 2}, [DIFFERENCE, UNCOMPARED], [1, 1]),
     ({"mismatch_count": 5}, [UNCOMPARED, DIFFERENCE], [1, 4]),
 ]
 INCONSISTENT_CASES = [
+    (
+        {"mismatch_count": 1, "uncompared_mismatches": 1},
+        [UNSUPPORTED],
+        "listed compared rows (1) exceed compared mismatches (0)",
+    ),
     (
         {"mismatch_count": 2, "uncompared_mismatches": 1},
         [DIFFERENCE, DIFFERENCE],
@@ -59,6 +77,7 @@ def counts(report, causes=()):
 def synthetic(differences, extra):
     return {
         "suite": "al-snap-ecps",
+        "errors": [ERROR] if extra else [],
         "summary": {
             "comparison_count": max(1, differences),
             "mismatch_count": differences + extra,
@@ -66,6 +85,18 @@ def synthetic(differences, extra):
         },
         "mismatches": [DIFFERENCE] * differences + [UNCOMPARED] * extra,
     }
+
+
+@pytest.mark.parametrize("errors, expected", ERROR_CASES)
+def test_uncompared_requires_matching_error(errors, expected):
+    report = {"mismatches": [UNCOMPARED], "errors": errors}
+    assert counts(report) == [expected, expected]
+
+
+@pytest.mark.parametrize("case_id", [None, "", True, 1.5])
+def test_invalid_case_id_cannot_exempt_a_row(case_id):
+    error = {**ERROR, "case_id": case_id}
+    assert counts({"mismatches": [{**error, "uncompared": True}], "errors": [error]}) == [1, 1]
 
 
 @pytest.mark.parametrize("differences, rate", [(0, 100), (1, 0)])
@@ -97,22 +128,24 @@ def test_adding_uncompared_pairs_preserves_both_views():
 
 @pytest.mark.parametrize("summary, rows, expected", PARTIAL_CASES)
 def test_partial_counts(summary, rows, expected):
-    assert counts({"summary": summary, "mismatches": rows}) == expected
+    assert counts({"summary": summary, "mismatches": rows, "errors": [ERROR]}) == expected
 
 
 @pytest.mark.parametrize("summary, rows, diagnostic", INCONSISTENT_CASES)
 @pytest.mark.parametrize("view", VIEWS)
 def test_inconsistent_counts(summary, rows, diagnostic, view):
+    report = {"summary": summary, "mismatches": rows, "errors": [ERROR]}
     with pytest.raises(ValueError) as failure:
-        published_unexplained({"summary": summary, "mismatches": rows}, view=view)
+        published_unexplained(report, view=view)
     assert str(failure.value) == f"<unknown>: {diagnostic}"
 
 
 @pytest.mark.skipif(not BUN, reason="reader parity requires Bun")
 def test_python_and_javascript_reader_parity():
     reports, _ = truncated_reports()
+    reports.extend({"mismatches": [UNCOMPARED], "errors": errors} for errors, _ in ERROR_CASES)
     reports.extend(
-        {"summary": summary, "mismatches": rows}
+        {"summary": summary, "mismatches": rows, "errors": [ERROR]}
         for summary, rows, _ in PARTIAL_CASES + INCONSISTENT_CASES
     )
     outcomes = []
@@ -144,7 +177,8 @@ def test_missing_counts_and_reduced_rows():
     assert counts({}) == [0, 0]
     assert counts({"summary": {"mismatch_count": 2}}) == [0, 2]
     assert counts({"mismatches": [DIFFERENCE]}) == [1, 1]
-    assert counts({"mismatches": [{**DIFFERENCE, "uncompared": 1}]}) == [1, 1]
+    assert counts({"mismatches": [UNCOMPARED]}) == [1, 1]
+    assert counts({"mismatches": [{**ERROR, "uncompared": 1}], "errors": [ERROR]}) == [1, 1]
     report = synthetic(0, 2)
     report["summary"]["comparison_count"] = 0
     assert counts(report) == [0, 0]

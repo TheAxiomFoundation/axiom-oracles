@@ -17,6 +17,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from axiom_oracles.conformance.observations import valid_case_id
+
 CLASSIFIED_DISPOSITION_KINDS = (
     "explained_residual",
     "upstream_engine_gap",
@@ -71,6 +73,15 @@ def require_count(value: object, field: str, suite: str = "<unknown>") -> int:
     if admitted is None:
         raise ValueError(count_defect(value, field, suite))
     return admitted
+
+
+def _case_concept(row: object) -> tuple[str, str] | None:
+    if not isinstance(row, dict):
+        return None
+    case_id, concept = row.get("case_id"), row.get("concept")
+    if not valid_case_id(case_id) or not isinstance(concept, str):
+        return None
+    return str(case_id), concept
 
 
 def published_unexplained(
@@ -132,10 +143,22 @@ def published_unexplained(
         for raw in (block.get("unexplained_count", 0), counts.get("unexplained", 0)):
             if raw > mismatch:
                 raise ValueError(f"{suite}: unexplained count ({raw}) exceeds mismatches ({mismatch})")
+    # An engine error excuses only the flagged row for its case and concept.
+    errors = report.get("errors")
+    errored = {
+        key for error in (errors if isinstance(errors, list) else ())
+        if (key := _case_concept(error)) is not None
+    }
+
+    def is_uncompared(row: object) -> bool:
+        return (
+            isinstance(row, dict)
+            and row.get("uncompared") is True
+            and _case_concept(row) in errored
+        )
+
     # The rows provide lower bounds for report-wide summary counts.
-    listed_uncompared = sum(
-        isinstance(row, dict) and row.get("uncompared") is True for row in rows
-    )
+    listed_uncompared = sum(is_uncompared(row) for row in rows)
     listed_compared = len(rows) - listed_uncompared
     if uncompared is not None and listed_uncompared > uncompared:
         raise ValueError(
@@ -159,7 +182,7 @@ def published_unexplained(
     for row in rows:
         if not isinstance(row, dict):
             raise ValueError(f"{suite}: mismatch row must be an object")
-        if row.get("uncompared") is True:
+        if is_uncompared(row):
             continue
         concept = row.get("concept")
         if concept and cause_for(known_causes, report, concept, row.get("kind"), suite) is None:

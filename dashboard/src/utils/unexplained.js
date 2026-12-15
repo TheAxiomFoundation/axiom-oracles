@@ -67,6 +67,13 @@ export function requireCount(value, field, suite = "<unknown>") {
   return admitted;
 }
 
+function caseConceptKey(row) {
+  if (!object(row) || typeof row.concept !== "string") return null;
+  const id = row.case_id;
+  if (!Number.isInteger(id) && !(typeof id === "string" && id.length > 0)) return null;
+  return JSON.stringify([String(id), row.concept]);
+}
+
 export function publishedUnexplained(report, {
   known_causes = [], view = "dashboard", conservative = CONSERVATIVE_UNEXPLAINED_ENABLED,
 } = {}) {
@@ -107,9 +114,17 @@ export function publishedUnexplained(report, {
       if (raw > mismatch) throw new Error(`${suite}: unexplained count (${raw}) exceeds mismatches (${mismatch})`);
     }
   }
+  // An engine error excuses only the flagged row for its case and concept.
+  const errored = new Set();
+  for (const error of Array.isArray(report.errors) ? report.errors : []) {
+    const key = caseConceptKey(error);
+    if (key !== null) errored.add(key);
+  }
+  const isUncompared = row => row?.uncompared === true && errored.has(caseConceptKey(row));
+
   // The rows provide lower bounds for report-wide summary counts.
   const listedUncompared = rows.reduce(
-    (count, row) => count + (object(row) && row.uncompared === true ? 1 : 0), 0,
+    (count, row) => count + (isUncompared(row) ? 1 : 0), 0,
   );
   const listedCompared = rows.length - listedUncompared;
   if (uncompared !== null && listedUncompared > uncompared) {
@@ -132,7 +147,7 @@ export function publishedUnexplained(report, {
   let count = 0;
   for (const row of rows) {
     if (!object(row)) throw new Error(`${suite}: mismatch row must be an object`);
-    if (row.uncompared === true) continue;
+    if (isUncompared(row)) continue;
     if (truthy(row.concept) && !causeFor(known_causes, report, row.concept, row.kind, suite)) count += 1;
   }
   return count;
