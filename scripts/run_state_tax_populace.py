@@ -573,7 +573,7 @@ def main(argv: list[str] | None = None) -> int:
                 "Microcosm dataset; refusing to serve a different source"
             )
         if not _shared_sim:
-            # Its role flags follow the Populace constructor's roles, so every
+            # Its role flags follow the Microcosm constructor's roles, so every
             # calculator's filers and PolicyEngine's filing status describe
             # the constructor's unit (axiom-oracles#633).
             from axiom_oracles.bridges.tax_unit_roles import (

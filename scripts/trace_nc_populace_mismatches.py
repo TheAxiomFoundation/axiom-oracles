@@ -45,6 +45,10 @@ from axiom_oracles.bridges.state_tax_populace import (  # noqa: E402
 from axiom_oracles.bridges.state_tax_populace_runner import (  # noqa: E402
     validate_campaign_dataset_identity,
 )
+from axiom_oracles.bridges.tax_unit_roles import (  # noqa: E402
+    dataset_year,
+    populace_us_microsimulation,
+)
 
 YEAR = 2026
 RATE = 0.0399
@@ -71,9 +75,9 @@ def main() -> int:
     )
     if identity.get("revision") != campaign["dataset_identity"]["revision"]:
         raise SystemExit("Microcosm revision differs from the campaign report")
-    from policyengine_us import Microsimulation
-
-    sim = Microsimulation(dataset=dataset)
+    sim = populace_us_microsimulation(
+        dataset, data_year=dataset_year(dataset, 2024), year=YEAR
+    )
 
     def tax_unit(variable: str) -> np.ndarray:
         return np.asarray(sim.calculate(variable, period=YEAR).values, dtype=float)

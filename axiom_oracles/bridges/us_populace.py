@@ -476,7 +476,7 @@ def load_policyengine_variable_data(
     sim = Microsimulation(dataset=dataset)
     persons = population_table(dataset, "person")
     # Role-dependent PolicyEngine variables follow the constructor's
-    # tax-unit roles, as in every Populace simulation (axiom-oracles#633).
+    # tax-unit roles, as in every Microcosm simulation (axiom-oracles#633).
     apply_source_tax_unit_roles(
         sim,
         persons,

@@ -50,7 +50,7 @@ member's role in the person column `tax_unit_role_input` (`HEAD` / `SPOUSE` /
 head together with an adult the constructor marks a dependent as a joint return
 (axiom-oracles#633).
 
-Every PolicyEngine-US simulation this repo builds over Populace therefore goes
+Every PolicyEngine-US simulation this repo builds over Microcosm therefore goes
 through `axiom_oracles/bridges/tax_unit_roles.py`:
 
 - a PolicyEngine-US with PolicyEngine/policyengine-us#9617 (2.34.0 and later)
@@ -62,8 +62,7 @@ The simulation's role flags are then checked against the constructor's roles,
 and any difference stops the run. PolicyEngine's filing status, dependents and
 credits, the bridge's filers and person contexts, and the Case loader's
 relations all read those flags, so they describe one unit. Filing status is
-never supplied: PolicyEngine computes it from the roles (decision d318), and the
-artifact's `filing_status_input` column is not read.
+never supplied: PolicyEngine computes it from the roles, and the artifact's `filing_status_input` column is not read.
 
 `fiit-ecps` runs this repo's bridge through axiom-encode's pinned copy of
 axiom-oracles, so it follows the constructor's roles once axiom-encode moves

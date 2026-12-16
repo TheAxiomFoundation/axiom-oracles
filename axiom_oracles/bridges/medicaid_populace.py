@@ -772,7 +772,7 @@ def load_policyengine_cases(
 
     year = period.year
     # The MAGI household PolicyEngine builds reads the tax-unit roles, so they
-    # follow the constructor's roles, as in every Populace simulation
+    # follow the constructor's roles, as in every Microcosm simulation
     # (axiom-oracles#633).
     apply_source_tax_unit_roles(
         sim,

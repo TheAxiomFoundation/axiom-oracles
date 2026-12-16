@@ -1,7 +1,7 @@
 """The constructor's tax-unit roles in a real PolicyEngine-US (axiom-oracles#633).
 
 The same checks as ``tests/test_source_tax_unit_roles.py``, over a real
-``policyengine_us.Microsimulation`` built from a Populace-shaped dataset. The
+``policyengine_us.Microsimulation`` built from a Microcosm-shaped dataset. The
 expectations come from the constructor's roles and from two statutes.
 
 26 USC 6013(a), U.S. Code 2024 edition (govinfo USCODE-2024-title26, section
@@ -26,8 +26,8 @@ These tests run under whatever PolicyEngine-US is installed:
   ``is_tax_unit_spouse`` inputs;
 - one with it reads them natively.
 
-CI's policyengine-live job runs this file under one of each, so the two paths
-are checked against the same expectations. Without policyengine-us the tests
+CI's policyengine-live and policyengine-roles-native jobs run this file under
+one of each, so the two paths are checked against the same expectations. Without policyengine-us the tests
 skip, unless AXIOM_ORACLES_REQUIRE_POLICYENGINE_LIVE=1 turns the skip into a
 failure.
 """
@@ -66,16 +66,17 @@ DATA_YEAR = 2024
 YEAR = 2026
 AGE_INPUT = "childless_taxpayer_or_spouse_age_eligible_for_eitc"
 
-# Populace units from axiom-oracles#633: (age, constructor role) per member.
+# Made-up units with the shapes axiom-oracles#633 describes: (age, constructor
+# role) per member.
 ISSUE_UNITS = {
-    138: [(85, "HEAD"), (60, "DEPENDENT")],
-    1058: [(74, "HEAD"), (47, "DEPENDENT")],
-    1452: [(80, "HEAD"), (64, "DEPENDENT")],
-    3824: [(65, "DEPENDENT"), (36, "HEAD")],
-    57137: [(85, "DEPENDENT"), (65, "HEAD"), (64, "SPOUSE")],
+    1: [(80, "HEAD"), (55, "DEPENDENT")],
+    2: [(70, "HEAD"), (40, "DEPENDENT")],
+    3: [(75, "HEAD"), (64, "DEPENDENT")],
+    4: [(65, "DEPENDENT"), (30, "HEAD")],
+    5: [(90, "DEPENDENT"), (65, "HEAD"), (64, "SPOUSE")],
 }
 # Clause (II) over each unit's constructor HEAD and SPOUSE.
-ISSUE_AGE_TEST = {138: False, 1058: False, 1452: False, 3824: True, 57137: True}
+ISSUE_AGE_TEST = {1: False, 2: False, 3: False, 4: True, 5: True}
 
 
 @pytest.fixture(scope="module")
@@ -98,7 +99,7 @@ def pe():
 
 
 def populace_dataset(pe, units):
-    """A Populace-shaped dataset: one household, SPM unit and family per tax
+    """A Microcosm-shaped dataset: one household, SPM unit and family per tax
     unit; the HEAD and SPOUSE share a marital unit, as a married couple does."""
     persons, households, tax_units, spm_units, families, marital_units = (
         [],
@@ -192,8 +193,8 @@ def test_the_path_matches_the_installed_policyengine(pe, issue_sim):
 
 
 def test_policyengine_files_jointly_only_with_a_constructor_spouse(pe, issue_sim):
-    """26 USC 6013(a): only 57137's roles name a spouse. PolicyEngine-US
-    1.764.6 without the roles files 138, 1058, 1452 and 3824 jointly too."""
+    """26 USC 6013(a): only unit 5's roles name a spouse. PolicyEngine-US
+    1.764.6 without the roles files units 1 to 4 jointly too."""
     dataset, sim = issue_sim
     statuses = dict(
         zip(
@@ -202,7 +203,7 @@ def test_policyengine_files_jointly_only_with_a_constructor_spouse(pe, issue_sim
             strict=True,
         )
     )
-    assert {tid for tid, status in statuses.items() if status == "JOINT"} == {57137}
+    assert {tid for tid, status in statuses.items() if status == "JOINT"} == {5}
 
 
 def _bridge_and_case_surfaces(pe, monkeypatch, units):
@@ -263,7 +264,7 @@ def test_bridge_and_case_loader_describe_the_constructors_unit(pe, monkeypatch):
         row = {"filing_status": statuses[tax_unit_id], "adjusted_gross_income": 9_000}
         projected = project_eitc_tax_unit_inputs(row=row, persons=persons)
         assert projected[AGE_INPUT] is ISSUE_AGE_TEST[tax_unit_id]
-        assert (statuses[tax_unit_id] == "JOINT") is (tax_unit_id == 57137)
+        assert (statuses[tax_unit_id] == "JOINT") is (tax_unit_id == 5)
         relations = [
             str(entity.fact(Concepts.HOUSEHOLD_RELATION, ""))
             for entity in cases[tax_unit_id].entities

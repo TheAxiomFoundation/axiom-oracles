@@ -1,6 +1,6 @@
-"""The Populace constructor's tax-unit roles, in every PolicyEngine-US simulation over it.
+"""The Microcosm constructor's tax-unit roles, in every PolicyEngine-US simulation over it.
 
-The certified Populace US artifact ships the tax units its constructor built,
+The certified Microcosm US artifact ships the tax units its constructor built,
 with each member's role in the person column ``tax_unit_role_input``
 (``HEAD`` / ``SPOUSE`` / ``DEPENDENT``). PolicyEngine-US before 2.34.0 has no
 variable of that name, so its loader drops the column and the role variables
@@ -34,20 +34,21 @@ the flags therefore describes the constructor's unit:
 - PolicyEngine's own outputs: filing status, dependents, credits, the
   Medicaid MAGI household;
 - the tax bridge's filers and person contexts;
-- the Populace Case loader's relations;
+- the Microcosm Case loader's relations;
 - the state-tax campaign's filers.
 
 Filing status itself is never supplied. PolicyEngine computes it from the
-roles (decision d318, which #9617 follows), and the artifact's
-``filing_status_input`` column is not read.
+roles, as #9617 does, and the artifact's ``filing_status_input`` column is not
+read.
 """
 
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 from typing import Any
 
-#: The Populace person column holding each member's constructor role.
+#: The Microcosm person column holding each member's constructor role.
 ROLE_COLUMN = "tax_unit_role_input"
 #: The PolicyEngine-US role flags the constructor's roles decide.
 ROLE_FLAGS = ("is_tax_unit_head", "is_tax_unit_spouse")
@@ -69,7 +70,7 @@ def normalize_role(value: Any) -> str:
     """``tax_unit_role_input`` as an upper-case string; unsupplied is ``""``."""
     if isinstance(value, bytes):
         value = value.decode()
-    if value is None or (isinstance(value, float) and value != value):  # NaN
+    if value is None or (isinstance(value, float) and math.isnan(value)):
         return ""
     name = getattr(value, "name", None)
     role = str(name if isinstance(name, str) else value).strip().upper()
@@ -93,7 +94,7 @@ def source_tax_unit_roles(person_table: Any) -> dict[int, str] | None:
     missing = {"person_id", "person_tax_unit_id"} - set(person_table.columns)
     if missing:
         raise SourceTaxUnitRoleError(
-            f"Populace person table has {ROLE_COLUMN} but lacks "
+            f"Microcosm person table has {ROLE_COLUMN} but lacks "
             + ", ".join(sorted(missing))
         )
     members: dict[int, list[tuple[int, str]]] = defaultdict(list)
@@ -184,7 +185,7 @@ def apply_source_tax_unit_roles(
     unknown = [pid for pid in person_ids if pid not in table_ids]
     if unknown:
         raise SourceTaxUnitRoleError(
-            f"{len(unknown)} simulation people are not in the Populace person "
+            f"{len(unknown)} simulation people are not in the Microcosm person "
             f"table (person_id {', '.join(str(pid) for pid in unknown[:5])}), "
             "so their roles cannot be matched"
         )
@@ -245,7 +246,7 @@ def verify_source_tax_unit_roles(
             if len(wrong):
                 examples = ", ".join(str(person_ids[i]) for i in wrong[:5])
                 raise SourceTaxUnitRoleError(
-                    f"PolicyEngine {flag} differs from the Populace "
+                    f"PolicyEngine {flag} differs from the Microcosm "
                     f"{ROLE_COLUMN} for {len(wrong)} people in {year} "
                     f"(person_id {examples})"
                 )

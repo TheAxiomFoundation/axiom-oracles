@@ -1,6 +1,6 @@
-"""The Populace constructor's tax-unit roles reach every projection surface (axiom-oracles#633).
+"""The Microcosm constructor's tax-unit roles reach every projection surface (axiom-oracles#633).
 
-Ground truth is the constructor's own roles: the pinned Populace US artifact
+Ground truth is the constructor's own roles: the pinned Microcosm US artifact
 carries each person's role in the person column ``tax_unit_role_input``
 (``HEAD`` / ``SPOUSE`` / ``DEPENDENT``). Every expected filer, dependent and
 relation below is read off those roles. No engine output is used.
@@ -40,6 +40,7 @@ a real PolicyEngine-US.
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -84,20 +85,20 @@ AGE_INPUT = "childless_taxpayer_or_spouse_age_eligible_for_eitc"
 CASE_AGE_INPUT = f"us:statutes/26/32#input.{AGE_INPUT}"
 PROPERTY_SETTINGS = settings(max_examples=200, deadline=None, derandomize=True)
 
-# Populace units from axiom-oracles#633, as (age, constructor role) per member.
-# PolicyEngine-US 1.764.6 files 138, 1058, 1452 and 3824 jointly: its age
-# ranking makes the adult DEPENDENT a filer.
-UNIT_138 = [(85, "HEAD"), (60, "DEPENDENT")]
-UNIT_1058 = [(74, "HEAD"), (47, "DEPENDENT")]
-UNIT_1452 = [(80, "HEAD"), (64, "DEPENDENT")]
-UNIT_3824 = [(65, "DEPENDENT"), (36, "HEAD")]
-UNIT_57137 = [(85, "DEPENDENT"), (65, "HEAD"), (64, "SPOUSE")]
+# Made-up units with the shapes axiom-oracles#633 describes, as (age,
+# constructor role) per member. PolicyEngine-US 1.764.6 files units 1 to 4
+# jointly: its age ranking makes the adult DEPENDENT a filer.
+HEAD_80_DEPENDENT_55 = [(80, "HEAD"), (55, "DEPENDENT")]
+HEAD_70_DEPENDENT_40 = [(70, "HEAD"), (40, "DEPENDENT")]
+HEAD_75_DEPENDENT_64 = [(75, "HEAD"), (64, "DEPENDENT")]
+DEPENDENT_65_HEAD_30 = [(65, "DEPENDENT"), (30, "HEAD")]
+DEPENDENT_90_COUPLE_65_64 = [(90, "DEPENDENT"), (65, "HEAD"), (64, "SPOUSE")]
 ISSUE_UNITS = {
-    138: UNIT_138,
-    1058: UNIT_1058,
-    1452: UNIT_1452,
-    3824: UNIT_3824,
-    57137: UNIT_57137,
+    1: HEAD_80_DEPENDENT_55,
+    2: HEAD_70_DEPENDENT_40,
+    3: HEAD_75_DEPENDENT_64,
+    4: DEPENDENT_65_HEAD_30,
+    5: DEPENDENT_90_COUPLE_65_64,
 }
 
 
@@ -217,12 +218,13 @@ def expected_flags(table):
 
 
 def test_no_role_column_means_no_supplied_roles():
-    assert source_tax_unit_roles(person_table({1: UNIT_138}, roles=False)) is None
+    assert source_tax_unit_roles(person_table({1: HEAD_80_DEPENDENT_55}, roles=False)) is None
     assert source_tax_unit_roles(None) is None
 
 
 def test_supplied_roles_are_read_per_person():
-    assert source_tax_unit_roles(person_table({138: UNIT_138, 57137: UNIT_57137})) == {
+    units = {1: HEAD_80_DEPENDENT_55, 5: DEPENDENT_90_COUPLE_65_64}
+    assert source_tax_unit_roles(person_table(units)) == {
         1: "HEAD",
         2: "DEPENDENT",
         3: "DEPENDENT",
@@ -296,9 +298,9 @@ def test_role_years_cover_the_data_year_through_the_comparison_year():
 
 
 def test_age_ranking_reproduces_the_issue_without_the_fix():
-    """Sanity check on the fake: before the fix, 138's 60-year-old DEPENDENT
-    is the spouse."""
-    table = person_table({138: UNIT_138})
+    """Sanity check on the fake: before the fix, the 55-year-old DEPENDENT is
+    the spouse."""
+    table = person_table({1: HEAD_80_DEPENDENT_55})
     head, spouse = role_flags(AgeRankedSimulation(table), YEAR)
     assert head.tolist() == [True, False]
     assert spouse.tolist() == [False, True]
@@ -338,7 +340,7 @@ def test_policyengine_with_9617_reads_the_roles_itself_and_is_only_verified():
 def test_a_simulation_that_does_not_follow_the_roles_raises():
     """A PolicyEngine-US whose role input is ignored must stop the run, not
     project an age-ranked unit."""
-    table = person_table({138: UNIT_138})
+    table = person_table({1: HEAD_80_DEPENDENT_55})
     sim = AgeRankedSimulation(table, native=True, ignore_roles=True)
     with pytest.raises(SourceTaxUnitRoleError, match="is_tax_unit_spouse differs"):
         apply_source_tax_unit_roles(sim, table, data_year=DATA_YEAR, year=YEAR)
@@ -348,8 +350,8 @@ def test_units_without_roles_keep_policyengines_own_flags():
     table = pd.DataFrame(
         {
             "person_id": [1, 2, 3, 4],
-            "person_tax_unit_id": [138, 138, 9, 9],
-            "age": [85, 60, 70, 50],
+            "person_tax_unit_id": [1, 1, 9, 9],
+            "age": [80, 55, 70, 50],
             "tax_unit_role_input": ["HEAD", "DEPENDENT", "", ""],
         }
     )
@@ -358,13 +360,13 @@ def test_units_without_roles_keep_policyengines_own_flags():
         ROLES_INPUTS
     )
     head, spouse = role_flags(sim, YEAR)
-    # Unit 138 follows its roles; unit 9 keeps the age ranking (70 head, 50 spouse).
+    # Unit 1 follows its roles; unit 9 keeps the age ranking (70 head, 50 spouse).
     assert head.tolist() == [True, False, True, False]
     assert spouse.tolist() == [False, False, False, True]
 
 
 def test_no_supplied_roles_leaves_the_simulation_untouched():
-    table = person_table({1: UNIT_138}, roles=False)
+    table = person_table({1: HEAD_80_DEPENDENT_55}, roles=False)
     sim = AgeRankedSimulation(table)
     assert apply_source_tax_unit_roles(sim, table, data_year=DATA_YEAR, year=YEAR) == (
         ROLES_ABSENT
@@ -386,7 +388,7 @@ def test_roles_are_matched_by_person_id_not_row_order():
 def test_a_simulation_person_missing_from_the_table_raises():
     """A renumbered person cannot be matched to a role; it must not silently
     keep PolicyEngine's age ranking."""
-    table = person_table({138: UNIT_138})
+    table = person_table({1: HEAD_80_DEPENDENT_55})
     sim = AgeRankedSimulation(table)
     sim.person_ids = [1, 99]
     with pytest.raises(SourceTaxUnitRoleError, match="person_id 99"):
@@ -394,7 +396,7 @@ def test_a_simulation_person_missing_from_the_table_raises():
 
 
 def test_populace_us_microsimulation_applies_the_roles(monkeypatch):
-    table = person_table({138: UNIT_138})
+    table = person_table({1: HEAD_80_DEPENDENT_55})
     built = []
 
     def microsimulation(*, dataset):
@@ -410,6 +412,31 @@ def test_populace_us_microsimulation_applies_the_roles(monkeypatch):
     head, spouse = role_flags(sim, YEAR)
     assert head.tolist() == [True, False]
     assert spouse.tolist() == [False, False]
+
+
+def test_every_microcosm_us_simulation_goes_through_the_roles():
+    """A module that loads the US artifact and builds its own PolicyEngine-US
+    simulation must apply the constructor's roles to it."""
+    root = Path(__file__).resolve().parents[1]
+    builders = [
+        path
+        for folder in ("axiom_oracles", "scripts")
+        for path in sorted((root / folder).rglob("*.py"))
+        if "from policyengine_us import Microsimulation" in (text := path.read_text())
+        and ("load_populace_dataset" in text or "populace://" in text)
+    ]
+    assert {path.name for path in builders} >= {
+        "medicaid_populace.py",
+        "populace_us.py",
+        "snap_populace.py",
+        "tax_populace.py",
+        "us_populace.py",
+    }
+    assert [
+        path.name
+        for path in builders
+        if "apply_source_tax_unit_roles(" not in path.read_text()
+    ] == []
 
 
 # ---------------------------------------------------------------------------
@@ -449,11 +476,11 @@ def _applied_sim(units):
 @pytest.mark.parametrize(
     "tax_unit_id,filer_ages,age_test",
     [
-        pytest.param(138, [85], False, id="138-head-85-dependent-60"),
-        pytest.param(1058, [74], False, id="1058-head-74-dependent-47"),
-        pytest.param(1452, [80], False, id="1452-head-80-dependent-64"),
-        pytest.param(3824, [36], True, id="3824-head-36-dependent-65"),
-        pytest.param(57137, [65, 64], True, id="57137-head-65-spouse-64"),
+        pytest.param(1, [80], False, id="head-80-dependent-55"),
+        pytest.param(2, [70], False, id="head-70-dependent-40"),
+        pytest.param(3, [75], False, id="head-75-dependent-64"),
+        pytest.param(4, [30], True, id="head-30-dependent-65"),
+        pytest.param(5, [65, 64], True, id="head-65-spouse-64-dependent-90"),
     ],
 )
 def test_bridge_filers_and_age_test_follow_the_constructor(
@@ -482,9 +509,9 @@ def test_the_bridge_loader_applies_the_roles_before_policyengine_calculates(
 
     The fake's filing status is joint exactly when a spouse flag is set, as
     PolicyEngine-US's ``tax_unit_married`` is; 26 USC 6013(a) allows a joint
-    return only to "a husband and wife", and unit 138's roles name no SPOUSE.
+    return only to "a husband and wife", and these roles name no SPOUSE.
     """
-    units = {138: UNIT_138}
+    units = {1: HEAD_80_DEPENDENT_55}
     table = person_table(units)
     sims = []
     calls_before_roles = []
@@ -506,7 +533,7 @@ def test_the_bridge_loader_applies_the_roles_before_policyengine_calculates(
         return sims[-1]
 
     tables = {
-        "tax_unit": pd.DataFrame([{"tax_unit_id": 138, "tax_unit_weight": 1.0}]),
+        "tax_unit": pd.DataFrame([{"tax_unit_id": 1, "tax_unit_weight": 1.0}]),
         "person": table,
         "household": pd.DataFrame([{}]),
     }
@@ -538,7 +565,7 @@ def test_the_bridge_loader_applies_the_roles_before_policyengine_calculates(
     persons = pe_data["persons"].to_dict("records")
     assert [p["is_tax_unit_head"] for p in persons] == [True, False]
     assert [p["is_tax_unit_spouse"] for p in persons] == [False, False]
-    assert [p["age"] for p in tax_unit_filers(persons)] == [85]
+    assert [p["age"] for p in tax_unit_filers(persons)] == [80]
 
 
 # ---------------------------------------------------------------------------
@@ -595,16 +622,16 @@ def test_case_loader_relations_follow_the_constructor(sample_size):
         for tid, c in cases.items()
     }
     assert relations == {
-        138: ["HeadOfHousehold", "Dependent"],
-        1058: ["HeadOfHousehold", "Dependent"],
-        1452: ["HeadOfHousehold", "Dependent"],
-        3824: ["Dependent", "HeadOfHousehold"],
-        57137: ["Dependent", "HeadOfHousehold", "Spouse"],
+        1: ["HeadOfHousehold", "Dependent"],
+        2: ["HeadOfHousehold", "Dependent"],
+        3: ["HeadOfHousehold", "Dependent"],
+        4: ["Dependent", "HeadOfHousehold"],
+        5: ["Dependent", "HeadOfHousehold", "Spouse"],
     }
 
 
-def test_case_surface_filing_status_is_joint_only_for_57137():
-    """26 USC 6013(a): only 57137's roles name a spouse."""
+def test_case_surface_filing_status_is_joint_only_with_a_source_spouse():
+    """26 USC 6013(a): only unit 5's roles name a spouse."""
     cases = _case_loader_cases(ISSUE_UNITS)
     statuses = {}
     for tid, case in cases.items():
@@ -613,7 +640,7 @@ def test_case_surface_filing_status_is_joint_only_for_57137():
         statuses[tid] = _filing_status(
             spouse=spouse, dependents=_tax_dependents(people, head, spouse)
         )
-    assert {tid for tid, status in statuses.items() if status == 1} == {57137}
+    assert {tid for tid, status in statuses.items() if status == 1} == {5}
 
 
 # ---------------------------------------------------------------------------
