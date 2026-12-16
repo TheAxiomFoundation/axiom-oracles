@@ -88,6 +88,8 @@ from pathlib import Path
 
 import yaml
 
+from ..core.case import canonical_concept_id
+
 _SCHEMA_FAMILY = "axiom_oracles.pe_axiom_standard.v"
 RATCHET_SCHEMA = f"{_SCHEMA_FAMILY}1"
 RATCHET_RELATIVE_PATH = Path("conformance") / "pe-axiom-standard.yaml"
@@ -398,7 +400,7 @@ class Record:
 
     @property
     def key(self) -> tuple[str, str, str]:
-        return (self.source, self.id, self.concept)
+        return (self.source, self.id, canonical_concept_id(self.concept))
 
     @property
     def pe_issue_status(self) -> str:
@@ -607,7 +609,8 @@ def _disposition_rows(entry: dict, reports: list[dict]):
             if (
                 isinstance(annotation, dict)
                 and str(annotation.get("id")) == str(entry.get("id"))
-                and row.get("concept") == entry.get("concept")
+                and canonical_concept_id(row.get("concept"))
+                == canonical_concept_id(entry.get("concept"))
             ):
                 yield report, row
 
@@ -1018,7 +1021,11 @@ class Ratchet:
                 raise RatchetDocumentError(
                     f"grandfathered[{index}] has an unknown status"
                 )
-            key = (str(row["source"]), str(row["id"]), str(row["concept"]))
+            key = (
+                str(row["source"]),
+                str(row["id"]),
+                canonical_concept_id(str(row["concept"])),
+            )
             if key in grandfathered:
                 raise RatchetDocumentError(
                     f"grandfathered[{index}] duplicates {key[0]} [{key[1]}]"
@@ -1041,7 +1048,7 @@ def _row_for(record: Record) -> dict:
     return {
         "source": record.source,
         "id": record.id,
-        "concept": record.concept,
+        "concept": canonical_concept_id(record.concept),
         "basis": record.basis,
         "pe_issue": record.pe_issue_status,
         "axiom": record.axiom_status,

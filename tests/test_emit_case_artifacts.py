@@ -557,7 +557,7 @@ def test_household_hides_delta_for_finite_failed_snap_comparison(tmp_path):
     [case] = json.loads(path.read_text())
     assert case["m"] == [
         {
-            "c": "us:statutes/7/2014/u#snap_benefit",
+            "c": "us:programs/snap#benefit",
             "l": 100.0,
             "x": 200.0,
             "d": 100.0,

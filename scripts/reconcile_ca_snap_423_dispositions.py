@@ -29,6 +29,15 @@ import yaml
 
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from axiom_oracles.core.case import (  # noqa: E402
+    Concepts,
+    canonical_concept_id,
+    pinned_concept_id,
+)
+
 SUITE = "ca-snap-ecps"
 
 BASE_DISPOSITIONS_RELATIVE_PATH = "dispositions/ca-snap-ecps.yaml"
@@ -459,9 +468,7 @@ REJECTED_SNAPSHOT_RECEIPT_EXPECTATIONS: dict[str, Any] = {
     ),
 }
 
-BENEFIT_CONCEPT = "us:statutes/7/2014/u#snap_benefit"
-ELIGIBILITY_CONCEPT = "us:statutes/7/2014/o#snap_eligible"
-EXPECTED_CONCEPTS = {BENEFIT_CONCEPT, ELIGIBILITY_CONCEPT}
+EXPECTED_CONCEPTS = {Concepts.SNAP_BENEFIT, Concepts.SNAP_ELIGIBLE}
 EXPECTED_ENGINES = {
     "left": "axiom",
     "right": "policyengine",
@@ -519,7 +526,8 @@ def _identity(row: dict[str, Any]) -> Identity:
         ) from exc
     if not all(isinstance(value, str) and value for value in values):
         raise ReconciliationError(f"invalid disposition identity: {values!r}")
-    return values
+    case_id, concept, kind = values
+    return case_id, canonical_concept_id(concept), kind
 
 
 def _identity_record(entry: dict[str, Any]) -> dict[str, str]:
@@ -530,7 +538,7 @@ def _identity_record(entry: dict[str, Any]) -> dict[str, str]:
     return {
         "id": entry_id,
         "case_id": case_id,
-        "concept": concept,
+        "concept": pinned_concept_id(concept),
         "kind": kind,
     }
 
@@ -836,7 +844,7 @@ def _expanded_dispositions(
     expanded: dict[Identity, dict[str, Any]] = {}
     for entry in entries:
         for case_id in _selected_case_ids(entry):
-            key = (case_id, entry["concept"], entry["kind"])
+            key = (case_id, canonical_concept_id(entry["concept"]), entry["kind"])
             _require(
                 key not in expanded,
                 f"{label} dispositions cover identity {key!r} more than once",
@@ -926,7 +934,9 @@ def _load_and_validate_report(
     _require(isinstance(concepts, list), "current CA report concepts must be a list")
     assert isinstance(concepts, list)
     concept_ids = {
-        concept.get("id") for concept in concepts if isinstance(concept, dict)
+        canonical_concept_id(concept.get("id"))
+        for concept in concepts
+        if isinstance(concept, dict)
     }
     _require(
         concept_ids == EXPECTED_CONCEPTS and len(concepts) == 2,
@@ -1190,7 +1200,7 @@ def _expected_compact_mismatches(
     case_id = case["case_id"]
     expected: list[dict[str, Any]] = []
     for nested in case.get("mismatches") or []:
-        key = (case_id, nested["concept"], nested["kind"])
+        key = (case_id, canonical_concept_id(nested["concept"]), nested["kind"])
         canonical = report_by_identity[key]
         row = {
             "c": nested["concept"],
@@ -1356,7 +1366,7 @@ def _validate_compact_rows(
                 f"CA compact mismatch payload drift for {case_id}",
             )
         for mismatch in row["m"]:
-            key = (case_id, mismatch["c"])
+            key = (case_id, canonical_concept_id(mismatch["c"]))
             _require(
                 key not in compact_mismatches,
                 f"CA compact duplicates mismatch {key!r}",
@@ -1718,7 +1728,10 @@ def _validate_partition_compact_evidence(
                 f"{label} base entry {entry['id']} is absent from compact cases",
             )
             assert compact is not None
-            concept_rows = [row for row in compact["m"] if row["c"] == entry["concept"]]
+            concept_rows = [
+                row for row in compact["m"]
+                if canonical_concept_id(row["c"]) == canonical_concept_id(entry["concept"])
+            ]
             expected_count = 0 if label == "vanished" else 1
             _require(
                 len(concept_rows) == expected_count,

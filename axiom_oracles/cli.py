@@ -51,7 +51,7 @@ from .conformance.compositions import (
     load_composition,
     rulespec_imports_for_concepts,
 )
-from .core.case import Case, Concepts
+from .core.case import Case, Concepts, canonical_concept_id
 from .core.engine import EngineAdapter
 from .core.geography import GeographyScope, scope_contains, scope_intersection
 from .populations import load_populace_us_cases
@@ -707,6 +707,8 @@ def compare(
 ) -> None:
     """Compare two executable program systems over a validation population."""
 
+    concepts = tuple(map(canonical_concept_id, concepts))
+
     if left == right:
         raise click.ClickException("Choose two different systems to compare.")
     if "taxsim" in (left, right):
@@ -851,7 +853,9 @@ def compare(
                 replace(
                     case,
                     outputs=tuple(
-                        output for output in case.outputs if output in selected
+                        output
+                        for output in map(canonical_concept_id, case.outputs)
+                        if output in selected
                     ),
                 )
                 for case in cases

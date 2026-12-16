@@ -10,6 +10,27 @@ from scripts import build_ca_snap_362_dispositions as builder
 from scripts import reconcile_ca_snap_423_dispositions as reconciliation
 
 
+def test_snap_receipt_keeps_historical_identity_when_joining_current_report():
+    old = "us:statutes/7/2014/u#snap_benefit"
+    current = "us:programs/snap#benefit"
+    row = dict(case_id="example", concept=old, kind="amount_difference", left=2, right=1)
+    entry = builder._entry(
+        row=row,
+        mechanism_id="test",
+        disposition="explained_residual",
+        linked_issue="example",
+        evidence={},
+    )
+    assert entry["id"].endswith("-benefit")
+    assert entry["concept"] == old  # literal-base replay must stay byte-identical
+    live = {**row, "concept": current}
+    expanded = reconciliation._expanded_dispositions([entry], expected_rows=1)
+    assert expanded[reconciliation._identity(live)] == entry
+    assert reconciliation._identity_digest([entry]) == reconciliation._identity_digest(
+        [{**entry, "concept": current}]
+    )
+
+
 def test_current_check_dispatches_to_reconciler_and_prints_receipt(
     monkeypatch,
     capsys,

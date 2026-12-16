@@ -299,6 +299,31 @@ def test_rows_with_policyengine_counterpart_attribute_to_pe() -> None:
     assert values == {"disputed-case": (10.0,)}
 
 
+def test_snap_legacy_evidence_keeps_its_attribution_and_history() -> None:
+    old = "us:statutes/7/2014/u#snap_benefit"
+    current = "us:programs/snap#benefit"
+    entry = _gap(concept=current)
+    report = _report([{**_row(), "concept": old}])
+    assert attribute_disposition(entry, [report]) == (
+        "rows", ("disputed-case",), {"disputed-case": (10.0,)}
+    )
+
+    record = Record(
+        source="dispositions/example.yaml",
+        id="gap",
+        suite="example",
+        concept=current,
+        basis="rows",
+        pe_issue=None,
+        entry=entry,
+    )
+    document = derive_ratchet([record], None)
+    document["grandfathered"][0]["concept"] = old
+    pinned = Ratchet.from_document(document)
+    assert record.key in pinned.grandfathered
+    assert check_records([record], pinned) == []
+
+
 def test_axiom_side_follows_the_report_orientation() -> None:
     report = _report([_row(left=5.0, right=10.0)], engines={"left": "policyengine", "right": "axiom"})
     _, _, values = attribute_disposition(_gap(), [report])

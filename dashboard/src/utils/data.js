@@ -7,7 +7,11 @@
  */
 
 import { topLevelAggregates } from "./suites";
-import { comparedMismatchCount, uncomparedCount } from "./caseMismatches.mjs";
+import {
+  comparedMismatchCount,
+  normalizeSnapConcepts,
+  uncomparedCount,
+} from "./caseMismatches.mjs";
 
 /**
  * @typedef {Object} OracleData
@@ -64,6 +68,18 @@ export async function loadOracleData(basePath = "") {
   }
 
   for (const report of reports) {
+    normalizeSnapConcepts(report.concepts, "id");
+    normalizeSnapConcepts(report.concepts, "parent");
+    normalizeSnapConcepts(report.aggregates);
+    normalizeSnapConcepts(report.aggregates, "parent");
+    normalizeSnapConcepts(report.mismatches);
+    normalizeSnapConcepts(report.errors);
+    normalizeSnapConcepts(report.summary?.mismatches_by_concept, "value");
+    for (const row of report.cases || []) {
+      normalizeSnapConcepts(row?.mismatches);
+      normalizeSnapConcepts(row?.matches);
+    }
+
     // Older generator runs wrote state SNAP reports with the legacy
     // "nyc-synthetic" default suite even though the file is named for its
     // real suite. Trust the filename for that one known-stale case so the
@@ -87,6 +103,7 @@ export async function loadOracleData(basePath = "") {
     if (programsResp.ok) {
       const payload = await programsResp.json();
       allPrograms = payload.programs || [];
+      normalizeSnapConcepts(allPrograms, "id");
     }
   } catch {
     // continue without programs filter
@@ -102,6 +119,7 @@ export async function loadOracleData(basePath = "") {
     if (causesResp.ok) {
       const payload = await causesResp.json();
       knownCauses = payload.entries || [];
+      normalizeSnapConcepts(knownCauses);
     }
   } catch {
     // continue without cause attribution

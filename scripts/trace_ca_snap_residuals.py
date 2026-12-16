@@ -11,12 +11,18 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
 
 ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from axiom_oracles.core.case import Concepts, canonical_concept_id  # noqa: E402
+
 REPORT = ROOT / "dashboard/public/data/axiom-policyengine-ca-snap-ecps.json"
 CASE_DIR = ROOT / "dashboard/public/data/cases/ca-snap-ecps"
 
@@ -188,18 +194,18 @@ def _prepare_policyengine() -> dict[str, str]:
 
 
 def _row_key(row: dict[str, Any]) -> tuple[str, str, str]:
-    return row["case_id"], row["concept"], row["kind"]
+    return row["case_id"], canonical_concept_id(row["concept"]), row["kind"]
 
 
-def _outcome(case: dict[str, Any], suffix: str) -> dict[str, Any]:
+def _outcome(case: dict[str, Any], concept: str) -> dict[str, Any]:
     rows = [
         row
         for row in case["mismatches"] + case["matches"]
-        if row["concept"].endswith(suffix)
+        if canonical_concept_id(row["concept"]) == concept
     ]
     if len(rows) != 1:
         raise ValueError(
-            f"{case['case_id']} has {len(rows)} committed outcomes for {suffix}"
+            f"{case['case_id']} has {len(rows)} committed outcomes for {concept}"
         )
     return rows[0]
 
@@ -256,12 +262,12 @@ def _load_residuals(
         rows = [
             row
             for row in case["mismatches"]
-            if (case["case_id"], row["concept"], row["kind"]) in unexplained_keys
+            if _row_key({**row, "case_id": case["case_id"]}) in unexplained_keys
         ]
         if not rows:
             continue
-        eligibility = _outcome(case, "#snap_eligible")
-        benefit = _outcome(case, "#snap_benefit")
+        eligibility = _outcome(case, Concepts.SNAP_ELIGIBLE)
+        benefit = _outcome(case, Concepts.SNAP_BENEFIT)
         ages = case["metadata"]["household_summary"]["ages"]
         residuals.append(
             {

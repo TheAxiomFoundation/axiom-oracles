@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 import yaml
 
+from ..core.case import LEGACY_CONCEPT_IDS, canonical_concept_id
 from ..core.geography import (
     GeographyScope,
     normalize_scope,
@@ -41,6 +42,8 @@ class ProgramMapping:
     case_unit: Literal["household", "tax_unit"] = "household"
 
     def __post_init__(self) -> None:
+        if self.standard in LEGACY_CONCEPT_IDS:
+            object.__setattr__(self, "standard", canonical_concept_id(self.standard))
         # A repeated sum term has a different comparison identity from its
         # independently returned scalar. Reject it before report compaction
         # can erase multiplicity from the per-output observation ledger.
@@ -199,10 +202,16 @@ def comparison_scope_for_targets(
 def mappings_by_concept(
     mappings: list[ProgramMapping] | None = None,
 ) -> dict[str, ProgramMapping]:
-    return {
+    by_concept = {
         mapping.concept_id: mapping
         for mapping in (mappings if mappings is not None else load_program_mappings())
     }
+    # Aliases belong only in the lookup index. Iterating the registry still
+    # yields each comparison once.
+    for old, current in LEGACY_CONCEPT_IDS.items():
+        if current in by_concept:
+            by_concept[old] = by_concept[current]
+    return by_concept
 
 
 def engine_targets_for_concepts(
@@ -213,6 +222,8 @@ def engine_targets_for_concepts(
     by_concept = mappings_by_concept(mappings)
     targets: list[str] = []
     for concept_id in concept_ids:
+        if concept_id in LEGACY_CONCEPT_IDS and LEGACY_CONCEPT_IDS[concept_id] in concept_ids:
+            continue
         mapping = by_concept.get(concept_id)
         if mapping is None:
             continue
@@ -236,6 +247,8 @@ def comparable_mappings(
     categories: set[str] | None = None,
     include_components: bool = False,
 ) -> list[ProgramMapping]:
+    if concepts:
+        concepts = {canonical_concept_id(concept) for concept in concepts}
     selected = []
     selected_ids: set[str] = set()
     source = mappings if mappings is not None else load_program_mappings()

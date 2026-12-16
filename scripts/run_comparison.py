@@ -52,6 +52,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from axiom_oracles import pinned_artifacts  # noqa: E402
+from axiom_oracles.core.case import Concepts  # noqa: E402
 from axiom_oracles.provenance import (  # noqa: E402
     _git_env,
     _git_sha,
@@ -2895,7 +2896,8 @@ def _run_axiom_oracles_compare(runner: dict, output: Path) -> None:
     if params.get("comparison_batch_size"):
         comparison_batch_size = params["comparison_batch_size"]
     elif any(
-        concept.endswith("#snap_eligible") or concept.endswith("#snap_benefit")
+        concept in (Concepts.SNAP_ELIGIBLE, Concepts.SNAP_BENEFIT)
+        or concept.endswith(("#snap_eligible", "#snap_benefit"))
         for concept in params.get("concepts", [])
     ):
         comparison_batch_size = 100
@@ -6520,8 +6522,8 @@ def _adapt_snap_ecps_csv_to_v2(rows: list[dict], runner: dict) -> dict:
     jurisdiction = str(params.get("jurisdiction", "us-co"))
     state_code = str(params.get("state") or jurisdiction.rsplit("-", 1)[-1]).upper()
     tolerance = float(params.get("tolerance", 1.5))
-    amount_concept_id = "us:statutes/7/2014/u#snap_benefit"
-    eligibility_concept_id = "us:statutes/7/2014/o#snap_eligible"
+    amount_concept_id = Concepts.SNAP_BENEFIT
+    eligibility_concept_id = Concepts.SNAP_ELIGIBLE
 
     errors: list[dict] = []
     cases: list[dict] = []
