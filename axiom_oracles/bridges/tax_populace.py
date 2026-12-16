@@ -1,7 +1,7 @@
-"""Compare federal tax RuleSpec output against PolicyEngine over Populace.
+"""Compare federal tax RuleSpec output against PolicyEngine over Microcosm.
 
 This is the federal-tax counterpart to ``snap-populace-compare``. Each comparison
-surface has an explicit projection from Populace fields into Axiom inputs. The
+surface has an explicit projection from Microcosm fields into Axiom inputs. The
 projection is intentionally conservative: it does not use PE outputs for the
 surface under test as Axiom inputs.
 """
@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import warnings
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from importlib.metadata import PackageNotFoundError, version
@@ -25,12 +26,19 @@ from typing import Any
 
 import yaml
 
+from ..engine_identity import EngineIdentityError, engine_receipt, record_engine_receipt
 from .jurisdiction import jurisdiction_prefix
-from .rulespec_paths import (
-    _canonical_rulespec_compile_path,
-    _rulespec_public_item_keys,
-    _rulespec_repo_alias_parent,
+from .relation_binding import (
+    RelationBinder,
+    attach_relation_binding_diagnostics,
+    bind_materialized_relations,
+    bind_request_relations,
+    merge_relation_binding_diagnostics,
+    public_relation_binding_diagnostics,
+    relation_tuple,
 )
+from ..rulespec_roots import engine_env, require_canonical_rulespec_root
+from .rulespec_paths import _rulespec_public_item_keys
 from .population import (
     DEFAULT_US_POPULACE_YEAR,
     format_dataset_identity,
@@ -118,6 +126,15 @@ SECTION_1401_BASE = "us:statutes/26/1401"
 SECTION_1402_A_BASE = "us:statutes/26/1402/a"
 SECTION_1402_B_BASE = "us:statutes/26/1402/b"
 SECTION_7703_BASE = "us:statutes/26/7703"
+
+# The engine's fast mode returns exactly what explain returns except the
+# trace (axiom-rules-engine docs/execution-semantics.md, "Fast mode
+# contract"), and the bridge reads only output values. Explain builds each
+# query's trace by scanning every cached value in the request (engine
+# `evaluated_trace_instances`), so over a population request its cost grows
+# with the square of the number of tax units. The Medicaid and SNAP Microcosm
+# bridges already request fast.
+AXIOM_REQUEST_MODE = "fast"
 
 
 def contribution_and_benefit_base_program_path(year: int) -> Path:
@@ -555,6 +572,8 @@ class TaxComparisonRow:
     # so a mismatch row is reviewable without reopening the dataset.
     ages: tuple[int, ...] = ()
     earned: float | None = None
+    # Invalid returns remain diagnostics, outside comparison denominators.
+    uncompared: bool = False
 
 
 @dataclass(frozen=True)
@@ -566,27 +585,43 @@ class TaxComparisonReport:
     output_summary: list[dict[str, Any]]
     projection_notes: list[str]
     dataset_identity: dict[str, Any] | None = None
+    relation_binding_diagnostics: dict[str, Any] | None = field(
+        default=None, kw_only=True
+    )
     observed_outputs: list[dict[str, Any]] = field(default_factory=list)
     errors: list[dict[str, Any]] = field(default_factory=list)
 
     def to_json(self) -> dict[str, Any]:
         from axiom_oracles.conformance.observations import json_output_values
 
-        return json_output_values({
-            "compared_tax_units": self.compared_tax_units,
-            "compared_persons": self.compared_persons,
-            "compared_values": self.compared_values,
-            "mismatch_count": len(self.mismatches),
-            "uncompared_mismatches": sum(
-                row.get("uncompared_mismatches", 0) for row in self.output_summary
-            ),
-            "mismatches": [row.__dict__ for row in self.mismatches],
-            "output_summary": self.output_summary,
-            "projection_notes": self.projection_notes,
-            "dataset_identity": self.dataset_identity,
-            "observed_outputs": self.observed_outputs,
-            "errors": self.errors,
-        })
+        return json_output_values(
+            {
+                **(
+                    {
+                        "provenance": {
+                            "relation_binding_diagnostics": public_relation_binding_diagnostics(
+                                self.relation_binding_diagnostics,
+                            ),
+                        }
+                    }
+                    if self.relation_binding_diagnostics
+                    else {}
+                ),
+                "compared_tax_units": self.compared_tax_units,
+                "compared_persons": self.compared_persons,
+                "compared_values": self.compared_values,
+                "mismatch_count": len(self.mismatches),
+                "uncompared_mismatches": sum(
+                    row.get("uncompared_mismatches", 0) for row in self.output_summary
+                ),
+                "mismatches": [row.__dict__ for row in self.mismatches],
+                "output_summary": self.output_summary,
+                "projection_notes": self.projection_notes,
+                "dataset_identity": self.dataset_identity,
+                "observed_outputs": self.observed_outputs,
+                "errors": self.errors,
+            }
+        )
 
 
 @dataclass(frozen=True)
@@ -625,7 +660,7 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
         type=int,
         default=100,
         help=(
-            "Number of positive-weight Populace tax units to compare; "
+            "Number of positive-weight Microcosm tax units to compare; "
             "0 compares all eligible tax units"
         ),
     )
@@ -636,14 +671,14 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
         default=None,
         dest="tax_unit_ids",
         help=(
-            "Compare a specific Populace tax_unit_id. Repeat to compare multiple "
+            "Compare a specific Microcosm tax_unit_id. Repeat to compare multiple "
             "known residual cases; when provided this bypasses --sample-size."
         ),
     )
     parser.add_argument(
         "--positive-ctc-only",
         action="store_true",
-        help="Restrict to Populace tax units with positive PolicyEngine CTC",
+        help="Restrict to Microcosm tax units with positive PolicyEngine CTC",
     )
     parser.add_argument(
         "--surface",
@@ -655,13 +690,13 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
         "--data-folder",
         type=Path,
         default=Path(".axiom") / "policyengine-data",
-        help="Deprecated; Populace uses the Hugging Face cache.",
+        help="Deprecated; Microcosm uses the Hugging Face cache.",
     )
     parser.add_argument(
         "--populace-year",
         type=int,
         default=DEFAULT_US_POPULACE_YEAR,
-        help="Published US Populace dataset year to load.",
+        help="Published US Microcosm dataset year to load.",
     )
     parser.add_argument(
         "--tolerance",
@@ -692,7 +727,7 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
         "--allow-uncertified-policyengine-data",
         action="store_true",
         help=(
-            "Deprecated; Populace validation no longer loads policyengine.py microdata."
+            "Deprecated; Microcosm validation no longer loads policyengine.py microdata."
         ),
     )
     parser.add_argument(
@@ -877,7 +912,11 @@ def calculate(sim: Any, name: str, period: str | int) -> np.ndarray:
 
 
 def validate_policyengine_outputs(
-    values: Any, *, variable: str, entity_ids: Any, entity: str,
+    values: Any,
+    *,
+    variable: str,
+    entity_ids: Any,
+    entity: str,
 ) -> None:
     """Reject invalid calculated support values before input money projections."""
     if variable == "filing_status":  # PolicyEngine's categorical enum.
@@ -910,7 +949,7 @@ def load_policyengine_tax_data(
 
     _ = data_folder
     _ = allow_uncertified_policyengine_data
-    log(f"Loading PolicyEngine Populace US {populace_year} dataset...")
+    log(f"Loading PolicyEngine Microcosm US {populace_year} dataset...")
     dataset_identity: dict[str, Any] = {}
     dataset = load_populace_dataset(
         "us",
@@ -933,21 +972,25 @@ def load_policyengine_tax_data(
         data_year=dataset_year(dataset, populace_year),
         year=year,
     )
-    log(f"Populace tax-unit roles: {tax_unit_roles}")
+    log(f"Microcosm tax-unit roles: {tax_unit_roles}")
     log("Running PolicyEngine tax outputs...")
     tax_unit_outputs = raw_tax_units[["tax_unit_id"]].copy()
     for variable in tax_unit_variables:
         tax_unit_outputs[variable] = calculate(sim, variable, year)
         validate_policyengine_outputs(
-            tax_unit_outputs[variable], variable=variable,
-            entity_ids=raw_tax_units["tax_unit_id"], entity="tax_unit",
+            tax_unit_outputs[variable],
+            variable=variable,
+            entity_ids=raw_tax_units["tax_unit_id"],
+            entity="tax_unit",
         )
     person_outputs = raw_persons[["person_id"]].copy()
     for variable in person_variables:
         person_outputs[variable] = calculate(sim, variable, year)
         validate_policyengine_outputs(
-            person_outputs[variable], variable=variable,
-            entity_ids=raw_persons["person_id"], entity="person",
+            person_outputs[variable],
+            variable=variable,
+            entity_ids=raw_persons["person_id"],
+            entity="person",
         )
     indices = select_tax_unit_indices(
         raw_tax_units=raw_tax_units,
@@ -998,7 +1041,7 @@ def load_policyengine_tax_data(
 def remove_raw_columns_replaced_by_outputs(*, raw: Any, outputs: Any, key: str) -> Any:
     """Avoid suffixing while keeping period-aligned PolicyEngine values.
 
-    Populace stores source-year inputs, while the oracle may compare a later
+    Microcosm stores source-year inputs, while the oracle may compare a later
     tax year after PolicyEngine uprating. If a requested PE output shares a raw
     column name, drop the raw column before merging so projections use the
     period-specific PE value instead of stale source-year data.
@@ -1045,7 +1088,7 @@ def select_tax_unit_indices(
     raw_persons: Any | None = None,
     raw_households: Any | None = None,
 ) -> Any:
-    """Select Populace tax-unit row indices for oracle comparison."""
+    """Select Microcosm tax-unit row indices for oracle comparison."""
     mask = tax_unit_positive_weight_mask(
         raw_tax_units=raw_tax_units,
         raw_persons=raw_persons,
@@ -1075,12 +1118,12 @@ def select_tax_unit_indices(
             selected.append(index)
     if missing:
         raise SystemExit(
-            "Requested Populace tax_unit_id not found: "
+            "Requested Microcosm tax_unit_id not found: "
             + ", ".join(str(value) for value in missing)
         )
     if filtered:
         raise SystemExit(
-            "Requested Populace tax_unit_id is not eligible for this comparison: "
+            "Requested Microcosm tax_unit_id is not eligible for this comparison: "
             + ", ".join(str(value) for value in filtered)
         )
     return np.asarray(selected, dtype=int)
@@ -1092,7 +1135,7 @@ def tax_unit_positive_weight_mask(
     raw_persons: Any | None = None,
     raw_households: Any | None = None,
 ) -> np.ndarray:
-    """Return positive-weight tax-unit rows across legacy and Populace schemas."""
+    """Return positive-weight tax-unit rows across legacy and Microcosm schemas."""
 
     if "tax_unit_weight" in raw_tax_units.columns:
         return np.asarray(raw_tax_units["tax_unit_weight"]) > 0
@@ -1100,7 +1143,7 @@ def tax_unit_positive_weight_mask(
         return np.asarray(raw_tax_units["household_weight"]) > 0
     if raw_persons is None or raw_households is None:
         raise SystemExit(
-            "Populace tax-unit table has no tax_unit_weight; provide person and "
+            "Microcosm tax-unit table has no tax_unit_weight; provide person and "
             "household tables to derive weights from household_weight."
         )
 
@@ -1108,14 +1151,14 @@ def tax_unit_positive_weight_mask(
     missing_person_columns = required_person_columns - set(raw_persons.columns)
     if missing_person_columns:
         raise SystemExit(
-            "Populace person table is missing required tax-unit weight columns: "
+            "Microcosm person table is missing required tax-unit weight columns: "
             + ", ".join(sorted(missing_person_columns))
         )
     required_household_columns = {"household_id", "household_weight"}
     missing_household_columns = required_household_columns - set(raw_households.columns)
     if missing_household_columns:
         raise SystemExit(
-            "Populace household table is missing required tax-unit weight columns: "
+            "Microcosm household table is missing required tax-unit weight columns: "
             + ", ".join(sorted(missing_household_columns))
         )
 
@@ -1137,8 +1180,40 @@ def _install_policyengine_data_certification_override() -> None:
 
 
 def policyengine_data_certification_override_required() -> bool:
-    """Return whether Populace validation needs a PE.py data override."""
+    """Return whether Microcosm validation needs a PE.py data override."""
     return False
+
+
+def tax_relation_record(
+    artifact: dict[str, Any] | None,
+    name: str,
+    *,
+    tax_unit_id: str,
+    person_id: str,
+    interval: dict[str, str],
+    legacy_owner_slot: int = 1,
+    _binder: RelationBinder | None = None,
+) -> dict[str, Any]:
+    """Keep source roles until compilation supplies executable tuple slots."""
+    roles = {
+        "owner_id": tax_unit_id,
+        "owner_kind": "TaxUnit",
+        "related_id": person_id,
+        "related_kind": "Person",
+        "legacy_owner_slot": legacy_owner_slot,
+    }
+    record = {
+        "name": name,
+        "tuple": (
+            _binder.tuple(name, **roles)
+            if _binder is not None
+            else relation_tuple(artifact, name, **roles)
+        ),
+        "interval": interval,
+    }
+    if artifact is None:
+        record["roles"] = roles
+    return record
 
 
 def build_axiom_request(
@@ -1148,9 +1223,10 @@ def build_axiom_request(
     surface: str = "ctc",
     oasdi_wage_base_results: list[dict[str, Any]] | None = None,
     contribution_base: float | None = None,
+    artifact: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     if surface == "ctc":
-        return build_ctc_request(pe_data=pe_data, year=year)
+        return build_ctc_request(pe_data=pe_data, year=year, artifact=artifact)
     if surface == "standard-deduction":
         return build_standard_deduction_request(pe_data=pe_data, year=year)
     if surface == "capital-gain-definitions":
@@ -1164,11 +1240,12 @@ def build_axiom_request(
             pe_data=pe_data,
             year=year,
             contribution_base=contribution_base,
+            artifact=artifact,
         )
     if surface == "cdcc":
-        return build_cdcc_request(pe_data=pe_data, year=year)
+        return build_cdcc_request(pe_data=pe_data, year=year, artifact=artifact)
     if surface == "aotc":
-        return build_aotc_request(pe_data=pe_data, year=year)
+        return build_aotc_request(pe_data=pe_data, year=year, artifact=artifact)
     if surface == "nonrefundable-credits":
         return build_nonrefundable_credits_request(pe_data=pe_data, year=year)
     if surface == "income-tax":
@@ -1183,7 +1260,10 @@ def build_axiom_request(
     raise ValueError(f"unsupported tax surface: {surface}")
 
 
-def build_ctc_request(*, pe_data: dict[str, Any], year: int) -> dict[str, Any]:
+def build_ctc_request(
+    *, pe_data: dict[str, Any], year: int, artifact: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    relation_binder = RelationBinder(artifact)
     interval = {
         "period_kind": "tax_year",
         "start": f"{year:04d}-01-01",
@@ -1198,7 +1278,13 @@ def build_ctc_request(*, pe_data: dict[str, Any], year: int) -> dict[str, Any]:
         entity_id = tax_entity_id(tax_unit_id)
         for name, value in project_tax_unit_inputs(row).items():
             inputs.append(
-                input_record(f"{CTC_BASE}#input.{name}", entity_id, interval, value)
+                input_record(
+                    f"{CTC_BASE}#input.{name}",
+                    entity_id,
+                    interval,
+                    value,
+                    entity="TaxUnit",
+                )
             )
         inputs.append(
             input_record(
@@ -1206,6 +1292,7 @@ def build_ctc_request(*, pe_data: dict[str, Any], year: int) -> dict[str, Any]:
                 entity_id,
                 interval,
                 ctc_h_filing_status_code(str(row["filing_status"])),
+                entity="TaxUnit",
             )
         )
         tax_unit_persons = persons_by_tax_unit.get(tax_unit_id, [])
@@ -1215,32 +1302,48 @@ def build_ctc_request(*, pe_data: dict[str, Any], year: int) -> dict[str, Any]:
         ):
             person_id = f"{entity_id}_person_{person_index}"
             relations.append(
-                {
-                    "name": f"{CTC_BASE}#relation.ctc_qualifying_child_of_tax_unit",
-                    "tuple": [person_id, entity_id],
-                    "interval": interval,
-                }
+                tax_relation_record(
+                    artifact,
+                    f"{CTC_BASE}#relation.ctc_qualifying_child_of_tax_unit",
+                    tax_unit_id=entity_id,
+                    person_id=person_id,
+                    interval=interval,
+                    _binder=relation_binder,
+                )
             )
             relations.append(
-                {
-                    "name": f"{CTC_H_BASE}#relation.dependent_of_tax_unit",
-                    "tuple": [person_id, entity_id],
-                    "interval": interval,
-                }
+                tax_relation_record(
+                    artifact,
+                    f"{CTC_H_BASE}#relation.dependent_of_tax_unit",
+                    tax_unit_id=entity_id,
+                    person_id=person_id,
+                    interval=interval,
+                    _binder=relation_binder,
+                )
             )
             for name, value in project_ctc_person_inputs(person, context).items():
                 inputs.append(
-                    input_record(f"{CTC_BASE}#input.{name}", person_id, interval, value)
+                    input_record(
+                        f"{CTC_BASE}#input.{name}",
+                        person_id,
+                        interval,
+                        value,
+                        entity="Person",
+                    )
                 )
             for name, value in project_ctc_h_person_inputs(person, context).items():
                 inputs.append(
                     input_record(
-                        f"{CTC_H_BASE}#input.{name}", person_id, interval, value
+                        f"{CTC_H_BASE}#input.{name}",
+                        person_id,
+                        interval,
+                        value,
+                        entity="Person",
                     )
                 )
 
-    return {
-        "mode": "explain",
+    request = {
+        "mode": AXIOM_REQUEST_MODE,
         "dataset": {"inputs": inputs, "relations": relations},
         "queries": [
             {
@@ -1251,9 +1354,13 @@ def build_ctc_request(*, pe_data: dict[str, Any], year: int) -> dict[str, Any]:
             for tax_unit_id in pe_data["tax_unit_ids"]
         ],
     }
+    return request
 
 
-def build_cdcc_request(*, pe_data: dict[str, Any], year: int) -> dict[str, Any]:
+def build_cdcc_request(
+    *, pe_data: dict[str, Any], year: int, artifact: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    relation_binder = RelationBinder(artifact)
     interval = {
         "period_kind": "tax_year",
         "start": f"{year:04d}-01-01",
@@ -1270,7 +1377,13 @@ def build_cdcc_request(*, pe_data: dict[str, Any], year: int) -> dict[str, Any]:
         contexts = project_tax_unit_person_contexts(tax_unit_persons)
         for name, value in project_cdcc_tax_unit_inputs(row=row).items():
             inputs.append(
-                input_record(f"{CDCC_BASE}#input.{name}", entity_id, interval, value)
+                input_record(
+                    f"{CDCC_BASE}#input.{name}",
+                    entity_id,
+                    interval,
+                    value,
+                    entity="TaxUnit",
+                )
             )
 
         for person_index, (person, context) in enumerate(
@@ -1278,11 +1391,14 @@ def build_cdcc_request(*, pe_data: dict[str, Any], year: int) -> dict[str, Any]:
         ):
             person_id = f"{entity_id}_person_{person_index}"
             relations.append(
-                {
-                    "name": f"{CDCC_BASE}#relation.qualifying_individual_of_tax_unit",
-                    "tuple": [person_id, entity_id],
-                    "interval": interval,
-                }
+                tax_relation_record(
+                    artifact,
+                    f"{CDCC_BASE}#relation.qualifying_individual_of_tax_unit",
+                    tax_unit_id=entity_id,
+                    person_id=person_id,
+                    interval=interval,
+                    _binder=relation_binder,
+                )
             )
             for name, value in project_cdcc_person_inputs(person, context).items():
                 inputs.append(
@@ -1291,11 +1407,12 @@ def build_cdcc_request(*, pe_data: dict[str, Any], year: int) -> dict[str, Any]:
                         person_id,
                         interval,
                         value,
+                        entity="Person",
                     )
                 )
 
-    return {
-        "mode": "explain",
+    request = {
+        "mode": AXIOM_REQUEST_MODE,
         "dataset": {"inputs": inputs, "relations": relations},
         "queries": [
             {
@@ -1306,9 +1423,13 @@ def build_cdcc_request(*, pe_data: dict[str, Any], year: int) -> dict[str, Any]:
             for tax_unit_id in pe_data["tax_unit_ids"]
         ],
     }
+    return request
 
 
-def build_aotc_request(*, pe_data: dict[str, Any], year: int) -> dict[str, Any]:
+def build_aotc_request(
+    *, pe_data: dict[str, Any], year: int, artifact: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    relation_binder = RelationBinder(artifact)
     interval = {
         "period_kind": "tax_year",
         "start": f"{year:04d}-01-01",
@@ -1325,7 +1446,13 @@ def build_aotc_request(*, pe_data: dict[str, Any], year: int) -> dict[str, Any]:
         contexts = project_tax_unit_person_contexts(tax_unit_persons)
         for name, value in project_aotc_tax_unit_inputs(row=row).items():
             inputs.append(
-                input_record(f"{AOTC_BASE}#input.{name}", entity_id, interval, value)
+                input_record(
+                    f"{AOTC_BASE}#input.{name}",
+                    entity_id,
+                    interval,
+                    value,
+                    entity="TaxUnit",
+                )
             )
 
         for person_index, (person, context) in enumerate(
@@ -1333,21 +1460,28 @@ def build_aotc_request(*, pe_data: dict[str, Any], year: int) -> dict[str, Any]:
         ):
             person_id = f"{entity_id}_person_{person_index}"
             relations.append(
-                {
-                    "name": f"{AOTC_BASE}#relation.education_credit_member_of_tax_unit",
-                    "tuple": [person_id, entity_id],
-                    "interval": interval,
-                }
+                tax_relation_record(
+                    artifact,
+                    f"{AOTC_BASE}#relation.education_credit_member_of_tax_unit",
+                    tax_unit_id=entity_id,
+                    person_id=person_id,
+                    interval=interval,
+                    _binder=relation_binder,
+                )
             )
             for name, value in project_aotc_person_inputs(person, context).items():
                 inputs.append(
                     input_record(
-                        f"{AOTC_BASE}#input.{name}", person_id, interval, value
+                        f"{AOTC_BASE}#input.{name}",
+                        person_id,
+                        interval,
+                        value,
+                        entity="Person",
                     )
                 )
 
-    return {
-        "mode": "explain",
+    request = {
+        "mode": AXIOM_REQUEST_MODE,
         "dataset": {"inputs": inputs, "relations": relations},
         "queries": [
             {
@@ -1358,6 +1492,7 @@ def build_aotc_request(*, pe_data: dict[str, Any], year: int) -> dict[str, Any]:
             for tax_unit_id in pe_data["tax_unit_ids"]
         ],
     }
+    return request
 
 
 def build_nonrefundable_credits_request(
@@ -1380,11 +1515,12 @@ def build_nonrefundable_credits_request(
                     entity_id,
                     interval,
                     value,
+                    entity="TaxUnit",
                 )
             )
 
     return {
-        "mode": "explain",
+        "mode": AXIOM_REQUEST_MODE,
         "dataset": {"inputs": inputs, "relations": []},
         "queries": [
             {
@@ -1417,11 +1553,12 @@ def build_income_tax_request(*, pe_data: dict[str, Any], year: int) -> dict[str,
                     entity_id,
                     interval,
                     value,
+                    entity="TaxUnit",
                 )
             )
 
     return {
-        "mode": "explain",
+        "mode": AXIOM_REQUEST_MODE,
         "dataset": {"inputs": inputs, "relations": []},
         "queries": [
             {
@@ -1458,11 +1595,12 @@ def build_standard_deduction_request(
                     entity_id,
                     interval,
                     value,
+                    entity="TaxUnit",
                 )
             )
 
     return {
-        "mode": "explain",
+        "mode": AXIOM_REQUEST_MODE,
         "dataset": {"inputs": inputs, "relations": []},
         "queries": [
             {
@@ -1501,11 +1639,12 @@ def build_capital_gain_definitions_request(
                     entity_id,
                     interval,
                     value,
+                    entity="TaxUnit",
                 )
             )
 
     return {
-        "mode": "explain",
+        "mode": AXIOM_REQUEST_MODE,
         "dataset": {"inputs": inputs, "relations": []},
         "queries": [
             {
@@ -1541,6 +1680,7 @@ def build_tax_before_credits_request(
                     entity_id,
                     interval,
                     value,
+                    entity="TaxUnit",
                 )
             )
             inputs.append(
@@ -1549,6 +1689,7 @@ def build_tax_before_credits_request(
                     entity_id,
                     interval,
                     value,
+                    entity="TaxUnit",
                 )
             )
         tax_unit_persons = persons_by_tax_unit.get(tax_unit_id, [])
@@ -1562,11 +1703,12 @@ def build_tax_before_credits_request(
                     entity_id,
                     interval,
                     value,
+                    entity="TaxUnit",
                 )
             )
 
     return {
-        "mode": "explain",
+        "mode": AXIOM_REQUEST_MODE,
         "dataset": {"inputs": inputs, "relations": []},
         "queries": [
             {
@@ -1582,8 +1724,13 @@ def build_tax_before_credits_request(
 
 
 def build_eitc_request(
-    *, pe_data: dict[str, Any], year: int, contribution_base: float
+    *,
+    pe_data: dict[str, Any],
+    year: int,
+    contribution_base: float,
+    artifact: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    relation_binder = RelationBinder(artifact)
     interval = {
         "period_kind": "tax_year",
         "start": f"{year:04d}-01-01",
@@ -1603,7 +1750,13 @@ def build_eitc_request(
             persons=tax_unit_persons,
         ).items():
             inputs.append(
-                input_record(f"{EITC_BASE}#input.{name}", entity_id, interval, value)
+                input_record(
+                    f"{EITC_BASE}#input.{name}",
+                    entity_id,
+                    interval,
+                    value,
+                    entity="TaxUnit",
+                )
             )
         for name, value in project_section_7703_tax_unit_inputs(row=row).items():
             inputs.append(
@@ -1612,6 +1765,7 @@ def build_eitc_request(
                     entity_id,
                     interval,
                     value,
+                    entity="TaxUnit",
                 )
             )
         for name, value in project_section_32_c_2_tax_unit_inputs(
@@ -1624,6 +1778,7 @@ def build_eitc_request(
                     entity_id,
                     interval,
                     value,
+                    entity="TaxUnit",
                 )
             )
         for name, value in project_section_112_tax_unit_inputs().items():
@@ -1633,6 +1788,7 @@ def build_eitc_request(
                     entity_id,
                     interval,
                     value,
+                    entity="TaxUnit",
                 )
             )
         # The generated EITC re-encode grounds earned income in 32(c)(2)'s
@@ -1645,16 +1801,23 @@ def build_eitc_request(
         ):
             person_id = f"{entity_id}_person_{person_index}"
             relations.append(
-                {
-                    "name": f"{EITC_BASE}#relation.qualifying_child_of_tax_unit",
-                    "tuple": [person_id, entity_id],
-                    "interval": interval,
-                }
+                tax_relation_record(
+                    artifact,
+                    f"{EITC_BASE}#relation.qualifying_child_of_tax_unit",
+                    tax_unit_id=entity_id,
+                    person_id=person_id,
+                    interval=interval,
+                    _binder=relation_binder,
+                )
             )
             for name, value in project_eitc_person_inputs(person, context).items():
                 inputs.append(
                     input_record(
-                        f"{EITC_BASE}#input.{name}", person_id, interval, value
+                        f"{EITC_BASE}#input.{name}",
+                        person_id,
+                        interval,
+                        value,
+                        entity="Person",
                     )
                 )
             for name, value in project_section_152_c_person_inputs(
@@ -1667,11 +1830,12 @@ def build_eitc_request(
                         person_id,
                         interval,
                         value,
+                        entity="Person",
                     )
                 )
 
-    return {
-        "mode": "explain",
+    request = {
+        "mode": AXIOM_REQUEST_MODE,
         "dataset": {"inputs": inputs, "relations": relations},
         "queries": [
             {
@@ -1682,6 +1846,7 @@ def build_eitc_request(
             for tax_unit_id in pe_data["tax_unit_ids"]
         ],
     }
+    return request
 
 
 def build_payroll_request(
@@ -1725,11 +1890,12 @@ def build_payroll_request(
                 person_entity_id(person_id),
                 interval,
                 wages,
+                entity="Person",
             )
         )
 
     return {
-        "mode": "explain",
+        "mode": AXIOM_REQUEST_MODE,
         "dataset": {"inputs": inputs, "relations": []},
         "queries": [
             {
@@ -1754,7 +1920,7 @@ def build_contribution_and_benefit_base_request(
     }
     requested_output = output or contribution_and_benefit_base_output(year)
     return {
-        "mode": "explain",
+        "mode": AXIOM_REQUEST_MODE,
         "dataset": {"inputs": [], "relations": []},
         "queries": [
             {
@@ -1860,11 +2026,12 @@ def build_oasdi_wage_base_request(
                     entity_id,
                     interval,
                     value,
+                    entity="Person",
                 )
             )
 
     return {
-        "mode": "explain",
+        "mode": AXIOM_REQUEST_MODE,
         "dataset": {"inputs": inputs, "relations": []},
         "queries": [
             {
@@ -1938,11 +2105,11 @@ def taxable_oasdi_wages_by_person_id(
 
 
 def project_fica_wages(person: Any) -> float:
-    """Project IRC 3121(a) FICA wages from Populace leaf inputs.
+    """Project IRC 3121(a) FICA wages from Microcosm leaf inputs.
 
     PolicyEngine's payroll tax gross wages are the output being tested here, so
     use them only as a compatibility fallback for hand-built unit fixtures.
-    Populace rows should supply gross employment income plus Section 125
+    Microcosm rows should supply gross employment income plus Section 125
     deduction leaves.
     Traditional 401(k) and 403(b) deferrals reduce income-tax wages, but not
     FICA wages.
@@ -2273,14 +2440,19 @@ def project_section_32_c_2_tax_unit_inputs(
     persons: list[Any],
     contexts: list[PersonProjectionContext],
 ) -> dict[str, Any]:
-    # 26 USC 32(c)(2)(A)(ii): net earnings from self-employment determined
-    # with regard to the 164(f)/1402(a)(12) deduction — NESE net of one-half
-    # of the combined 1401(a)+(b)(1) rates.
-    # One-half of the SECA tax actually imposed (the section 164(f)
-    # deduction the 32(c)(2)(A)(ii) parenthetical points at): the combined
-    # 1401 rates apply to 92.35% of profits, so the deduction is
-    # 0.5 x 15.3% x 92.35% of raw self-employment income — the IRS
-    # Schedule SE -> EIC worksheet convention PolicyEngine also follows.
+    # For EITC earned income, the taxpayer determines net earnings from
+    # self-employment under section 1402(a), taking the section 164(f)
+    # deduction into account (26 USC 32(c)(2)(A)(ii)). Under section
+    # 164(f)(1), the taxpayer deducts one-half of the section 1401 SECA tax,
+    # other than the 1401(b)(2) Additional Medicare Tax. The bridge floors
+    # each filer's self-employment income at zero and approximates that
+    # deduction as 0.5 x 15.3% x 92.35% of the floored amount. It applies
+    # that flat share without the $400 net earnings threshold in section
+    # 1402(b)(2) or the Social Security contribution base in section
+    # 1402(b)(1). PolicyEngine-US 1.729.0 subtracts one-half of each
+    # non-dependent's computed self-employment tax (self_employment_tax_ald_person)
+    # when it computes EITC earned income. The axiom-oracles maintainers track
+    # replacing the flat share in axiom-oracles#640.
     seca_deduction_fraction = 0.5 * (0.124 + 0.029) * (1 - 0.5 * (0.124 + 0.029))
     net_earnings_after_deduction = sum(
         max(
@@ -2424,7 +2596,7 @@ def project_eitc_relevant_investment_income(row: Any, persons: list[Any]) -> flo
     passive subset of partnership/S-corp income belongs in lines 11-13, so
     the undifferentiated ``partnership_income`` column is not read;
     ``passive_partnership_s_corp_income`` counts only when the row carries
-    it (the pinned Populace artifact and PolicyEngine-US 1.764.6 do not).
+    it (the pinned Microcosm artifact and PolicyEngine-US 1.764.6 do not).
     Form 4797 amounts (lines 6 and 11-12) and estate/trust passive income
     (Schedule E line 34) have no source column and are not modeled.
     """
@@ -2610,7 +2782,7 @@ def project_tax_unit_person_contexts(
 
 
 def source_tax_unit_role(person: Any) -> str:
-    """The Populace constructor's ``tax_unit_role_input``; unsupplied is ``""``."""
+    """The Microcosm constructor's ``tax_unit_role_input``; unsupplied is ``""``."""
     return normalize_role(row_value(person, "tax_unit_role_input", ""))
 
 
@@ -2619,8 +2791,8 @@ def tax_unit_head_spouse_indices(persons: list[Any]) -> tuple[int | None, int | 
 
     1. PolicyEngine's role flags (``is_tax_unit_head`` / ``is_tax_unit_spouse``),
        when the rows carry them. ``load_policyengine_tax_data`` sets those flags
-       from the Populace constructor's roles (``apply_source_tax_unit_roles``),
-       so on Populace rows they are the constructor's HEAD and SPOUSE, and the
+       from the Microcosm constructor's roles (``apply_source_tax_unit_roles``),
+       so on Microcosm rows they are the constructor's HEAD and SPOUSE, and the
        PolicyEngine filing status the bridge passes through is computed for
        that same unit (axiom-oracles#633).
     2. Otherwise the constructor's ``tax_unit_role_input`` HEAD and SPOUSE.
@@ -2725,6 +2897,29 @@ def filer_meets_eitc_identification_requirements(persons: list[Any]) -> bool:
     )
 
 
+# One engine call evaluates a whole surface over the selected population, so a
+# full Microcosm run on a loaded host can outlast the defaults; a population
+# lane raises them through the environment rather than editing the bridge.
+ENGINE_COMPILE_TIMEOUT_ENV = "AXIOM_ENGINE_COMPILE_TIMEOUT_SECONDS"
+ENGINE_RUN_TIMEOUT_ENV = "AXIOM_ENGINE_RUN_TIMEOUT_SECONDS"
+
+
+def engine_timeout_seconds(name: str, default: int) -> int:
+    """Seconds for an engine subprocess: ``$name`` when set, else ``default``."""
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        value = 0
+    if value <= 0:
+        raise SystemExit(
+            f"{name} must be a positive whole number of seconds; got {raw!r}"
+        )
+    return value
+
+
 def run_axiom_program(
     *,
     program: Path,
@@ -2735,32 +2930,41 @@ def run_axiom_program(
     binary = axiom_rules_path / "target" / "release" / "axiom-rules-engine"
     if not binary.exists():
         raise SystemExit(f"axiom-rules-engine binary not found: {binary}")
-    env = os.environ.copy()
-    roots = [rulespec_root, rulespec_root.parent]
-    alias_parent = _rulespec_repo_alias_parent(rulespec_root)
-    if alias_parent is not None:
-        roots.insert(0, alias_parent)
-    existing_roots = env.get("AXIOM_RULESPEC_REPO_ROOTS", "")
-    if existing_roots:
-        roots.extend(Path(root) for root in existing_roots.split(os.pathsep) if root)
-    deduped_roots: list[str] = []
-    seen: set[str] = set()
-    for root in roots:
-        raw = str(root)
-        if raw and raw not in seen:
-            seen.add(raw)
-            deduped_roots.append(raw)
-    env["AXIOM_RULESPEC_REPO_ROOTS"] = os.pathsep.join(deduped_roots)
-    compile_program = _canonical_rulespec_compile_path(program, rulespec_root)
-    with tempfile.TemporaryDirectory(prefix="axiom-tax-populace-") as tmpdir:
+    expected_receipt = engine_receipt(binary)
+
+    def execute_engine(command: list[str], **kwargs: Any) -> Any:
+        receipt = engine_receipt(binary)
+        if any(
+            receipt.get(field) != expected_receipt.get(field)
+            for field in ("commit", "binary_sha256")
+        ):
+            raise EngineIdentityError("Engine identity changed between program invocations")
+        invocation = list(command)
+        if receipt["binary_sha256"] is not None:
+            invocation[0] = receipt["binary_path"]
+        process = subprocess.run(invocation, **kwargs)
+        after = engine_receipt(invocation[0])
+        if any(
+            after.get(field) != receipt.get(field)
+            for field in ("commit", "binary_sha256")
+        ):
+            raise EngineIdentityError("Engine executable changed during program invocation")
+        record_engine_receipt(receipt)
+        return process
+
+    # The engine reaches exactly one canonical country checkout (or the
+    # staged copy below, derived from it). No inherited root list, workspace
+    # parent or renamed alias is forwarded (axiom_oracles.rulespec_roots).
+    checkout = require_canonical_rulespec_root(rulespec_root)
+    compile_program = program
+    with tempfile.TemporaryDirectory(prefix="axiom-tax-microcosm-") as tmpdir:
         # The engine CLI requires an explicit --rulespec-root naming a
         # canonical rulespec-<country> checkout whose top level holds ONLY
-        # jurisdiction directories (the env var above is read by the Python
-        # adapter layer, never by the binary). Upstream rulespec-us also
+        # jurisdiction directories. Upstream rulespec-us also
         # carries root-level programs/ (compositions), which the engine
         # forbids — so stage a filtered copy of just the jurisdiction
         # directories and compile against that.
-        engine_root = Path(rulespec_root)
+        engine_root = checkout
         country = engine_root.name.removeprefix("rulespec-").split("-")[0]
         forbidden = ("legislation", "policies", "programs", "regulations", "statutes")
         try:
@@ -2803,13 +3007,8 @@ def run_axiom_program(
         artifact = Path(tmpdir) / f"{program.stem}.json"
         # Newer engines take explicit, repeatable --rulespec-root flags and
         # ignore AXIOM_RULESPEC_REPO_ROOTS; older engines only read the env
-        # var and reject the flag. When a staged root exists, point the env
-        # at it first so old engines resolve through it too; otherwise keep
-        # the alias-first ordering established above.
-        if engine_root != Path(rulespec_root):
-            env["AXIOM_RULESPEC_REPO_ROOTS"] = os.pathsep.join(
-                [str(engine_root), *deduped_roots]
-            )
+        # var and reject the flag. Both receive the same single root.
+        env = engine_env(None, [engine_root])
         base_cmd = [
             str(binary),
             "compile",
@@ -2818,52 +3017,61 @@ def run_axiom_program(
             "--output",
             str(artifact),
         ]
-        compile_result = subprocess.run(
+        compile_result = execute_engine(
             base_cmd[:4] + ["--rulespec-root", str(engine_root)] + base_cmd[4:],
             capture_output=True,
             text=True,
             cwd=str(axiom_rules_path),
             env=env,
-            timeout=60,
+            timeout=engine_timeout_seconds(ENGINE_COMPILE_TIMEOUT_ENV, 60),
         )
-        if (
-            compile_result.returncode != 0
-            and "unknown compile argument" in (compile_result.stderr or "")
+        if compile_result.returncode != 0 and "unknown compile argument" in (
+            compile_result.stderr or ""
         ):
-            compile_result = subprocess.run(
+            compile_result = execute_engine(
                 base_cmd,
                 capture_output=True,
                 text=True,
                 cwd=str(axiom_rules_path),
                 env=env,
-                timeout=60,
+                timeout=engine_timeout_seconds(ENGINE_COMPILE_TIMEOUT_ENV, 60),
             )
         if compile_result.returncode != 0:
             raise SystemExit(
                 compile_result.stderr.strip() or compile_result.stdout.strip()
             )
         artifact_payload = json.loads(artifact.read_text())
+        ambiguities = []
         runtime_request, public_output_by_runtime = _runtime_axiom_request(
             request,
             artifact_payload=artifact_payload,
             rulespec_root=rulespec_root,
+            binding_ambiguities=ambiguities,
         )
-        run_result = subprocess.run(
+        run_result = execute_engine(
             [str(binary), "run-compiled", "--artifact", str(artifact)],
             input=json.dumps(runtime_request),
             capture_output=True,
             text=True,
             cwd=str(axiom_rules_path),
             env=env,
-            timeout=600,
+            timeout=engine_timeout_seconds(ENGINE_RUN_TIMEOUT_ENV, 600),
         )
         if run_result.returncode != 0:
             raise SystemExit(run_result.stderr.strip() or run_result.stdout.strip())
-        results = json.loads(run_result.stdout)["results"]
+        response = json.loads(run_result.stdout)
+        metadata = response.get("metadata") or {}
+        if metadata.get("fallback_reason"):
+            log(
+                f"{program.name}: engine ran {metadata.get('actual_mode')} instead "
+                f"of {runtime_request.get('mode')}: {metadata['fallback_reason']}"
+            )
+        results = response["results"]
         _restore_public_axiom_outputs(
             results,
             public_output_by_runtime=public_output_by_runtime,
         )
+        attach_relation_binding_diagnostics(results, ambiguities)
         return results
 
 
@@ -2872,24 +3080,37 @@ def _runtime_axiom_request(
     *,
     artifact_payload: dict[str, Any],
     rulespec_root: Path,
+    binding_ambiguities: list | None = None,
 ) -> tuple[dict[str, Any], dict[str, str]]:
     runtime_by_public_output = _runtime_output_ids_by_public_name(
         artifact_payload,
         rulespec_root=rulespec_root,
     )
     runtime_request = copy.deepcopy(request)
+    materialized = set()
+    relation_binder = RelationBinder(artifact_payload)
     for item in (runtime_request.get("dataset") or {}).get("inputs") or []:
         if isinstance(item, dict) and isinstance(item.get("name"), str):
             item["name"] = _runtime_rulespec_name(
                 item["name"],
                 rulespec_root=rulespec_root,
             )
-    for item in (runtime_request.get("dataset") or {}).get("relations") or []:
+    for index, item in enumerate(
+        (runtime_request.get("dataset") or {}).get("relations") or []
+    ):
         if isinstance(item, dict) and isinstance(item.get("name"), str):
             item["name"] = _runtime_rulespec_name(
                 item["name"],
                 rulespec_root=rulespec_root,
             )
+            roles = item.pop("roles", None)
+            if roles is not None:
+                item["tuple"] = relation_binder.tuple(
+                    item["name"],
+                    **roles,
+                    binding_ambiguities=binding_ambiguities,
+                )
+                materialized.add(index)
 
     public_output_by_runtime: dict[str, str] = {}
     for query in runtime_request.get("queries") or []:
@@ -2912,6 +3133,19 @@ def _runtime_axiom_request(
             runtime_outputs.append(runtime_output)
             public_output_by_runtime[runtime_output] = output
         query["outputs"] = runtime_outputs
+    # Producers materialize explicit roles above, after compilation and name
+    # resolution. The binder also validates raw caller-supplied relation tuples.
+    runtime_request, ambiguities = bind_materialized_relations(
+        runtime_request,
+        artifact_payload,
+        materialized=materialized,
+        binder=bind_request_relations,
+    )
+    if binding_ambiguities is not None:
+        binding_ambiguities.extend(ambiguities)
+    else:
+        for ambiguity in ambiguities:
+            warnings.warn(ambiguity, stacklevel=2)
     return runtime_request, public_output_by_runtime
 
 
@@ -2972,6 +3206,12 @@ def compare_outputs(
     relative_tolerance: float,
 ) -> TaxComparisonReport:
     mismatches: list[TaxComparisonRow] = []
+    diagnostics: dict = {}
+    for results in axiom_outputs_by_surface.values():
+        for result in results:
+            merge_relation_binding_diagnostics(
+                diagnostics, result.get("relation_binding_diagnostics", {})
+            )
     observed_outputs: list[dict[str, Any]] = []
     errors: list[dict[str, Any]] = []
     summary: dict[str, dict[str, Any]] = {
@@ -3009,21 +3249,30 @@ def compare_outputs(
                 else tax_entity_id(int(source_ids[index]))
             )
             outputs = result.get("outputs") or {}
-            result_stopped = (
-                any(result.get(key) for key in ("error", "errors", "skipped", "skip_reason"))
-                or ("executed" in result and result["executed"] is not True)
-            )
+            result_stopped = any(
+                result.get(key) for key in ("error", "errors", "skipped", "skip_reason")
+            ) or ("executed" in result and result["executed"] is not True)
             if result_stopped:
                 # Retain execution stops independently of displayed output
                 # rows, including missing returns and matching stopped rows.
-                errors.append({
-                    "engine": "axiom", "case_id": entity_id, "surface": surface,
-                    **{
-                        key: result[key]
-                        for key in ("error", "errors", "skipped", "skip_reason", "executed")
-                        if key in result
-                    },
-                })
+                errors.append(
+                    {
+                        "engine": "axiom",
+                        "case_id": entity_id,
+                        "surface": surface,
+                        **{
+                            key: result[key]
+                            for key in (
+                                "error",
+                                "errors",
+                                "skipped",
+                                "skip_reason",
+                                "executed",
+                            )
+                            if key in result
+                        },
+                    }
+                )
             pe_row = source_rows.iloc[index]
             for name, spec in output_specs.items():
                 axiom_value = output_number(outputs.get(spec["axiom"]))
@@ -3031,45 +3280,70 @@ def compare_outputs(
                 # Keep actual returns independently of comparison arithmetic.
                 if np is not None and isinstance(returned_pe_value, np.generic):
                     returned_pe_value = returned_pe_value.item()
-                observed_outputs.append({
-                    "case_id": entity_id,
-                    "surface": surface,
-                    "output": name,
-                    "engine": "policyengine",
-                    "variable": spec["pe"],
-                    "value": returned_pe_value,
-                    "counterpart_value": axiom_value,
-                    **{
-                        key: result[key]
-                        for key in ("error", "errors", "skipped", "skip_reason", "executed")
-                        if key in result
-                    },
-                })
+                observed_outputs.append(
+                    {
+                        "case_id": entity_id,
+                        "surface": surface,
+                        "output": name,
+                        "engine": "policyengine",
+                        "variable": spec["pe"],
+                        "value": returned_pe_value,
+                        "counterpart_value": axiom_value,
+                        **{
+                            key: result[key]
+                            for key in (
+                                "error",
+                                "errors",
+                                "skipped",
+                                "skip_reason",
+                                "executed",
+                            )
+                            if key in result
+                        },
+                    }
+                )
                 # Returned stop-marked rows remain diagnostic evidence, but
                 # they are not comparisons and cannot add to any denominator.
                 if result_stopped:
                     continue
-                pe_value = math.nan if returned_pe_value is None else float(returned_pe_value)
+                pe_value = (
+                    math.nan if returned_pe_value is None else float(returned_pe_value)
+                )
                 summary_key = f"{surface}:{name}"
                 invalid_engines = [
-                    engine for engine, value in (
-                        ("axiom", axiom_value), ("policyengine", pe_value),
-                    ) if not math.isfinite(value)
+                    engine
+                    for engine, value in (
+                        ("axiom", axiom_value),
+                        ("policyengine", pe_value),
+                    )
+                    if not math.isfinite(value)
                 ]
                 if invalid_engines:
                     for engine in invalid_engines:
-                        errors.append({
-                            "engine": engine, "case_id": entity_id, "surface": surface,
-                            "output": name, "error": "missing_or_nonfinite_output",
-                        })
+                        errors.append(
+                            {
+                                "engine": engine,
+                                "case_id": entity_id,
+                                "surface": surface,
+                                "output": name,
+                                "error": "missing_or_nonfinite_output",
+                            }
+                        )
                     # Preserve missing Axiom and Infinity mismatch diagnostics,
                     # but no invalid pair is an arithmetic comparison or match.
                     summary[summary_key]["mismatches"] += 1
                     summary[summary_key]["uncompared_mismatches"] += 1
-                    mismatches.append(TaxComparisonRow(
-                        surface=surface, entity_id=entity_id, output=name,
-                        axiom=axiom_value, policyengine=pe_value, diff=math.nan,
-                    ))
+                    mismatches.append(
+                        TaxComparisonRow(
+                            surface=surface,
+                            entity_id=entity_id,
+                            output=name,
+                            axiom=axiom_value,
+                            policyengine=pe_value,
+                            diff=math.nan,
+                            uncompared=True,
+                        )
+                    )
                     continue
                 diff = axiom_value - pe_value
                 abs_diff = abs(diff)
@@ -3094,14 +3368,12 @@ def compare_outputs(
                     else:
                         if persons_by_tax_unit is None:
                             try:
-                                persons_by_tax_unit = (
-                                    group_person_rows_by_tax_unit(persons)
+                                persons_by_tax_unit = group_person_rows_by_tax_unit(
+                                    persons
                                 )
                             except (KeyError, TypeError, ValueError):
                                 persons_by_tax_unit = {}
-                        members = persons_by_tax_unit.get(
-                            int(source_ids[index]), []
-                        )
+                        members = persons_by_tax_unit.get(int(source_ids[index]), [])
                     ages, earned = _household_context(members)
                     mismatches.append(
                         TaxComparisonRow(
@@ -3124,11 +3396,12 @@ def compare_outputs(
         observed_outputs=observed_outputs,
         errors=errors,
         dataset_identity=pe_data.get("dataset_identity") or None,
+        relation_binding_diagnostics=diagnostics if diagnostics.get("count") else None,
         projection_notes=[
-            "Current CTC projection uses Populace raw tax-unit membership, age, "
+            "Current CTC projection uses Microcosm raw tax-unit membership, age, "
             "student status, separation status, and SSN-card type to reconstruct "
             "the structural Section 152 facts needed by 26 USC 24.",
-            "Standard deduction projection uses Populace raw ages, blindness, and "
+            "Standard deduction projection uses Microcosm raw ages, blindness, and "
             "tax-unit membership to reconstruct aged-or-blind counts under "
             "26 USC 63(f).",
             "AGI remains a boundary input until upstream AGI rules are encoded "
@@ -3137,24 +3410,24 @@ def compare_outputs(
             "filing-status rule.",
             "The standard deduction comparison currently treats dependency by "
             "another taxpayer and earned income as boundary-false/zero because "
-            "those upstream facts are not yet encoded from Populace leaf inputs.",
+            "those upstream facts are not yet encoded from Microcosm leaf inputs.",
             "OASDI payroll projections run Axiom 3121(a)(1) before sections "
             "3101(a) and 3111(a), so taxable OASDI wages are no longer taken "
             "from PolicyEngine. The section 230 contribution-and-benefit base "
             "is resolved by running the encoded SSA automatic-determination "
             "RuleSpec before section 3121(a)(1).",
-            "Payroll projections derive FICA wages from Populace employment-income "
+            "Payroll projections derive FICA wages from Microcosm employment-income "
             "and Section 125 health/HSA payroll-deduction leaves instead of "
             "feeding Axiom from PolicyEngine payroll_tax_gross_wages. "
             "Traditional 401(k) and 403(b) elective deferrals are deliberately "
             "not subtracted from the FICA wage base.",
             "Capital-gain-definition projections compare Section 1(h) net and "
-            "adjusted net capital gain from Populace raw capital-gain, dividend, "
+            "adjusted net capital gain from Microcosm raw capital-gain, dividend, "
             "investment-income-election, and unrecaptured-section-1250 fields. "
             "The full capital-gains-tax surface waits on encoded upstream "
             "taxable income rather than using PolicyEngine taxable income as "
             "an Axiom input.",
-            "EITC projections supply Populace wage and self-employment leaf facts "
+            "EITC projections supply Microcosm wage and self-employment leaf facts "
             "including farm operations and partnership self-employment income "
             "to Sections 32(c)(2) and 1402(a); Section 32 earned income is "
             "computed by Axiom and compared as an output rather than passed in "
@@ -3166,7 +3439,7 @@ def compare_outputs(
             "boundary inputs until those federal tax chains are encoded "
             "end-to-end.",
             "AOTC projections run encoded 26 USC 25A math from "
-            "Populace/PolicyEngine adjusted qualified-tuition, enrollment, "
+            "Microcosm/PolicyEngine adjusted qualified-tuition, enrollment, "
             "credential, institution, prior-claim, and SSN-card facts. "
             "Educational assistance is not subtracted a second time because "
             "PolicyEngine exposes only the already creditable "
@@ -3192,7 +3465,7 @@ def compare_outputs(
 def print_report(
     report: TaxComparisonReport, *, tolerance: float, relative_tolerance: float
 ) -> None:
-    print("PolicyEngine tax Populace comparison")
+    print("PolicyEngine tax Microcosm comparison")
     identity_line = format_dataset_identity(report.dataset_identity)
     if identity_line:
         print(identity_line)
@@ -3201,15 +3474,30 @@ def print_report(
     print(f"Compared values: {report.compared_values:,}")
     print(f"Tolerance: {tolerance:g}")
     print(f"Relative tolerance: {relative_tolerance:g}")
-    print(f"Mismatches: {len(report.mismatches):,}")
+    # Uncompared pairs (a missing or nonfinite return) are engine errors kept
+    # as diagnostic mismatch rows; they are not compared values.
+    uncompared = sum(
+        item.get("uncompared_mismatches", 0) for item in report.output_summary
+    )
+    print(f"Mismatches: {max(0, len(report.mismatches) - uncompared):,}")
+    if uncompared:
+        print(f"Uncompared (engine errors): {uncompared:,}")
+    if report.errors:
+        print(f"Errors: {len(report.errors):,}")
     print()
     print("By output:")
     for item in report.output_summary:
         print(
             f"  - {item['surface']}:{item['output']}: "
-            f"{item['mismatches']:,}/{item['compared']:,} mismatch, "
+            f"{max(0, item['mismatches'] - item.get('uncompared_mismatches', 0)):,}"
+            f"/{item['compared']:,} mismatch, "
             f"max_abs_diff={item['max_abs_diff']:.2f}, "
             f"max_rel_diff={item['max_relative_diff']:.2g}"
+            + (
+                f", uncompared={item['uncompared_mismatches']:,}"
+                if item.get("uncompared_mismatches")
+                else ""
+            )
         )
     if report.mismatches:
         print()
@@ -3230,9 +3518,7 @@ def print_report(
 def _household_context(members: list[Any]) -> tuple[tuple[int, ...], float | None]:
     """Best-effort (ages, earned income) for a mismatch row's household."""
     try:
-        ages = tuple(
-            int(money(person["age"])) for person in members if "age" in person
-        )
+        ages = tuple(int(money(person["age"])) for person in members if "age" in person)
     except (KeyError, TypeError, ValueError):
         ages = ()
     try:
@@ -3256,11 +3542,17 @@ def person_money_sum(persons: list[Any], column: str | tuple[str, ...]) -> float
 
 
 def input_record(
-    name: str, entity_id: str, interval: dict[str, str], value: Any
+    name: str,
+    entity_id: str,
+    interval: dict[str, str],
+    value: Any,
+    *,
+    entity: str = "Entity",
 ) -> dict[str, Any]:
+    """Label input kinds while preserving the generic four-argument API."""
     return {
         "name": name,
-        "entity": "Entity",
+        "entity": entity,
         "entity_id": entity_id,
         "interval": interval,
         "value": scalar_value(value),

@@ -13,7 +13,7 @@
       "artifact": "conformance/exercise-census.json",
       "claim": "exercise census",
       "mode": "computed",
-      "sha256": "5bb1c846068dec697e7cf6360337247a917a004f8e42be5e239ed593f36f52f2"
+      "sha256": "03f0a9ba12264458a0ce8b4de90ce34c8c8ffaa57a0a585d93387fb830341056"
     },
     {
       "artifact": "dashboard/public/data/axiom-policyengine-co-snap-ecps.json",

@@ -14,6 +14,31 @@ from axiom_oracles.bridges.registry import (
 )
 
 
+@pytest.mark.parametrize(
+    "name",
+    (
+        "snap_net_income_limit_100_percent_fpl_48_states_dc_table",
+        "snap_net_income_limit_100_percent_fpl_48_states_dc",
+        "snap_gross_income_limit_130_percent_fpl_48_states_dc_table",
+        "snap_gross_income_limit_130_percent_fpl_48_states_dc",
+        "snap_gross_income_limit_165_percent_fpl_48_states_dc_table",
+        "snap_gross_income_limit_165_percent_fpl_48_states_dc",
+    ),
+)
+def test_fy2026_snap_income_limits_are_not_false_direct_fpg_matches(name):
+    legal_id = (
+        "us:policies/usda/snap/fy-2026-cola/"
+        f"income-eligibility-standards#{name}"
+    )
+    mapping = load_policyengine_registry().mapping_for_legal_id(legal_id, country="us")
+
+    assert mapping is not None
+    assert mapping.mapping_type == "not_comparable"
+    assert mapping.comparable is False
+    assert mapping.policyengine_variable is None
+    assert mapping.rationale and "round" in mapping.rationale
+
+
 class _ProgramSurfaceRegistry:
     def __init__(self, mappings_by_variable):
         self.mappings_by_variable = mappings_by_variable
@@ -939,7 +964,7 @@ surfaces:
     assert report["active_pending_surfaces"] == 0
 
 
-def test_policyengine_program_surface_report_accepts_populace_validation_metadata(
+def test_policyengine_program_surface_report_accepts_microcosm_validation_metadata(
     tmp_path,
 ):
     manifest = tmp_path / "program_surfaces.yaml"
@@ -994,7 +1019,7 @@ surfaces:
     assert "tax-populace-compare" in item["populace_validation_command"]
 
 
-def test_policyengine_program_surface_rejects_incomplete_validated_populace_metadata(
+def test_policyengine_program_surface_rejects_incomplete_validated_microcosm_metadata(
     tmp_path,
 ):
     manifest = tmp_path / "program_surfaces.yaml"
@@ -1060,13 +1085,13 @@ surfaces:
     populace_validation:
       status: validated
       command: axiom-encode medicaid-populace-compare --eligibility-only
-      dataset: Populace US 2024
+      dataset: Microcosm US 2024
       last_run: '2026-07-01'
       compared: 160858
       matches: 160858
       mismatches: 0
     priority: P1
-    rationale: Validated against Populace Medicaid eligibility.
+    rationale: Validated against Microcosm Medicaid eligibility.
   - country: us
     program_id: medicare
     program_name: Medicare
@@ -2898,7 +2923,7 @@ def test_policyengine_program_surface_marks_kansas_tanf_known_not_comparable():
     assert "countable income" in kansas_tanf["rationale"]
 
 
-def test_policyengine_program_surface_marks_minnesota_mfip_wired_and_populace_validated():
+def test_policyengine_program_surface_marks_minnesota_mfip_wired_and_microcosm_validated():
     report = build_policyengine_program_surface_report(program="tanf")
 
     items_by_variable = {item["variable"]: item for item in report["items"]}

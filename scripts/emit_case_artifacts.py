@@ -22,7 +22,7 @@ Row shape (kept deliberately small):
     {"id": case_id, "r": match_rate,
      "h": {"n": household_size, "e": earned_income, "a": ages},
      "m": [{"c": concept, "l": left, "x": right, "d": right_minus_left,
-            "e": disposition_kind_if_explained}, ...]}
+            "e": disposition_kind_if_explained, "u": true_if_uncompared}, ...]}
 
 Usage:
     .venv/bin/python scripts/emit_case_artifacts.py            # all suites
@@ -46,6 +46,7 @@ if str(REPO_ROOT) not in sys.path:
 from axiom_oracles.evidence import (  # noqa: E402
     dashboard_delta,
     dashboard_match_rate,
+    strict_json_loads,
 )
 
 REPORTS = REPO_ROOT / "reports"
@@ -144,6 +145,13 @@ def engine_pair_records(metadata: dict) -> list[dict]:
         value = metadata[key]
         if value is None or isinstance(value, str):
             continue
+        if key == "axiom_relations" and isinstance(value, (list, tuple)):
+            # Older full reports can still carry internal producer role hints.
+            value = [
+                {field: item for field, item in record.items() if field != "roles"}
+                if isinstance(record, dict) else record
+                for record in value
+            ]
         name = key[len("axiom_") :]
         out.append({"n": name, "v": value})
         peer = metadata.get("pe_" + name)
@@ -172,6 +180,9 @@ def compact_case(case: dict, explained: dict) -> dict:
         kind = explained.get((case.get("case_id"), m.get("concept")))
         if kind:
             row["e"] = kind
+        if m.get("uncompared") is True:
+            # An engine returned no valid value: shown, but never compared.
+            row["u"] = True
         mismatches.append(row)
     if case.get("matched") is False and not mismatches:
         # SNAP-QC case rows carry a headline boolean and first divergent stage
@@ -192,7 +203,13 @@ def compact_case(case: dict, explained: dict) -> dict:
     matches = case.get("matches")
     match_rate = case.get("match_rate")
     if isinstance(matches, list):
-        match_rate = dashboard_match_rate(len(matches), len(mismatches))
+        # Uncompared rows were never measured, so they stay out of the rate.
+        compared = [m for m in mismatches if m.get("u") is not True]
+        match_rate = (
+            None
+            if not matches and not compared and len(compared) < len(mismatches)
+            else dashboard_match_rate(len(matches), len(compared))
+        )
     row = {
         "id": case.get("case_id"),
         "r": match_rate,
@@ -341,6 +358,7 @@ def finalize_slot_dictionaries(rows: list[dict]) -> tuple[list[str], list[str]]:
 
 def normalize_mismatch(m: dict) -> dict:
     """Standard and fiit-harness mismatch rows -> one shape."""
+    uncompared = {"uncompared": True} if m.get("uncompared") is True else {}
     if "entity_id" in m and "case_id" not in m:
         # fiit harness: entity_id/surface/axiom/policyengine/diff, plus the
         # household context (ages/earned) newer runs attach to each row.
@@ -352,6 +370,7 @@ def normalize_mismatch(m: dict) -> dict:
             "difference": m.get("diff"),
             "ages": [int(a) for a in (m.get("ages") or [])],
             "earned": m.get("earned"),
+            **uncompared,
         }
     return {
         "case_id": m.get("case_id"),
@@ -361,6 +380,7 @@ def normalize_mismatch(m: dict) -> dict:
         "difference": m.get("difference"),
         "ages": m.get("ages") or [],
         "earned": m.get("yearly_earned_income"),
+        **uncompared,
     }
 
 
@@ -391,6 +411,8 @@ def mismatch_only_rows(report: dict, explained: dict) -> list[dict]:
         kind = explained.get((m["case_id"], m["concept"]))
         if kind:
             entry["e"] = kind
+        if m.get("uncompared") is True:
+            entry["u"] = True
         row["m"].append(entry)
     return list(by_case.values())
 
@@ -435,10 +457,23 @@ def write_artifacts(
 
 
 def emit_suite(suite: str, dashboard_config: dict) -> str:
+    from scripts.efrs_publication import EFRS_POPULATIONS, LICENSED_EFRS_SUITES
+
+    if suite in LICENSED_EFRS_SUITES:
+        return f"skip {suite}: case artifacts are disabled for licensed eFRS"
     basename = dashboard_config["basename"]
     src = latest_full_report(basename)
     full = json.loads(src.read_text()) if src else None
     dash = dashboard_report(basename)
+    # Native UK eFRS reports identify their two comparison populations by
+    # counts before the dashboard adapter labels the population.
+    if any(
+        {"compared_benunits", "compared_persons"} <= report.keys()
+        or report.get("population") in EFRS_POPULATIONS
+        or report.get("dataset") in EFRS_POPULATIONS
+        for report in (full or {}, dash or {})
+    ):
+        return f"skip {suite}: case artifacts are disabled for licensed eFRS"
     if full is None and dash is None:
         return f"skip {suite}: no full report under reports/"
 
@@ -482,6 +517,27 @@ def emit_suite(suite: str, dashboard_config: dict) -> str:
     # changed report lacks producer-refreshed chunks.
     if has_versioned_chunks(suite):
         return f"preserve {suite}: versioned chunks (no full case rows in this run)"
+
+    # Complete legacy campaign corpora are also durable evidence. Without
+    # their ignored producer reports, emitting only mismatches would erase
+    # the matched households and their input/output evidence. Validate the
+    # existing corpus against the canonical report before preserving it;
+    # drift requires genuine source rows, never a destructive downgrade.
+    index_path = OUT_ROOT / suite / "index.json"
+    if index_path.exists():
+        index = strict_json_loads(index_path.read_bytes())
+        if not isinstance(index, dict):
+            raise ValueError(f"{suite}: existing case-artifact index must be an object")
+        if "partial" in index and index["partial"] != "mismatch-only":
+            raise ValueError(f"{suite}: unsupported case-artifact partial mode {index['partial']!r}")
+        if "partial" not in index:
+            problems, _stats = check_suite_artifacts(suite, dashboard_config)
+            if problems:
+                raise ValueError(
+                    f"{suite}: cannot preserve complete case corpus without "
+                    f"full source rows: {'; '.join(problems)}"
+                )
+            return f"preserve {suite}: complete legacy chunks (no full case rows in this run)"
 
     # No usable case rows — fall back to a mismatch-only queue, from the
     # annotated dashboard list when complete, else the full report's own.
@@ -635,7 +691,7 @@ def _canonical_mismatch_payloads(
             "x": normalized.get("right"),
             # Two sign conventions for the served delta coexist on main: this
             # emitter writes the documented right-minus-left dashboard delta,
-            # while the populace-campaign artifacts (AL/MA/NC/SC/TN SNAP,
+            # while the Microcosm-campaign artifacts (AL/MA/NC/SC/TN SNAP,
             # checked by the same CI step) serve the report's stored
             # `difference` (left-minus-right). Both are faithful projections
             # of the same (l, x) pair. The parity check therefore accepts a
@@ -648,6 +704,7 @@ def _canonical_mismatch_payloads(
                 normalized.get("left"), normalized.get("right")
             ),
             "e": disposition.get("disposition"),
+            "u": normalized.get("uncompared") is True,
         }
     return payloads, problems
 
@@ -687,6 +744,7 @@ def _served_mismatch_payloads(
                 "x": mismatch.get("x"),
                 "d": mismatch.get("d"),
                 "e": mismatch.get("e"),
+                "u": mismatch.get("u") is True,
             }
     return payloads, problems
 
@@ -761,6 +819,14 @@ def check_suite_artifacts(
         )
 
     shared = canonical_keys & served_keys
+    status_drift = sorted(
+        key for key in shared if canonical[key]["u"] != served[key]["u"]
+    )
+    if status_drift:
+        problems.append(
+            f"{suite}: {len(status_drift)} served mismatch comparison status "
+            f"row(s) drift; examples={status_drift[:5]}"
+        )
     wrong_annotations = sorted(
         key for key in shared if canonical[key]["e"] != served[key]["e"]
     )

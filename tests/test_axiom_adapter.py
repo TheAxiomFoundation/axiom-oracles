@@ -13,7 +13,8 @@ from axiom_oracles.adapters.axiom import (
     attach_axiom_snap_co_inputs,
 )
 from axiom_oracles.adapters.axiom.runner import _scalar_value
-from axiom_oracles.cli import _build_runner
+from axiom_oracles.adapters.policyengine import PolicyEngineRunner
+from axiom_oracles.cli import _build_runner, _prepare_cases_for_engines
 from axiom_oracles.comparison.mappings import comparable_mappings, load_program_mappings
 from axiom_oracles.core.case import Case, Concepts, Entity
 
@@ -342,6 +343,98 @@ def test_axiom_runner_accepts_explicit_input_records(tmp_path: Path) -> None:
     assert result.errors == ()
 
 
+@pytest.mark.parametrize(
+    ("typed", "member_inputs"),
+    [(False, False), (False, True), (True, False), (True, True)],
+)
+@pytest.mark.parametrize("batched", [False, True])
+def test_axiom_runner_binds_relations_against_the_executed_artifact(
+    tmp_path: Path, typed: bool, member_inputs: bool, batched: bool
+) -> None:
+    artifact = tmp_path / "program.compiled.json"
+    artifact.write_text(
+        json.dumps(
+            {
+                "program": {
+                    "relations": [
+                        {
+                            "name": "child_of_unit",
+                            "arity": 2,
+                            **({"slot_entities": ["TaxUnit", "Person"]} if typed else {}),
+                        }
+                    ],
+                    "derived": [
+                        {
+                            "name": "child_count",
+                            "entity": "TaxUnit",
+                            "expr": {
+                                "kind": "count_related",
+                                "relation": "child_of_unit",
+                                "current_slot": 0 if typed else 1,
+                                "related_slot": 1 if typed else 0,
+                            },
+                        }
+                    ],
+                }
+            }
+        )
+    )
+    requests = []
+
+    def capture_request(args, **kwargs):
+        assert args[args.index("--artifact") + 1] == str(artifact)
+        request = json.loads(kwargs["input"])
+        requests.append(request)
+        return subprocess.CompletedProcess(
+            args,
+            0,
+            stdout=json.dumps({"results": [{"outputs": {}}]}),
+            stderr="",
+        )
+
+    runner = AxiomRulesRunner(
+        compiled_artifact_path=artifact,
+        binary_path=tmp_path / "axiom-rules",
+        subprocess_run=capture_request,
+    )
+    case = Case(
+        case_id="case-1",
+        period="2026",
+        metadata={
+            "axiom_input_records": [
+                {
+                    "name": "income",
+                    "entity": "TaxUnit",
+                    "entity_id": "tax_unit",
+                    "value": 0,
+                },
+                *(
+                    [{"name": "age", "entity": "Person", "entity_id": "child", "value": 5}]
+                    if member_inputs
+                    else []
+                ),
+            ],
+            "axiom_relations": [
+                {"name": "child_of_unit", "tuple": ["child", "tax_unit"]}
+            ],
+        },
+    )
+    if batched:
+        [result] = runner._run_case_batch_once([case], ["child_count"], artifact)
+    else:
+        result = runner._run_case_once(case, ["child_count"], artifact)
+    assert result.errors == ()
+    [request] = requests
+    namespace = "case-0::" if batched else ""
+    ids = [f"{namespace}tax_unit", f"{namespace}child"]
+    assert request["dataset"]["relations"][0]["tuple"] == (ids if typed else ids[::-1])
+    assert "relation_binding" not in request
+    if not member_inputs:
+        assert [record["entity_id"] for record in request["dataset"]["inputs"]] == [
+            f"{namespace}tax_unit"
+        ]
+
+
 def test_snap_co_projection_uses_repaired_colorado_income_surface() -> None:
     [case] = attach_axiom_snap_co_inputs(
         [
@@ -390,6 +483,50 @@ def test_snap_co_projection_uses_repaired_colorado_income_surface() -> None:
         ]
         is False
     )
+
+
+def test_default_colorado_snap_passes_interest_to_both_engines() -> None:
+    cases = [
+        Case(
+            case_id="co-snap",
+            period="2026-01",
+            metadata={"scope": {"type": "census_state", "geoid": "08"}},
+            facts={Concepts.STATE_CODE: "CO"},
+            entities=(
+                Entity(
+                    "head",
+                    "person",
+                    {
+                        Concepts.PERSON_AGE: 70,
+                        Concepts.YEARLY_EARNED_INCOME: 12_000,
+                        Concepts.TAX_EXEMPT_INTEREST_INCOME: interest,
+                    },
+                ),
+            ),
+        )
+        for interest in (0, 12_000)
+    ]
+    prepared = _prepare_cases_for_engines(
+        cases, {"axiom", "policyengine"}, (Concepts.SNAP_BENEFIT,)
+    )
+    runner = PolicyEngineRunner()
+    annual = [
+        runner._build_situation_from_case(case, variables=["snap"])["people"]["head"][
+            "tax_exempt_interest_income"
+        ][2026]
+        for case in prepared
+    ]
+    records = [case.metadata["axiom_input_records"] for case in prepared]
+    assert (annual[0] != annual[1]) == (records[0] != records[1])
+    assert annual == [0, 12_000]
+    for inputs, interest in zip(records, annual, strict=True):
+        values = {r["name"]: r["value"] for r in inputs}
+        prefix = "us-co:regulations/10-ccr-2506-1/"
+        assert (
+            values[prefix + "4.404#input.other_gain_or_benefit_payments"]
+            == interest / 12
+        )
+        assert values[prefix + "4.403#input.employee_wages_received"] == 1_000
 
 
 def test_axiom_runner_serializes_float_inputs_without_exponents() -> None:

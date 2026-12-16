@@ -15,7 +15,7 @@ entries:
         statutory weekly rate (86.45 * 52 = 4495.40) with no minimum-age
         condition, so it awards Carer's Allowance to child-aged Enhanced FRS
         records (all 152 mismatching persons are aged 0-15, each carrying a
-        reported CA amount of 4004.71 that the survey attributes to a child
+        positive reported CA amount that the survey attributes to a child
         record). The Axiom RuleSpec applies the statutory 16-or-over gate
         (SSCBA 1992 s.70(3)), so entitled_to_carers_allowance is false and the
         annual amount is 0. Axiom is statutorily correct; PolicyEngine overpays

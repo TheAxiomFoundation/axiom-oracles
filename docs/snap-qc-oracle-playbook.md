@@ -27,9 +27,11 @@ That runs the real replay where the `axiom-rules-engine` binary, a rulespec-us
 checkout carrying the `fy-2024-cola` modules, and the downloaded QC file all exist,
 and re-emits the committed dashboard report everywhere else (the same graceful-skip
 contract the EUROMOD runner honors). A re-emission never replaces a committed
-report from a real run. The seven suites declare `ci: manual`, so the weekly
-matrix and the 6-hourly affected rerun never dispatch them; a supervised
-`run_comparison.py <st>-snap-qc` run is how the committed reports refresh. The pins, sha256s, and archive members live in
+report from a real run. The six suites whose compositions are on rulespec-us
+main declare `ci: snap-qc-replay` and run in CI only in the live replay lane
+(§10), which the affected rerun calls when rulespec-us moves. `tx-snap-qc`
+declares `ci: manual`: a supervised `run_comparison.py tx-snap-qc` run is its
+only refresh path. The pins, sha256s, and archive members live in
 `axiom_oracles/populations/snap_qc.py::SNAP_QC_PINS`; the loader (`load_qc_units`)
 downloads, verifies, caches, and parses them; the replay harness is
 `axiom_oracles/bridges/snap_qc_compare.py`. Everything below cites the FY2024 QC
@@ -211,11 +213,14 @@ PDF p.18). Demonstration-state components
 
 ## 5. Getting the data (pins, caching, the 403)
 
-- `SNAP_QC_PINS` pins each fiscal year to its CSV-zip URL, sha256, and archive
-  member. FY2024: `https://snapqcdata.net/sites/default/files/2026-08/qcfy2024_csv.zip`,
+- `SNAP_QC_PINS` pins each fiscal year to its CSV-zip URL, zip sha256, archive
+  member, and `csv_sha256`, the sha256 of the CSV that zip extracts to. FY2024:
+  `https://snapqcdata.net/sites/default/files/2026-08/qcfy2024_csv.zip`, zip
   sha256 `b8b29b8593f78aa51c48332c47d2d92fa5bbecf5346570acb45e26f2d9ebd2b5`, member
-  `qc_pub_fy2024.csv`. The loader refuses unpinned fiscal years outright; there
-  is no allow-unpinned escape hatch.
+  `qc_pub_fy2024.csv`, CSV sha256
+  `e871a8e9caca0be72e2003b09bdf71e1d020984b52289d2b74c4c6b88c4f793b`. The FY2023
+  pin records no CSV hash yet. The loader refuses unpinned fiscal years outright
+  and offers no override.
 - Postings are replaced, not edited. USDA re-posted the FY2024 files on
   2026-08-18 to correct the `FYWGT` and `HWGT` weighting variables, replacing the
   May 2026 posting (`2026-05/qcfy2024_csv.zip`, sha256
@@ -226,17 +231,110 @@ PDF p.18). Demonstration-state components
   every input the replay reads are identical, so the re-pin moves only the
   HWGT-weighted totals. Re-pin the same way when a posting is replaced: download
   both, diff every column, and re-pin only if no benefit or input column moved.
-- The loader hashes the zip it downloads, not a CSV it finds already on disk.
-  After a re-pin, delete or replace a cached `qc_pub_fy{YYYY}.csv` from the old
-  posting, or point `AXIOM_SNAP_QC_DATA_DIR` at the new one, or reports will carry
-  the new pin over the old file's weights.
-- The host 403s non-browser user agents. The loader's lazily imported `requests`
-  call sends a Chrome UA string and `Referer: https://snapqcdata.net/datafiles`; a
-  plain `curl`/`urllib` fetch is rejected. Downloads cache under
-  `~/.cache/axiom-oracles/snap-qc/`. Point `AXIOM_SNAP_QC_DATA_DIR` at a directory
-  that already holds `qc_pub_fy{YYYY}.csv` to skip the download entirely — that is
-  also how the engine-gated live test and a local real run pick up the file. The
-  sha256 is verified after download with the populace-style remediation message.
+  A re-pin records the zip hash and the CSV hash together; `fetch-puf` prints
+  both.
+- On every load, the loader reads the CSV it found into memory, compares the
+  sha256 of those bytes with the pin's `csv_sha256`, and parses the same bytes,
+  so a write to the file after the check never reaches the parser. A CSV from
+  another posting stops the load with an error that names the file and both
+  hashes, and the loader downloads nothing to replace it. To recover, run
+  `uv run scripts/snap_qc_replay.py fetch-puf --archive-dir <dir>
+  --data-dir=<the directory that holds the file>` from the repository root
+  (section 10, Data). It rewrites the file with a verified extraction, reuses
+  the zip in the archive directory when that zip's sha256 matches the pin, and
+  otherwise downloads the posting. You can also point
+  `AXIOM_SNAP_QC_DATA_DIR` at a directory that holds the CSV extracted from the
+  pinned zip, from `fetch-puf` or your own unzip, or delete a stale file from
+  the default cache so the next `load_qc_units` call downloads the pinned
+  posting. The loader neither reads nor downloads a CSV for a year whose pin has
+  no `csv_sha256` (FY2023), and the comparison runner checks the year the same
+  way before it looks for the file, so a suite set to FY2023 stops with that
+  error and re-emits nothing. `uv run scripts/snap_qc_replay.py fetch-puf
+  --fiscal-year 2023 --archive-dir <dir> --data-dir=<dir>` checks that year's
+  zip and prints its CSV's sha256 for the pin.
+- The host has answered HTTP 403 to clients that do not look like a browser.
+  The loader's lazily imported `requests` call names itself
+  `axiom-oracles-snap-qc/1 (+https://axiom.org)`, sends no referer and does
+  not pose as a browser. It follows the host's redirects, as `requests` does
+  by default, and sends each hop the same label and no referer. `requests`
+  streams every hop but reads the body of each redirect response before it
+  sends the next request, so only the final response's body stays unread
+  until the loader has its status. When the final response has status 401,
+  403 or 429, the download stops with `SnapQcDownloadRefused` before it reads
+  that body or keeps or extracts anything, and it retries nothing. The error
+  message names the pinned posting and, when `requests` followed a redirect,
+  the URL that answered. It prints each URL as its scheme, host, port and
+  path, without userinfo, path parameters after `;`, query or fragment, since
+  a redirect can carry credentials or a session identifier there. A token
+  inside a plain path segment still prints, and the error's `response_url`
+  holds the full URL. The remedy is a stored copy of the
+  pinned zip: put it at `ARCHIVE/<zip sha256>.zip` and run
+  `uv run scripts/snap_qc_replay.py fetch-puf --fiscal-year {YYYY}
+  --archive-dir ARCHIVE --data-dir=<dir>`, which checks the zip against the
+  pin and downloads nothing. For a year whose pin records `csv_sha256`, it
+  also checks the extracted CSV against that hash; pass `<dir>` as `data_dir`
+  or set `AXIOM_SNAP_QC_DATA_DIR` to it, and a directory that already holds
+  a matching CSV works as well. For FY2023, whose pin records none, it
+  prints the extracted CSV's sha256 to record as the pin's `csv_sha256`, and
+  the loader reads no FY2023 CSV until someone records it.
+- In CI, the replay lane keeps the pinned zip in `puf-archive` and caches
+  that directory under `puf_cache_key`. A `fetch-puf` step downloads the
+  posting whenever the directory holds no zip that matches the pin: in the
+  prepare job when the cache missed, and in any job that runs with a
+  restored zip that fails its sha256 check, even on a cache hit, since
+  `fetch-puf` deletes that zip and downloads the posting. The replay legs and
+  the live-tests job need the prepare job, so they run only after its
+  `fetch-puf` step succeeded, and they stop at their restore step on a cache
+  miss. While the host refuses the loader, each step that downloads fails
+  with `SnapQcDownloadRefused`; when the prepare job's step fails, the replay
+  legs and the live-tests job do not run. A later download that succeeds
+  fills an empty archive directory, and a prepare job that then succeeds
+  after a cache miss saves that directory under the key. A cache hit is
+  never saved again, so an entry whose zip fails its check stays until it is
+  deleted or evicted, or a re-pin changes the key. Until then, each
+  `fetch-puf` step that runs with that entry restored tries the posting. The
+  prepare job runs its step only after its earlier steps succeed. The replay
+  legs and the live-tests job run theirs only when the whole prepare job
+  succeeded, including the engine steps after its download, and the
+  live-tests job does not run in a call that publishes.
+- When the `data_dir` argument or `AXIOM_SNAP_QC_DATA_DIR` names a
+  directory, the loader reads that directory
+  and stops with an error when the directory lacks the CSV; it never falls back
+  to the default cache or downloads. With neither set, for a year whose pin
+  records `csv_sha256`, it reads `~/.cache/axiom-oracles/snap-qc/` and
+  downloads into it when the cache lacks the CSV; for FY2023, whose pin
+  records none, it stops before it looks in the cache. It looks in that
+  cache for the CSV only, never for a zip. It checks
+  the zip after a download and the CSV on every load.
+  Loaders that start together on an empty default cache take turns on a lock
+  file beside the CSV, `.qc_pub_fy{YYYY}.csv.lock`: the first downloads the
+  posting, and the others wait and then read the file it wrote. When that
+  loader's download, extraction or rename fails, the next loader to take the
+  lock tries again. The loader
+  opens the lock file write-only with `O_NOFOLLOW` and refuses a lock file
+  that is a symlink or anything else but a regular file. On a platform that
+  has `fcntl` but no `O_NOFOLLOW`, it stops with an error before it creates
+  the cache directory or downloads. On a platform without `fcntl`, such as
+  native Windows, the loader takes no lock, so loaders that start together
+  there can each download the posting.
+  When the CSV name already holds a regular file, an extraction checks the
+  member against `csv_sha256` first and writes nothing when the check fails.
+  It then rewrites the file in place, so the file keeps its inode, owner,
+  group, ordinary permission bits, ACLs and hard links, and the refresh needs
+  write permission on the file, not on the directory. The filesystem may
+  clear the file's set-user-ID and set-group-ID bits on the write, as it may
+  on any in-place write. A rewrite that stops after it
+  truncates the file and before it writes every byte leaves an incomplete
+  copy, which the loader refuses on its hash check; running `fetch-puf` again
+  rewrites it. Otherwise the extraction, lazy or from `fetch-puf`, writes a
+  partial file of its own beside the CSV and renames it into place; when a
+  step fails, it tries to delete the partial file before the error
+  propagates. The rename
+  replaces a symlink at the CSV name and leaves the symlink's target as it
+  was. A new CSV takes the mode the process gives any new file: 0644 under
+  umask 022, unless a default ACL on the directory shapes it. The
+  engine-gated live test and a local real run pick up the file through
+  `AXIOM_SNAP_QC_DATA_DIR`.
 - The fy-2024-cola modules are on rulespec-us main (rulespec-us#760, merged
   2026-07-09), so any current main checkout serves. Point
   `AXIOM_SNAP_QC_RULESPEC_ROOT` at it when it is not the workspace default, and
@@ -246,6 +344,9 @@ PDF p.18). Demonstration-state components
   prerequisites it re-emits the committed dashboard report, and that report's
   provenance carries `reemitted_report: true` and no `rulespecs` entry. A real
   run's provenance lists the rulespec-us SHA it ran against under `rulespecs`.
+  The report's `summary.provenance.qc_csv` records the name, sha256 and size of
+  the CSV the loader read, and a real run's `provenance.oracle.csv_sha256`
+  repeats that hash beside the pinned zip's `url` and `sha256`.
   A re-emission is never published over a committed report from a real run.
   The affected map lists only rulespec-us for these suites, because the overlay
   copies both `us/` and `us-<st>/` out of that one checkout, so staleness is
@@ -253,23 +354,32 @@ PDF p.18). Demonstration-state components
 
 ## 6. The fiscal-year gap and the overlay
 
-Only fy-2026 SNAP COLA modules and compositions exist in rulespec-us today, and the
-Axiom engine selects a parameter version by the latest `effective_from <=
-period.start` (period end is ignored). The entire federal-regulation (7 CFR 273) and
-Colorado-manual (10 CCR 2506-1) chain is snapshot-dated `2025-10-01`, so evaluating
-at a true FY2024 period reads the wrong vintage — true-period FY2024 evaluation is
-impossible today. Broadly re-dating the chain without per-provision legal research
+The state SNAP compositions import fy-2026 COLA modules. The pinned Axiom engine
+checks both inclusive version bounds: `effective_from <= period.start` and, when
+an end is set, `period.start <= effective_to`. It selects the latest applicable
+`effective_from`; period end is ignored. The federal-regulation (7 CFR 273) and
+Colorado-manual (10 CCR 2506-1) chain is snapshot-dated `2025-10-01`, so the chain
+has no applicable version at a true FY2024 period. True-period FY2024 evaluation
+is impossible today. Broadly re-dating the chain without per-provision legal research
 would fabricate legislative history, so it was rejected (filed upstream: snapshot
 dating breaks historical-period evaluation).
 
 The pilot mechanism instead evaluates an FY2024-parameter composition at the nominal
-period `2026-01`:
+period `2026-01`. Its overlay spec enables the window mapping:
+
+```yaml
+version_windows:
+  source_fiscal_year: 2024
+```
+
+The build then applies these changes:
 
 - fy-2024-cola modules (under `us/policies/usda/snap/fy-2024-cola/` —
   `maximum-allotments.yaml`, `deductions.yaml`, `income-eligibility-standards.yaml`)
-  are truthfully dated `effective_from 2023-10-01`; at `2026-01` they resolve as the
-  sole version at or
-  before the period. Their values come from the FNS FY2024 COLA memo (corpus
+  are truthfully dated `effective_from 2023-10-01`, with closed versions ending
+  `effective_to 2024-09-30`. A closed FY2024 window has no applicable version at
+  `2026-01` until the overlay maps it. Their values come from the FNS FY2024 COLA
+  memo (corpus
   `us/guidance/usda/fns/snap-fy2024-cola`, re-archived 2026-07-08 from the Wayback
   capture of the official FNS URL after the earlier archive proved to be a 404 page
   — TheAxiomFoundation/axiom-corpus#281) and are cross-checked
@@ -285,8 +395,18 @@ period `2026-01`:
   `10-ccr-2506-1/4.407.31.yaml` — heating/cooling 594→560, basic 377→356,
   one-utility 71→67, telephone 97→91 (tech doc Table F.7, PDF p.183). Each patch
   asserts its from-value first, so a moved base repo fails loudly instead of silently
-  mispatching. The engine then runs with `AXIOM_RULESPEC_REPO_ROOTS` set to the
-  overlay root alone: the engine unions module ids across roots rather than
+  mispatching.
+- `build_overlay` receives `nominal_month()` from `snap_qc_compare` and maps every
+  version in the COLA rewrite-target modules from the source fiscal year onto the
+  fiscal year containing that month. For `2026-01`, a source window of
+  `2023-10-01` through `2024-09-30` becomes `2025-10-01` through `2026-09-30`.
+  An absent end stays open; formulas and values stay unchanged. The mapping
+  rejects top-level formula/window fields on mapped rules and requires exactly
+  one version for each mapped rule that has versions, starting on the source
+  fiscal year's first day and ending on its last day or remaining open. It raises
+  `OverlayDriftError` if the source shape or window moves. The engine then runs
+  with `AXIOM_RULESPEC_REPO_ROOTS` set to the overlay root alone: the engine unions
+  module ids across roots rather than
   shadowing, so a sparse overlay in front of the real monorepo would compile both
   COLA years and abort on duplicate rules.
 - The same failure follows when the base repo gains a module that imports a COLA
@@ -452,9 +572,17 @@ Colorado parameters exactly.
 
 ## 8. Adding a fiscal year
 
-1. **Pin the file.** Add a `SnapQcPin(fiscal_year, url, sha256, archive_member)` to
-   `SNAP_QC_PINS` from that year's `qcfy{YYYY}_csv.zip` posting (compute the sha256
-   from the downloaded zip). FY2023 is already pinned as a second data point.
+1. **Pin the file.** Add a
+   `SnapQcPin(fiscal_year, url, sha256, archive_member)` without `csv_sha256` to
+   `SNAP_QC_PINS` from that year's `qcfy{YYYY}_csv.zip` posting, with the sha256
+   of the downloaded zip. From the repository root, run `uv run
+   scripts/snap_qc_replay.py fetch-puf --fiscal-year {YYYY} --archive-dir <dir>
+   --data-dir=<dir>`, which checks the zip against that pin and prints the
+   extracted CSV's sha256, and record that
+   value as the pin's `csv_sha256`. Until the pin records it, the loader refuses
+   the year, and so do `suites` and `fetch-puf` without `--fiscal-year` once a
+   registered suite replays it. FY2023 carries such a pin as a second data
+   point.
 2. **Encode the COLA.** Add the `maximum-allotments.yaml`, `deductions.yaml`, and
    `income-eligibility-standards.yaml` modules under
    `us/policies/usda/snap/fy-{YYYY}-cola/` to rulespec-us, dated `effective_from
@@ -462,7 +590,8 @@ Colorado parameters exactly.
    the year's Appendix F (Tables F.1, F.2, F.3, F.5, F.6). Mirror the fy-2026 module
    structure so the ids line up.
 3. **Point the overlay (or invert).** Until rulespec-us#759 lands, add an overlay
-   spec whose `module_id_rewrites` map `fy-2026-cola → fy-{YYYY}-cola` and whose
+   spec whose `module_id_rewrites` map `fy-2026-cola → fy-{YYYY}-cola`, whose
+   `version_windows` block sets `source_fiscal_year: {YYYY}` (§6), and whose
    `parameter_patches` carry that year's per-state SUA amounts (Table F.7). After #759
    lands, skip the overlay entirely: set the comparison's period to the true fiscal
    year and let the engine resolve the dated modules directly.
@@ -515,14 +644,16 @@ Colorado parameters exactly.
 ## 10. The live CI replay
 
 The weekly matrix (`comparisons.yml`) and the 6-hourly affected rerun
-(`affected-rerun.yml`) dispatch the snap-qc suites to bare runners. Those
-runners have no engine binary and no QC public-use file, so every leg
-re-emits the committed dashboard report (`provenance.reemitted_report:
-true`) and passes whether or not the replay still works. That is how California's replay could
+(`affected-rerun.yml`) used to dispatch the snap-qc suites to bare runners.
+Those runners have no engine binary and no QC public-use file, so every leg
+re-emitted the committed dashboard report (`provenance.reemitted_report:
+true`) and passed whether or not the replay still worked. That is how California's replay could
 stop compiling after rulespec-us#1176 (2026-07-30) with nothing failing: the
 new modified-categorical-eligibility module imports `fy-2026-cola`, which the
 CA FY2024 overlay did not rewrite, and the engine rejects the duplicate
-derived rule `snap_net_income_limit_100_percent_fpl_48_states_dc`.
+derived rule `snap_net_income_limit_100_percent_fpl_48_states_dc`. The
+suites now declare `ci: snap-qc-replay` (TX, pending, `ci: manual`), which
+keeps them off both bare matrices.
 
 `.github/workflows/snap-qc-replay.yml` actually runs the suites. It fires on
 Mondays at 07:17 UTC and on demand (`workflow_dispatch`, with optional
@@ -530,6 +661,27 @@ Mondays at 07:17 UTC and on demand (`workflow_dispatch`, with optional
 never commits; each report and its replay log are uploaded as workflow
 artifacts.
 
+- **Affected rerun.** When rulespec-us moves, `affected-rerun.yml` calls this
+  workflow (`workflow_call`) for the stale `ci: snap-qc-replay` suites, with
+  `publish: true` and `run_kind: affected-rerun`. Each leg then checks out
+  `main` over the published data baseline (`scripts/oracle_data.py
+  materialize --baseline`) before it replays. A leg whose report passes
+  `check` packs it with `scripts/commit_refreshed_report.sh --pack`, which
+  vets it as for any refresh, and uploads the bundle as `refreshed-<suite>`.
+  The rerun's single `publish` job applies it to the `oracle-data` branch
+  with the bare legs' bundles. A leg that diverges, errors, or re-emits packs
+  nothing: its published report stays as it was, and the failed leg is the
+  alarm. Live tests are skipped on these calls.
+- **Rolling back a bad publish.** A revert on `oracle-data` alone doesn't
+  stick: it restores provenance at the old rulespec-us commit, so the next
+  6-hourly run selects those suites as stale and republishes them. Stop the
+  route first, then revert:
+  1. On `main`, disable `affected-rerun.yml`, or set the affected suites back
+     to `ci: manual` and regenerate `comparisons/affected_map.json`.
+  2. Revert the bad `data: refresh` commit on `oracle-data`. That one commit
+     carries the affected reports, CO's case corpus under
+     `dashboard/public/data/cases/co-snap-qc/`, and the derived snapshot and
+     certificate outputs, so the revert restores them together.
 - **Engine.** It builds `axiom-rules-engine` at `axiom_artifact_rules_engine_ref`,
   the pin in rulespec-us `.axiom/workflow-toolchain.toml` that
   `program-artifacts.yml` also builds. The build is
@@ -550,10 +702,15 @@ artifacts.
   did locally with a differently named checkout, or it could resolve against
   some other discoverable rulespec-us tree.
 - **Data.** `scripts/snap_qc_replay.py fetch-puf` calls
-  `populations/snap_qc.fetch_pinned_puf`. It keeps the pinned zip in a cache
-  keyed on the pin and re-verifies it against `SNAP_QC_PINS` before every
-  extraction, so a restored cache is never trusted unverified. A re-pin
-  changes the key.
+  `populations/snap_qc.fetch_pinned_puf_extraction`, which keeps the verified
+  zip in the archive directory under its pinned sha256 and checks the zip
+  against `SNAP_QC_PINS` before every extraction, so it never extracts a
+  restored zip it has not verified. The workflow caches that directory under
+  `puf_cache_key`, which hashes each pin's `url` and zip `sha256`, so a re-pin
+  to another posting changes the key and a change to `csv_sha256` alone keeps
+  it. `fetch-puf` checks each extracted CSV against the pin's `csv_sha256` when
+  the pin records one and prints the sha256 and size the extraction computed,
+  and the replay's loader checks the CSV again before it reads a row.
 - **Run.** Each leg runs
   `run_comparison.py <suite> --summary --require-live --output-dir <dir>`
   with `AXIOM_SNAP_QC_RULESPEC_ROOT`, `AXIOM_SNAP_QC_AXIOM_BINARY`, and
@@ -586,10 +743,13 @@ artifacts.
   automatically, with a warning to promote it, once its composition exists in
   the checkout. `tests/test_snap_qc_replay.py` fails CI if a registered
   snap-qc suite appears in neither list.
-- **Live tests.** A parallel job runs the two live pytest cases, which skip
-  unless their inputs are provided. `test_live_fy2024_row_counts` needs the
-  PUF, and `test_live_engine_reproduces_worked_example` needs the engine and
-  a rulespec-us checkout. The job fails if either one skips.
+- **Live tests.** A parallel job runs the PUF row-count test, the engine-backed
+  worked example, and `test_live_overlay_closure_resolves_once_at_the_nominal_month`
+  for each of the six `REQUIRED_SUITES` states. The closure test uses a real
+  rulespec-us checkout and checks version windows and unchanged COLA formulas and
+  values. Texas stays out of these closure cases while `tx-snap-qc` is in
+  `PENDING_SUITES`. The tests skip unless their inputs are provided; the job
+  requires all eight cases to run and fails on any skip.
 
 To reproduce a leg locally, point the three variables at your checkouts.
 Start from an empty report directory and pass `check` the replay log.

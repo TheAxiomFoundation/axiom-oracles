@@ -318,6 +318,12 @@ def test_national_insurance_class_1_request_projects_weekly_inputs(monkeypatch):
         record["name"] + ":" + record["entity_id"]: record["value"]
         for record in request["dataset"]["inputs"]
     }
+    assert {
+        record["entity_id"]: record["entity"]
+        for record in request["dataset"]["inputs"]
+    } == {
+        "person_7": "Person",
+    }
     assert inputs[
         f"{NATIONAL_INSURANCE_SECTION_8_BASE}#input.primary_class_1_contribution_payable_as_mentioned_in_section_6_1_a:person_7"
     ] == {"kind": "bool", "value": True}
@@ -1012,6 +1018,10 @@ def test_income_tax_income_base_request_projects_section_23_relation():
         {
             "name": f"{INCOME_TAX_SECTION_23_BASE}#relation.income_component_of_taxpayer",
             "tuple": ["person_7_income_employment_income", "person_7"],
+            "roles": {
+                "owner_id": "person_7", "owner_kind": "Person",
+                "related_id": "person_7_income_employment_income", "related_kind": "Payment",
+            },
             "interval": {
                 "period_kind": "tax_year",
                 "start": "2026-01-01",
@@ -1021,6 +1031,10 @@ def test_income_tax_income_base_request_projects_section_23_relation():
         {
             "name": f"{INCOME_TAX_SECTION_23_BASE}#relation.income_component_of_taxpayer",
             "tuple": ["person_7_income_private_pension_income", "person_7"],
+            "roles": {
+                "owner_id": "person_7", "owner_kind": "Person",
+                "related_id": "person_7_income_private_pension_income", "related_kind": "Payment",
+            },
             "interval": {
                 "period_kind": "tax_year",
                 "start": "2026-01-01",
@@ -1035,6 +1049,14 @@ def test_income_tax_income_base_request_projects_section_23_relation():
     assert inputs[
         f"{INCOME_TAX_SECTION_23_BASE}#input.amount_charged_to_income_tax:person_7_income_employment_income"
     ] == {"kind": "decimal", "value": "30000.0"}
+    assert {
+        record["entity_id"]: record["entity"]
+        for record in request["dataset"]["inputs"]
+    } == {
+        "person_7": "Person",
+        "person_7_income_employment_income": "Payment",
+        "person_7_income_private_pension_income": "Payment",
+    }
     assert inputs[
         f"{INCOME_TAX_SECTION_23_BASE}#input.relief_deducted_under_section_24:person_7_income_employment_income"
     ] == {"kind": "decimal", "value": "750.0"}
@@ -1423,6 +1445,9 @@ def test_benefit_cap_relevant_amount_request_filters_to_finite_caps():
     )
 
     assert request["mode"] == "explain"
+    assert {record["entity"] for record in request["dataset"]["inputs"]} == {
+        "Family"
+    }
     assert request["queries"] == [
         {
             "entity_id": "benunit_12",
@@ -1467,7 +1492,7 @@ def test_pension_credit_projection_uses_relation_type():
     }
 
 
-def test_state_pension_credit_qualifying_age_projection_uses_equalized_age():
+def test_state_pension_credit_qualifying_age_projection_without_months_uses_whole_age():
     assert project_state_pension_credit_qualifying_age_inputs(
         {
             "gender": "FEMALE",
@@ -1516,8 +1541,8 @@ def test_state_pension_credit_qualifying_age_request_projects_people():
             "period": {
                 "period_kind": "custom",
                 "name": "day",
-                "start": "2026-04-06",
-                "end": "2026-04-06",
+                "start": "2026-10-06",
+                "end": "2026-10-06",
             },
             "outputs": list(
                 output["axiom"]
@@ -3345,7 +3370,8 @@ def test_universal_credit_child_element_request_filters_to_positive_rows():
 
 
 def test_run_axiom_parameter_outputs_reads_generated_rulespec_parameters(tmp_path):
-    program = tmp_path / "regulations" / "uksi" / "2013" / "376" / "36.yaml"
+    rulespec_root = tmp_path / "rulespec-uk"
+    program = rulespec_root / "regulations" / "uksi" / "2013" / "376" / "36.yaml"
     program.parent.mkdir(parents=True)
     program.write_text(
         """
@@ -3367,7 +3393,7 @@ rules:
 
     results = efrs_uk.run_axiom_parameter_outputs(
         program=program,
-        rulespec_root=tmp_path,
+        rulespec_root=rulespec_root,
         request={
             "queries": [
                 {
@@ -3389,6 +3415,19 @@ rules:
             }
         }
     ]
+
+
+def test_run_axiom_parameter_outputs_refuses_a_renamed_checkout(tmp_path):
+    rulespec_root = tmp_path / "rulespec-uk-official"
+    program = rulespec_root / "regulations" / "uksi" / "2013" / "376" / "36.yaml"
+    program.parent.mkdir(parents=True)
+    program.write_text("format: rulespec/v1\nrules: []\n")
+    with pytest.raises(ValueError, match="not a canonical rulespec-<country> checkout"):
+        efrs_uk.run_axiom_parameter_outputs(
+            program=program,
+            request={"queries": [{"period": {"start": "2026-04-06"}, "outputs": []}]},
+            rulespec_root=rulespec_root,
+        )
 
 
 def test_run_axiom_parameter_outputs_resolves_composed_program_imports(tmp_path):
@@ -3526,6 +3565,7 @@ def test_policyengine_variables_for_surfaces_deduplicates_person_variables():
         "age",
         "gender",
         "is_SP_age",
+        "months_since_last_birthday",
         "state_pension_age",
     )
     assert policyengine_person_variables_for_surfaces(
@@ -5695,20 +5735,20 @@ def test_compare_outputs_no_longer_classifies_policyengine_savings_credit_bug():
             "person_ids": [],
             "benunits": [
                 {
-                    "benunit_id": 79791,
-                    "savings_credit": 4022.257080078125,
-                    "standard_minimum_guarantee": 18889.0,
-                    "minimum_guarantee": 27838.2,
+                    "benunit_id": 5,
+                    "savings_credit": 1500.0,
+                    "standard_minimum_guarantee": 12000.0,
+                    "minimum_guarantee": 15000.0,
                 }
             ],
-            "benunit_ids": [79791],
+            "benunit_ids": [5],
         },
         axiom_outputs_by_surface={
             "state-pension-credit-savings-credit": [
                 {
                     "outputs": {
                         f"{STATE_PENSION_CREDIT_SECTION_3_BASE}#savings_credit": decimal_output(
-                            1045.2
+                            500.0
                         )
                     }
                 }
@@ -5719,7 +5759,7 @@ def test_compare_outputs_no_longer_classifies_policyengine_savings_credit_bug():
     )
 
     assert len(report.mismatches) == 1
-    assert report.mismatches[0].entity_id == "benunit_79791"
+    assert report.mismatches[0].entity_id == "benunit_5"
     assert report.oracle_divergences == []
 
 

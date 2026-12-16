@@ -48,6 +48,7 @@ from axiom_oracles.comparison.dispositions import (
     apply_dispositions_from_dir,
     report_json_text,
 )
+from axiom_oracles.adapters.taxsim import pins as taxsim_pins
 from axiom_oracles.provenance import build_provenance, rulespec_provenance
 
 warnings.filterwarnings("ignore")
@@ -63,7 +64,9 @@ REPORTS = REPO_ROOT / "reports"
 DASH_PUBLIC = REPO_ROOT / "dashboard" / "public" / "data"
 
 VALIDATION_YEAR = 2026
-TAXSIM_YEAR = 2026  # policyengine-taxsim 2.30.0 models 2026 law incl. OBBBA
+# The pinned macOS binary accepts 2026; the pinned Linux binary stops at 2024,
+# so main() refuses to run on Linux (taxsim_pins.json law_years).
+TAXSIM_YEAR = 2026
 
 # TAXSIM state codes (not FIPS) from the adapter projection.
 _TAXSIM_STATE = {
@@ -233,15 +236,15 @@ _PE_VAR = {
     # TABOR sales-tax refund); each is decomposed exactly in dispositions.
     "CO": "co_income_tax_before_non_refundable_credits",
 }
-# The Populace registry covers every declared campaign jurisdiction, including
+# The Microcosm registry covers every declared campaign jurisdiction, including
 # narrow surfaces that are intentionally not valid legacy six-case grids.
-_POPULACE_STATES = tuple(_TAXSIM_STATE)
+_MICROCOSM_STATES = tuple(_TAXSIM_STATE)
 
 # Arkansas's reviewed 2026 RuleSpec exposes only a Person-grain schedule
 # component and boundary fixtures. It has no broad liability output or six
 # standard grid fixtures, so retaining it here would silently reuse a deleted
 # concept. Keep the reason explicit and independently testable while the
-# Populace campaign validates the narrow component truthfully.
+# Microcosm campaign validates the narrow component truthfully.
 _GRID_EXCLUDED_STATES = {
     "AL": (
         "canonical RuleSpec exposes only the section 40-18-5 schedule on "
@@ -321,10 +324,10 @@ _LIABILITY_OUTPUT["NY"] = (
     f"{_MODULE['NY']}#ny_pit_pilot_main_income_tax"
 )
 
-# The Populace campaign may validate a narrower source-faithful surface than
+# The Microcosm campaign may validate a narrower source-faithful surface than
 # the legacy six-case grid. Keep these explicit so the grid's historical broad
 # concept and artifacts do not get relabeled.
-_POPULACE_MODULE = {
+_MICROCOSM_MODULE = {
     "CA": _MODULE["CA"],
     "DC": (
         "us-dc:policies/income_tax/"
@@ -332,32 +335,34 @@ _POPULACE_MODULE = {
     ),
     "KS": "us-ks:policies/income_tax/2026_k40es_schedule_before_credits",
     "MN": _MODULE["MN"],
+    "NC": "us-nc:policies/income_tax/resident_core_liability_pipeline",
 }
-_POPULACE_OUTPUT = {
+_MICROCOSM_OUTPUT = {
     "AR": (
         f"{_MODULE['AR']}#"
         "ar_pit_pilot_income_tax_before_non_refundable_credits_indiv"
     ),
     "CA": (
-        f"{_POPULACE_MODULE['CA']}#"
+        f"{_MICROCOSM_MODULE['CA']}#"
         "ca_pit_pilot_behavioral_health_services_tax"
     ),
     "CT": _LIABILITY_OUTPUT["CT"],
     "DC": (
-        f"{_POPULACE_MODULE['DC']}#"
+        f"{_MICROCOSM_MODULE['DC']}#"
         "dc_pit_2026_section_47_1806_03_schedule_before_credits"
     ),
     "DE": _LIABILITY_OUTPUT["DE"],
     "KS": (
-        f"{_POPULACE_MODULE['KS']}#"
+        f"{_MICROCOSM_MODULE['KS']}#"
         "ks_pit_2026_k40es_schedule_before_credits"
     ),
     "MS": _LIABILITY_OUTPUT["MS"],
-    "MN": f"{_POPULACE_MODULE['MN']}#mn_pit_pilot_schedule_tax",
+    "MN": f"{_MICROCOSM_MODULE['MN']}#mn_pit_pilot_schedule_tax",
+    "NC": f"{_MICROCOSM_MODULE['NC']}#nc_pit_2026_income_tax_before_credits",
     "OH": f"{_MODULE['OH']}#oh_pit_pilot_schedule_tax",
     "UT": _LIABILITY_OUTPUT["UT"],
 }
-_POPULACE_PE_VAR = {
+_MICROCOSM_PE_VAR = {
     "AR": "ar_income_tax_before_non_refundable_credits_indiv",
     "CA": "ca_mental_health_services_tax",
     "CT": "ct_resident_ordinary_tax_before_personal_credit_derived",
@@ -369,7 +374,7 @@ _POPULACE_PE_VAR = {
     "OH": "oh_nonbusiness_income_tax_before_non_refundable_credits_derived",
     "UT": "ut_resident_income_tax_before_credits_derived",
 }
-_POPULACE_AGGREGATION = {
+_MICROCOSM_AGGREGATION = {
     "AR": "person_sum_to_tax_unit",
     "DE": "person_sum_to_tax_unit",
     "MS": "person_sum_to_tax_unit",
@@ -994,7 +999,10 @@ def _taxsim_output_column(state: str) -> str:
     return targets[0]
 
 
-def _taxsim_liabilities(cases: list[Case]) -> dict[str, float]:
+def _taxsim_liabilities(
+    cases: list[Case],
+    recorder: taxsim_pins.TaxsimIdentityRecorder,
+) -> dict[str, float]:
     from policyengine_taxsim.runners.taxsim_runner import TaxsimRunner
     import pandas as pd
 
@@ -1018,10 +1026,18 @@ def _taxsim_liabilities(cases: list[Case]) -> dict[str, float]:
         )
     frame = pd.DataFrame(rows)
     runner = TaxsimRunner(frame, taxsim_path=_taxsim_binary())
+    binary_path = Path(runner.taxsim_path)
+    binary_sha256 = taxsim_pins.sha256_file(binary_path)
     try:
         result = runner.run(show_progress=False)
     except TypeError:
         result = runner.run()
+    recorder.observe(
+        binary_path,
+        rows=len(rows),
+        build_observed=taxsim_pins.build_stamp_from_columns(result.columns),
+        sha256=binary_sha256,
+    )
     records = result.to_dict(orient="records")
     # One resolution per state, not per record — the resolver re-reads the
     # concept mapping and all of a grid's cases share one state anyway.
@@ -1049,7 +1065,7 @@ _TOL = {
     "NY": (2.25, 0.0000001),
     "IL": (5.0, 0.02),
     "MA": (1.0, 0.0),
-    # Ohio's legacy grid retains a $1 band; the full-Populace registry below
+    # Ohio's legacy grid retains a $1 band; the full-Microcosm registry below
     # applies the tighter reviewed absolute-or-relative tolerance.
     "OH": (1.0, 0.0),
     # Virginia matches PolicyEngine exactly (fixed statutory brackets, no
@@ -1124,11 +1140,11 @@ _TOL = {
     "CO": (1.0, 0.0),
 }
 
-# Full-Populace contracts may use tighter reviewed tolerances than the legacy
+# Full-Microcosm contracts may use tighter reviewed tolerances than the legacy
 # mixed PolicyEngine/TAXSIM case grids. The grid tolerances above retain room
 # for TAXSIM law-vintage differences; these overrides apply only to the pinned
-# Populace registry check.
-_POPULACE_TOL = {
+# Microcosm registry check.
+_MICROCOSM_TOL = {
     "AL": (0.01, 0.0000001),
     "AR": (0.01, 0.0000001),
     "AZ": (0.01, 0.0000001),
@@ -1160,6 +1176,7 @@ def _build_report(
     axiom: dict[tuple[str, str, int], float],
     pe: dict[str, float],
     taxsim: dict[str, float],
+    taxsim_identity: dict | None = None,
 ) -> dict:
     tol, rel = _TOL[state]
     concept = _LIABILITY_OUTPUT[state]
@@ -1242,7 +1259,7 @@ def _build_report(
     comparison_count = n * 2
     mismatch_count = len(mismatches)
     match_count = pe_matches + taxsim_matches
-    return {
+    report = {
         "schema_version": "axiom.comparison_report.v2",
         "suite": f"{state.lower()}-income-tax-liability",
         "concept": concept,
@@ -1289,6 +1306,19 @@ def _build_report(
             ),
         },
     }
+    if taxsim_identity:
+        # One binary run covers every selected state; this report's rows are
+        # the ones for this state.
+        report["engine_identity"] = {
+            "taxsim": {
+                **taxsim_identity,
+                "binaries": [
+                    {**binary, "rows": n}
+                    for binary in taxsim_identity.get("binaries", [])
+                ],
+            }
+        }
+    return report
 
 
 def _finalize_report(
@@ -1303,12 +1333,18 @@ def _finalize_report(
         REPO_ROOT / "dispositions",
         repo_root=REPO_ROOT,
     )
+    taxsim = (report.get("engine_identity") or {}).get("taxsim") or {}
     finalized["provenance"] = build_provenance(
         generated_by=(
             "scripts/generate_state_income_tax_liability.py::"
             f"{report['suite']}"
         ),
         rulespecs=rulespecs,
+        oracle={
+            "name": "policyengine-taxsim",
+            "policyengine_taxsim": taxsim_pins.pinned_version(),
+            "taxsim_binaries": taxsim.get("binaries"),
+        },
         generated_at=generated_at,
     )
     return finalized
@@ -1328,6 +1364,10 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
+    try:
+        taxsim_pins.require_law_years([TAXSIM_YEAR], binary_path=_taxsim_binary())
+    except taxsim_pins.TaxsimLawYearError as exc:
+        raise SystemExit(str(exc)) from exc
     selected_states = (args.state,) if args.state else _STATES
     cases = _grid(selected_states)
     axiom = _axiom_liabilities(selected_states)
@@ -1367,7 +1407,7 @@ def main(argv: list[str] | None = None) -> int:
     axiom.update(_utah_axiom_liabilities(cases, utah_values))
     # States whose reviewed RuleSpec has migrated its companion tests from the
     # six-case wage grid to boundary fixtures can no longer seed the Axiom
-    # side of this report from fixtures. Skip them LOUDLY — the Populace
+    # side of this report from fixtures. Skip them LOUDLY — the Microcosm
     # campaign (scripts/run_state_tax_populace.py) is their validation path —
     # instead of aborting the whole run, which used to silently freeze every
     # state's committed grid data.
@@ -1384,7 +1424,7 @@ def main(argv: list[str] | None = None) -> int:
             print(
                 f"{state}: SKIPPED — fixtures no longer carry the six-case "
                 f"grid ({len(missing)} of 6 cases missing); validated by the "
-                "Populace campaign instead"
+                "Microcosm campaign instead"
             )
         else:
             runnable.append(state)
@@ -1405,7 +1445,10 @@ def main(argv: list[str] | None = None) -> int:
         for case in cases
         if case.state in runnable
     }
-    taxsim = _taxsim_liabilities([c for c in cases if c.state in runnable])
+    taxsim_recorder = taxsim_pins.TaxsimIdentityRecorder()
+    taxsim = _taxsim_liabilities(
+        [c for c in cases if c.state in runnable], taxsim_recorder
+    )
     REPORTS.mkdir(exist_ok=True)
     DASH_PUBLIC.mkdir(parents=True, exist_ok=True)
     stamp = date.today().isoformat()
@@ -1413,7 +1456,7 @@ def main(argv: list[str] | None = None) -> int:
     rulespecs = rulespec_provenance([RULESPEC_US])
     for state in runnable:
         report = _finalize_report(
-            _build_report(state, cases, axiom, pe, taxsim),
+            _build_report(state, cases, axiom, pe, taxsim, taxsim_recorder.to_dict()),
             generated_at=generated_at,
             rulespecs=rulespecs,
         )
