@@ -127,6 +127,10 @@ US_TAX_ORACLE_IMPORTS = (
     "us:statutes/26/163",
     "us:statutes/26/164/f",
     "us:statutes/26/1401",
+    # The employee_fica concept reads the 1401(a) tax from its own module, and
+    # 26/1401 does not import it. An output whose module is not imported comes
+    # back as no value and no error.
+    "us:statutes/26/1401/a",
     "us:statutes/26/1402/a",
     # 1402(a)(12) lives in a child fragment; the engine resolves rule names
     # only from explicitly imported modules, so the parent import alone

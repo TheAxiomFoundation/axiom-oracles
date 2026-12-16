@@ -51,7 +51,7 @@ from axiom_oracles.adapters.axiom.tax_projection import (
     US_TAX_ORACLE_PROGRAM_RULES,
     attach_axiom_tax_inputs_to_case,
 )
-from axiom_oracles.cli import _build_runner
+from axiom_oracles.cli import _build_runner, _tax_oracle_imports_for_concepts
 from axiom_oracles.core.case import Case, Concepts, Entity
 from axiom_oracles.core.us_tax_parameters import (
     OASDI_CONTRIBUTION_AND_BENEFIT_BASE_2026,
@@ -198,6 +198,16 @@ def test_1402_b_wages_are_the_self_employed_filers_wages(
 
     assert inputs[WAGES_INPUT] == sum(wages for wages, se in filers if se > 0)
     assert inputs[BASE_INPUT] == OASDI_CONTRIBUTION_AND_BENEFIT_BASE_2026
+
+
+def test_the_composed_program_imports_the_1401_a_tax() -> None:
+    """26/1401 does not import 26/1401/a, so the composition must name it: the
+    engine returns no value and no error for an output whose module is left
+    out. The engine tests below skip where the pinned engine is not built, so
+    this checks the import itself."""
+    imports = _tax_oracle_imports_for_concepts(("us:tax/payroll#employee_fica",))
+
+    assert "us:statutes/26/1401/a" in imports
 
 
 @pytest.fixture(scope="module")
