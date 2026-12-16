@@ -1,3 +1,5 @@
+import { comparedMismatchCount, uncomparedCount } from "./caseMismatches.mjs";
+
 /**
  * Central suite metadata.
  *
@@ -179,7 +181,7 @@ export function ukmodAcknowledgement() {
     "The process of extending and updating UKMOD was financially supported by the Nuffield Foundation (2018-2021) and the abrdn Financial Fairness Trust (2023-2024). " +
     "The results and their interpretation are the Axiom Foundation's sole responsibility. " +
     "Reference: Richiardi M, Collado D, Popova D (2021). UKMOD – A new tax-benefit model for the four nations of the UK. International Journal of Microsimulation, 14(1): 92-101. DOI: 10.34196/IJM.00231. " +
-    "Changes: the runs override some UKMOD parameters on a temporary overlay of the model, never the model itself. Most benefit suites switch off UKMOD's take-up policies (BTA_uk, random_uk); some set take-up rates to 1; the Scottish Child Payment suite also sets the Universal Credit transition parameter ($UCtransition) to 0. Switching the take-up policies off does not remove UKMOD's take-up draw or its Universal Credit transition, so some Universal Credit, Pension Credit and Housing Benefit results stay zero; the record marks each as a UKMOD gap. " +
+    "Changes: the runs override some UKMOD parameters on a temporary overlay of the model, never the model itself. Most benefit suites switch off UKMOD's take-up policies (BTA_uk, random_uk); some set take-up rates to 1; the Scottish Child Payment suite also sets the Universal Credit transition parameter ($UCtransition) to 0. Switching the take-up policies off does not remove UKMOD's take-up draw or its Universal Credit transition, so some Universal Credit, Pension Credit and Housing Benefit results stay zero. " +
     "Input data: every comparison household is synthetic; of UKMOD's bundled training_data file only the column header is read."
   );
 }
@@ -255,6 +257,34 @@ const SUITE_OVERRIDES = {
     region: "us",
     kind: "household",
     order: 202,
+  },
+  // Married filing separately (TAXSIM mstat 6): 13 synthetic Colorado
+  // returns (axiom_oracles/suites/us_mfs.py). The PolicyEngine-vs-TAXSIM leg
+  // is oracle-vs-oracle triage tooling (docs/taxsim-oracle-playbook.md), so
+  // it is diagnostic and stays out of headline numbers.
+  "us-mfs-taxsim": {
+    family: "federal_income_tax",
+    jurisdiction: "US",
+    label: "Married filing separately (vs TAXSIM)",
+    region: "us",
+    kind: "household",
+    order: 13,
+  },
+  "us-mfs-policyengine": {
+    family: "federal_income_tax",
+    jurisdiction: "US",
+    label: "Married filing separately",
+    region: "us",
+    kind: "household",
+    order: 14,
+  },
+  "us-mfs-pe-taxsim": {
+    family: "federal_income_tax",
+    jurisdiction: "US",
+    label: "Married filing separately (PolicyEngine vs TAXSIM)",
+    region: "us",
+    kind: "diagnostic",
+    order: 15,
   },
   "taxcalc-fiit-ecps": {
     family: "federal_income_tax",
@@ -1010,22 +1040,22 @@ const SUITE_OVERRIDES = {
   },
 };
 
-// State-tax Populace campaign — one suite per ready state, projected from
+// State-tax Microcosm campaign — one suite per ready state, projected from
 // reports/state-tax-populace-campaign-*.json by
 // scripts/emit_populace_campaign_artifacts.py. Each groups into its
 // state's income-tax program page beside the six-case grid suite; the
-// campaign is the full pinned US Populace (every routed tax unit), so it
+// campaign is the full pinned US Microcosm (every routed tax unit), so it
 // leads the grid in ordering.
-const POPULACE_CAMPAIGN_STATES = [
+const MICROCOSM_CAMPAIGN_STATES = [
   "AL", "AR", "AZ", "CO", "CT", "DE", "GA", "HI", "IA", "IL", "IN", "KS",
   "LA", "MI", "MS", "MT", "NC", "NJ", "NM", "NY", "OH", "OK", "PA", "SC",
   "UT", "VA", "VT", "WV",
 ];
-for (const st of POPULACE_CAMPAIGN_STATES) {
+for (const st of MICROCOSM_CAMPAIGN_STATES) {
   SUITE_OVERRIDES[`${st.toLowerCase()}-income-tax-populace`] = {
     family: "state_income_tax",
     jurisdiction: st,
-    label: `${US_STATE_NAMES[st]} income tax — full Populace`,
+    label: `${US_STATE_NAMES[st]} income tax — full Microcosm`,
     region: "us",
     kind: "household",
     order: 90,
@@ -1266,13 +1296,19 @@ export function topLevelAggregates(aggregates) {
   return rows.filter((agg) => !(agg.parent && concepts.has(agg.parent)));
 }
 
-/** Aggregate one report's aggregates into a single matched/total metric. */
+/**
+ * Aggregate one report's aggregates into a single matched/total metric.
+ * `mismatches` counts compared pairs only; uncompared pairs (engine errors,
+ * which `mismatch_count` includes) are reported apart as `uncompared`.
+ */
 export function reportMetric(report) {
   let total = 0;
   let mismatches = 0;
+  let uncompared = 0;
   for (const agg of topLevelAggregates(report?.aggregates)) {
     total += agg.comparison_count || 0;
-    mismatches += agg.mismatch_count || 0;
+    mismatches += comparedMismatchCount(agg);
+    uncompared += uncomparedCount(agg);
   }
   // The disposition merge (dispositions/<suite>.yaml) stamps the summary
   // with both rates: raw, and explained — matches plus mismatches carrying
@@ -1282,6 +1318,7 @@ export function reportMetric(report) {
   return {
     total,
     mismatches,
+    uncompared,
     matched: total - mismatches,
     rate: total > 0 ? ((total - mismatches) / total) * 100 : null,
     explainedRate:
@@ -1339,6 +1376,7 @@ export function nearMetric(report, threshold = NEAR_THRESHOLD_USD) {
   if (declared == null || list.length !== declared) return null;
   let near = 0;
   for (const m of list) {
+    if (m?.uncompared === true) continue;
     const diff = m?.difference;
     if (typeof diff === "number" && Math.abs(diff) <= threshold) near += 1;
   }

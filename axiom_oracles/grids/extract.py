@@ -31,6 +31,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from ..core.case import Case, Concepts, Entity
+from .model import _ENTITY_RESERVED
 
 # Metadata keys that are per-engine projection payloads or bridge wiring — the
 # derived layer a grid deliberately does not store.
@@ -142,14 +143,17 @@ def _entity_skeleton(entity: Entity) -> dict[str, Any]:
         skeleton["age"] = facts.pop(_AGE_CONCEPT)
     if _RELATION_CONCEPT in facts:
         skeleton["relation"] = facts.pop(_RELATION_CONCEPT)
+    context = f"entity {entity.entity_id!r}"
     taken: dict[str, str] = {}
     for concept_id, value in facts.items():
         short = _short_fact_key(
-            str(concept_id),
-            _ENTITY_FACT_KEYS,
-            taken,
-            context=f"entity {entity.entity_id!r}",
+            str(concept_id), _ENTITY_FACT_KEYS, taken, context=context
         )
+        if short in _ENTITY_RESERVED:
+            raise ValueError(
+                f"{context}: fact {concept_id!r} collides with "
+                f"reserved grid key {short!r}"
+            )
         skeleton[short] = _plain(value)
     return skeleton
 

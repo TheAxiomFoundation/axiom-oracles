@@ -18,7 +18,7 @@ from types import SimpleNamespace
 import pytest
 from hypothesis import HealthCheck, given, settings, strategies as st
 
-from axiom_oracles.bridges import snap_populace, snap_qc_compare as sc
+from axiom_oracles.bridges import snap_populace as snap_microcosm, snap_qc_compare as sc
 from axiom_oracles.bridges.rulespec_overlay import (
     build_overlay,
     load_overlay_spec,
@@ -517,7 +517,7 @@ def test_build_report_has_v2_shape_and_localizes_first_divergent_stage() -> None
         tolerance=0.0,
         stage_tolerance=1.0,
         exclusion_log=exclusion_log,
-        period=snap_populace.month_period(2026, 1),
+        period=snap_microcosm.month_period(2026, 1),
         overlay_build=overlay_build,
         rulespec_root=Path("/rulespec-us"),
         axiom_binary=Path("/engine"),
@@ -579,6 +579,56 @@ def test_build_report_has_v2_shape_and_localizes_first_divergent_stage() -> None
     assert len(report["cases"]) == 2
 
 
+def test_report_provenance_records_the_csv_the_loader_read() -> None:
+    from axiom_oracles.populations import snap_qc
+
+    output_id_by_label = {label.label: f"oid://{label.label}" for label in sc._LABELS}
+    source = snap_qc.QcCsvSource(
+        file="qc_pub_fy2024.csv", sha256="a" * 64, size_bytes=92_163_623
+    )
+
+    def build(exclusion_log):
+        return sc._build_report(
+            units=[],
+            results=[],
+            output_id_by_label=output_id_by_label,
+            jurisdiction="us-co",
+            fiscal_year=2024,
+            tolerance=0.0,
+            stage_tolerance=1.0,
+            exclusion_log=exclusion_log,
+            period=snap_microcosm.month_period(2026, 1),
+            overlay_build=SimpleNamespace(provenance={"overlay": "us-co-snap-fy2024"}),
+            rulespec_root=Path("/rulespec-us"),
+            axiom_binary=Path("/engine"),
+            pins=snap_qc.SNAP_QC_PINS[2024],
+            engine={
+                "repository": "TheAxiomFoundation/axiom-rules-engine",
+                "commit": "a" * 40,
+                "binary_sha256": "b" * 64,
+            },
+        )
+
+    summary = build(
+        SimpleNamespace(total_loaded=0, total_excluded=0, counts={}, source=source)
+    )["summary"]
+    assert summary["provenance"]["qc_csv"] == {
+        "file": "qc_pub_fy2024.csv",
+        "sha256": "a" * 64,
+        "size_bytes": 92_163_623,
+    }
+    # The pin dict gains csv_sha256 beside the zip's url and sha256.
+    pin = snap_qc.SNAP_QC_PINS[2024]
+    assert summary["provenance"]["pins"]["csv_sha256"] == pin.csv_sha256
+    assert summary["provenance"]["pins"]["sha256"] == pin.sha256
+    assert set(summary["exclusions"]) == {"total_loaded", "total_excluded", "by_reason"}
+
+    without_source = build(
+        SimpleNamespace(total_loaded=0, total_excluded=0, counts={})
+    )["summary"]
+    assert without_source["provenance"]["qc_csv"] is None
+
+
 def _stub_snap_runtime(monkeypatch, tmp_path):
     from axiom_oracles.populations import snap_qc
 
@@ -590,8 +640,11 @@ def _stub_snap_runtime(monkeypatch, tmp_path):
     monkeypatch.setattr(sc, "_load_base_member", lambda *a: {})
     monkeypatch.setattr(sc, "sua_amounts_from_overlay", lambda *a: {})
     monkeypatch.setattr(sc, "axiom_rules_env", lambda *a: {})
-    monkeypatch.setattr(sc, "build_overlay", lambda *a: SimpleNamespace(
-        program_path=tmp_path / "program.yaml", overlay_root=tmp_path,
+    # A real overlay root carries its base checkout's canonical name.
+    overlay_root = tmp_path / "overlay" / "rulespec-us"
+    overlay_root.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(sc, "build_overlay", lambda *a, nominal_month: SimpleNamespace(
+        program_path=tmp_path / "program.yaml", overlay_root=overlay_root,
         provenance={"fixture": "cached executable"},
     ))
 
@@ -682,7 +735,7 @@ def test_snap_checks_same_engine_bytes_at_compile_and_each_chunk(
         sc._run_cases(
             binary=binary, program_path=tmp_path / "program.yaml",
             cases=Cases([object(), object()]),
-            period=snap_populace.month_period(2026, 1), output_ids=[],
+            period=snap_microcosm.month_period(2026, 1), output_ids=[],
             config=sc.QC_JURISDICTIONS["us-co"], env={},
             expected_engine_receipt=expected_receipt,
         )
@@ -744,7 +797,7 @@ def test_live_engine_reproduces_worked_example(tmp_path: Path) -> None:
         ),
     }
 
-    base_inputs = snap_populace.load_base_inputs(_RULESPEC_FY2024 / config.template)
+    base_inputs = snap_microcosm.load_base_inputs(_RULESPEC_FY2024 / config.template)
     base_member = sc._load_base_member(
         _RULESPEC_FY2024 / config.template, config.base.relation_id
     )
@@ -752,8 +805,10 @@ def test_live_engine_reproduces_worked_example(tmp_path: Path) -> None:
     unit = _unit(members=[_member(age=40, _earned=1000.0)], shelter_expense=500.0)
 
     overlay_dir = Path(tempfile.mkdtemp(prefix="snap-qc-live-", dir=tmp_path))
-    build = build_overlay(spec, _RULESPEC_FY2024, overlay_dir)
-    env = snap_populace.axiom_rules_env(build.program_path, _RULESPEC_FY2024.parent)
+    build = build_overlay(
+        spec, _RULESPEC_FY2024, overlay_dir, nominal_month=sc.nominal_month()
+    )
+    env = snap_microcosm.axiom_rules_env(build.program_path, _RULESPEC_FY2024.parent)
     env["AXIOM_RULESPEC_REPO_ROOTS"] = str(build.overlay_root)
 
     case = sc.map_qc_unit(
@@ -767,17 +822,17 @@ def test_live_engine_reproduces_worked_example(tmp_path: Path) -> None:
         binary=_ENGINE,
         program_path=build.program_path,
         cases=[case],
-        period=snap_populace.month_period(*sc.NOMINAL_PERIOD),
+        period=snap_microcosm.month_period(*sc.NOMINAL_PERIOD),
         output_ids=list(output_id_by_label.values()),
         config=config,
         env=env,
     )
 
-    references = snap_populace.outputs_by_reference(results[0]["outputs"])
+    references = snap_microcosm.outputs_by_reference(results[0]["outputs"])
 
     def value(label: str) -> float:
         output = references[output_id_by_label[label]]
-        return float(snap_populace.output_to_python(output))
+        return float(snap_microcosm.output_to_python(output))
 
     assert value("snap_regular_month_allotment") == 291
     assert value("snap_net_income") == 0
@@ -785,6 +840,23 @@ def test_live_engine_reproduces_worked_example(tmp_path: Path) -> None:
     assert value("snap_standard_deduction") == 198
     assert value("snap_maximum_allotment") == 291
     assert value("snap_standard_utility_allowance") == 560
+
+
+def test_nominal_month_sits_in_the_fiscal_year_the_overlay_maps_onto() -> None:
+    from datetime import date
+
+    from axiom_oracles.bridges.rulespec_overlay import (
+        fiscal_year_containing,
+        fiscal_year_window,
+    )
+
+    assert sc.nominal_month() == date(*sc.NOMINAL_PERIOD, 1) == date(2026, 1, 1)
+    # The shared SNAP chain starts 2025-10-01; the mapped COLA window must
+    # start there too, so the nominal month selects one version of each.
+    assert fiscal_year_window(fiscal_year_containing(sc.nominal_month())) == (
+        date(2025, 10, 1),
+        date(2026, 9, 30),
+    )
 
 
 def test_unit_level_elderly_or_disabled_overrides_member_flags() -> None:

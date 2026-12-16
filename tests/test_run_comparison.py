@@ -12,10 +12,14 @@ from types import SimpleNamespace
 import pytest
 from hypothesis import example, given, settings, strategies as st
 
+from axiom_oracles import pinned_artifacts
+
 
 def assert_pe_companion_pinned(cmd):
     """A `uv run` that installs PolicyEngine-US must also pin spm-calculator."""
-    assert any(arg.startswith("policyengine-us==") for arg in cmd), cmd
+    assert any(
+        arg.startswith(("policyengine-us==", "policyengine-us @ ")) for arg in cmd
+    ), cmd
     assert cmd[cmd.index("spm-calculator==0.3.1") - 1] == "--with", cmd
 
 
@@ -100,7 +104,7 @@ def test_tax_ecps_runner_uses_current_python_and_policyengine_us(monkeypatch, tm
             "year": 2026,
             "python": "3.13",
             "surface": "all",
-            # No data_folder: Populace loads from the pinned HF cache, so the
+            # No data_folder: Microcosm loads from the pinned HF cache, so the
             # live fiit-ecps.yaml omits the key. Assert --data-folder is then
             # not passed (and note passing a missing dir would SystemExit).
             "pinned": True,
@@ -109,7 +113,7 @@ def test_tax_ecps_runner_uses_current_python_and_policyengine_us(monkeypatch, tm
     run_comparison._run_axiom_encode_tax_ecps_compare(runner_config, output)
 
     cmd = next(command for command in calls if command[0] == "uv")
-    # The encoder renamed the subcommand in its ECPS→Populace rename; no
+    # The encoder renamed the former ECPS subcommand; no
     # `tax-ecps-compare` alias survives on axiom-encode main (#296).
     assert "tax-populace-compare" in cmd
     assert "tax-ecps-compare" not in cmd
@@ -120,10 +124,10 @@ def test_tax_ecps_runner_uses_current_python_and_policyengine_us(monkeypatch, tm
     assert "--with-editable" in cmd
     assert str(axiom_encode.resolve()) in cmd
     assert "policyengine==4.11.0" in cmd
-    # 1.729.0 is the version the certified pinned Populace artifact was built
+    # 1.729.0 is the version the certified pinned Microcosm artifact was built
     # with and clears the harness floor (MIN_POLICYENGINE_US_VERSION 1.723);
     # the old 1.705.16 pin was below the floor and failed hard.
-    assert "policyengine-us==1.729.0" in cmd
+    assert pinned_artifacts.requirement("policyengine-us==1.729.0") in cmd
     assert "policyengine-core==3.26.11" in cmd
     assert_pe_companion_pinned(cmd)
     assert "--data-folder" not in cmd
@@ -362,7 +366,7 @@ def test_axiom_oracles_runner_composes_declared_program(monkeypatch, tmp_path):
                 "axiom_program": str(program),
                 "axiom_composed_program": str(composed),
                 "axiom_compiled_program": str(compiled),
-                "rulespec_roots": [str(rulespec_us), str(rulespec_al)],
+                "rulespec_roots": [str(rulespec_us)],
                 "axiom_rulespec_repo_roots": str(tmp_path),
                 "jurisdiction_fips": "01",
             },
@@ -375,8 +379,6 @@ def test_axiom_oracles_runner_composes_declared_program(monkeypatch, tmp_path):
         str(program.resolve()),
         "--rulespec-root",
         str(rulespec_us.resolve()),
-        "--rulespec-root",
-        str(rulespec_al.resolve()),
         "-o",
         str(composed.resolve()),
     ]
@@ -399,6 +401,35 @@ def test_axiom_oracles_runner_composes_declared_program(monkeypatch, tmp_path):
     assert calls[2][:4] == ["uv", "run", "--python", "3.14"]
     assert "--axiom-compiled-program" in calls[2]
     assert str(compiled.resolve()) in calls[2]
+
+
+@pytest.mark.parametrize("bad", ["rulespec-us-al", "rulespec-us/programs"])
+def test_compose_roots_are_checked_before_axiom_compose_runs(bad, monkeypatch, tmp_path):
+    """A state checkout or a non-jurisdiction child never reaches axiom-compose."""
+    from axiom_oracles.rulespec_roots import NonCanonicalRuleSpecRoot
+
+    run_comparison = load_run_comparison_module()
+    (tmp_path / "rulespec-us" / "programs").mkdir(parents=True)
+    (tmp_path / "rulespec-us-al").mkdir()
+    compose_binary = tmp_path / "axiom-compose"
+    compose_binary.write_text("#!/bin/sh\n")
+    program = tmp_path / "program.yaml"
+    program.write_text("program: us-al/snap\n")
+    calls = []
+    monkeypatch.setattr(run_comparison.subprocess, "run", lambda cmd, **_: calls.append(cmd))
+    params = {
+        "axiom_compose_binary": str(compose_binary),
+        "axiom_program": str(program),
+        "axiom_composed_program": str(tmp_path / "composed.yaml"),
+        "axiom_compiled_program": str(tmp_path / "compiled.json"),
+        "rulespec_roots": [str(tmp_path / "rulespec-us" / "us"), str(tmp_path / bad)],
+    }
+    (tmp_path / "rulespec-us" / "us").mkdir()
+    with pytest.raises(NonCanonicalRuleSpecRoot):
+        run_comparison._ensure_composed_axiom_program(params, tmp_path / "engine")
+    with pytest.raises(NonCanonicalRuleSpecRoot):
+        run_comparison._compose_uk_universal_credit_program(params)
+    assert calls == []
 
 
 def test_snap_ecps_runner_writes_v2_report_from_csv(monkeypatch, tmp_path):
@@ -525,6 +556,196 @@ def test_snap_qc_runner_registered_and_reemits_committed_report(monkeypatch, tmp
     )
 
     assert output.read_text() == committed.read_text()
+
+
+@pytest.mark.parametrize("data_dir_set", [False, True])
+@pytest.mark.parametrize("env_set", [False, True])
+def test_snap_qc_probe_and_loader_agree_on_the_csv_path(
+    monkeypatch, tmp_path, data_dir_set, env_set
+):
+    """The skip probe looks for the CSV at the path the loader reads, from the
+    same data_dir value the runner passes to the bridge, so the loader checks
+    and parses the CSV the probe finds."""
+    import sys
+    import types
+
+    from axiom_oracles.populations import snap_qc
+
+    run_comparison = load_run_comparison_module()
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    monkeypatch.setattr(snap_qc, "_cache_dir", lambda: cache)
+
+    def exploding_get(*args, **kwargs):  # pragma: no cover - must not run
+        raise AssertionError("the probe and the lookup must not download")
+
+    requests_stub = types.ModuleType("requests")
+    requests_stub.get = exploding_get
+    monkeypatch.setitem(sys.modules, "requests", requests_stub)
+
+    params = {"jurisdiction": "us-co", "fiscal_year": 2024}
+    if data_dir_set:
+        (tmp_path / "data").mkdir()
+        params["data_dir"] = str(tmp_path / "data")
+    if env_set:
+        env_dir = tmp_path / "env"
+        env_dir.mkdir()
+        monkeypatch.setenv("AXIOM_SNAP_QC_DATA_DIR", str(env_dir))
+        if data_dir_set:
+            # A CSV in the variable's directory never stands in for one the
+            # data_dir parameter lacks.
+            (env_dir / "qc_pub_fy2024.csv").write_text("STATE\r\n8\r\n")
+    else:
+        monkeypatch.delenv("AXIOM_SNAP_QC_DATA_DIR", raising=False)
+
+    data_dir = run_comparison._snap_qc_optional_path(params.get("data_dir"))
+    expected = snap_qc.qc_csv_path(2024, data_dir)
+    if data_dir_set:
+        assert expected == (tmp_path / "data").resolve() / "qc_pub_fy2024.csv"
+    elif env_set:
+        assert expected == tmp_path / "env" / "qc_pub_fy2024.csv"
+    else:
+        assert expected == cache / "qc_pub_fy2024.csv"
+
+    reason = run_comparison._snap_qc_skip_reason({}, params, 2024)
+    assert reason == f"QC public-use file not found at {expected}"
+
+    # The loader looks in the same directory and reports the same missing file.
+    with (
+        pytest.raises(FileNotFoundError) as excinfo,
+        snap_qc.open_verified_qc_csv(2024, data_dir, download=False),
+    ):
+        pass  # pragma: no cover - the file is missing
+    assert str(excinfo.value).startswith(f"{expected.parent}, ")
+    assert "holds no qc_pub_fy2024.csv" in str(excinfo.value)
+
+
+@pytest.mark.parametrize("bridge_imports", [True, False])
+@pytest.mark.parametrize(
+    ("fiscal_year", "error_name", "message"),
+    [
+        (2023, "QcCsvVerificationError", "no csv_sha256 for FY2023"),
+        (2099, "ValueError", "No SNAP QC pin for fiscal year 2099"),
+    ],
+)
+def test_snap_qc_runner_stops_on_a_year_the_loader_refuses_before_any_probe(
+    monkeypatch, tmp_path, fiscal_year, error_name, message, bridge_imports
+):
+    """A year the loader refuses stops the run with the loader's error before
+    the probe looks for a file, and the runner re-emits nothing. The same
+    holds when the bridge fails to import, where the probe would return a skip
+    reason."""
+    import sys
+
+    from axiom_oracles.populations import snap_qc
+
+    run_comparison = load_run_comparison_module()
+    error = {
+        "QcCsvVerificationError": snap_qc.QcCsvVerificationError,
+        "ValueError": ValueError,
+    }[error_name]
+
+    def no_probe(*args, **kwargs):  # pragma: no cover - must not run
+        raise AssertionError("the runner looked for the CSV")
+
+    monkeypatch.setattr(snap_qc, "qc_csv_path", no_probe)
+    if not bridge_imports:
+        # A None entry in sys.modules makes the probe's bridge import raise
+        # ImportError.
+        monkeypatch.setitem(sys.modules, "axiom_oracles.bridges.snap_qc_compare", None)
+        assert run_comparison._snap_qc_skip_reason({}, {}, 2024).startswith(
+            "snap_qc_compare bridge unavailable"
+        )
+    dashboard_dir = tmp_path / "dashboard-data"
+    dashboard_dir.mkdir()
+    (dashboard_dir / "axiom-snapqc-co-snap.json").write_text("{}")
+    monkeypatch.setattr(run_comparison, "DASHBOARD_DATA_DIR", dashboard_dir)
+    runner = {
+        "parameters": {
+            "jurisdiction": "us-co",
+            "fiscal_year": fiscal_year,
+            "dashboard_filename": "axiom-snapqc-co-snap.json",
+        }
+    }
+    output = tmp_path / "report.json"
+
+    with pytest.raises(error, match=message):
+        run_comparison._run_snap_qc_compare(runner, output)
+    assert not output.exists()
+    assert "_reemitted_report" not in runner
+
+
+def test_snap_qc_runner_forwards_data_dir_so_a_stale_csv_stops_the_run(
+    monkeypatch, tmp_path
+):
+    """The runner hands its data_dir to the bridge's loader. A stale CSV there
+    stops the run with the loader's error, even when AXIOM_SNAP_QC_DATA_DIR
+    names a directory whose CSV matches the pin."""
+    import dataclasses
+    import sys
+    import types
+
+    from axiom_oracles.populations import snap_qc
+
+    run_comparison = load_run_comparison_module()
+
+    def exploding_get(*args, **kwargs):  # pragma: no cover - must not run
+        raise AssertionError("the run must not download")
+
+    requests_stub = types.ModuleType("requests")
+    requests_stub.get = exploding_get
+    monkeypatch.setitem(sys.modules, "requests", requests_stub)
+    trusted = b"STATE,YRMONTH\r\n8,202401\r\n"
+    monkeypatch.setitem(
+        snap_qc.SNAP_QC_PINS,
+        2024,
+        dataclasses.replace(
+            snap_qc.SNAP_QC_PINS[2024], csv_sha256=hashlib.sha256(trusted).hexdigest()
+        ),
+    )
+    env_dir = tmp_path / "env"
+    env_dir.mkdir()
+    (env_dir / "qc_pub_fy2024.csv").write_bytes(trusted)
+    monkeypatch.setenv("AXIOM_SNAP_QC_DATA_DIR", str(env_dir))
+    stale_dir = tmp_path / "stale"
+    stale_dir.mkdir()
+    stale = stale_dir / "qc_pub_fy2024.csv"
+    stale.write_bytes(b"STATE,YRMONTH\r\n8,202402\r\n")
+    # The probe's other prerequisites: an engine binary and a rulespec
+    # checkout with FY2024 SNAP COLA modules.
+    engine = tmp_path / "engine" / "axiom-rules-engine"
+    engine.parent.mkdir()
+    engine.write_bytes(b"fake engine")
+    rulespec_root = tmp_path / "rulespec-us"
+    cola = rulespec_root / "us" / "policies" / "usda" / "snap" / "fy-2024-cola"
+    cola.mkdir(parents=True)
+    (cola / "maximum-allotments.yaml").write_text("{}\n")
+    runner = {
+        "parameters": {
+            "jurisdiction": "us-co",
+            "fiscal_year": 2024,
+            "data_dir": str(stale_dir),
+            "workspace_root": str(tmp_path),
+            "axiom_binary": str(engine),
+            "rulespec_root": str(rulespec_root),
+            "dashboard_filename": "axiom-snapqc-co-snap.json",
+        }
+    }
+    output = tmp_path / "report.json"
+    from axiom_oracles.bridges import snap_qc_compare
+
+    def past_the_loader(*args, **kwargs):  # pragma: no cover - must not run
+        raise AssertionError("the loader accepted a CSV that matches the pin")
+
+    # The bridge reads the rulespec template right after the loader returns.
+    monkeypatch.setattr(snap_qc_compare, "load_base_inputs", past_the_loader)
+
+    with pytest.raises(snap_qc.QcCsvVerificationError) as excinfo:
+        run_comparison._run_snap_qc_compare(runner, output)
+    assert excinfo.value.path.resolve() == stale.resolve()
+    assert excinfo.value.actual == hashlib.sha256(stale.read_bytes()).hexdigest()
+    assert not output.exists()
+    assert "_reemitted_report" not in runner
 
 
 def test_require_live_refuses_a_reemit_and_publishes_nothing(monkeypatch, tmp_path):
@@ -2764,13 +2985,22 @@ def test_mixed_foreign_roots_never_prove_country_freshness(
     country_path = legitimate if country_path_kind == "checkout" else legitimate / "us-co"
     paths = [foreign, country_path] if foreign_first else [country_path, foreign]
     roots = explicit_engine_roots(paths)
+    # The runtime stages only canonical checkouts: a rulespec-us directory whose
+    # origin is not TheAxiomFoundation/rulespec-us (a fork, another repository)
+    # is never an engine root.
+    foreign_canonical = foreign_slug.casefold() == "theaxiomfoundation/rulespec-us"
+    assert (foreign.resolve() in roots) == foreign_canonical
     staged = [stage_pure_root(root, {"us-co"}, tmp_path / "stage") for root in roots]
-    expected_content = (
-        "foreign rules actually staged\n"
-        if foreign_first or country_path_kind == "jurisdiction"
-        else "legitimate country rules\n"
-    )
-    assert (staged[0] / "us-co" / "fixture.yaml").read_text() == expected_content
+    if foreign_canonical and (foreign_first or country_path_kind == "jurisdiction"):
+        expected_content = "foreign rules actually staged\n"
+    elif country_path_kind == "checkout":
+        expected_content = "legitimate country rules\n"
+    else:
+        expected_content = None
+    if expected_content is None:
+        assert staged == []
+    else:
+        assert (staged[0] / "us-co" / "fixture.yaml").read_text() == expected_content
     config["runner"] = {"parameters": {"rulespec_roots": [str(path) for path in paths]}}
     output = tmp_path / "output.json"
     output.write_text("{}")
@@ -2942,16 +3172,20 @@ def test_composed_program_provenance_includes_separate_compiler_roots(
         if cmd[0].endswith("/axiom-rules-engine"):
             roots = [Path(cmd[i + 1]) for i, arg in enumerate(cmd) if arg == "--rulespec-root"]
             captured["verb"] = cmd[1]
-            captured["input"] = (roots[0] / "us-co" / "fixture.yaml").read_text()
+            captured["input"] = (
+                (roots[0] / "us-co" / "fixture.yaml").read_text() if roots else None
+            )
             return subprocess.CompletedProcess(cmd, 0, "", "")
         return real_run(cmd, **kwargs)
 
     monkeypatch.setattr(rc.subprocess, "run", fake_run)
     monkeypatch.setattr(rc.tempfile, "tempdir", str(tmp_path))
     rc._ensure_composed_axiom_program(params, tmp_path / "engine")
+    # A checkout whose origin is another repository is never handed to the
+    # engine; provenance below still records it, so freshness stays unknown.
     assert captured == {
         "verb": "compile-composed",
-        "input": "FOREIGN jurisdiction\n" if compiler_kind == "foreign" else "legitimate jurisdiction\n",
+        "input": None if compiler_kind == "foreign" else "legitimate jurisdiction\n",
     }
 
     block = rc._build_run_provenance(config, "axiom-oracles-compare", output)
@@ -3490,21 +3724,27 @@ def test_pe_us_companion_pins_match_uv_lock():
         name, version = pin.split("==")
         assert f'name = "{name}"\nversion = "{version}"\n' in lock, pin
         assert pin in debug.PE_ORACLE_PINS
-    # CI installs the extra with `uv pip install -e '.[policyengine]'`, which
-    # ignores uv.lock, so the extra itself must exclude spm-calculator 1.x.
+    # CI installs the extra from uv.lock, but `uv lock` and any `uv pip
+    # install` resolve it afresh, so the extra itself must exclude
+    # spm-calculator 1.x.
     pyproject = (root / "pyproject.toml").read_text()
     assert '"spm-calculator>=0.2.0,<1",' in pyproject
 
 
 def test_pe_oracle_with_args_appends_the_companion_pins():
     run_comparison = load_run_comparison_module()
+    # PyPI's index no longer lists policyengine-us 1.752.2, so the default
+    # oracle installs the verified wheel from its recorded hashed URL.
+    wheel = pinned_artifacts.cache_path(
+        pinned_artifacts.lookup("policyengine-us", "1.752.2")
+    )
     assert run_comparison._pe_oracle_with_args(
         run_comparison._resolve_pe_oracle_pins({})
     ) == [
         "--with",
         "policyengine==4.18.9",
         "--with",
-        "policyengine-us==1.752.2",
+        f"policyengine-us @ {wheel.resolve().as_uri()}",
         "--with",
         "policyengine-core==3.28.0",
         "--with",
@@ -3582,19 +3822,254 @@ def test_snap_abawd_boundary_grid_pins_the_companion(monkeypatch, tmp_path):
         return subprocess.CompletedProcess(cmd, 0)
 
     monkeypatch.setattr(run_comparison.subprocess, "run", fake_run)
-    run_comparison._run_snap_abawd_boundary_grid(
+    receipt = {"commit": "c" * 40, "binary_sha256": "d" * 64,
+               "binary_path": "/engine/axiom-rules-engine"}
+    built_for = []
+    monkeypatch.setattr(
+        run_comparison,
+        "_fixture_engine_receipt",
+        lambda _runner, root: built_for.append(root) or receipt,
+    )
+    runner = {
+        "parameters": {
+            "policyengine_version": "4.18.9",
+            "policyengine_us_version": "1.767.3",
+            "policyengine_core_version": "3.30.3",
+            "rulespec_roots": [str(rulespec)],
+        }
+    }
+    run_comparison._run_snap_abawd_boundary_grid(runner, tmp_path / "out.json")
+    # The Axiom leg runs the engine the checkout pins, and the report's
+    # engine identity is that executable's receipt (#675).
+    assert built_for == [rulespec.resolve()]
+    assert runner["_engine_receipt"] is receipt
+    assert calls[-1][calls[-1].index("--axiom-engine") + 1] == receipt["binary_path"]
+    assert pinned_artifacts.requirement("policyengine-us==1.767.3") in calls[-1]
+    assert_pe_companion_pinned(calls[-1])
+
+
+def _capture_compare_cmd(monkeypatch, run_comparison):
+    """Stub the subprocess and engine build; return the recorded commands.
+
+    The TAXSIM law-year preflight is recorded rather than run: these tests
+    check the command, while the 2.30.0 Linux binary's pinned range (1960-2024)
+    would refuse the us-mfs suites' 2026 law year on a Linux host. Tests read
+    the recorded periods from ``calls.law_years``.
+    """
+    calls = _RecordedCalls()
+    monkeypatch.setattr(
+        run_comparison,
+        "_require_taxsim_law_year",
+        lambda period, suite, *_params: calls.law_years.append((str(period), suite)),
+    )
+
+    def fake_run(
+        cmd, *, check, cwd=None, env=None, stdout=None, capture_output=False, text=False
+    ):
+        del check, cwd, env, stdout, capture_output, text
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(run_comparison.subprocess, "run", fake_run)
+    monkeypatch.setattr(
+        run_comparison, "_ensure_engine_binary", lambda *_args, **_kwargs: None
+    )
+    return calls
+
+
+class _RecordedCalls(list):
+    def __init__(self) -> None:
+        super().__init__()
+        self.law_years: list[tuple[str, str]] = []
+
+
+def _flag_value(cmd: list[str], flag: str) -> str:
+    assert cmd.count(flag) == 1, f"{flag} must appear exactly once in {cmd}"
+    return cmd[cmd.index(flag) + 1]
+
+
+def test_axiom_oracles_runner_forwards_case_suite_for_synthetic_population(
+    monkeypatch, tmp_path
+):
+    """A synthetic compare must load its declared case suite: without
+    `--suite` the CLI's `auto` default resolves to nyc-synthetic for every
+    engine pair, so the us-mfs lanes would silently compare NYC households."""
+    run_comparison = load_run_comparison_module()
+    axiom_rules = tmp_path / "axiom-rules-engine"
+    axiom_rules.mkdir()
+    calls = _capture_compare_cmd(monkeypatch, run_comparison)
+
+    run_comparison._run_axiom_oracles_compare(
         {
+            "axiom_rules_repo": str(axiom_rules),
             "parameters": {
-                "policyengine_version": "4.18.9",
-                "policyengine_us_version": "1.767.3",
-                "policyengine_core_version": "3.30.3",
-                "rulespec_roots": [str(rulespec)],
-            }
+                "left": "axiom",
+                "right": "taxsim",
+                "population": "synthetic",
+                "case_suite": "us-mfs",
+                "sample_size": 0,
+                "period": "2026",
+                "suite": "us-mfs-taxsim",
+                "concepts": ["us:tax/payroll#additional_medicare_tax"],
+            },
         },
         tmp_path / "out.json",
     )
-    assert "policyengine-us==1.767.3" in calls[-1]
-    assert_pe_companion_pinned(calls[-1])
+
+    cmd = calls[-1]
+    assert _flag_value(cmd, "--population") == "synthetic"
+    assert _flag_value(cmd, "--suite") == "us-mfs"
+    # `suite` stays the report label, distinct from the loaded case suite.
+    assert _flag_value(cmd, "--report-suite") == "us-mfs-taxsim"
+    assert _flag_value(cmd, "--concept") == "us:tax/payroll#additional_medicare_tax"
+
+
+def test_axiom_oracles_runner_requires_case_suite_for_synthetic_population(
+    monkeypatch, tmp_path
+):
+    run_comparison = load_run_comparison_module()
+    axiom_rules = tmp_path / "axiom-rules-engine"
+    axiom_rules.mkdir()
+    calls = _capture_compare_cmd(monkeypatch, run_comparison)
+
+    with pytest.raises(SystemExit, match="case_suite"):
+        run_comparison._run_axiom_oracles_compare(
+            {
+                "axiom_rules_repo": str(axiom_rules),
+                "parameters": {
+                    "left": "policyengine",
+                    "right": "taxsim",
+                    "population": "synthetic",
+                    "sample_size": 0,
+                    "period": "2026",
+                    "suite": "us-mfs-pe-taxsim",
+                    "concepts": ["us:tax/federal-income-tax#liability"],
+                },
+            },
+            tmp_path / "out.json",
+        )
+    assert calls == []
+
+
+def test_axiom_oracles_runner_rejects_case_suite_off_synthetic_population(
+    monkeypatch, tmp_path
+):
+    """`case_suite` would be silently ignored by a population-backed run."""
+    run_comparison = load_run_comparison_module()
+    axiom_rules = tmp_path / "axiom-rules-engine"
+    axiom_rules.mkdir()
+    calls = _capture_compare_cmd(monkeypatch, run_comparison)
+
+    with pytest.raises(SystemExit, match="only applies to population: synthetic"):
+        run_comparison._run_axiom_oracles_compare(
+            {
+                "axiom_rules_repo": str(axiom_rules),
+                "parameters": {
+                    "left": "axiom",
+                    "right": "taxsim",
+                    "population": "enhanced-cps",
+                    "case_suite": "us-mfs",
+                    "sample_size": 0,
+                    "period": "2026",
+                    "concepts": ["us:tax/federal-income-tax#eitc"],
+                },
+            },
+            tmp_path / "out.json",
+        )
+    assert calls == []
+
+
+def test_axiom_oracles_runner_population_backed_run_passes_no_suite(
+    monkeypatch, tmp_path
+):
+    """Existing enhanced-cps lanes keep their exact command: no `--suite`."""
+    run_comparison = load_run_comparison_module()
+    axiom_rules = tmp_path / "axiom-rules-engine"
+    axiom_rules.mkdir()
+    calls = _capture_compare_cmd(monkeypatch, run_comparison)
+
+    run_comparison._run_axiom_oracles_compare(
+        {
+            "axiom_rules_repo": str(axiom_rules),
+            "parameters": {
+                "left": "axiom",
+                "right": "taxsim",
+                "population": "enhanced-cps",
+                "sample_size": 0,
+                "period": "2026",
+                "suite": "fiit-taxsim-ecps",
+                "concepts": ["us:tax/federal-income-tax#eitc"],
+            },
+        },
+        tmp_path / "out.json",
+    )
+
+    cmd = calls[-1]
+    assert _flag_value(cmd, "--population") == "enhanced-cps"
+    assert "--suite" not in cmd
+
+
+@pytest.mark.parametrize(
+    "name,left,right",
+    [
+        ("us-mfs-taxsim", "axiom", "taxsim"),
+        ("us-mfs-policyengine", "axiom", "policyengine"),
+        ("us-mfs-pe-taxsim", "policyengine", "taxsim"),
+    ],
+)
+def test_us_mfs_registry_configs_load_the_us_mfs_case_suite(
+    monkeypatch, tmp_path, name, left, right
+):
+    """The committed us-mfs configs, run through the real runner, load the
+    us-mfs cases and label the report with their own suite key."""
+    run_comparison = load_run_comparison_module()
+    config = run_comparison._load_comparison(name)
+    runner = config["runner"]
+    assert runner["type"] == "axiom-oracles-compare"
+    assert config["ci"] == "manual"
+    params = runner["parameters"]
+    assert (params["left"], params["right"]) == (left, right)
+    assert params["population"] == "synthetic"
+    assert params["case_suite"] == "us-mfs"
+    assert params["sample_size"] == 0
+    assert params["period"] == "2026"
+    # Ordinary evidence: full evidence queries 26 USC 21 closure rules whose
+    # inputs the tax projection never supplies (see the config comment).
+    assert params["include_case_inputs"] is False
+    assert config["dashboard"]["suite"] == params["suite"] == name
+
+    axiom_rules = tmp_path / "axiom-rules-engine"
+    axiom_rules.mkdir()
+    roots = tmp_path / "oracle-pins"
+    roots.mkdir()
+    # The pinned checkouts live under $HOME; point both path fields at
+    # temporary directories so the command can be built anywhere.
+    monkeypatch.setattr(
+        run_comparison,
+        "_resolve_path",
+        lambda raw, field: {
+            "axiom_rules_repo": axiom_rules,
+            "axiom_rulespec_repo_roots": roots,
+        }[field],
+    )
+    calls = _capture_compare_cmd(monkeypatch, run_comparison)
+
+    run_comparison._run_axiom_oracles_compare(runner, tmp_path / "out.json")
+
+    cmd = calls[-1]
+    if "taxsim" in (left, right):
+        # Main's law-year preflight still runs for every TAXSIM leg.
+        assert calls.law_years == [("2026", name)]
+    else:
+        assert calls.law_years == []
+    assert _flag_value(cmd, "--population") == "synthetic"
+    assert _flag_value(cmd, "--suite") == "us-mfs"
+    assert _flag_value(cmd, "--report-suite") == name
+    assert "--no-include-case-inputs" in cmd
+    assert "--include-case-inputs" not in cmd
+    concepts = [cmd[i + 1] for i, tok in enumerate(cmd) if tok == "--concept"]
+    assert concepts == params["concepts"]
+    assert ("--axiom-engine-binary" in cmd) == ("axiom" in (left, right))
 
 
 def test_completion_never_applies_to_skip_capable_lanes(monkeypatch, tmp_path):
@@ -4055,6 +4530,11 @@ def test_federal_grid_materializes_pin_when_configured_root_mismatches(
         "run",
         lambda cmd, *, check, cwd: subprocess.CompletedProcess(cmd, 0),
     )
+    monkeypatch.setattr(
+        run_comparison,
+        "_fixture_engine_receipt",
+        lambda _runner, _root: {"binary_path": "/engine/axiom-rules-engine"},
+    )
     params = {
         "policy": "qualified_business_income_deduction",
         "policyengine_version": "4.18.9",
@@ -4094,6 +4574,11 @@ def test_federal_grid_accepts_configured_root_matching_pin(monkeypatch, tmp_path
         run_comparison.subprocess,
         "run",
         lambda cmd, *, check, cwd: subprocess.CompletedProcess(cmd, 0),
+    )
+    monkeypatch.setattr(
+        run_comparison,
+        "_fixture_engine_receipt",
+        lambda _runner, _root: {"binary_path": "/engine/axiom-rules-engine"},
     )
     params = {
         "policy": "qualified_business_income_deduction",
@@ -4537,3 +5022,26 @@ def test_copied_producer_without_engine_cannot_acquire_publishers_identity(
     provenance = json.loads(path.read_text())['provenance']
     assert provenance['reemitted_report'] is True
     assert 'engine' not in provenance
+
+
+@pytest.mark.parametrize(
+    ("system", "refused"), [("linux", True), ("darwin", False)]
+)
+@pytest.mark.parametrize("name", ["us-mfs-taxsim", "us-mfs-pe-taxsim"])
+def test_us_mfs_taxsim_legs_run_only_where_the_pinned_binary_accepts_2026(
+    monkeypatch, name, system, refused
+):
+    """The 2.30.0 Linux binary accepts 1960-2024, so a Linux host refuses the
+    us-mfs TAXSIM legs before building anything; the macOS binary accepts
+    2026."""
+    from axiom_oracles.adapters.taxsim import pins
+
+    run_comparison = load_run_comparison_module()
+    period = run_comparison._load_comparison(name)["runner"]["parameters"]["period"]
+    monkeypatch.setattr(pins, "_host_platform", lambda override=None: system)
+    if refused:
+        with pytest.raises(SystemExit, match="law year 2026 on linux"):
+            run_comparison._require_taxsim_law_year(period, name)
+    else:
+        run_comparison._require_taxsim_law_year(period, name)
+

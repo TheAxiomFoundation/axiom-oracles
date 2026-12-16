@@ -131,7 +131,9 @@ def test_reader_reproduces_the_senior_deduction_phaseout() -> None:
     reader = reader_for_case(
         projected,
         US_TAX_ORACLE_PROGRAM_RULES,
-        values={"adjusted_gross_income": 80_000},
+        # senior_deduction_eligible is an encoded rule (us:statutes/26/151),
+        # not a bridge rule; it holds for an unmarried filer.
+        values={"adjusted_gross_income": 80_000, "senior_deduction_eligible": True},
     )
 
     assert reader.value("additional_senior_deduction") == pytest.approx(5_700)

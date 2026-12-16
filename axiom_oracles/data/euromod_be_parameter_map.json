@@ -1,0 +1,4591 @@
+{
+  "oracle": {
+    "model": "EUROMOD",
+    "release": "J2.0",
+    "system": "BE_2025"
+  },
+  "policies": [
+    {
+      "evidence": "conformance/be.yaml:113",
+      "id": "be:bch_be",
+      "oracle_switch": "on",
+      "policy": "bch_be",
+      "rows": [
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/statutes/family_benefits/child_benefit_base_2025.yaml",
+            "proof": [
+              {
+                "article": "7",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be-bru/statute/ordonnance/2019/04/25/2019012118/article/7"
+              },
+              {
+                "article": "9",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be-bru/statute/ordonnance/2019/04/25/2019012118/article/9"
+              }
+            ],
+            "rule_id": "belgium_child_benefit_brussels_2025_annual_amount_with_social_supplement",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Multiply the monthly EUROMOD output by 12.",
+          "euromod": {
+            "function": null,
+            "identifier": "bch_s",
+            "model": "EUROMOD",
+            "policy": "bch_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/config/concept_mappings.yaml:714"
+            },
+            "rulespec_be": "be/statutes/family_benefits/child_benefit_base_2025.yaml:1622"
+          },
+          "kind": "comparison_output",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/statutes/family_benefits/child_benefit_base_2025.yaml",
+            "proof": [
+              {
+                "article": "7",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be-bru/statute/ordonnance/2019/04/25/2019012118/article/7"
+              },
+              {
+                "article": "9",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be-bru/statute/ordonnance/2019/04/25/2019012118/article/9"
+              }
+            ],
+            "rule_id": "belgium_child_benefit_brussels_2025_same_age_children_annual_household_amount_with_social_supplement",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Multiply the monthly EUROMOD output by 12.",
+          "euromod": {
+            "function": null,
+            "identifier": "bch_s",
+            "model": "EUROMOD",
+            "policy": "bch_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/config/concept_mappings.yaml:737"
+            },
+            "rulespec_be": "be/statutes/family_benefits/child_benefit_base_2025.yaml:1655"
+          },
+          "kind": "comparison_output",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/statutes/family_benefits/child_benefit_base_2025.yaml",
+            "proof": [
+              {
+                "article": null,
+                "citation_scope": "rule",
+                "corpus_citation_path": "be-wal/guidance/aviq/family-benefits/consolidated-amount-scale-2025-02/page-4"
+              }
+            ],
+            "rule_id": "belgium_child_benefit_wallonia_2025_annual_amount_with_social_supplement",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Multiply the monthly EUROMOD output by 12.",
+          "euromod": {
+            "function": null,
+            "identifier": "bch_s",
+            "model": "EUROMOD",
+            "policy": "bch_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/config/concept_mappings.yaml:760"
+            },
+            "rulespec_be": "be/statutes/family_benefits/child_benefit_base_2025.yaml:1446"
+          },
+          "kind": "comparison_output",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/statutes/family_benefits/child_benefit_base_2025.yaml",
+            "proof": [
+              {
+                "article": "7",
+                "citation_scope": "module",
+                "corpus_citation_path": "be-bru/statute/ordonnance/2019/04/25/2019012118/article/7"
+              }
+            ],
+            "rule_id": "belgium_family_benefits_child_benefit_base_2025_annual_amount",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Multiply the monthly EUROMOD output by 12.",
+          "euromod": {
+            "function": null,
+            "identifier": "bch_s",
+            "model": "EUROMOD",
+            "policy": "bch_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/config/concept_mappings.yaml:691"
+            },
+            "rulespec_be": "be/statutes/family_benefits/child_benefit_base_2025.yaml:1593"
+          },
+          "kind": "comparison_output",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": null,
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "bch_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": null
+          },
+          "kind": "no_rulespec_counterpart",
+          "reason": "Further parameter bindings need EUROMOD identifiers and scope evidence.",
+          "status": "unbound"
+        }
+      ],
+      "suite": "be-family-child-benefit-base"
+    },
+    {
+      "evidence": "conformance/be.yaml:143",
+      "id": "be:bchba_be",
+      "oracle_switch": "on",
+      "policy": "bchba_be",
+      "rows": [
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "input": "belgium_family_benefits_birth_allowance_child_age_years",
+            "module": "be/statutes/family_benefits/birth_allowance.yaml",
+            "proof": [
+              {
+                "article": "16",
+                "citation_scope": "module",
+                "corpus_citation_path": "be-bru/statute/ordonnance/2019/04/25/2019012118/article/16"
+              },
+              {
+                "article": "117.3",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be-dg/statute/justel/decret-2018-04-23/2018202523/family-benefits-current/block-1"
+              },
+              {
+                "article": "17",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be-dg/statute/moniteur/decret-2025-12-22/2026001207/program-decree-2025-ii-family-benefits/block-1"
+              },
+              {
+                "article": "9",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be-vlg/statute/decreet/2018/04/27/2018040369/article/9"
+              },
+              {
+                "article": "7",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be-wal/statute/decret/2018/02/08/2018201006/article/7"
+              }
+            ],
+            "rule_id": "belgium_family_benefits_birth_allowance_amount",
+            "unit": "count",
+            "value": null
+          },
+          "conversion": "Use age in years.",
+          "euromod": {
+            "function": null,
+            "identifier": "dag",
+            "model": "EUROMOD",
+            "policy": "bchba_be",
+            "release": "J2.0",
+            "role": "input",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_family_benefits.py:957"
+            },
+            "rulespec_be": "be/statutes/family_benefits/birth_allowance.yaml:159"
+          },
+          "input_direction": "shared_scenario_input",
+          "kind": "supplied_input",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "input": "belgium_family_benefits_birth_allowance_region",
+            "module": "be/statutes/family_benefits/birth_allowance.yaml",
+            "proof": [
+              {
+                "article": "16",
+                "citation_scope": "module",
+                "corpus_citation_path": "be-bru/statute/ordonnance/2019/04/25/2019012118/article/16"
+              },
+              {
+                "article": "117.3",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be-dg/statute/justel/decret-2018-04-23/2018202523/family-benefits-current/block-1"
+              },
+              {
+                "article": "17",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be-dg/statute/moniteur/decret-2025-12-22/2026001207/program-decree-2025-ii-family-benefits/block-1"
+              },
+              {
+                "article": "9",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be-vlg/statute/decreet/2018/04/27/2018040369/article/9"
+              },
+              {
+                "article": "7",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be-wal/statute/decret/2018/02/08/2018201006/article/7"
+              }
+            ],
+            "rule_id": "belgium_family_benefits_birth_allowance_amount",
+            "unit": "count",
+            "value": null
+          },
+          "conversion": "Pass the region code through: Brussels (1), Flanders (2), Wallonia (3), German-speaking Community (4).",
+          "euromod": {
+            "function": null,
+            "identifier": "drgn1",
+            "model": "EUROMOD",
+            "policy": "bchba_be",
+            "release": "J2.0",
+            "role": "input",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_family_benefits.py:959"
+            },
+            "rulespec_be": "be/statutes/family_benefits/birth_allowance.yaml:159"
+          },
+          "input_direction": "shared_scenario_input",
+          "kind": "supplied_input",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/statutes/family_benefits/birth_allowance.yaml",
+            "proof": [
+              {
+                "article": "16",
+                "citation_scope": "module",
+                "corpus_citation_path": "be-bru/statute/ordonnance/2019/04/25/2019012118/article/16"
+              },
+              {
+                "article": "117.3",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be-dg/statute/justel/decret-2018-04-23/2018202523/family-benefits-current/block-1"
+              },
+              {
+                "article": "17",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be-dg/statute/moniteur/decret-2025-12-22/2026001207/program-decree-2025-ii-family-benefits/block-1"
+              },
+              {
+                "article": "9",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be-vlg/statute/decreet/2018/04/27/2018040369/article/9"
+              },
+              {
+                "article": "7",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be-wal/statute/decret/2018/02/08/2018201006/article/7"
+              }
+            ],
+            "rule_id": "belgium_family_benefits_birth_allowance_amount",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Multiply the monthly EUROMOD output by 12.",
+          "euromod": {
+            "function": null,
+            "identifier": "bchba_s",
+            "model": "EUROMOD",
+            "policy": "bchba_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/config/concept_mappings.yaml:668"
+            },
+            "rulespec_be": "be/statutes/family_benefits/birth_allowance.yaml:159"
+          },
+          "kind": "comparison_output",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": null,
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "bchba_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": null
+          },
+          "kind": "no_rulespec_counterpart",
+          "reason": "Further parameter bindings need EUROMOD identifiers and scope evidence.",
+          "status": "unbound"
+        }
+      ],
+      "suite": "be-family-birth-allowance"
+    },
+    {
+      "evidence": "conformance/be.yaml:152",
+      "id": "be:bed_be",
+      "oracle_switch": "on",
+      "policy": "bed_be",
+      "rows": [
+        {
+          "axiom": {
+            "effective_from": "2019-01-01",
+            "effective_to": null,
+            "input": "belgium_study_allowance_region",
+            "module": "be/statutes/education/study_allowance_routing.yaml",
+            "proof": [
+              {
+                "article": "2",
+                "citation_scope": "module",
+                "corpus_citation_path": "be-vlg/statute/decreet/2007/06/08/2007036095/article/2"
+              },
+              {
+                "article": "1er",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be-wal/statute/decret/2021/11/18/2021022504/article/1er"
+              }
+            ],
+            "rule_id": "belgium_study_allowance_annual_amount",
+            "unit": "count",
+            "value": null
+          },
+          "conversion": "Pass the Flanders and Wallonia region codes through.",
+          "euromod": {
+            "function": null,
+            "identifier": "drgn1",
+            "model": "EUROMOD",
+            "policy": "bed_be",
+            "release": "J2.0",
+            "role": "input",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_study_allowance.py:297"
+            },
+            "rulespec_be": "be/statutes/education/study_allowance_routing.yaml:44"
+          },
+          "input_direction": "shared_scenario_input",
+          "kind": "supplied_input",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2019-01-01",
+            "effective_to": null,
+            "module": "be/statutes/education/study_allowance_routing.yaml",
+            "proof": [
+              {
+                "article": "2",
+                "citation_scope": "module",
+                "corpus_citation_path": "be-vlg/statute/decreet/2007/06/08/2007036095/article/2"
+              },
+              {
+                "article": "1er",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be-wal/statute/decret/2021/11/18/2021022504/article/1er"
+              }
+            ],
+            "rule_id": "belgium_study_allowance_annual_amount",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Multiply the monthly EUROMOD output by 12.",
+          "euromod": {
+            "function": null,
+            "identifier": "bed_s",
+            "model": "EUROMOD",
+            "policy": "bed_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/config/concept_mappings.yaml:990"
+            },
+            "rulespec_be": "be/statutes/education/study_allowance_routing.yaml:44"
+          },
+          "kind": "comparison_output",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": null,
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "bed_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": null
+          },
+          "kind": "no_rulespec_counterpart",
+          "reason": "Further parameter bindings need EUROMOD identifiers and scope evidence.",
+          "status": "unbound"
+        },
+        {
+          "axiom": null,
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": "$bed_FlTakeUp",
+            "model": "EUROMOD",
+            "policy": "bed_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "comparisons/be-study-allowance.yaml:65"
+            },
+            "rulespec_be": null
+          },
+          "kind": "no_rulespec_counterpart",
+          "reason": "The suite overrides model take-up. The statutory study-allowance route has no take-up parameter.",
+          "status": "unbound"
+        },
+        {
+          "axiom": null,
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": "$bed_FrTakeUp",
+            "model": "EUROMOD",
+            "policy": "bed_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "comparisons/be-study-allowance.yaml:65"
+            },
+            "rulespec_be": null
+          },
+          "kind": "no_rulespec_counterpart",
+          "reason": "The suite overrides model take-up. The statutory study-allowance route has no take-up parameter.",
+          "status": "unbound"
+        }
+      ],
+      "suite": null
+    },
+    {
+      "evidence": "conformance/be.yaml:242",
+      "id": "be:bmact_be",
+      "oracle_switch": "switch",
+      "policy": "bmact_be",
+      "rows": [
+        {
+          "axiom": {
+            "effective_from": "1996-10-06",
+            "effective_to": null,
+            "input": "belgium_maternity_uncapped_lost_daily_remuneration",
+            "module": "be/regulations/health_insurance/maternity/indemnity_rates.yaml",
+            "proof": [
+              {
+                "article": "216",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/regulation/arrete/1996/07/03/1996022344/article/216"
+              }
+            ],
+            "rule_id": "belgium_maternity_article_216_first_30_days_remuneration_base",
+            "unit": "EUR/day",
+            "value": null
+          },
+          "conversion": "Divide the annualized EUROMOD input readback by 312 working days.",
+          "euromod": {
+            "function": null,
+            "identifier": "yem",
+            "model": "EUROMOD",
+            "policy": "bmact_be",
+            "release": "J2.0",
+            "role": "input",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_maternity_leave.py:77"
+            },
+            "rulespec_be": "be/regulations/health_insurance/maternity/indemnity_rates.yaml:205"
+          },
+          "input_direction": "euromod_readback",
+          "kind": "supplied_input",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "1996-10-06",
+            "effective_to": null,
+            "module": "be/regulations/health_insurance/maternity/indemnity_rates.yaml",
+            "proof": [
+              {
+                "article": "216",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/regulation/arrete/1996/07/03/1996022344/article/216"
+              }
+            ],
+            "rule_id": "belgium_maternity_article_216_rest_period_amount",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Multiply the monthly EUROMOD output by 12.",
+          "euromod": {
+            "function": null,
+            "identifier": "bmact_s",
+            "model": "EUROMOD",
+            "policy": "bmact_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/config/concept_mappings.yaml:1082"
+            },
+            "rulespec_be": "be/regulations/health_insurance/maternity/indemnity_rates.yaml:284"
+          },
+          "kind": "comparison_output",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "1996-10-06",
+            "effective_to": null,
+            "module": "be/regulations/health_insurance/maternity/indemnity_rates.yaml",
+            "proof": [
+              {
+                "article": "216",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/regulation/arrete/1996/07/03/1996022344/article/216"
+              }
+            ],
+            "rule_id": "belgium_maternity_article_216_after_30_days_rate",
+            "unit": "fraction",
+            "value": 0.75
+          },
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "bmact_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": "be/regulations/health_insurance/maternity/indemnity_rates.yaml:53"
+          },
+          "kind": "fixed_parameter",
+          "reason": "The committed evidence names no EUROMOD parameter for this RuleSpec rule.",
+          "status": "unbound"
+        },
+        {
+          "axiom": {
+            "effective_from": "1996-10-06",
+            "effective_to": null,
+            "module": "be/regulations/health_insurance/maternity/indemnity_rates.yaml",
+            "proof": [
+              {
+                "article": "216",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/regulation/arrete/1996/07/03/1996022344/article/216"
+              }
+            ],
+            "rule_id": "belgium_maternity_article_216_first_30_days_uncapped_worker_rate",
+            "unit": "fraction",
+            "value": 0.82
+          },
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "bmact_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": "be/regulations/health_insurance/maternity/indemnity_rates.yaml:69"
+          },
+          "kind": "fixed_parameter",
+          "reason": "The committed evidence names no EUROMOD parameter for this RuleSpec rule.",
+          "status": "unbound"
+        }
+      ],
+      "suite": null
+    },
+    {
+      "evidence": "conformance/be.yaml:271",
+      "id": "be:bpact_be",
+      "oracle_switch": "switch",
+      "policy": "bpact_be",
+      "rows": [
+        {
+          "axiom": {
+            "effective_from": "2023-01-01",
+            "effective_to": null,
+            "input": "belgium_birth_leave_uncapped_lost_daily_remuneration",
+            "module": "be/regulations/health_insurance/birth_leave/indemnity_rates.yaml",
+            "proof": [
+              {
+                "article": "30",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/loi/1978/07/03/1978070303/article/30"
+              }
+            ],
+            "rule_id": "belgium_birth_leave_article_30_employer_paid_amount",
+            "unit": "EUR/day",
+            "value": null
+          },
+          "conversion": "Divide the annualized EUROMOD input readback by 312 working days.",
+          "euromod": {
+            "function": null,
+            "identifier": "yem",
+            "model": "EUROMOD",
+            "policy": "bpact_be",
+            "release": "J2.0",
+            "role": "input",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_birth_leave.py:67"
+            },
+            "rulespec_be": "be/regulations/health_insurance/birth_leave/indemnity_rates.yaml:86"
+          },
+          "input_direction": "euromod_readback",
+          "kind": "supplied_input",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2023-01-01",
+            "effective_to": null,
+            "module": "be/regulations/health_insurance/birth_leave/indemnity_rates.yaml",
+            "proof": [
+              {
+                "article": "223bis",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/regulation/arrete/1996/07/03/1996022344/article/223bis"
+              },
+              {
+                "article": "30",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/loi/1978/07/03/1978070303/article/30"
+              }
+            ],
+            "rule_id": "belgium_birth_leave_total_compensation_amount",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Multiply the monthly EUROMOD output by 12.",
+          "euromod": {
+            "function": null,
+            "identifier": "bpact_s",
+            "model": "EUROMOD",
+            "policy": "bpact_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/config/concept_mappings.yaml:1059"
+            },
+            "rulespec_be": "be/regulations/health_insurance/birth_leave/indemnity_rates.yaml:149"
+          },
+          "kind": "comparison_output",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2002-07-01",
+            "effective_to": null,
+            "module": "be/regulations/health_insurance/birth_leave/indemnity_rates.yaml",
+            "proof": [
+              {
+                "article": "223bis",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/regulation/arrete/1996/07/03/1996022344/article/223bis"
+              }
+            ],
+            "rule_id": "belgium_birth_leave_article_223bis_indemnity_rate",
+            "unit": "fraction",
+            "value": 0.82
+          },
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "bpact_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": "be/regulations/health_insurance/birth_leave/indemnity_rates.yaml:70"
+          },
+          "kind": "fixed_parameter",
+          "reason": "The committed evidence names no EUROMOD parameter for this RuleSpec rule.",
+          "status": "unbound"
+        }
+      ],
+      "suite": null
+    },
+    {
+      "evidence": "conformance/be.yaml:288",
+      "id": "be:bsa_be",
+      "oracle_switch": "on",
+      "policy": "bsa_be",
+      "rows": [
+        {
+          "axiom": {
+            "effective_from": "2024-05-31",
+            "effective_to": null,
+            "module": "be/statutes/social_integration/payable_amount.yaml",
+            "proof": [
+              {
+                "article": "14",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/loi/2002/05/26/2002022559/article/14"
+              }
+            ],
+            "rule_id": "belgium_social_integration_income_support_annual_amount",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Multiply the monthly EUROMOD output by 12.",
+          "euromod": {
+            "function": null,
+            "identifier": "bsa_s",
+            "model": "EUROMOD",
+            "policy": "bsa_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/config/concept_mappings.yaml:967"
+            },
+            "rulespec_be": "be/statutes/social_integration/payable_amount.yaml:164"
+          },
+          "kind": "comparison_output",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": null,
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "bsa_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": null
+          },
+          "kind": "no_rulespec_counterpart",
+          "reason": "Further parameter bindings need EUROMOD identifiers and scope evidence.",
+          "status": "unbound"
+        }
+      ],
+      "suite": null
+    },
+    {
+      "evidence": "conformance/be.yaml:315",
+      "id": "be:bsaoa_be",
+      "oracle_switch": "off",
+      "policy": "bsaoa_be",
+      "rows": [
+        {
+          "axiom": {
+            "effective_from": "2014-01-01",
+            "effective_to": null,
+            "module": "be/statutes/income_guarantee_for_elderly/payable_amount.yaml",
+            "proof": [
+              {
+                "article": "6",
+                "citation_scope": "module",
+                "corpus_citation_path": "be/statute/loi/2001/03/22/2001022201/article/6"
+              }
+            ],
+            "rule_id": "belgium_grapa_income_guarantee_for_elderly_annual_amount",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Multiply the monthly EUROMOD output by 12.",
+          "euromod": {
+            "function": null,
+            "identifier": "bsaoa_s",
+            "model": "EUROMOD",
+            "policy": "bsaoa_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/config/concept_mappings.yaml:1013"
+            },
+            "rulespec_be": "be/statutes/income_guarantee_for_elderly/payable_amount.yaml:41"
+          },
+          "kind": "comparison_output",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": null,
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "bsaoa_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": null
+          },
+          "kind": "no_rulespec_counterpart",
+          "reason": "Further parameter bindings need EUROMOD identifiers and scope evidence.",
+          "status": "unbound"
+        }
+      ],
+      "suite": null
+    },
+    {
+      "evidence": "conformance/be.yaml:337",
+      "id": "be:bun_be",
+      "oracle_switch": "off",
+      "policy": "bun_be",
+      "rows": [
+        {
+          "axiom": {
+            "effective_from": "2026-03-01",
+            "effective_to": null,
+            "input": "belgium_unemployment_average_daily_wage",
+            "module": "be/regulations/unemployment/benefit_amount.yaml",
+            "proof": [
+              {
+                "article": "111",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/regulation/arrete/1991/11/25/1991013192/article/111"
+              }
+            ],
+            "rule_id": "belgium_unemployment_article_111_capped_average_daily_wage",
+            "unit": "EUR/day",
+            "value": null
+          },
+          "conversion": "Divide the annualized EUROMOD output by 312 compensable days.",
+          "euromod": {
+            "function": null,
+            "identifier": "yempv_s",
+            "model": "EUROMOD",
+            "policy": "bun_be",
+            "release": "J2.0",
+            "role": "input",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_unemployment.py:77"
+            },
+            "rulespec_be": "be/regulations/unemployment/benefit_amount.yaml:868"
+          },
+          "input_direction": "euromod_readback",
+          "kind": "supplied_input",
+          "reason": "The pinned RuleSpec rule has no effective version in the 2025 model year.",
+          "status": "candidate"
+        },
+        {
+          "axiom": {
+            "effective_from": "2026-03-01",
+            "effective_to": null,
+            "module": "be/regulations/unemployment/pilot_oracle_pipeline.yaml",
+            "proof": [
+              {
+                "article": "114",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/regulation/arrete/1991/11/25/1991013192/article/114"
+              },
+              {
+                "article": "115",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/regulation/arrete/1991/11/25/1991013192/article/115"
+              }
+            ],
+            "rule_id": "belgium_unemployment_ordinary_pilot_monthly_payable_amount",
+            "unit": "EUR/month",
+            "value": null
+          },
+          "conversion": "Multiply the stored amount by 12 to recover one month's benefit.",
+          "euromod": {
+            "function": null,
+            "identifier": "bun_s",
+            "model": "EUROMOD",
+            "policy": "bun_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/config/concept_mappings.yaml:1036"
+            },
+            "rulespec_be": "be/regulations/unemployment/pilot_oracle_pipeline.yaml:99"
+          },
+          "kind": "comparison_output",
+          "reason": "The pinned RuleSpec rule has no effective version in the 2025 model year.",
+          "status": "candidate"
+        },
+        {
+          "axiom": null,
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "bun_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": null
+          },
+          "kind": "no_rulespec_counterpart",
+          "reason": "Further parameter bindings need EUROMOD identifiers and scope evidence.",
+          "status": "unbound"
+        }
+      ],
+      "suite": "be-unemployment"
+    },
+    {
+      "evidence": "conformance/be.yaml:359",
+      "id": "be:bwkrg_be",
+      "oracle_switch": "on",
+      "policy": "bwkrg_be",
+      "rows": [
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "input": "flanders_jobbonus_average_monthly_gross_wage_at_full_time",
+            "module": "be-vlg/regulations/employment/jobbonus.yaml",
+            "proof": [
+              {
+                "article": "2/1",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be-vlg/regulation/codex-vlaanderen/jobbonus/implementation-order-2025/block-6"
+              }
+            ],
+            "rule_id": "flanders_jobbonus_annual_full_time_amount_before_proration",
+            "unit": "EUR/month",
+            "value": null
+          },
+          "conversion": "Divide the annualized EUROMOD output by 12.",
+          "euromod": {
+            "function": null,
+            "identifier": "yemeq_s",
+            "model": "EUROMOD",
+            "policy": "bwkrg_be",
+            "release": "J2.0",
+            "role": "input",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_flemish_jobbonus.py:104"
+            },
+            "rulespec_be": "be-vlg/regulations/employment/jobbonus.yaml:150"
+          },
+          "input_direction": "euromod_readback",
+          "kind": "supplied_input",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be-vlg/regulations/employment/jobbonus.yaml",
+            "proof": [
+              {
+                "article": "2/1",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be-vlg/regulation/codex-vlaanderen/jobbonus/implementation-order-2025/block-6"
+              },
+              {
+                "article": null,
+                "citation_scope": "module",
+                "corpus_citation_path": "be-vlg/statute/codex-vlaanderen/jobbonus/decree-2022-05-20/block-4"
+              }
+            ],
+            "rule_id": "flanders_jobbonus_annual_amount",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Multiply the monthly EUROMOD output by 12.",
+          "euromod": {
+            "function": null,
+            "identifier": "bwkrg_s",
+            "model": "EUROMOD",
+            "policy": "bwkrg_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/config/concept_mappings.yaml:553"
+            },
+            "rulespec_be": "be-vlg/regulations/employment/jobbonus.yaml:223"
+          },
+          "kind": "comparison_output",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be-vlg/regulations/employment/jobbonus.yaml",
+            "proof": [
+              {
+                "article": "2/2",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be-vlg/regulation/codex-vlaanderen/jobbonus/implementation-order-2025/block-6"
+              }
+            ],
+            "rule_id": "flanders_jobbonus_2025_fixed_top_up",
+            "unit": "EUR",
+            "value": 50
+          },
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "bwkrg_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": "be-vlg/regulations/employment/jobbonus.yaml:87"
+          },
+          "kind": "fixed_parameter",
+          "reason": "The committed evidence names no EUROMOD parameter for this RuleSpec rule.",
+          "status": "unbound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be-vlg/regulations/employment/jobbonus.yaml",
+            "proof": [
+              {
+                "article": "2/1",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be-vlg/regulation/codex-vlaanderen/jobbonus/implementation-order-2025/block-6"
+              }
+            ],
+            "rule_id": "flanders_jobbonus_2025_lower_monthly_gross_wage_threshold",
+            "unit": "EUR/month",
+            "value": 2115
+          },
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "bwkrg_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": "be-vlg/regulations/employment/jobbonus.yaml:19"
+          },
+          "kind": "fixed_parameter",
+          "reason": "The committed evidence names no EUROMOD parameter for this RuleSpec rule.",
+          "status": "unbound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be-vlg/regulations/employment/jobbonus.yaml",
+            "proof": [
+              {
+                "article": "2/1",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be-vlg/regulation/codex-vlaanderen/jobbonus/implementation-order-2025/block-6"
+              }
+            ],
+            "rule_id": "flanders_jobbonus_2025_maximum_annual_full_time_amount",
+            "unit": "EUR",
+            "value": 650
+          },
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "bwkrg_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": "be-vlg/regulations/employment/jobbonus.yaml:53"
+          },
+          "kind": "fixed_parameter",
+          "reason": "The committed evidence names no EUROMOD parameter for this RuleSpec rule.",
+          "status": "unbound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be-vlg/regulations/employment/jobbonus.yaml",
+            "proof": [
+              {
+                "article": "2/1",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be-vlg/regulation/codex-vlaanderen/jobbonus/implementation-order-2025/block-6"
+              }
+            ],
+            "rule_id": "flanders_jobbonus_2025_upper_monthly_gross_wage_threshold",
+            "unit": "EUR/month",
+            "value": 3114.99
+          },
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "bwkrg_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": "be-vlg/regulations/employment/jobbonus.yaml:36"
+          },
+          "kind": "fixed_parameter",
+          "reason": "The committed evidence names no EUROMOD parameter for this RuleSpec rule.",
+          "status": "unbound"
+        }
+      ],
+      "suite": "be-flemish-jobbonus"
+    },
+    {
+      "evidence": "conformance/be.yaml:436",
+      "id": "be:tci_be",
+      "oracle_switch": "on",
+      "policy": "tci_be",
+      "rows": [
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be-vlg/regulations/social_security/flemish_social_protection/premium.yaml",
+            "proof": [
+              {
+                "article": "68",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be-vlg/regulation/codex-vlaanderen/social-protection/implementation-order-2025/chunk-26"
+              },
+              {
+                "article": "45",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be-vlg/statute/codex-vlaanderen/social-protection/decree-2018-05-18/block-23"
+              },
+              {
+                "article": null,
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/guidance/statbel/consumer-price-index-and-health-index/sheet-1"
+              }
+            ],
+            "rule_id": "flanders_social_protection_annual_premium",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Multiply the monthly EUROMOD output by 12.",
+          "euromod": {
+            "function": null,
+            "identifier": "tci_s",
+            "model": "EUROMOD",
+            "policy": "tci_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/config/concept_mappings.yaml:530"
+            },
+            "rulespec_be": "be-vlg/regulations/social_security/flemish_social_protection/premium.yaml:277"
+          },
+          "kind": "comparison_output",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": null,
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "tci_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": null
+          },
+          "kind": "no_rulespec_counterpart",
+          "reason": "Further parameter bindings need EUROMOD identifiers and scope evidence.",
+          "status": "unbound"
+        }
+      ],
+      "suite": null
+    },
+    {
+      "evidence": "conformance/be.yaml:464",
+      "id": "be:tinfe_be",
+      "oracle_switch": "on",
+      "policy": "tinfe_be",
+      "rows": [
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/statutes/income_tax/individual/pilot_worker_oracle_pipeline.yaml",
+            "proof": [
+              {
+                "article": "289ter/1",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-515"
+              }
+            ],
+            "rule_id": "belgium_pit_pilot_article_289ter1_low_wage_work_bonus_credit",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Multiply the monthly EUROMOD output by 12.",
+          "euromod": {
+            "function": null,
+            "identifier": "tintcly_s",
+            "model": "EUROMOD",
+            "policy": "tinfe_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/config/concept_mappings.yaml:944"
+            },
+            "rulespec_be": "be/statutes/income_tax/individual/pilot_worker_oracle_pipeline.yaml:817"
+          },
+          "kind": "comparison_output",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/statutes/income_tax/individual/pilot_worker_oracle_pipeline.yaml",
+            "proof": [
+              {
+                "article": "289ter/1",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-515"
+              }
+            ],
+            "rule_id": "belgium_pit_pilot_article_289ter1_work_bonus_a_rate",
+            "unit": "fraction",
+            "value": 0.3314
+          },
+          "conversion": "Divide the EUROMOD percentage by 100.",
+          "euromod": {
+            "function": null,
+            "identifier": "$tinfe_Red_Rate_LW",
+            "model": "EUROMOD",
+            "policy": "tinfe_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/data/euromod_issues.json:221"
+            },
+            "rulespec_be": "be/statutes/income_tax/individual/pilot_worker_oracle_pipeline.yaml:610"
+          },
+          "kind": "fixed_parameter",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/statutes/income_tax/individual/pilot_worker_oracle_pipeline.yaml",
+            "proof": [
+              {
+                "article": "289ter/1",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-515"
+              }
+            ],
+            "rule_id": "belgium_pit_pilot_article_289ter1_work_bonus_b_rate",
+            "unit": "fraction",
+            "value": 0.5254
+          },
+          "conversion": "Compare decimal fractions.",
+          "euromod": {
+            "function": null,
+            "identifier": "$tinfe_Red_Rate_VLW",
+            "model": "EUROMOD",
+            "policy": "tinfe_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/data/euromod_issues.json:221"
+            },
+            "rulespec_be": "be/statutes/income_tax/individual/pilot_worker_oracle_pipeline.yaml:626"
+          },
+          "kind": "fixed_parameter",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/statutes/income_tax/individual/pilot_worker_oracle_pipeline.yaml",
+            "proof": [
+              {
+                "article": "289ter/1",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-515"
+              }
+            ],
+            "rule_id": "belgium_pit_pilot_article_289ter1_work_bonus_credit_ceiling",
+            "unit": "EUR",
+            "value": 1540
+          },
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "tinfe_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": "be/statutes/income_tax/individual/pilot_worker_oracle_pipeline.yaml:642"
+          },
+          "kind": "fixed_parameter",
+          "reason": "The committed evidence names no EUROMOD parameter for this RuleSpec rule.",
+          "status": "unbound"
+        },
+        {
+          "axiom": null,
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": "$tinfe_ChildRed_Amt",
+            "model": "EUROMOD",
+            "policy": "tinfe_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "conformance/be.yaml:491",
+              "identifier_scope": "policy_note"
+            },
+            "rulespec_be": null
+          },
+          "kind": "no_rulespec_counterpart",
+          "reason": "The committed evidence describes a low-tax child reduction but establishes no RuleSpec parameter counterpart.",
+          "status": "unbound"
+        }
+      ],
+      "suite": "be-work-bonus-credit"
+    },
+    {
+      "evidence": "conformance/be.yaml:497",
+      "id": "be:tinkt_be",
+      "oracle_switch": "on",
+      "policy": "tinkt_be",
+      "rows": [
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "input": "belgium_capital_income_taxable_movable_income",
+            "module": "be/statutes/income_tax/movable_withholding/rates.yaml",
+            "proof": [
+              {
+                "article": "269",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-461"
+              }
+            ],
+            "rule_id": "belgium_capital_income_separate_tax",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Use the annualized value read back from EUROMOD.",
+          "euromod": {
+            "function": null,
+            "identifier": "yiy_s",
+            "model": "EUROMOD",
+            "policy": "tinkt_be",
+            "release": "J2.0",
+            "role": "input",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_regional_local_capital.py:235"
+            },
+            "rulespec_be": "be/statutes/income_tax/movable_withholding/rates.yaml:105"
+          },
+          "input_direction": "euromod_readback",
+          "kind": "supplied_input",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/statutes/income_tax/movable_withholding/rates.yaml",
+            "proof": [
+              {
+                "article": "269",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-461"
+              }
+            ],
+            "rule_id": "belgium_capital_income_separate_tax",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Multiply the monthly EUROMOD output by 12.",
+          "euromod": {
+            "function": null,
+            "identifier": "tinkt_s",
+            "model": "EUROMOD",
+            "policy": "tinkt_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/config/concept_mappings.yaml:898"
+            },
+            "rulespec_be": "be/statutes/income_tax/movable_withholding/rates.yaml:105"
+          },
+          "kind": "comparison_output",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2023-01-01",
+            "effective_to": null,
+            "module": "be/statutes/income_tax/movable_withholding/rates.yaml",
+            "proof": [
+              {
+                "article": "269",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-461"
+              }
+            ],
+            "rule_id": "belgium_movable_withholding_general_rate",
+            "unit": "fraction",
+            "value": 0.3
+          },
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "tinkt_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": "be/statutes/income_tax/movable_withholding/rates.yaml:40"
+          },
+          "kind": "fixed_parameter",
+          "reason": "The committed evidence names no EUROMOD parameter for this RuleSpec rule.",
+          "status": "unbound"
+        }
+      ],
+      "suite": null
+    },
+    {
+      "evidence": "conformance/be.yaml:511",
+      "id": "be:tinmu_be",
+      "oracle_switch": "on",
+      "policy": "tinmu_be",
+      "rows": [
+        {
+          "axiom": {
+            "effective_from": "2018-01-01",
+            "effective_to": null,
+            "input": "belgium_pit_regional_reduced_state_tax_supplied_amount",
+            "module": "be/statutes/income_tax/individual/regional_surcharge.yaml",
+            "proof": [
+              {
+                "article": "466",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-687"
+              },
+              {
+                "article": "5/2",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/loi/1989/01/16/1989021010/article/5-2"
+              }
+            ],
+            "rule_id": "belgium_pit_local_additions_base_state_plus_regional",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Use the annualized value read back from EUROMOD.",
+          "euromod": {
+            "function": null,
+            "identifier": "tinna_s",
+            "model": "EUROMOD",
+            "policy": "tinmu_be",
+            "release": "J2.0",
+            "role": "input",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_regional_local_capital.py:195"
+            },
+            "rulespec_be": "be/statutes/income_tax/individual/regional_surcharge.yaml:84"
+          },
+          "input_direction": "euromod_readback",
+          "kind": "supplied_input",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2018-01-01",
+            "effective_to": null,
+            "input": "belgium_pit_regional_supplied_additional_tax_amount",
+            "module": "be/statutes/income_tax/individual/regional_surcharge.yaml",
+            "proof": [
+              {
+                "article": "466",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-687"
+              },
+              {
+                "article": "5/2",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/loi/1989/01/16/1989021010/article/5-2"
+              }
+            ],
+            "rule_id": "belgium_pit_local_additions_base_state_plus_regional",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Use the annualized value read back from EUROMOD.",
+          "euromod": {
+            "function": null,
+            "identifier": "tinrg_s",
+            "model": "EUROMOD",
+            "policy": "tinmu_be",
+            "release": "J2.0",
+            "role": "input",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_regional_local_capital.py:196"
+            },
+            "rulespec_be": "be/statutes/income_tax/individual/regional_surcharge.yaml:84"
+          },
+          "input_direction": "euromod_readback",
+          "kind": "supplied_input",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2018-01-01",
+            "effective_to": null,
+            "input": "belgium_pit_local_supplied_childcare_reduction_amount",
+            "module": "be/statutes/income_tax/individual/regional_surcharge.yaml",
+            "proof": [
+              {
+                "article": "466",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-687"
+              },
+              {
+                "article": "5/2",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/loi/1989/01/16/1989021010/article/5-2"
+              }
+            ],
+            "rule_id": "belgium_pit_local_supplied_fiscal_expenditure_reduction_amount",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Supply the annualized low-tax dependent-child reduction to reconcile the municipal tax base.",
+          "euromod": {
+            "function": null,
+            "identifier": "tintcch_s",
+            "model": "EUROMOD",
+            "policy": "tinmu_be",
+            "release": "J2.0",
+            "role": "input",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_regional_local_capital.py:198"
+            },
+            "rulespec_be": "be/statutes/income_tax/individual/regional_surcharge.yaml:73"
+          },
+          "input_direction": "euromod_readback",
+          "kind": "supplied_input",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2018-01-01",
+            "effective_to": null,
+            "input": "belgium_pit_local_supplied_low_wage_work_bonus_reduction_amount",
+            "module": "be/statutes/income_tax/individual/regional_surcharge.yaml",
+            "proof": [
+              {
+                "article": "466",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-687"
+              },
+              {
+                "article": "5/2",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/loi/1989/01/16/1989021010/article/5-2"
+              }
+            ],
+            "rule_id": "belgium_pit_local_supplied_fiscal_expenditure_reduction_amount",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Use the annualized value read back from EUROMOD.",
+          "euromod": {
+            "function": null,
+            "identifier": "tintcly_s",
+            "model": "EUROMOD",
+            "policy": "tinmu_be",
+            "release": "J2.0",
+            "role": "input",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_regional_local_capital.py:197"
+            },
+            "rulespec_be": "be/statutes/income_tax/individual/regional_surcharge.yaml:73"
+          },
+          "input_direction": "euromod_readback",
+          "kind": "supplied_input",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2018-01-01",
+            "effective_to": null,
+            "module": "be/statutes/income_tax/individual/regional_surcharge.yaml",
+            "proof": [
+              {
+                "article": "465",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-686"
+              },
+              {
+                "article": "466",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-687"
+              },
+              {
+                "article": "5/2",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/loi/1989/01/16/1989021010/article/5-2"
+              }
+            ],
+            "rule_id": "belgium_pit_local_municipal_additional_tax",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Multiply the monthly EUROMOD output by 12.",
+          "euromod": {
+            "function": null,
+            "identifier": "tinmu_s",
+            "model": "EUROMOD",
+            "policy": "tinmu_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/config/concept_mappings.yaml:875"
+            },
+            "rulespec_be": "be/statutes/income_tax/individual/regional_surcharge.yaml:108"
+          },
+          "kind": "comparison_output",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2018-01-01",
+            "effective_to": null,
+            "input": "belgium_pit_local_communal_additional_tax_rate",
+            "module": "be/statutes/income_tax/individual/regional_surcharge.yaml",
+            "proof": [
+              {
+                "article": "465",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-686"
+              },
+              {
+                "article": "466",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-687"
+              },
+              {
+                "article": "5/2",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/loi/1989/01/16/1989021010/article/5-2"
+              }
+            ],
+            "rule_id": "belgium_pit_local_municipal_additional_tax",
+            "unit": "fraction",
+            "value": null
+          },
+          "conversion": "Supply the regional average as a decimal fraction for the comparison case.",
+          "euromod": {
+            "function": null,
+            "identifier": "$tinmu_Bxl_rate",
+            "model": "EUROMOD",
+            "policy": "tinmu_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_regional_local_capital.py:50",
+              "identifier_scope": "module_header_comment"
+            },
+            "rulespec_be": "be/statutes/income_tax/individual/regional_surcharge.yaml:108"
+          },
+          "kind": "supplied_rate",
+          "reason": "The suite supplies a regional average. A statutory rate depends on the municipality.",
+          "status": "candidate"
+        },
+        {
+          "axiom": {
+            "effective_from": "2018-01-01",
+            "effective_to": null,
+            "input": "belgium_pit_local_communal_additional_tax_rate",
+            "module": "be/statutes/income_tax/individual/regional_surcharge.yaml",
+            "proof": [
+              {
+                "article": "465",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-686"
+              },
+              {
+                "article": "466",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-687"
+              },
+              {
+                "article": "5/2",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/loi/1989/01/16/1989021010/article/5-2"
+              }
+            ],
+            "rule_id": "belgium_pit_local_municipal_additional_tax",
+            "unit": "fraction",
+            "value": null
+          },
+          "conversion": "Supply the regional average as a decimal fraction for the comparison case.",
+          "euromod": {
+            "function": null,
+            "identifier": "$tinmu_FL_rate",
+            "model": "EUROMOD",
+            "policy": "tinmu_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_regional_local_capital.py:50",
+              "identifier_scope": "module_header_comment"
+            },
+            "rulespec_be": "be/statutes/income_tax/individual/regional_surcharge.yaml:108"
+          },
+          "kind": "supplied_rate",
+          "reason": "The suite supplies a regional average. A statutory rate depends on the municipality.",
+          "status": "candidate"
+        },
+        {
+          "axiom": {
+            "effective_from": "2018-01-01",
+            "effective_to": null,
+            "input": "belgium_pit_local_communal_additional_tax_rate",
+            "module": "be/statutes/income_tax/individual/regional_surcharge.yaml",
+            "proof": [
+              {
+                "article": "465",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-686"
+              },
+              {
+                "article": "466",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-687"
+              },
+              {
+                "article": "5/2",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/loi/1989/01/16/1989021010/article/5-2"
+              }
+            ],
+            "rule_id": "belgium_pit_local_municipal_additional_tax",
+            "unit": "fraction",
+            "value": null
+          },
+          "conversion": "Supply the regional average as a decimal fraction for the comparison case.",
+          "euromod": {
+            "function": null,
+            "identifier": "$tinmu_Wal_rate",
+            "model": "EUROMOD",
+            "policy": "tinmu_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_regional_local_capital.py:51",
+              "identifier_scope": "module_header_comment"
+            },
+            "rulespec_be": "be/statutes/income_tax/individual/regional_surcharge.yaml:108"
+          },
+          "kind": "supplied_rate",
+          "reason": "The suite supplies a regional average. A statutory rate depends on the municipality.",
+          "status": "candidate"
+        },
+        {
+          "axiom": null,
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "tinmu_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": null
+          },
+          "kind": "no_rulespec_counterpart",
+          "reason": "Further parameter bindings need EUROMOD identifiers and scope evidence.",
+          "status": "unbound"
+        }
+      ],
+      "suite": null
+    },
+    {
+      "evidence": "conformance/be.yaml:526",
+      "id": "be:tinna_be",
+      "oracle_switch": "on",
+      "policy": "tinna_be",
+      "rows": [
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "input": "belgium_pit_replacement_annual_gross_sickness_benefit",
+            "module": "be/statutes/income_tax/individual/pensioner_pit_oracle_pipeline.yaml",
+            "proof": [
+              {
+                "article": "147",
+                "citation_scope": "module",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-253"
+              }
+            ],
+            "rule_id": "belgium_pit_replacement_net_sickness_invalidity_indemnity",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Use the post-uprating EUROMOD input value, annualized.",
+          "euromod": {
+            "function": null,
+            "identifier": "bhl",
+            "model": "EUROMOD",
+            "policy": "tinna_be",
+            "release": "J2.0",
+            "role": "input",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_worker.py:660"
+            },
+            "rulespec_be": "be/statutes/income_tax/individual/pensioner_pit_oracle_pipeline.yaml:297"
+          },
+          "input_direction": "euromod_readback",
+          "kind": "supplied_input",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "input": "belgium_pit_replacement_annual_gross_unemployment_benefit",
+            "module": "be/statutes/income_tax/individual/pensioner_pit_oracle_pipeline.yaml",
+            "proof": [
+              {
+                "article": "147",
+                "citation_scope": "module",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-253"
+              }
+            ],
+            "rule_id": "belgium_pit_replacement_net_unemployment_benefit",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Use the post-uprating EUROMOD input value, annualized.",
+          "euromod": {
+            "function": null,
+            "identifier": "bun",
+            "model": "EUROMOD",
+            "policy": "tinna_be",
+            "release": "J2.0",
+            "role": "input",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_worker.py:657"
+            },
+            "rulespec_be": "be/statutes/income_tax/individual/pensioner_pit_oracle_pipeline.yaml:286"
+          },
+          "input_direction": "euromod_readback",
+          "kind": "supplied_input",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "input": "belgium_pit_article_23_worker_remuneration",
+            "module": "be/statutes/income_tax/individual/pilot_worker_oracle_pipeline.yaml",
+            "proof": [
+              {
+                "article": "23",
+                "citation_scope": "module",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-73"
+              },
+              {
+                "article": "38",
+                "citation_scope": "module",
+                "corpus_citation_path": "be/statute/loi/1981/06/29/1981001048/article/38"
+              }
+            ],
+            "rule_id": "belgium_pit_pilot_worker_remuneration_after_employee_social_security",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Use the annualized value read back from EUROMOD.",
+          "euromod": {
+            "function": null,
+            "identifier": "yem",
+            "model": "EUROMOD",
+            "policy": "tinna_be",
+            "release": "J2.0",
+            "role": "input",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_worker.py:740"
+            },
+            "rulespec_be": "be/statutes/income_tax/individual/pilot_worker_oracle_pipeline.yaml:692"
+          },
+          "input_direction": "euromod_readback",
+          "kind": "supplied_input",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/statutes/income_tax/individual/couple_pit_oracle_pipeline.yaml",
+            "proof": [
+              {
+                "article": "87",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-161"
+              }
+            ],
+            "rule_id": "belgium_pit_couple_federal_and_local_tax_before_withholding",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Multiply the monthly EUROMOD output by 12.",
+          "euromod": {
+            "function": null,
+            "identifier": "tin_s",
+            "model": "EUROMOD",
+            "policy": "tinna_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/config/concept_mappings.yaml:192"
+            },
+            "rulespec_be": "be/statutes/income_tax/individual/couple_pit_oracle_pipeline.yaml:479"
+          },
+          "kind": "comparison_output",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/statutes/income_tax/individual/pensioner_pit_oracle_pipeline.yaml",
+            "proof": [
+              {
+                "article": "130",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-181"
+              },
+              {
+                "article": "147",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-253"
+              }
+            ],
+            "rule_id": "belgium_pit_pensioner_federal_and_local_tax_before_withholding",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Multiply the monthly EUROMOD output by 12.",
+          "euromod": {
+            "function": null,
+            "identifier": "tin_s",
+            "model": "EUROMOD",
+            "policy": "tinna_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/config/concept_mappings.yaml:214"
+            },
+            "rulespec_be": "be/statutes/income_tax/individual/pensioner_pit_oracle_pipeline.yaml:892"
+          },
+          "kind": "comparison_output",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/statutes/income_tax/individual/pilot_worker_oracle_pipeline.yaml",
+            "proof": [
+              {
+                "article": "130",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-181"
+              },
+              {
+                "article": "289ter/1",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-515"
+              }
+            ],
+            "rule_id": "belgium_pit_pilot_federal_and_local_tax_before_withholding",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Multiply the monthly EUROMOD output by 12.",
+          "euromod": {
+            "function": null,
+            "identifier": "tin_s",
+            "model": "EUROMOD",
+            "policy": "tinna_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/config/concept_mappings.yaml:170"
+            },
+            "rulespec_be": "be/statutes/income_tax/individual/pilot_worker_oracle_pipeline.yaml:938"
+          },
+          "kind": "comparison_output",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/statutes/income_tax/individual/self_employed_oracle_pipeline.yaml",
+            "proof": [
+              {
+                "article": "465",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-686"
+              }
+            ],
+            "rule_id": "belgium_pit_self_employment_federal_regional_and_local_tax_before_withholding",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Multiply the monthly EUROMOD output by 12.",
+          "euromod": {
+            "function": null,
+            "identifier": "tin_s",
+            "model": "EUROMOD",
+            "policy": "tinna_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/config/concept_mappings.yaml:324"
+            },
+            "rulespec_be": "be/statutes/income_tax/individual/self_employed_oracle_pipeline.yaml:344"
+          },
+          "kind": "comparison_output",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/statutes/income_tax/individual/pensioner_pit_oracle_pipeline.yaml",
+            "proof": [
+              {
+                "article": "147",
+                "citation_scope": "module",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-253"
+              }
+            ],
+            "rule_id": "belgium_pit_pensioner_replacement_reduction_after_limits",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Multiply the monthly EUROMOD output by 12.",
+          "euromod": {
+            "function": null,
+            "identifier": "tintcri_s",
+            "model": "EUROMOD",
+            "policy": "tinna_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/config/concept_mappings.yaml:258"
+            },
+            "rulespec_be": "be/statutes/income_tax/individual/pensioner_pit_oracle_pipeline.yaml:704"
+          },
+          "kind": "comparison_output",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/statutes/income_tax/individual/pensioner_pit_oracle_pipeline.yaml",
+            "proof": [
+              {
+                "article": "147",
+                "citation_scope": "module",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-253"
+              }
+            ],
+            "rule_id": "belgium_pit_replacement_sickness_invalidity_reduction_after_limits",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Multiply the monthly EUROMOD output by 12.",
+          "euromod": {
+            "function": null,
+            "identifier": "tintcri_s",
+            "model": "EUROMOD",
+            "policy": "tinna_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/config/concept_mappings.yaml:302"
+            },
+            "rulespec_be": "be/statutes/income_tax/individual/pensioner_pit_oracle_pipeline.yaml:693"
+          },
+          "kind": "comparison_output",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/statutes/income_tax/individual/pensioner_pit_oracle_pipeline.yaml",
+            "proof": [
+              {
+                "article": "147",
+                "citation_scope": "module",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-253"
+              }
+            ],
+            "rule_id": "belgium_pit_replacement_unemployment_reduction_after_limits",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Multiply the monthly EUROMOD output by 12.",
+          "euromod": {
+            "function": null,
+            "identifier": "tintcri_s",
+            "model": "EUROMOD",
+            "policy": "tinna_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/config/concept_mappings.yaml:280"
+            },
+            "rulespec_be": "be/statutes/income_tax/individual/pensioner_pit_oracle_pipeline.yaml:682"
+          },
+          "kind": "comparison_output",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/statutes/income_tax/individual/pilot_worker_oracle_pipeline.yaml",
+            "proof": [
+              {
+                "article": "5/2",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/loi/1989/01/16/1989021010/article/5-2"
+              }
+            ],
+            "rule_id": "belgium_pit_pilot_reduced_state_tax_after_autonomy_factor",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Multiply the monthly EUROMOD output by 12.",
+          "euromod": {
+            "function": null,
+            "identifier": "tinna_s",
+            "model": "EUROMOD",
+            "policy": "tinna_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_regional_local_capital.py:137"
+            },
+            "rulespec_be": "be/statutes/income_tax/individual/pilot_worker_oracle_pipeline.yaml:850"
+          },
+          "kind": "comparison_output",
+          "reason": "The regional suite identifies and consumes the reduced State tax. The committed comparisons use it as an input bridge without an independent paired output.",
+          "status": "candidate"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/statutes/income_tax/individual/rate_scale.yaml",
+            "proof": [
+              {
+                "article": "130",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-181"
+              }
+            ],
+            "rule_id": "belgium_pit_article_130_first_bracket_rate",
+            "unit": "fraction",
+            "value": 0.25
+          },
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "tinna_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": "be/statutes/income_tax/individual/rate_scale.yaml:66"
+          },
+          "kind": "fixed_parameter",
+          "reason": "The committed evidence names no EUROMOD parameter for this RuleSpec rule.",
+          "status": "unbound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/statutes/income_tax/individual/rate_scale.yaml",
+            "proof": [
+              {
+                "article": "130",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-181"
+              }
+            ],
+            "rule_id": "belgium_pit_article_130_first_bracket_upper_threshold",
+            "unit": "EUR",
+            "value": 16320
+          },
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "tinna_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": "be/statutes/income_tax/individual/rate_scale.yaml:15"
+          },
+          "kind": "fixed_parameter",
+          "reason": "The committed evidence names no EUROMOD parameter for this RuleSpec rule.",
+          "status": "unbound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/statutes/income_tax/individual/rate_scale.yaml",
+            "proof": [
+              {
+                "article": "130",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-181"
+              }
+            ],
+            "rule_id": "belgium_pit_article_130_second_bracket_rate",
+            "unit": "fraction",
+            "value": 0.4
+          },
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "tinna_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": "be/statutes/income_tax/individual/rate_scale.yaml:82"
+          },
+          "kind": "fixed_parameter",
+          "reason": "The committed evidence names no EUROMOD parameter for this RuleSpec rule.",
+          "status": "unbound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/statutes/income_tax/individual/rate_scale.yaml",
+            "proof": [
+              {
+                "article": "130",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-181"
+              }
+            ],
+            "rule_id": "belgium_pit_article_130_second_bracket_upper_threshold",
+            "unit": "EUR",
+            "value": 28800
+          },
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "tinna_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": "be/statutes/income_tax/individual/rate_scale.yaml:32"
+          },
+          "kind": "fixed_parameter",
+          "reason": "The committed evidence names no EUROMOD parameter for this RuleSpec rule.",
+          "status": "unbound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/statutes/income_tax/individual/rate_scale.yaml",
+            "proof": [
+              {
+                "article": "130",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-181"
+              }
+            ],
+            "rule_id": "belgium_pit_article_130_third_bracket_rate",
+            "unit": "fraction",
+            "value": 0.45
+          },
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "tinna_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": "be/statutes/income_tax/individual/rate_scale.yaml:98"
+          },
+          "kind": "fixed_parameter",
+          "reason": "The committed evidence names no EUROMOD parameter for this RuleSpec rule.",
+          "status": "unbound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/statutes/income_tax/individual/rate_scale.yaml",
+            "proof": [
+              {
+                "article": "130",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-181"
+              }
+            ],
+            "rule_id": "belgium_pit_article_130_third_bracket_upper_threshold",
+            "unit": "EUR",
+            "value": 49840
+          },
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "tinna_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": "be/statutes/income_tax/individual/rate_scale.yaml:49"
+          },
+          "kind": "fixed_parameter",
+          "reason": "The committed evidence names no EUROMOD parameter for this RuleSpec rule.",
+          "status": "unbound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/statutes/income_tax/individual/rate_scale.yaml",
+            "proof": [
+              {
+                "article": "130",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-181"
+              }
+            ],
+            "rule_id": "belgium_pit_article_130_top_bracket_rate",
+            "unit": "fraction",
+            "value": 0.5
+          },
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "tinna_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": "be/statutes/income_tax/individual/rate_scale.yaml:114"
+          },
+          "kind": "fixed_parameter",
+          "reason": "The committed evidence names no EUROMOD parameter for this RuleSpec rule.",
+          "status": "unbound"
+        }
+      ],
+      "suite": "be-worker-pit"
+    },
+    {
+      "evidence": "conformance/be.yaml:549",
+      "id": "be:tinrg_be",
+      "oracle_switch": "on",
+      "policy": "tinrg_be",
+      "rows": [
+        {
+          "axiom": {
+            "effective_from": "2018-01-01",
+            "effective_to": null,
+            "input": "belgium_pit_regional_reduced_state_tax_supplied_amount",
+            "module": "be/statutes/income_tax/individual/regional_surcharge.yaml",
+            "proof": [
+              {
+                "article": "1er",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/regulation/arrete/2017/12/19/2017032216/article/1er"
+              },
+              {
+                "article": "2",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/regulation/arrete/2017/12/19/2017032216/article/2"
+              }
+            ],
+            "rule_id": "belgium_pit_regional_reduced_state_tax_base",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Use the annualized value read back from EUROMOD.",
+          "euromod": {
+            "function": null,
+            "identifier": "tinna_s",
+            "model": "EUROMOD",
+            "policy": "tinrg_be",
+            "release": "J2.0",
+            "role": "input",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_regional_local_capital.py:137"
+            },
+            "rulespec_be": "be/statutes/income_tax/individual/regional_surcharge.yaml:27"
+          },
+          "input_direction": "euromod_readback",
+          "kind": "supplied_input",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2018-01-01",
+            "effective_to": null,
+            "module": "be/statutes/income_tax/individual/regional_surcharge.yaml",
+            "proof": [
+              {
+                "article": "5/2",
+                "citation_scope": "module",
+                "corpus_citation_path": "be/statute/loi/1989/01/16/1989021010/article/5-2"
+              }
+            ],
+            "rule_id": "belgium_pit_regional_additional_tax",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Multiply the monthly EUROMOD output by 12.",
+          "euromod": {
+            "function": null,
+            "identifier": "tinrg_s",
+            "model": "EUROMOD",
+            "policy": "tinrg_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/config/concept_mappings.yaml:852"
+            },
+            "rulespec_be": "be/statutes/income_tax/individual/regional_surcharge.yaml:51"
+          },
+          "kind": "comparison_output",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2018-01-01",
+            "effective_to": null,
+            "input": "belgium_pit_regional_additional_tax_rate",
+            "module": "be/statutes/income_tax/individual/regional_surcharge.yaml",
+            "proof": [
+              {
+                "article": "5/2",
+                "citation_scope": "module",
+                "corpus_citation_path": "be/statute/loi/1989/01/16/1989021010/article/5-2"
+              }
+            ],
+            "rule_id": "belgium_pit_regional_additional_tax",
+            "unit": "fraction",
+            "value": null
+          },
+          "conversion": "Supply the regional scenario rate as a decimal fraction.",
+          "euromod": {
+            "function": null,
+            "identifier": "$tinreg_BXL_Rate",
+            "model": "EUROMOD",
+            "policy": "tinrg_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_regional_local_capital.py:43",
+              "identifier_scope": "module_header_comment"
+            },
+            "rulespec_be": "be/statutes/income_tax/individual/regional_surcharge.yaml:51"
+          },
+          "kind": "supplied_rate",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2018-01-01",
+            "effective_to": null,
+            "input": "belgium_pit_regional_additional_tax_rate",
+            "module": "be/statutes/income_tax/individual/regional_surcharge.yaml",
+            "proof": [
+              {
+                "article": "5/2",
+                "citation_scope": "module",
+                "corpus_citation_path": "be/statute/loi/1989/01/16/1989021010/article/5-2"
+              }
+            ],
+            "rule_id": "belgium_pit_regional_additional_tax",
+            "unit": "fraction",
+            "value": null
+          },
+          "conversion": "Supply the regional scenario rate as a decimal fraction.",
+          "euromod": {
+            "function": null,
+            "identifier": "$tinreg_Wal_Rate",
+            "model": "EUROMOD",
+            "policy": "tinrg_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_regional_local_capital.py:44",
+              "identifier_scope": "module_header_comment"
+            },
+            "rulespec_be": "be/statutes/income_tax/individual/regional_surcharge.yaml:51"
+          },
+          "kind": "supplied_rate",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2018-01-01",
+            "effective_to": null,
+            "input": "belgium_pit_regional_additional_tax_rate",
+            "module": "be/statutes/income_tax/individual/regional_surcharge.yaml",
+            "proof": [
+              {
+                "article": "5/2",
+                "citation_scope": "module",
+                "corpus_citation_path": "be/statute/loi/1989/01/16/1989021010/article/5-2"
+              }
+            ],
+            "rule_id": "belgium_pit_regional_additional_tax",
+            "unit": "fraction",
+            "value": null
+          },
+          "conversion": "Supply the regional scenario rate as a decimal fraction.",
+          "euromod": {
+            "function": null,
+            "identifier": "$tinreg_Rate1",
+            "model": "EUROMOD",
+            "policy": "tinrg_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_regional_local_capital.py:44",
+              "identifier_scope": "module_header_comment"
+            },
+            "rulespec_be": "be/statutes/income_tax/individual/regional_surcharge.yaml:51"
+          },
+          "kind": "supplied_rate",
+          "reason": "The suite supplies one flat Flemish scenario rate. The first bracket's scope is unspecified in the committed evidence.",
+          "status": "candidate"
+        },
+        {
+          "axiom": null,
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "tinrg_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": null
+          },
+          "kind": "no_rulespec_counterpart",
+          "reason": "Further parameter bindings need EUROMOD identifiers and scope evidence.",
+          "status": "unbound"
+        }
+      ],
+      "suite": null
+    },
+    {
+      "evidence": "conformance/be.yaml:567",
+      "id": "be:tintace_be",
+      "oracle_switch": "on",
+      "policy": "tintace_be",
+      "rows": [
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "input": "belgium_pit_article_23_worker_remuneration",
+            "module": "be/statutes/income_tax/individual/pilot_worker_oracle_pipeline.yaml",
+            "proof": [
+              {
+                "article": "23",
+                "citation_scope": "module",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-73"
+              },
+              {
+                "article": "38",
+                "citation_scope": "module",
+                "corpus_citation_path": "be/statute/loi/1981/06/29/1981001048/article/38"
+              }
+            ],
+            "rule_id": "belgium_pit_pilot_worker_remuneration_after_employee_social_security",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Use the annualized value read back from EUROMOD.",
+          "euromod": {
+            "function": null,
+            "identifier": "yem",
+            "model": "EUROMOD",
+            "policy": "tintace_be",
+            "release": "J2.0",
+            "role": "input",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_worker.py:772"
+            },
+            "rulespec_be": "be/statutes/income_tax/individual/pilot_worker_oracle_pipeline.yaml:692"
+          },
+          "input_direction": "euromod_readback",
+          "kind": "supplied_input",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/statutes/income_tax/individual/pilot_worker_oracle_pipeline.yaml",
+            "proof": [
+              {
+                "article": "51",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-121"
+              }
+            ],
+            "rule_id": "belgium_pit_pilot_worker_forfait_professional_expenses",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Multiply the monthly EUROMOD output by 12.",
+          "euromod": {
+            "function": null,
+            "identifier": "tintace_s",
+            "model": "EUROMOD",
+            "policy": "tintace_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/config/concept_mappings.yaml:921"
+            },
+            "rulespec_be": "be/statutes/income_tax/individual/pilot_worker_oracle_pipeline.yaml:703"
+          },
+          "kind": "comparison_output",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/statutes/income_tax/professional_expenses/article_51_forfaits.yaml",
+            "proof": [
+              {
+                "article": "51",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-122"
+              }
+            ],
+            "rule_id": "belgium_pit_article_51_employee_and_business_profit_cap",
+            "unit": "EUR",
+            "value": 5930
+          },
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "tintace_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": "be/statutes/income_tax/professional_expenses/article_51_forfaits.yaml:179"
+          },
+          "kind": "fixed_parameter",
+          "reason": "The committed evidence names no EUROMOD parameter for this RuleSpec rule.",
+          "status": "unbound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/statutes/income_tax/professional_expenses/article_51_forfaits.yaml",
+            "proof": [
+              {
+                "article": "51",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-121"
+              }
+            ],
+            "rule_id": "belgium_pit_article_51_employee_forfait_rate",
+            "unit": "fraction",
+            "value": 0.3
+          },
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "tintace_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": "be/statutes/income_tax/professional_expenses/article_51_forfaits.yaml:16"
+          },
+          "kind": "fixed_parameter",
+          "reason": "The committed evidence names no EUROMOD parameter for this RuleSpec rule.",
+          "status": "unbound"
+        }
+      ],
+      "suite": null
+    },
+    {
+      "evidence": "conformance/be.yaml:585",
+      "id": "be:tintb_be",
+      "oracle_switch": "on",
+      "policy": "tintb_be",
+      "rows": [
+        {
+          "axiom": null,
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "tintb_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": null
+          },
+          "kind": "no_rulespec_counterpart",
+          "reason": "The marital-quotient suite compares total PIT. It establishes no binding to a registered tintb_be output or parameter.",
+          "status": "unbound"
+        }
+      ],
+      "suite": null
+    },
+    {
+      "evidence": "conformance/be.yaml:619",
+      "id": "be:tprhm_be",
+      "oracle_switch": "on",
+      "policy": "tprhm_be",
+      "rows": [
+        {
+          "axiom": {
+            "effective_from": "2024-01-01",
+            "effective_to": null,
+            "input": "belgium_cadastral_income_non_indexed",
+            "module": "be/statutes/property_tax/cadastral_income_indexation.yaml",
+            "proof": [
+              {
+                "article": "518",
+                "citation_scope": "module",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-721"
+              }
+            ],
+            "rule_id": "belgium_cadastral_income_indexed_before_rounding",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Use annual cadastral income as supplied.",
+          "euromod": {
+            "function": null,
+            "identifier": "khooo",
+            "model": "EUROMOD",
+            "policy": "tprhm_be",
+            "release": "J2.0",
+            "role": "input",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_property_tax.py:185"
+            },
+            "rulespec_be": "be/statutes/property_tax/cadastral_income_indexation.yaml:52"
+          },
+          "input_direction": "shared_scenario_input",
+          "kind": "supplied_input",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "input": "flanders_immovable_withholding_taxable_cadastral_income",
+            "module": "be-vlg/statutes/property_tax/immovable_withholding.yaml",
+            "proof": [
+              {
+                "article": "2.1.4.0.1",
+                "citation_scope": "module",
+                "corpus_citation_path": "be-vlg/statute/vlaamse-codex-fiscaliteit/article-2.1.4.0.1/version-1433495/block-1"
+              }
+            ],
+            "rule_id": "flanders_immovable_withholding_ordinary_gross_tax",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Use the annual EUROMOD output.",
+          "euromod": {
+            "function": null,
+            "identifier": "khooo_s",
+            "model": "EUROMOD",
+            "policy": "tprhm_be",
+            "release": "J2.0",
+            "role": "input",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_property_tax.py:148"
+            },
+            "rulespec_be": "be-vlg/statutes/property_tax/immovable_withholding.yaml:211"
+          },
+          "input_direction": "euromod_readback",
+          "kind": "supplied_input",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "input": "belgium_immovable_withholding_taxable_cadastral_income",
+            "module": "be/statutes/property_tax/immovable_withholding.yaml",
+            "proof": [
+              {
+                "article": "255",
+                "citation_scope": "module",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-446"
+              }
+            ],
+            "rule_id": "belgium_immovable_withholding_ordinary_gross_tax",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Use the annual EUROMOD output.",
+          "euromod": {
+            "function": null,
+            "identifier": "khooo_s",
+            "model": "EUROMOD",
+            "policy": "tprhm_be",
+            "release": "J2.0",
+            "role": "input",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_property_tax.py:148"
+            },
+            "rulespec_be": "be/statutes/property_tax/immovable_withholding.yaml:108"
+          },
+          "input_direction": "euromod_readback",
+          "kind": "supplied_input",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2024-01-01",
+            "effective_to": null,
+            "module": "be/statutes/property_tax/cadastral_income_indexation.yaml",
+            "proof": [
+              {
+                "article": null,
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/guidance/spf-finances/cadastral-income/definition-usage/block-1"
+              },
+              {
+                "article": "518",
+                "citation_scope": "module",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-721"
+              }
+            ],
+            "rule_id": "belgium_immovable_withholding_taxable_cadastral_income_from_unindexed",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Both amounts are annual. RuleSpec rounds to the nearest euro.",
+          "euromod": {
+            "function": null,
+            "identifier": "khooo_s",
+            "model": "EUROMOD",
+            "policy": "tprhm_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/config/concept_mappings.yaml:645"
+            },
+            "rulespec_be": "be/statutes/property_tax/cadastral_income_indexation.yaml:74"
+          },
+          "kind": "comparison_output",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/statutes/property_tax/gross_withholding_and_supplied_centimes.yaml",
+            "proof": [
+              {
+                "article": "2.1.4.0.1",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be-vlg/statute/vlaamse-codex-fiscaliteit/article-2.1.4.0.1/version-1433495/block-1"
+              },
+              {
+                "article": "255",
+                "citation_scope": "module",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-446"
+              },
+              {
+                "article": "464/1",
+                "citation_scope": "module",
+                "corpus_citation_path": "be/statute/fisconetplus/cir92/revenus-2025/page-686"
+              }
+            ],
+            "rule_id": "belgium_immovable_withholding_gross_tax_after_supplied_local_centimes",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Both amounts are annual. Preserve the raw EUROMOD output.",
+          "euromod": {
+            "function": null,
+            "identifier": "tprhm_s",
+            "model": "EUROMOD",
+            "policy": "tprhm_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/config/concept_mappings.yaml:622"
+            },
+            "rulespec_be": "be/statutes/property_tax/gross_withholding_and_supplied_centimes.yaml:75"
+          },
+          "kind": "comparison_output",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": "2025-12-31",
+            "module": "be/statutes/property_tax/cadastral_income_indexation.yaml",
+            "proof": [
+              {
+                "article": null,
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/guidance/spf-finances/cadastral-income/definition-usage/block-1"
+              }
+            ],
+            "rule_id": "belgium_cadastral_income_index_coefficient",
+            "unit": "factor",
+            "value": 2.2446
+          },
+          "conversion": "Compare dimensionless coefficients.",
+          "euromod": {
+            "function": null,
+            "identifier": "$khooo_uprate",
+            "model": "EUROMOD",
+            "policy": "tprhm_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/data/euromod_issues.json:790"
+            },
+            "rulespec_be": "be/statutes/property_tax/cadastral_income_indexation.yaml:19"
+          },
+          "kind": "fixed_parameter",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": null,
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "tprhm_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": null
+          },
+          "kind": "no_rulespec_counterpart",
+          "reason": "Further parameter bindings need EUROMOD identifiers and scope evidence.",
+          "status": "unbound"
+        }
+      ],
+      "suite": null
+    },
+    {
+      "evidence": "conformance/be.yaml:632",
+      "id": "be:tscee_be",
+      "oracle_switch": "on",
+      "policy": "tscee_be",
+      "rows": [
+        {
+          "axiom": {
+            "effective_from": "2003-01-01",
+            "effective_to": null,
+            "input": "belgium_employee_social_security_contribution_base",
+            "module": "be/regulations/social_security/workers/employee_contributions.yaml",
+            "proof": [
+              {
+                "article": "19",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/regulation/arrete/1969/11/28/1969112813/article/19"
+              },
+              {
+                "article": "17",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/loi/1969/06/27/1969062710/article/17"
+              },
+              {
+                "article": "38",
+                "citation_scope": "module",
+                "corpus_citation_path": "be/statute/loi/1981/06/29/1981001048/article/38"
+              }
+            ],
+            "rule_id": "belgium_employee_social_security_article_38_contribution_before_reductions",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Use the annualized value read back from EUROMOD.",
+          "euromod": {
+            "function": null,
+            "identifier": "yem",
+            "model": "EUROMOD",
+            "policy": "tscee_be",
+            "release": "J2.0",
+            "role": "input",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_worker.py:950"
+            },
+            "rulespec_be": "be/regulations/social_security/workers/employee_contributions.yaml:23"
+          },
+          "input_direction": "euromod_readback",
+          "kind": "supplied_input",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "input": "belgium_worker_work_bonus_supplied_reference_annual_remuneration",
+            "module": "be/regulations/social_security/workers/work_bonus.yaml",
+            "proof": [
+              {
+                "article": "1",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/regulation/arrete/2000/01/17/2000022082/article/1"
+              }
+            ],
+            "rule_id": "belgium_worker_work_bonus_full_year_equal_monthly_reference_annual_remuneration",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Use the annualized value read back from EUROMOD.",
+          "euromod": {
+            "function": null,
+            "identifier": "yemeq_s",
+            "model": "EUROMOD",
+            "policy": "tscee_be",
+            "release": "J2.0",
+            "role": "input",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_worker.py:951"
+            },
+            "rulespec_be": "be/regulations/social_security/workers/work_bonus.yaml:54"
+          },
+          "input_direction": "euromod_readback",
+          "kind": "supplied_input",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2003-01-01",
+            "effective_to": null,
+            "module": "be/regulations/social_security/workers/employee_contributions.yaml",
+            "proof": [
+              {
+                "article": "38",
+                "citation_scope": "module",
+                "corpus_citation_path": "be/statute/loi/1981/06/29/1981001048/article/38"
+              }
+            ],
+            "rule_id": "belgium_employee_social_security_ordinary_worker_contribution",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Subtract the work-bonus reduction from gross SSC and multiply by 12.",
+          "euromod": {
+            "function": null,
+            "identifier": "tscee_net_s",
+            "model": "EUROMOD",
+            "policy": "tscee_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/config/concept_mappings.yaml:415"
+            },
+            "rulespec_be": "be/regulations/social_security/workers/employee_contributions.yaml:105"
+          },
+          "kind": "comparison_output",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2003-01-01",
+            "effective_to": null,
+            "module": "be/regulations/social_security/workers/employee_contributions.yaml",
+            "proof": [
+              {
+                "article": "19",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/regulation/arrete/1969/11/28/1969112813/article/19"
+              },
+              {
+                "article": "17",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/loi/1969/06/27/1969062710/article/17"
+              },
+              {
+                "article": "38",
+                "citation_scope": "module",
+                "corpus_citation_path": "be/statute/loi/1981/06/29/1981001048/article/38"
+              }
+            ],
+            "rule_id": "belgium_employee_social_security_article_38_contribution_before_reductions",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Multiply the monthly EUROMOD output by 12.",
+          "euromod": {
+            "function": null,
+            "identifier": "tscee_s",
+            "model": "EUROMOD",
+            "policy": "tscee_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/config/concept_mappings.yaml:369"
+            },
+            "rulespec_be": "be/regulations/social_security/workers/employee_contributions.yaml:23"
+          },
+          "kind": "comparison_output",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/regulations/social_security/workers/work_bonus.yaml",
+            "proof": [
+              {
+                "article": "1",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/regulation/arrete/2000/01/17/2000022082/article/1"
+              },
+              {
+                "article": "1er",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/regulation/arrete/2024/03/05/2024002162/article/1er"
+              }
+            ],
+            "rule_id": "belgium_worker_work_bonus_full_year_equal_monthly_total_reduction",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Multiply the monthly EUROMOD output by 12.",
+          "euromod": {
+            "function": null,
+            "identifier": "tsceerd_s",
+            "model": "EUROMOD",
+            "policy": "tscee_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/config/concept_mappings.yaml:392"
+            },
+            "rulespec_be": "be/regulations/social_security/workers/work_bonus.yaml:458"
+          },
+          "kind": "comparison_output",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "1992-07-01",
+            "effective_to": null,
+            "module": "be/statutes/social_security/workers/article_38_ordinary_worker_rates.yaml",
+            "proof": [
+              {
+                "article": "38",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/loi/1981/06/29/1981001048/article/38"
+              }
+            ],
+            "rule_id": "belgium_article_38_section_2_ordinary_worker_health_care_rate",
+            "unit": "fraction",
+            "value": 0.0355
+          },
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "tscee_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": "be/statutes/social_security/workers/article_38_ordinary_worker_rates.yaml:132"
+          },
+          "kind": "fixed_parameter",
+          "reason": "The committed evidence names no EUROMOD parameter for this RuleSpec rule.",
+          "status": "unbound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2003-01-01",
+            "effective_to": null,
+            "module": "be/statutes/social_security/workers/article_38_ordinary_worker_rates.yaml",
+            "proof": [
+              {
+                "article": "38",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/loi/1981/06/29/1981001048/article/38"
+              }
+            ],
+            "rule_id": "belgium_article_38_section_2_ordinary_worker_indemnities_rate",
+            "unit": "fraction",
+            "value": 0.0115
+          },
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "tscee_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": "be/statutes/social_security/workers/article_38_ordinary_worker_rates.yaml:100"
+          },
+          "kind": "fixed_parameter",
+          "reason": "The committed evidence names no EUROMOD parameter for this RuleSpec rule.",
+          "status": "unbound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2003-01-01",
+            "effective_to": null,
+            "module": "be/statutes/social_security/workers/article_38_ordinary_worker_rates.yaml",
+            "proof": [
+              {
+                "article": "38",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/loi/1981/06/29/1981001048/article/38"
+              }
+            ],
+            "rule_id": "belgium_article_38_section_2_ordinary_worker_pension_rate",
+            "unit": "fraction",
+            "value": 0.075
+          },
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "tscee_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": "be/statutes/social_security/workers/article_38_ordinary_worker_rates.yaml:84"
+          },
+          "kind": "fixed_parameter",
+          "reason": "The committed evidence names no EUROMOD parameter for this RuleSpec rule.",
+          "status": "unbound"
+        },
+        {
+          "axiom": {
+            "effective_from": "1994-03-30",
+            "effective_to": null,
+            "module": "be/statutes/social_security/workers/article_38_ordinary_worker_rates.yaml",
+            "proof": [
+              {
+                "article": "38",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/loi/1981/06/29/1981001048/article/38"
+              }
+            ],
+            "rule_id": "belgium_article_38_section_2_ordinary_worker_unemployment_rate",
+            "unit": "fraction",
+            "value": 0.0087
+          },
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "tscee_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": "be/statutes/social_security/workers/article_38_ordinary_worker_rates.yaml:116"
+          },
+          "kind": "fixed_parameter",
+          "reason": "The committed evidence names no EUROMOD parameter for this RuleSpec rule.",
+          "status": "unbound"
+        }
+      ],
+      "suite": "be-worker-ssc"
+    },
+    {
+      "evidence": "conformance/be.yaml:654",
+      "id": "be:tsceesp_be",
+      "oracle_switch": "on",
+      "policy": "tsceesp_be",
+      "rows": [
+        {
+          "axiom": {
+            "effective_from": "2022-01-01",
+            "effective_to": null,
+            "input": "belgium_special_social_security_article_107_household_income",
+            "module": "be/statutes/social_security/special_contribution.yaml",
+            "proof": [
+              {
+                "article": "108",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/loi/1994/03/30/1994021117/article/108"
+              }
+            ],
+            "rule_id": "belgium_special_social_security_article_108_annual_contribution",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Use the annualized value read back from EUROMOD.",
+          "euromod": {
+            "function": null,
+            "identifier": "il_taxabley",
+            "model": "EUROMOD",
+            "policy": "tsceesp_be",
+            "release": "J2.0",
+            "role": "input",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_special_social_security.py:149"
+            },
+            "rulespec_be": "be/statutes/social_security/special_contribution.yaml:641"
+          },
+          "input_direction": "euromod_readback",
+          "kind": "supplied_input",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2022-01-01",
+            "effective_to": null,
+            "module": "be/statutes/social_security/special_contribution.yaml",
+            "proof": [
+              {
+                "article": "108",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/loi/1994/03/30/1994021117/article/108"
+              }
+            ],
+            "rule_id": "belgium_special_social_security_article_108_annual_contribution",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Multiply the monthly EUROMOD output by 12.",
+          "euromod": {
+            "function": null,
+            "identifier": "tsceesp_s",
+            "model": "EUROMOD",
+            "policy": "tsceesp_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/config/concept_mappings.yaml:507"
+            },
+            "rulespec_be": "be/statutes/social_security/special_contribution.yaml:641"
+          },
+          "kind": "comparison_output",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": null,
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "tsceesp_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": null
+          },
+          "kind": "no_rulespec_counterpart",
+          "reason": "Further parameter bindings need EUROMOD identifiers and scope evidence.",
+          "status": "unbound"
+        }
+      ],
+      "suite": "be-special-social-security-contribution"
+    },
+    {
+      "evidence": "conformance/be.yaml:664",
+      "id": "be:tscer_be",
+      "oracle_switch": "on",
+      "policy": "tscer_be",
+      "rows": [
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "input": "belgium_employer_social_security_contribution_base",
+            "module": "be/regulations/social_security/workers/employer_contributions.yaml",
+            "proof": [
+              {
+                "article": null,
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/guidance/onss/dmfa/2025-q1/social-security-contributions/basic-rate-tax-shift"
+              }
+            ],
+            "rule_id": "belgium_employer_social_security_basic_contribution",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Use the annualized value read back from EUROMOD.",
+          "euromod": {
+            "function": null,
+            "identifier": "yem",
+            "model": "EUROMOD",
+            "policy": "tscer_be",
+            "release": "J2.0",
+            "role": "input",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_worker.py:980"
+            },
+            "rulespec_be": "be/regulations/social_security/workers/employer_contributions.yaml:226"
+          },
+          "input_direction": "euromod_readback",
+          "kind": "supplied_input",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/regulations/social_security/workers/employer_contributions.yaml",
+            "proof": [
+              {
+                "article": null,
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/guidance/onss/dmfa/2025-q1/company-closing-fund-rates/ffe-2025-rates"
+              },
+              {
+                "article": null,
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/guidance/onss/dmfa/2025-q1/social-security-contributions/basic-rate-tax-shift"
+              },
+              {
+                "article": null,
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/guidance/onss/dmfa/2025-q1/social-security-contributions/wage-moderation-tax-shift"
+              }
+            ],
+            "rule_id": "belgium_employer_social_security_ordinary_worker_contribution",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Multiply the monthly EUROMOD output by 12.",
+          "euromod": {
+            "function": null,
+            "identifier": "tscer_s",
+            "model": "EUROMOD",
+            "policy": "tscer_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/config/concept_mappings.yaml:438"
+            },
+            "rulespec_be": "be/regulations/social_security/workers/employer_contributions.yaml:299"
+          },
+          "kind": "comparison_output",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/regulations/social_security/workers/employer_contributions.yaml",
+            "proof": [
+              {
+                "article": null,
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/guidance/onss/dmfa/2025-q1/company-closing-fund-rates/ffe-2025-rates"
+              }
+            ],
+            "rule_id": "belgium_employer_social_security_ffe_less_than_20_workers_commercial_percent_with_wage_moderation",
+            "unit": "percent",
+            "value": 0.18
+          },
+          "conversion": "Compare percentages.",
+          "euromod": {
+            "function": null,
+            "identifier": "tscer_CompLess20_rate",
+            "model": "EUROMOD",
+            "policy": "tscer_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/data/euromod_issues.json:169"
+            },
+            "rulespec_be": "be/regulations/social_security/workers/employer_contributions.yaml:162"
+          },
+          "kind": "fixed_parameter",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/regulations/social_security/workers/employer_contributions.yaml",
+            "proof": [
+              {
+                "article": null,
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/guidance/onss/dmfa/2025-q1/social-security-contributions/wage-moderation-tax-shift"
+              }
+            ],
+            "rule_id": "belgium_employer_social_security_ordinary_worker_wage_moderation_rate_after_tax_shift",
+            "unit": "fraction",
+            "value": 0.05118876
+          },
+          "conversion": "Divide the EUROMOD percentage by 100 to compare effective rates.",
+          "euromod": {
+            "function": null,
+            "identifier": "tscer_WageMod_rate",
+            "model": "EUROMOD",
+            "policy": "tscer_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/data/euromod_issues.json:166"
+            },
+            "rulespec_be": "be/regulations/social_security/workers/employer_contributions.yaml:114"
+          },
+          "kind": "fixed_parameter",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/regulations/social_security/workers/employer_contributions.yaml",
+            "proof": [
+              {
+                "article": null,
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/guidance/onss/dmfa/2025-q1/social-security-contributions/basic-rate-tax-shift"
+              }
+            ],
+            "rule_id": "belgium_employer_social_security_ordinary_worker_basic_percent_after_tax_shift",
+            "unit": "percent",
+            "value": 19.88
+          },
+          "conversion": "Compare percentages.",
+          "euromod": {
+            "function": null,
+            "identifier": "tscer_stdrate",
+            "model": "EUROMOD",
+            "policy": "tscer_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/data/euromod_issues.json:165"
+            },
+            "rulespec_be": "be/regulations/social_security/workers/employer_contributions.yaml:29"
+          },
+          "kind": "fixed_parameter",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/regulations/social_security/workers/employer_contributions.yaml",
+            "proof": [
+              {
+                "article": null,
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/guidance/onss/dmfa/2025-q1/company-closing-fund-rates/ffe-2025-rates"
+              }
+            ],
+            "rule_id": "belgium_employer_social_security_ffe_at_least_20_workers_commercial_percent_with_wage_moderation",
+            "unit": "percent",
+            "value": 0.23
+          },
+          "conversion": "Compare percentages.",
+          "euromod": {
+            "function": null,
+            "identifier": "tscer_CompMore20_rate",
+            "model": "EUROMOD",
+            "policy": "tscer_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/data/euromod_issues.json:170"
+            },
+            "rulespec_be": "be/regulations/social_security/workers/employer_contributions.yaml:194"
+          },
+          "kind": "fixed_parameter",
+          "reason": "The ledger names the larger-employer rate. The condition for exactly 20 workers is absent.",
+          "status": "candidate"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/regulations/social_security/workers/employer_contributions.yaml",
+            "proof": [
+              {
+                "article": null,
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/guidance/onss/dmfa/2025-q1/social-security-contributions/one-point-six-contribution"
+              }
+            ],
+            "rule_id": "belgium_employer_social_security_one_point_six_contribution_with_wage_moderation_rate",
+            "unit": "fraction",
+            "value": 0.0169
+          },
+          "conversion": "The two EUROMOD components correspond to one combined RuleSpec rate.",
+          "euromod": {
+            "function": null,
+            "identifier": "tscer_ContrWageMod01_rate",
+            "model": "EUROMOD",
+            "policy": "tscer_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/data/euromod_issues.json:167"
+            },
+            "rulespec_be": "be/regulations/social_security/workers/employer_contributions.yaml:146"
+          },
+          "kind": "fixed_parameter",
+          "reason": "The issue ledger names both components and gives the combined statutory rate. Confirm that they share a base and are added in the same cases.",
+          "status": "candidate"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/regulations/social_security/workers/employer_contributions.yaml",
+            "proof": [
+              {
+                "article": null,
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/guidance/onss/dmfa/2025-q1/social-security-contributions/one-point-six-contribution"
+              }
+            ],
+            "rule_id": "belgium_employer_social_security_one_point_six_contribution_with_wage_moderation_rate",
+            "unit": "fraction",
+            "value": 0.0169
+          },
+          "conversion": "The two EUROMOD components correspond to one combined RuleSpec rate.",
+          "euromod": {
+            "function": null,
+            "identifier": "tscer_ContrWageMod02_rate",
+            "model": "EUROMOD",
+            "policy": "tscer_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/data/euromod_issues.json:168"
+            },
+            "rulespec_be": "be/regulations/social_security/workers/employer_contributions.yaml:146"
+          },
+          "kind": "fixed_parameter",
+          "reason": "The issue ledger names both components and gives the combined statutory rate. Confirm that they share a base and are added in the same cases.",
+          "status": "candidate"
+        },
+        {
+          "axiom": null,
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "tscer_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": null
+          },
+          "kind": "no_rulespec_counterpart",
+          "reason": "Further parameter bindings need EUROMOD identifiers and scope evidence.",
+          "status": "unbound"
+        }
+      ],
+      "suite": "be-employer-ssc"
+    },
+    {
+      "evidence": "conformance/be.yaml:687",
+      "id": "be:tscpe_be",
+      "oracle_switch": "on",
+      "policy": "tscpe_be",
+      "rows": [
+        {
+          "axiom": {
+            "effective_from": "2023-01-01",
+            "effective_to": null,
+            "input": "belgium_pension_solidarity_monthly_gross_legal_pensions",
+            "module": "be/statutes/social_security/non_labour_income_contributions.yaml",
+            "proof": [
+              {
+                "article": "68",
+                "citation_scope": "module",
+                "corpus_citation_path": "be/statute/loi/1994/03/30/1994021117/article/68"
+              }
+            ],
+            "rule_id": "belgium_pension_solidarity_article_68_total_monthly_gross_pensions",
+            "unit": "EUR/month",
+            "value": null
+          },
+          "conversion": "Use monthly old-age pension as supplied.",
+          "euromod": {
+            "function": null,
+            "identifier": "poa",
+            "model": "EUROMOD",
+            "policy": "tscpe_be",
+            "release": "J2.0",
+            "role": "input",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_pensioner_contributions.py:106"
+            },
+            "rulespec_be": "be/statutes/social_security/non_labour_income_contributions.yaml:505"
+          },
+          "input_direction": "shared_scenario_input",
+          "kind": "supplied_input",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/statutes/income_tax/individual/pensioner_pit_oracle_pipeline.yaml",
+            "proof": [
+              {
+                "article": "68",
+                "citation_scope": "module",
+                "corpus_citation_path": "be/statute/loi/1994/03/30/1994021117/article/68"
+              },
+              {
+                "article": "191",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/loi/1994/07/14/1994071451/article/191"
+              }
+            ],
+            "rule_id": "belgium_pit_pensioner_annual_social_withholding",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Multiply the monthly EUROMOD output by 12.",
+          "euromod": {
+            "function": null,
+            "identifier": "tscpe_s",
+            "model": "EUROMOD",
+            "policy": "tscpe_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/config/concept_mappings.yaml:236"
+            },
+            "rulespec_be": "be/statutes/income_tax/individual/pensioner_pit_oracle_pipeline.yaml:264"
+          },
+          "kind": "comparison_output",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2019-03-01",
+            "effective_to": null,
+            "module": "be/statutes/social_security/non_labour_income_contributions.yaml",
+            "proof": [
+              {
+                "article": "68",
+                "citation_scope": "module",
+                "corpus_citation_path": "be/statute/loi/1994/03/30/1994021117/article/68"
+              },
+              {
+                "article": "191",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/loi/1994/07/14/1994071451/article/191"
+              }
+            ],
+            "rule_id": "belgium_pensioner_total_annual_health_and_solidarity_withholding",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Multiply the monthly EUROMOD output by 12.",
+          "euromod": {
+            "function": null,
+            "identifier": "tscpe_s",
+            "model": "EUROMOD",
+            "policy": "tscpe_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/config/concept_mappings.yaml:484"
+            },
+            "rulespec_be": "be/statutes/social_security/non_labour_income_contributions.yaml:727"
+          },
+          "kind": "comparison_output",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/statutes/social_security/non_labour_income_contributions.yaml",
+            "proof": [
+              {
+                "article": null,
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/guidance/sfp/pension-withholding/2025/ami-and-solidarity-contribution/block-11"
+              }
+            ],
+            "rule_id": "belgium_pension_solidarity_article_68_isolated_first_threshold_base",
+            "unit": "EUR/month",
+            "value": 3225.74
+          },
+          "conversion": "Compare monthly thresholds for an isolated beneficiary.",
+          "euromod": {
+            "function": null,
+            "identifier": "$tscpe_SolDepChild_lim1",
+            "model": "EUROMOD",
+            "policy": "tscpe_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_pensioner_contributions.py:17",
+              "identifier_scope": "suite_docstring"
+            },
+            "rulespec_be": "be/statutes/social_security/non_labour_income_contributions.yaml:37"
+          },
+          "kind": "fixed_parameter",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/statutes/social_security/non_labour_income_contributions.yaml",
+            "proof": [
+              {
+                "article": null,
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/guidance/sfp/pension-withholding/2025/ami-and-solidarity-contribution/block-4"
+              }
+            ],
+            "rule_id": "belgium_health_insurance_article_191_isolated_health_floor_lower_monthly",
+            "unit": "EUR/month",
+            "value": 2037.73
+          },
+          "conversion": "Compare monthly thresholds.",
+          "euromod": {
+            "function": null,
+            "identifier": "$tscpe_lim1",
+            "model": "EUROMOD",
+            "policy": "tscpe_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_pensioner_contributions.py:15",
+              "identifier_scope": "suite_docstring"
+            },
+            "rulespec_be": "be/statutes/social_security/non_labour_income_contributions.yaml:351"
+          },
+          "kind": "fixed_parameter",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/statutes/social_security/non_labour_income_contributions.yaml",
+            "proof": [
+              {
+                "article": null,
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/guidance/sfp/pension-withholding/2025/ami-and-solidarity-contribution/block-4"
+              }
+            ],
+            "rule_id": "belgium_health_insurance_article_191_isolated_health_floor_upper_monthly",
+            "unit": "EUR/month",
+            "value": 2112.71
+          },
+          "conversion": "Compare monthly thresholds.",
+          "euromod": {
+            "function": null,
+            "identifier": "$tscpe_lim2",
+            "model": "EUROMOD",
+            "policy": "tscpe_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_pensioner_contributions.py:15",
+              "identifier_scope": "suite_docstring"
+            },
+            "rulespec_be": "be/statutes/social_security/non_labour_income_contributions.yaml:368"
+          },
+          "kind": "fixed_parameter",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2025-01-01",
+            "effective_to": null,
+            "module": "be/statutes/social_security/non_labour_income_contributions.yaml",
+            "proof": [
+              {
+                "article": "191",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/statute/loi/1994/07/14/1994071451/article/191"
+              }
+            ],
+            "rule_id": "belgium_health_insurance_article_191_pension_withholding_rate",
+            "unit": "fraction",
+            "value": 0.0355
+          },
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "tscpe_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": "be/statutes/social_security/non_labour_income_contributions.yaml:335"
+          },
+          "kind": "fixed_parameter",
+          "reason": "The committed evidence names no EUROMOD parameter for this RuleSpec rule.",
+          "status": "unbound"
+        }
+      ],
+      "suite": null
+    },
+    {
+      "evidence": "conformance/be.yaml:705",
+      "id": "be:tscse_be",
+      "oracle_switch": "on",
+      "policy": "tscse_be",
+      "rows": [
+        {
+          "axiom": {
+            "effective_from": "2015-01-01",
+            "effective_to": null,
+            "input": "belgium_self_employed_gross_professional_income",
+            "module": "be/regulations/social_security/self_employed/contributions.yaml",
+            "proof": [
+              {
+                "article": "11",
+                "citation_scope": "module",
+                "corpus_citation_path": "be/regulation/arrete/1967/07/27/1967072702/article/11"
+              }
+            ],
+            "rule_id": "belgium_self_employed_article_11_professional_income_base",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Use the annualized value read back from EUROMOD.",
+          "euromod": {
+            "function": null,
+            "identifier": "yse",
+            "model": "EUROMOD",
+            "policy": "tscse_be",
+            "release": "J2.0",
+            "role": "input",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/suites/be_self_employed.py:134"
+            },
+            "rulespec_be": "be/regulations/social_security/self_employed/contributions.yaml:257"
+          },
+          "input_direction": "euromod_readback",
+          "kind": "supplied_input",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2018-04-01",
+            "effective_to": null,
+            "module": "be/regulations/social_security/self_employed/contributions.yaml",
+            "proof": [
+              {
+                "article": "12",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/regulation/arrete/1967/07/27/1967072702/article/12"
+              },
+              {
+                "article": "13",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/regulation/arrete/1967/07/27/1967072702/article/13"
+              }
+            ],
+            "rule_id": "belgium_self_employed_selected_annual_social_contribution",
+            "unit": "EUR",
+            "value": null
+          },
+          "conversion": "Multiply the monthly EUROMOD output by 12.",
+          "euromod": {
+            "function": null,
+            "identifier": "tscse_s",
+            "model": "EUROMOD",
+            "policy": "tscse_be",
+            "release": "J2.0",
+            "role": "output",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "identifier": "axiom_oracles/config/concept_mappings.yaml:461"
+            },
+            "rulespec_be": "be/regulations/social_security/self_employed/contributions.yaml:531"
+          },
+          "kind": "comparison_output",
+          "reason": null,
+          "status": "bound"
+        },
+        {
+          "axiom": {
+            "effective_from": "2018-01-01",
+            "effective_to": null,
+            "module": "be/regulations/social_security/self_employed/contributions.yaml",
+            "proof": [
+              {
+                "article": "12",
+                "citation_scope": "rule",
+                "corpus_citation_path": "be/regulation/arrete/1967/07/27/1967072702/article/12"
+              }
+            ],
+            "rule_id": "belgium_self_employed_article_12_first_rate",
+            "unit": "fraction",
+            "value": 0.205
+          },
+          "conversion": "Compare decimal fractions.",
+          "euromod": {
+            "function": "SchedCalc: SIC self-employed: main activity before retirement age and not receiving pension",
+            "identifier": "$tscse_StdRate1",
+            "model": "EUROMOD",
+            "policy": "tscse_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {
+              "function": "axiom_oracles/data/euromod_issues.json:246",
+              "identifier": "axiom_oracles/data/euromod_issues.json:247"
+            },
+            "rulespec_be": "be/regulations/social_security/self_employed/contributions.yaml:21"
+          },
+          "kind": "fixed_parameter",
+          "reason": "The issue ledger supersedes the static constant finding with a live result that follows the statutory rate. Confirm which constant the live function uses.",
+          "status": "candidate"
+        },
+        {
+          "axiom": null,
+          "conversion": null,
+          "euromod": {
+            "function": null,
+            "identifier": null,
+            "model": "EUROMOD",
+            "policy": "tscse_be",
+            "release": "J2.0",
+            "role": "parameter",
+            "system": "BE_2025"
+          },
+          "evidence": {
+            "axiom_oracles": {},
+            "rulespec_be": null
+          },
+          "kind": "no_rulespec_counterpart",
+          "reason": "Further parameter bindings need EUROMOD identifiers and scope evidence.",
+          "status": "unbound"
+        }
+      ],
+      "suite": "be-self-employed-ssc"
+    }
+  ],
+  "rulespec_be_commit": "98109b6b8d704a6ef79e59b00e90f332ccc08222",
+  "schema": "axiom_oracles.euromod_be_parameter_map.v1",
+  "status_definitions": {
+    "bound": "Committed evidence establishes the comparison association.",
+    "candidate": "An identified hypothesis awaits evidence about the live function or its scope.",
+    "unbound": "A committed identifier or evidence for an in-scope counterpart is missing."
+  }
+}

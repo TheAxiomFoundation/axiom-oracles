@@ -16,9 +16,9 @@ from axiom_oracles.populations.populace_us import (
     PopulacePin,
     PopulaceUsCaseLoader,
     _PERSON_NON_WAGE_VARIABLES,
-    _TAX_UNIT_PERSON_NON_WAGE_VARIABLES,
+    _STRICT_PERSON_NON_WAGE_VARIABLES,
     _clean_number,
-    _resolve_populace_dataset,
+    _resolve_microcosm_dataset,
     _scope_from_geography,
     dataset_for_scope,
     load_populace_us_cases,
@@ -44,7 +44,7 @@ def _artifact_file(tmp_path, contents: bytes):
     return str(path), hashlib.sha256(contents).hexdigest()
 
 
-def test_national_scope_defaults_to_the_populace_artifact() -> None:
+def test_national_scope_defaults_to_the_microcosm_artifact() -> None:
     assert dataset_for_scope(None) == POPULACE_US_DATASET
     assert dataset_for_scope(GeographyScope(type="census_state", geoid="06")) == (
         POPULACE_US_DATASET
@@ -53,16 +53,16 @@ def test_national_scope_defaults_to_the_populace_artifact() -> None:
 
 def test_nyc_scope_uses_nyc_enhanced_cps_dataset() -> None:
     # The one remaining eCPS-derived path: populace-us has no place grain
-    # yet (PolicyEngine/populace#204), so NYC keeps its dedicated file.
+    # yet (PolicyEngine/microcosm#204), so NYC keeps its dedicated file.
     assert (
         dataset_for_scope(GeographyScope(type="census_place", geoid="3651000"))
         == NYC_ENHANCED_CPS_DATASET
     )
 
 
-def test_certified_populace_us_artifact_is_pinned() -> None:
+def test_certified_microcosm_us_artifact_is_pinned() -> None:
     # The default US population must be content-pinned, not HF-latest: latest
-    # follows the sparse L0 refit with dead input bases (populace#278).
+    # follows the sparse L0 refit with dead input bases (microcosm#278).
     pin = POPULACE_PINS[("policyengine/populace-us", "populace_us_2024.h5")]
     assert pin.revision == "populace-us-2024-f0af251-703bd81a565c-20260620T201958Z"
     assert pin.sha256 == (
@@ -70,7 +70,7 @@ def test_certified_populace_us_artifact_is_pinned() -> None:
     )
 
 
-def test_populace_reference_resolves_pinned_revision_and_verifies_hash(
+def test_microcosm_reference_resolves_pinned_revision_and_verifies_hash(
     monkeypatch, tmp_path
 ) -> None:
     # huggingface_hub arrives with the policyengine extra; stub it so the
@@ -91,7 +91,7 @@ def test_populace_reference_resolves_pinned_revision_and_verifies_hash(
         return local
 
     _install_fake_hf(monkeypatch, on_download=fake_download)
-    path = _resolve_populace_dataset(POPULACE_US_DATASET)
+    path = _resolve_microcosm_dataset(POPULACE_US_DATASET)
     assert path == local
     # The pinned revision is passed through, and the repo is the dataset repo.
     assert calls == {
@@ -102,7 +102,7 @@ def test_populace_reference_resolves_pinned_revision_and_verifies_hash(
     }
 
 
-def test_populace_resolution_fails_loudly_on_sha256_mismatch(
+def test_microcosm_resolution_fails_loudly_on_sha256_mismatch(
     monkeypatch, tmp_path
 ) -> None:
     # A moved tag or corrupt transfer must raise, never silently swap the
@@ -120,7 +120,7 @@ def test_populace_resolution_fails_loudly_on_sha256_mismatch(
 
     _install_fake_hf(monkeypatch, on_download=fake_download)
     with pytest.raises(RuntimeError, match="failed its sha256 check"):
-        _resolve_populace_dataset(POPULACE_US_DATASET)
+        _resolve_microcosm_dataset(POPULACE_US_DATASET)
 
 
 def test_inline_revision_override_is_passed_through(monkeypatch, tmp_path) -> None:
@@ -134,7 +134,7 @@ def test_inline_revision_override_is_passed_through(monkeypatch, tmp_path) -> No
         return local
 
     _install_fake_hf(monkeypatch, on_download=fake_download)
-    path = _resolve_populace_dataset(
+    path = _resolve_microcosm_dataset(
         "populace://policyengine/populace-us-experiments/probe.h5@abc123"
     )
     assert path == local
@@ -149,7 +149,7 @@ def test_inline_revision_conflicting_with_pin_raises(monkeypatch, tmp_path) -> N
 
     _install_fake_hf(monkeypatch, on_download=fake_download)
     with pytest.raises(ValueError, match="ambiguous pin"):
-        _resolve_populace_dataset(POPULACE_US_DATASET + "@some-other-revision")
+        _resolve_microcosm_dataset(POPULACE_US_DATASET + "@some-other-revision")
 
 
 def test_unpinned_reference_resolves_latest_without_hashing(
@@ -165,7 +165,7 @@ def test_unpinned_reference_resolves_latest_without_hashing(
         return local
 
     _install_fake_hf(monkeypatch, on_download=fake_download)
-    path = _resolve_populace_dataset("populace://some/other-dataset/file.h5")
+    path = _resolve_microcosm_dataset("populace://some/other-dataset/file.h5")
     assert path == local
     assert calls == {"revision": None}
 
@@ -197,6 +197,45 @@ def test_loader_projects_sampled_ecps_households_to_cases() -> None:
     assert cases[0].entities[1].facts[Concepts.HOUSEHOLD_RELATION] == "Child"
     assert cases[0].entities[0].facts[Concepts.YEARLY_EARNED_INCOME] == 20_000
     assert cases[0].entities[0].facts[Concepts.BENEFITS_MEDICAID] is True
+
+
+def test_household_keeps_tax_roles_independent_of_member_order() -> None:
+    def factory(dataset):
+        sim = FakeMicrosimulation(dataset)
+        sim.person_data.update(
+            household_id=[101, 101, 101],
+            tax_unit_id=[1001, 1001, 1001],
+            age=[8, 35, 36],
+            is_tax_unit_head=[False, True, False],
+            is_tax_unit_spouse=[False, False, True],
+            is_tax_unit_dependent=[True, False, False],
+        )
+        return sim
+
+    [case] = load_populace_us_cases(period="2026", microsimulation_factory=factory)
+    assert [p.fact(Concepts.TAX_UNIT_RELATION) for p in case.entities] == [
+        "Child",
+        "HeadOfHousehold",
+        "Spouse",
+    ]
+    assert [p.fact(Concepts.HOUSEHOLD_RELATION) for p in case.entities] == [
+        "HeadOfHousehold",
+        "Other",
+        "Other",
+    ]
+
+
+def test_missing_tax_roles_leave_household_relation_available_as_fallback() -> None:
+    def factory(dataset):
+        sim = FakeMicrosimulation(dataset)
+        for role in ("head", "spouse", "dependent"):
+            del sim.person_data[f"is_tax_unit_{role}"]
+        return sim
+
+    cases = load_populace_us_cases(period="2026", microsimulation_factory=factory)
+    head = cases[0].entities[0]
+    assert Concepts.TAX_UNIT_RELATION not in head.facts
+    assert head.fact(Concepts.HOUSEHOLD_RELATION) == "HeadOfHousehold"
 
 
 def test_loader_can_project_sampled_ecps_tax_units_to_cases() -> None:
@@ -239,10 +278,14 @@ def test_loader_skips_geographically_unresolvable_records() -> None:
     assert [case.case_id for case in cases] == ["ecps-202"]
 
 
-def test_tax_unit_cases_carry_tax_exempt_interest_for_nonzero_persons() -> None:
+@pytest.mark.parametrize("case_unit", ["tax_unit", "household"])
+def test_cases_carry_tax_exempt_interest_for_nonzero_persons(case_unit) -> None:
+    """Both Case units carry the fact: tax-unit Cases feed the tax engines,
+    household Cases the benefit lanes, whose Axiom inputs read it wherever the
+    program's income definition counts it (axiom-oracles#567)."""
     cases = load_populace_us_cases(
         period="2026",
-        case_unit="tax_unit",
+        case_unit=case_unit,
         microsimulation_factory=lambda dataset: FakeMicrosimulation(dataset),
     )
 
@@ -254,10 +297,11 @@ def test_tax_unit_cases_carry_tax_exempt_interest_for_nonzero_persons() -> None:
     assert Concepts.TAX_EXEMPT_INTEREST_INCOME not in child.facts
 
 
-def test_tax_unit_tax_exempt_interest_keeps_the_sign_it_is_given() -> None:
-    """Same cleaning as the shared table: the loader never floors. The
-    original author reported no negative tax-exempt interest in the pinned
-    artifact; this fake-population test does not audit that artifact."""
+@pytest.mark.parametrize("case_unit", ["tax_unit", "household"])
+def test_tax_exempt_interest_keeps_the_sign_it_is_given(case_unit) -> None:
+    """The loader preserves signs for the projections. The #690 A/B runs
+    reported 13,354 nonzero values and none negative on 2026-10-10. This
+    fake-population test does not repeat that historical audit."""
 
     def factory(dataset):
         sim = FakeMicrosimulation(dataset)
@@ -266,42 +310,37 @@ def test_tax_unit_tax_exempt_interest_keeps_the_sign_it_is_given() -> None:
 
     cases = load_populace_us_cases(
         period="2026",
-        case_unit="tax_unit",
+        case_unit=case_unit,
         microsimulation_factory=factory,
     )
 
     assert cases[0].entities[0].facts[Concepts.TAX_EXEMPT_INTEREST_INCOME] == -40
 
 
-def test_household_cases_never_carry_or_load_tax_exempt_interest() -> None:
-    """Household Cases feed the benefit lanes, where the Axiom encodings do
-    not read tax-exempt interest yet; the loader must neither attach it nor
-    pay for calculating it."""
-    sims = []
+def test_household_and_tax_unit_cases_carry_the_same_person_amounts() -> None:
+    """The two Case units regroup one person table; each person keeps the
+    same tax-exempt interest in either unit."""
 
-    def factory(dataset):
-        sim = FakeMicrosimulation(dataset)
-        sims.append(sim)
-        return sim
+    def amounts(case_unit):
+        cases = load_populace_us_cases(
+            period="2026",
+            case_unit=case_unit,
+            microsimulation_factory=lambda dataset: FakeMicrosimulation(dataset),
+        )
+        return sorted(
+            entity.fact(Concepts.TAX_EXEMPT_INTEREST_INCOME, 0)
+            for case in cases
+            for entity in case.entities
+        )
 
-    cases = load_populace_us_cases(
-        period="2026",
-        case_unit="household",
-        microsimulation_factory=factory,
-    )
-
-    assert cases
-    assert all(
-        Concepts.TAX_EXEMPT_INTEREST_INCOME not in entity.facts
-        for case in cases
-        for entity in case.entities
-    )
-    assert "tax_exempt_interest_income" not in sims[0].calls
+    assert amounts("household") == amounts("tax_unit") == [0, 700, 2_500]
 
 
-def test_tax_unit_loader_fails_closed_when_tax_exempt_interest_is_missing() -> None:
-    """A renamed or missing PolicyEngine variable must stop a tax-unit load,
-    not load every unit's tax-exempt interest as zero."""
+@pytest.mark.parametrize("case_unit", ["tax_unit", "household"])
+def test_loader_fails_closed_when_tax_exempt_interest_is_missing(case_unit) -> None:
+    """A renamed or missing PolicyEngine variable must stop the load, not
+    load every person's tax-exempt interest as zero: on household Cases a
+    silent zero would hide income from PolicyEngine and Axiom alike."""
 
     def factory(dataset):
         sim = FakeMicrosimulation(dataset)
@@ -311,7 +350,7 @@ def test_tax_unit_loader_fails_closed_when_tax_exempt_interest_is_missing() -> N
     with pytest.raises(RuntimeError, match="'tax_exempt_interest_income'"):
         load_populace_us_cases(
             period="2026",
-            case_unit="tax_unit",
+            case_unit=case_unit,
             microsimulation_factory=factory,
         )
 
@@ -320,7 +359,7 @@ def test_tax_exempt_interest_reads_the_policyengine_us_person_input() -> None:
     """The loader asks for exactly ``tax_exempt_interest_income``, which the
     installed policyengine-us defines as a Person, yearly, stored float input
     (no formula, so no aggregate alias can double-count it)."""
-    assert _TAX_UNIT_PERSON_NON_WAGE_VARIABLES == {
+    assert _STRICT_PERSON_NON_WAGE_VARIABLES == {
         Concepts.TAX_EXEMPT_INTEREST_INCOME: "tax_exempt_interest_income",
     }
     assert Concepts.TAX_EXEMPT_INTEREST_INCOME not in _PERSON_NON_WAGE_VARIABLES
@@ -356,7 +395,7 @@ def test_clean_number_treats_unknown_as_missing() -> None:
     assert _clean_number("UNKNOWN") == 0
 
 
-def test_deprecated_enhanced_cps_aliases_resolve_to_the_populace_loader() -> None:
+def test_deprecated_enhanced_cps_aliases_resolve_to_the_microcosm_loader() -> None:
     # The module was renamed enhanced_cps -> populace_us (axiom-oracles#74).
     # External callers may still use the old module path and names; they must
     # resolve to the SAME objects and emit a DeprecationWarning, so encode (and
@@ -474,7 +513,7 @@ def _capture_cli_population(
     # The CLI is stopped before any engine runs, so the host's TAXSIM binary
     # is never consulted. Skip the law-year check: the pinned Linux build
     # refuses the default 2026 period, and CI is Linux.
-    monkeypatch.setattr(cli_module, "_require_taxsim_law_year", lambda period: None)
+    monkeypatch.setattr(cli_module, "_require_taxsim_law_year", lambda period, profile=None: None)
     monkeypatch.setattr(
         cli_module, "_echo_resolved_axiom_composition", lambda *args: None
     )
@@ -559,7 +598,9 @@ def test_property_cli_tax_grain_is_independent_of_surface_selection(
 def test_cli_benefit_and_mixed_surfaces_preserve_household_cases(
     monkeypatch, selection
 ):
-    """Household construction keeps the same ids, facts, people and metadata."""
+    """Household construction keeps the same ids, facts, people and metadata,
+    and household Cases carry tax-exempt interest like tax-unit Cases do
+    (axiom-oracles#567)."""
     captured = _capture_cli_population(
         monkeypatch, ["axiom", "policyengine", *selection]
     )
@@ -569,11 +610,10 @@ def test_cli_benefit_and_mixed_surfaces_preserve_household_cases(
     )
     assert captured["cases"] == before
     assert [case.case_id for case in before] == ["ecps-101", "ecps-202"]
-    assert all(
-        Concepts.TAX_EXEMPT_INTEREST_INCOME not in person.facts
+    assert [
+        [person.fact(Concepts.TAX_EXEMPT_INTEREST_INCOME, 0) for person in case.entities]
         for case in before
-        for person in case.entities
-    )
+    ] == [[2_500, 0], [700]]
 
 
 CA_TAX = (
