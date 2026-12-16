@@ -3370,7 +3370,8 @@ def test_universal_credit_child_element_request_filters_to_positive_rows():
 
 
 def test_run_axiom_parameter_outputs_reads_generated_rulespec_parameters(tmp_path):
-    program = tmp_path / "regulations" / "uksi" / "2013" / "376" / "36.yaml"
+    rulespec_root = tmp_path / "rulespec-uk"
+    program = rulespec_root / "regulations" / "uksi" / "2013" / "376" / "36.yaml"
     program.parent.mkdir(parents=True)
     program.write_text(
         """
@@ -3392,7 +3393,7 @@ rules:
 
     results = efrs_uk.run_axiom_parameter_outputs(
         program=program,
-        rulespec_root=tmp_path,
+        rulespec_root=rulespec_root,
         request={
             "queries": [
                 {
@@ -3414,6 +3415,19 @@ rules:
             }
         }
     ]
+
+
+def test_run_axiom_parameter_outputs_refuses_a_renamed_checkout(tmp_path):
+    rulespec_root = tmp_path / "rulespec-uk-official"
+    program = rulespec_root / "regulations" / "uksi" / "2013" / "376" / "36.yaml"
+    program.parent.mkdir(parents=True)
+    program.write_text("format: rulespec/v1\nrules: []\n")
+    with pytest.raises(ValueError, match="not a canonical rulespec-<country> checkout"):
+        efrs_uk.run_axiom_parameter_outputs(
+            program=program,
+            request={"queries": [{"period": {"start": "2026-04-06"}, "outputs": []}]},
+            rulespec_root=rulespec_root,
+        )
 
 
 def test_run_axiom_parameter_outputs_resolves_composed_program_imports(tmp_path):
@@ -5721,20 +5735,20 @@ def test_compare_outputs_no_longer_classifies_policyengine_savings_credit_bug():
             "person_ids": [],
             "benunits": [
                 {
-                    "benunit_id": 79791,
-                    "savings_credit": 4022.257080078125,
-                    "standard_minimum_guarantee": 18889.0,
-                    "minimum_guarantee": 27838.2,
+                    "benunit_id": 5,
+                    "savings_credit": 1500.0,
+                    "standard_minimum_guarantee": 12000.0,
+                    "minimum_guarantee": 15000.0,
                 }
             ],
-            "benunit_ids": [79791],
+            "benunit_ids": [5],
         },
         axiom_outputs_by_surface={
             "state-pension-credit-savings-credit": [
                 {
                     "outputs": {
                         f"{STATE_PENSION_CREDIT_SECTION_3_BASE}#savings_credit": decimal_output(
-                            1045.2
+                            500.0
                         )
                     }
                 }
@@ -5745,7 +5759,7 @@ def test_compare_outputs_no_longer_classifies_policyengine_savings_credit_bug():
     )
 
     assert len(report.mismatches) == 1
-    assert report.mismatches[0].entity_id == "benunit_79791"
+    assert report.mismatches[0].entity_id == "benunit_5"
     assert report.oracle_divergences == []
 
 

@@ -6,9 +6,9 @@ reports' provenance, emit the suites whose affected repos have moved past the
 SHA their report last ran against — i.e. the reports that are now stale because
 the rules underneath them changed. The 6-hourly workflow reruns only these;
 the weekly full matrix is a CI signal (it uploads reports as artifacts and never
-commits them) for every suite that does not declare ``ci: manual``. A
-``ci: manual`` suite's committed report refreshes only through a supervised
-run.
+commits them) for scheduled suites without ``ci:`` routing. A ``ci: manual`` suite's
+committed report refreshes only through a supervised run, and a ``ci: <lane>``
+suite is run by that lane's workflow.
 
 Inputs:
 
@@ -17,14 +17,17 @@ Inputs:
   matrix must dispatch (explicit ``null`` = not CI-runnable: parameter suites
   run only under the manual ``run_parameter_comparisons.py`` lane, and
   registry suites declaring ``ci: manual`` in their YAML run only under a
-  supervised ``run_comparison.py`` invocation).
+  supervised ``run_comparison.py`` invocation), and, for a suite declaring
+  ``ci: <lane>``, its ``lane``: the CI workflow that runs it instead of the
+  bare matrix (``lane_<lane>`` in the ``github`` output).
 * ``dashboard/public/data/<report>.json`` — each report's
   ``provenance.rulespecs`` (``[{repo, sha}]``) records the SHA it ran against.
 * current HEADs — a JSON map ``{"owner/repo": "<sha>"}`` passed via
   ``--heads-json`` (a path or ``-`` for stdin). The workflow populates it by
   querying each affected repo's default branch through the GitHub API.
 
-A suite is selected when, for any affected repo:
+A suite with a report eligible for public tracking is selected when, for any
+affected repo:
 
 * the report has no provenance at all (never stamped → must run), or
 * the report ran against a null/unknown SHA for that repo (can't prove fresh
@@ -42,10 +45,9 @@ A suite is selected when, for any affected repo:
 
 A suite whose every affected repo's HEAD equals what its report already ran
 against (or whose pin equals what it ran against, for pinned repos) is fresh
-and skipped. ``--force-all`` bypasses the staleness logic and
-selects every mapped entry (the workflow's force_all input) — the same
-validation, filtering, and dispatch rules apply, so the two workflow paths
-cannot drift.
+and skipped. ``--force-all`` bypasses the staleness logic. Both modes exclude
+suites marked ``scheduled: false`` and suites whose public reports were
+intentionally withdrawn. Both apply the same validation and dispatch rules.
 
 Selection is per report suite, but the rerun matrix must dispatch each entry's
 ``name``. The two often coincide but not always (dashboard suite
@@ -70,12 +72,16 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 COMPARISONS_DIR = REPO_ROOT / "comparisons"
 DASHBOARD_DATA_DIR = REPO_ROOT / "dashboard" / "public" / "data"
 AFFECTED_MAP = COMPARISONS_DIR / "affected_map.json"
+
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 
 def _load_heads(source: str) -> dict[str, str]:
@@ -109,6 +115,50 @@ def _registry_name(entry: dict) -> str | None:
             f"{name!r}; regenerate with `uv run scripts/generate_affected_map.py`"
         )
     return name
+
+
+#: The CI lanes the affected rerun has a job for. Mirrors ``CI_LANES`` in
+#: generate_affected_map.py (this script runs with only PyYAML, so it cannot
+#: import that module; tests/test_affected_map.py couples the two). A lane
+#: outside this set would emit an output no job reads, and its suites would
+#: silently leave every route.
+KNOWN_LANES: tuple[str, ...] = ("snap-qc-replay",)
+
+
+def _lane(entry: dict, name: str | None) -> str | None:
+    """The CI lane that runs this entry instead of the bare matrix, if any.
+
+    A lane entry keeps its registry name (the lane's workflow dispatches it);
+    a lane on a null-name entry, or a non-string lane, is a map-schema error.
+    """
+    if "lane" not in entry:
+        return None
+    lane = entry["lane"]
+    suite = entry.get("suite", "<unnamed>")
+    if not isinstance(lane, str) or not lane.strip() or name is None:
+        raise SystemExit(
+            f"affected map entry {suite!r} has a malformed lane {lane!r}; "
+            "regenerate with `uv run scripts/generate_affected_map.py`"
+        )
+    if lane not in KNOWN_LANES:
+        raise SystemExit(
+            f"affected map entry {suite!r} names unknown lane {lane!r}; "
+            f"expected one of {list(KNOWN_LANES)}"
+        )
+    return lane
+
+
+def _decision(entry: dict, name: str | None, reason: str) -> dict:
+    decision = {
+        "suite": entry["suite"],
+        "name": name,
+        "reason": reason,
+        "repos": entry.get("repos", []),
+    }
+    lane = _lane(entry, name)
+    if lane:
+        decision["lane"] = lane
+    return decision
 
 
 def _report_ran_against(report: dict) -> dict[str, str | None]:
@@ -213,6 +263,29 @@ def load_reports(affected_map: dict) -> dict[str, dict]:
     return reports_by_suite
 
 
+def include_by_schedule(name: str | None, entry: dict, *, only: str = "") -> bool:
+    """Only a named comparisons.yml dispatch can override the schedule.
+
+    CI routing still applies separately. Affected reruns always use the
+    unfiltered schedule, even force_all.
+    """
+    return name == only if only else entry.get("scheduled") is not False
+
+
+def _tracked_entries(affected_map: dict) -> Iterator[tuple[dict, str | None]]:
+    """Validate the map before selecting suites with tracked public reports."""
+    from scripts.efrs_publication import WITHDRAWN_EFRS_SUITES
+
+    for entry in affected_map.get("suites", []):
+        name = _registry_name(entry)
+        _lane(entry, name)
+        if not include_by_schedule(name, entry):
+            continue
+        if entry["suite"] in WITHDRAWN_EFRS_SUITES or not entry.get("repos"):
+            continue
+        yield entry, name
+
+
 def select(
     affected_map: dict,
     heads: dict[str, str],
@@ -220,38 +293,19 @@ def select(
 ) -> list[dict]:
     """Return per-suite selection decisions (only the selected ones)."""
     selected: list[dict] = []
-    for entry in affected_map.get("suites", []):
-        suite = entry["suite"]
-        name = _registry_name(entry)  # validate every entry, selected or not
-        repos = entry.get("repos", [])
-        if not repos:
-            continue
-        report = reports_by_suite.get(suite)
+    for entry, name in _tracked_entries(affected_map):
+        report = reports_by_suite.get(entry["suite"])
         if report is None:
-            selected.append(
-                {
-                    "suite": suite,
-                    "name": name,
-                    "reason": "no committed report",
-                    "repos": repos,
-                }
-            )
+            selected.append(_decision(entry, name, "no committed report"))
             continue
         ran_against = _report_ran_against(report)
         if not ran_against:
-            selected.append(
-                {
-                    "suite": suite,
-                    "name": name,
-                    "reason": "report has no provenance",
-                    "repos": repos,
-                }
-            )
+            selected.append(_decision(entry, name, "report has no provenance"))
             continue
         pinned = entry.get("pinned") or {}
         unclean = _report_unclean_trees(report)
         reasons: list[str] = []
-        for repo in repos:
+        for repo in entry["repos"]:
             if repo in unclean:
                 # Checked before the pin and HEAD: a dirty run is stale
                 # whatever SHA it recorded, and an unknown HEAD cannot excuse
@@ -289,37 +343,20 @@ def select(
                     f"{repo}: {recorded[:12]} → {head[:12]}"
                 )
         if reasons:
-            selected.append(
-                {
-                    "suite": suite,
-                    "name": name,
-                    "reason": "; ".join(reasons),
-                    "repos": repos,
-                }
-            )
+            selected.append(_decision(entry, name, "; ".join(reasons)))
     return selected
 
 
 def force_all_selection(affected_map: dict) -> list[dict]:
-    """Every mapped, repo-bearing entry, freshness ignored (force_all).
+    """Every tracked, repo-bearing entry, freshness ignored (force_all).
 
     Runs the same per-entry validation as ``select`` so the workflow's
     force_all path cannot drift from the normal one.
     """
-    selected: list[dict] = []
-    for entry in affected_map.get("suites", []):
-        name = _registry_name(entry)
-        if not entry.get("repos"):
-            continue
-        selected.append(
-            {
-                "suite": entry["suite"],
-                "name": name,
-                "reason": "force_all",
-                "repos": entry["repos"],
-            }
-        )
-    return selected
+    return [
+        _decision(entry, name, "force_all")
+        for entry, name in _tracked_entries(affected_map)
+    ]
 
 
 def runnable_names(selected: list[dict]) -> list[str]:
@@ -330,16 +367,32 @@ def runnable_names(selected: list[dict]) -> list[str]:
     registry suites run only under a supervised ``run_comparison.py``
     invocation) are excluded: dispatching a parameter suite crashes the matrix
     leg with "unknown comparison", and a ci-manual suite is one CI cannot
-    execute at all. Malformed names never reach here —
-    ``_registry_name`` fails loudly during selection. Order follows first
-    appearance.
+    execute at all. Decisions carrying a ``lane`` belong to that lane's
+    workflow (see ``lane_names``), never the bare matrix. Malformed names
+    never reach here — ``_registry_name`` fails loudly during selection. Order
+    follows first appearance.
     """
     names: list[str] = []
     for decision in selected:
         name = decision.get("name")
-        if name is not None and name not in names:
+        if name is not None and not decision.get("lane") and name not in names:
             names.append(name)
     return names
+
+
+def lane_names(selected: list[dict], lane: str) -> list[str]:
+    """The deduplicated registry names ``lane``'s workflow must run."""
+    names: list[str] = []
+    for decision in selected:
+        name = decision.get("name")
+        if decision.get("lane") == lane and name not in names:
+            names.append(name)
+    return names
+
+
+def lanes(affected_map: dict) -> list[str]:
+    """Every CI lane the map routes suites to."""
+    return sorted({e["lane"] for e in affected_map.get("suites", []) if e.get("lane")})
 
 
 def manual_suites(selected: list[dict]) -> list[str]:
@@ -357,7 +410,7 @@ def main() -> int:
     parser.add_argument(
         "--force-all",
         action="store_true",
-        help="Select every mapped suite regardless of freshness (the "
+        help="Select every tracked suite regardless of freshness (the "
         "workflow's force_all input). Dispatch rules are identical.",
     )
     parser.add_argument(
@@ -367,7 +420,7 @@ def main() -> int:
         help="lines: one registry name per line; json: full decisions "
         "(including non-runnable ones); matrix: GitHub Actions include-list "
         "JSON; github: $GITHUB_OUTPUT lines (matrix, count, manual_count, "
-        "manual).",
+        "manual, and lane_<lane> / lane_<lane>_count per CI lane).",
     )
     args = parser.parse_args()
 
@@ -398,6 +451,15 @@ def main() -> int:
             file=sys.stderr,
         )
 
+    for lane in lanes(affected_map):
+        lane_suites = lane_names(selected, lane)
+        if lane_suites:
+            print(
+                f"note: {len(lane_suites)} stale suite(s) go to the {lane} lane: "
+                + ", ".join(lane_suites),
+                file=sys.stderr,
+            )
+
     if args.format == "json":
         print(json.dumps(selected, indent=2))
     elif args.format == "matrix":
@@ -411,6 +473,13 @@ def main() -> int:
         print(f"count={len(names)}")
         print(f"manual_count={len(manual)}")
         print("manual=" + " ".join(manual))
+        # One JSON list per CI lane the map declares (even when empty), keyed
+        # lane_<lane with - as _>, for that lane's workflow call.
+        for lane in lanes(affected_map):
+            key = "lane_" + lane.replace("-", "_")
+            lane_suites = lane_names(selected, lane)
+            print(f"{key}=" + json.dumps(lane_suites, separators=(",", ":")))
+            print(f"{key}_count={len(lane_suites)}")
     else:
         for name in names:
             print(name)

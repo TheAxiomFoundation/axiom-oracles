@@ -28,6 +28,12 @@ DATA_BRANCH = "oracle-data"
 DATA_REF = f"refs/heads/{DATA_BRANCH}"
 MAIN_REF = "refs/heads/main"
 MANIFEST_PATH = "dashboard/public/data/manifest.json"
+WITHDRAWN_REPORT = "axiom-policyengine-uk-tax-benefits-efrs.json"
+WITHDRAWN_REPORT_PATH = f"dashboard/public/data/{WITHDRAWN_REPORT}"
+WITHDRAWN_PATHS = (
+    WITHDRAWN_REPORT_PATH,
+    "dashboard/public/data/cases/uk-tax-benefits-efrs/",
+)
 SNAPSHOT_PATH = "dashboard/public/data/snapshot.json"
 SNAPSHOT_SCHEMA = "axiom.oracle_data_snapshot.v1"
 # Reader scope: only generated outputs of the publication chain. The publisher
@@ -171,7 +177,7 @@ def _regenerated_aggregates() -> tuple[str, ...]:
 
 
 def _manifest_union(
-    root: Path, source: str, data: str, *, prefer_data: bool
+    root: Path, source: str, data: str, *, prefer_data: bool, withdraw_report: bool
 ) -> bytes | None:
     identities = [
         _tree_identities(root, ref, [MANIFEST_PATH])[MANIFEST_PATH]
@@ -202,7 +208,11 @@ def _manifest_union(
             ) from exc
         documents.append(doc)
     preferred, other = documents[::-1] if prefer_data else documents
-    preferred["reports"] = list(dict.fromkeys(preferred["reports"] + other["reports"]))
+    preferred["reports"] = [
+        name
+        for name in dict.fromkeys(preferred["reports"] + other["reports"])
+        if not withdraw_report or name != WITHDRAWN_REPORT
+    ]
     return (json.dumps(preferred, indent=2) + "\n").encode()
 
 
@@ -245,7 +255,12 @@ def _merge_tree(
                 + "; keep reviewed main reports and follow "
                 "comparisons/README.md#recovering-source-data-conflicts"
             )
-    manifest = _manifest_union(root, source, data, prefer_data=prefer_data)
+    # Start excluding the data branch's stale copy once reviewed source removes it.
+    source_report = _tree_identities(root, source, [WITHDRAWN_REPORT_PATH])
+    withdraw_report = source_report[WITHDRAWN_REPORT_PATH]["oid"] is None
+    manifest = _manifest_union(
+        root, source, data, prefer_data=prefer_data, withdraw_report=withdraw_report
+    )
     merged = {
         path: identity
         for path, identity in _tree_identities(root, tree, list(DATA_PATHS)).items()
@@ -307,6 +322,16 @@ def _merge_tree(
             if source_files[path]["oid"] is None:
                 reviewed[path] = data_files[path]
         reviewed.update(_tree_identities(root, source, sorted(paths)))
+    # A stale data branch can reintroduce these paths as additions even when
+    # its merge base already contains the withdrawal.
+    if withdraw_report:
+        reviewed.update(
+            {
+                path: {"mode": None, "oid": None}
+                for path in merged.keys() | conflicts.keys()
+                if _in_scope(path, WITHDRAWN_PATHS)
+            }
+        )
     if not conflicts and manifest is None and not reviewed:
         return tree
     # Resolve in a private index: a refused merge never touches HEAD, the real
@@ -334,7 +359,7 @@ def _merge_tree(
             updates.append(f"{mode} {oid}\t{path}\0".encode())
         if manifest is not None:
             # The manifest is freshly assembled metadata, never a line merge;
-            # retain report names from both sides for the regeneration chain.
+            # retain report additions from both sides for the regeneration chain.
             oid = (
                 _git(root, "hash-object", "-w", "--stdin", input=manifest)
                 .stdout.decode()
@@ -546,10 +571,12 @@ def _publication_tree(root: Path, scope: tuple[str, ...]) -> str:
 
 
 def _bind_publication(root: Path, tree: str) -> None:
-    _guard_checkout_bytes(root, [SNAPSHOT_PATH])
-    (root / SNAPSHOT_PATH).write_text(
-        json.dumps(_snapshot_document(root, tree), sort_keys=True) + "\n"
-    )
+    document = _snapshot_document(root, tree)
+    # Check every bound path, as write_snapshot does. A published attribute
+    # such as `sidecar.json text eol=crlf` would otherwise bind here and then
+    # make every later snapshot writer refuse in prepare and reconcile.
+    _guard_checkout_bytes(root, [*document["files"], SNAPSHOT_PATH])
+    (root / SNAPSHOT_PATH).write_text(json.dumps(document, sort_keys=True) + "\n")
     _git(root, "add", "--", SNAPSHOT_PATH)
 
 
@@ -813,8 +840,9 @@ def _restore_blobs(root: Path, identities: dict) -> None:
             (root / path).unlink(missing_ok=True)
 
 
-def _guard_checkout_bytes(root: Path, paths: list[str]) -> None:
-    """Refuse transformations while binding Git-staged producer bytes."""
+def _checkout_transformations(root: Path, paths: list[str]) -> list[str]:
+    """Name each Git setting that can rewrite these paths' bytes on checkout."""
+    found = []
     for name, safe in (
         ("core.autocrlf", {"false", "no", "off", "0", "input"}),
         ("core.eol", {"lf", "native"}),
@@ -822,9 +850,7 @@ def _guard_checkout_bytes(root: Path, paths: list[str]) -> None:
         configured = _git(root, "config", "--get", name, check=False)
         value = configured.stdout.decode().strip().lower()
         if configured.returncode == 0 and value not in safe:
-            raise DataError(
-                "Git checkout filters can change bound data bytes; checkout unchanged"
-            )
+            found.append(f"{name}={value}")
     attributes = _git(
         root,
         "check-attr",
@@ -834,15 +860,52 @@ def _guard_checkout_bytes(root: Path, paths: list[str]) -> None:
         input=b"".join(path.encode() + b"\0" for path in paths),
     ).stdout.split(b"\0")
     for start in range(0, len(attributes) - 1, 3):
-        _, attribute, value = attributes[start : start + 3]
+        path, attribute, value = attributes[start : start + 3]
         if (attribute == b"eol" and value.lower() == b"crlf") or attribute in (
             b"filter",
             b"working-tree-encoding",
             b"ident",
         ):
-            raise DataError(
-                "Git checkout filters can change bound data bytes; checkout unchanged"
+            found.append(
+                f"{path.decode()}: {attribute.decode()}={value.decode()} attribute"
             )
+    return list(dict.fromkeys(found))
+
+
+def _guard_checkout_bytes(root: Path, paths: list[str]) -> None:
+    """Refuse transformations while binding Git-staged producer bytes."""
+    if _checkout_transformations(root, paths):
+        raise DataError(
+            "Git checkout filters can change bound data bytes; checkout unchanged"
+        )
+
+
+def _converted_checkout_error(root: Path, path: str, allowed: list[dict]) -> str | None:
+    """Explain a refusal caused by Git's own checkout conversion of a file.
+
+    The raw bytes differ from every allowed blob, but Git's clean conversion
+    (``hash-object --path``) maps them back to one: the checkout was converted,
+    not edited. Under ``core.autocrlf=true``, the Git for Windows default, every
+    JSON file reads this way.
+    """
+    target = root / path
+    if not target.is_file() or target.is_symlink():
+        return None
+    settings = _checkout_transformations(root, [path])
+    if not settings:
+        return None
+    cleaned = _git(root, "hash-object", "--path", path, "--", str(target), check=False)
+    if cleaned.returncode or cleaned.stdout.decode().strip() not in {
+        identity["oid"] for identity in allowed if identity["oid"]
+    }:
+        return None
+    return (
+        f"Git converted the checkout bytes of {path} ({'; '.join(settings)}), so "
+        "they no longer equal the bound blobs; turn that conversion off for this "
+        "repository and check the data files out again, or set "
+        "AXIOM_ORACLES_DATA_SOURCE=checkout to read the checkout as is; "
+        "checkout unchanged"
+    )
 
 
 def _guard_worktree(
@@ -901,7 +964,8 @@ def _guard_worktree(
             allowed.append(previous[path])
         if current not in allowed:
             raise DataError(
-                f"local data edits overlap published update at {path}; checkout unchanged"
+                _converted_checkout_error(root, path, allowed)
+                or f"local data edits overlap published update at {path}; checkout unchanged"
             )
         if (
             baseline

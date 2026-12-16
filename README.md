@@ -51,7 +51,7 @@ The current implementation includes:
 
 - generic engine result and comparison primitives
 - concept-keyed `Case` and `Entity` objects
-- the shared PolicyEngine/Populace oracle-bridge layer (`axiom_oracles/bridges/`,
+- the shared PolicyEngine/Microcosm oracle-bridge layer (`axiom_oracles/bridges/`,
   extracted from axiom-encode — see `axiom_oracles/bridges/README.md`)
 - Enhanced CPS-backed population loading through PolicyEngine microsimulation
 - ACCESS NYC Screening API payload mapper
@@ -63,6 +63,10 @@ The current implementation includes:
 - generic `compare <left> <right>` CLI
 - thin package-runner adapters for TAXSIM and PRD
 - Axiom RuleSpec adapter backed by `axiom-rules`
+- `state-ui-grid` for synthetic unemployment insurance wage histories.
+  The [Utah grid](comparisons/ut-ui-grid.yaml) records PolicyEngine-US
+  observations while Axiom encoding is pending. Use `only: ut-ui-grid`
+  in a manual Oracle Comparisons workflow run.
 
 ## Install
 
@@ -72,11 +76,20 @@ Requires Python 3.13 or newer.
 uv pip install -e ".[dev]"
 ```
 
-Install the PolicyEngine extra only when running PE calculations:
+Install the PolicyEngine extra only when running PE calculations. Install it
+from the lock, which records the SHA-256 of every file and checks it:
 
 ```bash
-uv pip install -e ".[policyengine,dev]"
+uv sync --locked --extra policyengine --extra dev
 ```
+
+`policyengine[us]==5.0.0` requires `policyengine-us==1.764.6`, which PyPI's
+index no longer lists. `[tool.uv.sources]` in `pyproject.toml` points that
+release at its hashed URL on files.pythonhosted.org, so after a dependency
+change `uv lock` re-resolves as usual and keeps 1.764.6; CI runs
+`uv lock --check`, so a `pyproject.toml` edit without a re-lock fails on the
+pull request. A plain `uv pip install -e '.[policyengine]'` also resolves
+through that source, but without the lock's hash check.
 
 Install the TAXSIM extra only when running local TAXSIM comparisons:
 
@@ -260,8 +273,11 @@ authoritative, so an older bot refresh or packed bundle must not replace it.
    `git merge --no-commit --no-ff origin/main`.
 2. Inspect every conflict. Resolve primary report conflicts with `main`'s
    reviewed bytes, including reviewed deletions. Resolve generated aggregates
-   with `main`'s version as a starting point; retain the append-only union of
-   both report lists in `dashboard/public/data/manifest.json`. Treat
+   with `main`'s version as a starting point. Keep the append-only union of
+   both report lists in `dashboard/public/data/manifest.json` except for
+   reports withdrawn on reviewed `main`. Drop each withdrawn report's name
+   from the union and remove any stale copies of its report file and case
+   directory, even if the merge restored them without a conflict. Treat
    `snapshot.json` as generated: the next step rewrites its binding after the
    checks pass. Reconcile any authored source or configuration conflict
    through its normal review process. Stage the resolutions and confirm no
@@ -426,7 +442,9 @@ build that accepts law years 1960-2024 only: run on 2025 or 2026 it prints
 `STOP 1`. Of the platform executables that have been run, only the macOS one
 accepts 2025 and 2026 (the Windows one has not been run); on
 Linux, `compare` stops before loading the population and names the pinned range
-(2024 is the last year that build accepts). The two builds also differ in years
+(2024 is the last year that build accepts). A `--population taxsim-csv` run
+without `--period` keeps each row's own year and skips that up-front check; the
+runner then checks each batch's years against the binary it runs. The two builds also differ in years
 both accept, so a TAXSIM number is specific to the platform that produced it.
 Each bundled executable's build stamp and law-year
 range are pinned in `taxsim_pins.json`, and a report's `engine_identity.taxsim`
@@ -449,6 +467,53 @@ currently maps the PRD SNAP value output to PolicyEngine
 See [docs/policyengine-taxsim.md](docs/policyengine-taxsim.md) for the
 PolicyEngine/TAXSIM comparison path, state-code handling, residual smoke-test
 mismatches, and upstream triage workflow.
+
+### Population source: taxsim-csv (TAXSIM-format input files)
+
+`--population taxsim-csv` loads a TAXSIM-35 input CSV — for example
+policyengine-taxsim's `cps_households.csv`, the file its PolicyEngine-vs-TAXSIM
+dashboard scores — and hands each row to both engines unchanged in
+`metadata["taxsim_input"]`, so `compare policyengine taxsim` runs the rows the
+benchmark ran (the only engine pair that reads TAXSIM rows; other pairs are
+refused). The values are the file's exact cell values. The benchmark's own
+worker parses the file with pandas' default float parser, which can differ
+from the cell text in the last digits; see
+[What the loader guarantees](docs/policyengine-taxsim.md#what-the-loader-guarantees).
+
+```bash
+git -C ~/PolicyEngine/pe-taxsim show \
+  2b69146bfb2e16f83e1c021d72c4258d67872190:cps_households.csv \
+  > /path/to/cps_households.csv
+
+axiom-oracles compare policyengine taxsim \
+  --population taxsim-csv \
+  --taxsim-csv /path/to/cps_households.csv \
+  --taxsim-csv-sha256 ecabc8dd33e8b570fad21650745b9d94f6b51fc9780d9c59bb033ede7d16a689 \
+  --taxsim-csv-origin PolicyEngine/policyengine-taxsim@2b69146bfb2e16f83e1c021d72c4258d67872190:cps_households.csv \
+  --period 2024 --sample-size 0 --output reports/pe-taxsim-cps-2024.json
+```
+
+- `--taxsim-csv` defaults to `$AXIOM_TAXSIM_CSV`; the run fails if neither is
+  set. A `--taxsim-csv-sha256` mismatch fails before any case is built.
+- An explicit `--period YYYY` overrides every row's `year` (the dashboard runs
+  one file per law year this way); without it each case keeps its row's year.
+- TAXSIM state 0 is passed through as 0 and only appears in national-scope
+  runs; `--jurisdiction-fips 01` keeps only that state's rows.
+- `--sample-size N` keeps the N rows whose `sha256("<seed>:<taxsimid>")`
+  digests sort lowest (seed 0), so a sample is reproducible from its ids;
+  `0` loads every row. Cases are unweighted.
+- Column names must be TAXSIM-35 inputs unless
+  `--taxsim-csv-allow-unknown-columns` is passed; `taxsimid` must be unique.
+- The JSON report carries a top-level `dataset_identity` block (path, full
+  sha256, bytes, rows, columns, years, year override, per-state row counts,
+  origin, and a `selection` summary). `scripts/run_comparison.py` suites
+  declare `population: taxsim-csv` with a `taxsim_csv: {path, sha256,
+  origin?}` parameter block and record that identity as `provenance.dataset`.
+
+The Python entry points are
+`axiom_oracles.populations.taxsim_csv.load_taxsim_csv_cases` and
+`taxsim_csv_identity`; [docs/policyengine-taxsim.md](docs/policyengine-taxsim.md#taxsim-format-csv-population)
+has the full contract.
 
 ## Axiom RuleSpec Oracle
 
@@ -538,33 +603,33 @@ name (`dataset="BE_2024_c1_2015_03_e2"`) while templating input rows
 from the bundled training schema (`template_dataset="BE_training_data"`)
 — no licensed file is ever read.
 
-### Population source: populace-us (the default)
+### Population source: Microcosm US (the default)
 
-The US representative population is the **certified populace-us artifact**
+The US representative population is the **certified Microcosm US artifact**
 (`populace://policyengine/populace-us/populace_us_2024.h5`, resolved
 through the Hugging Face dataset repo). The reference is **content-pinned**
 to a specific Hugging Face revision with a verified sha256
 (`axiom_oracles/populations/populace_us.py::POPULACE_PINS`) — it does NOT
 follow HF-latest. Latest currently points at a sparse L0 refit that zeroes
 untargeted input bases (IRA/HSA/self-employed pension/childcare and ~80
-other engine inputs are dead in that artifact, PolicyEngine/populace#278),
+other engine inputs are dead in that artifact, PolicyEngine/microcosm#278),
 so a comparison run against latest would silently score against ~$0 bases.
 The pin is the dense release certified in PolicyEngine bundle 4.18.6/4.18.7;
 re-pin once the post-#279 rebuilt dense release is published and certified.
-The enhanced CPS is retired for every scope populace can serve; the one
-remaining eCPS-derived path is the NYC per-city file, because populace-us
-carries no place/county geography yet (PolicyEngine/populace#204) — it
-retires the moment the populace spine grows place grain. Override any run
+The enhanced CPS is retired for every scope Microcosm can serve; the one
+remaining eCPS-derived path is the NYC per-city file, because Microcosm US
+carries no place/county geography yet (PolicyEngine/microcosm#204) — it
+retires the moment the Microcosm spine grows place grain. Override any run
 with `--ecps-dataset` (CLI) or `ecps_dataset` (comparison config
 parameters); an override to a different `populace://…@revision` reference
 carries its own pin, and unpinned references resolve at HF-latest.
 
-Known populace-us gaps that shape which rule branches a comparison
+Known Microcosm US gaps that shape which rule branches a comparison
 exercises: the artifact stores no immigration/SSN columns (everyone
 defaults to citizen) and housing tenure is degenerate, so
 immigrant-status-sensitive eligibility paths and owner-shelter deductions
 see no coverage until those imputation stages land
-(PolicyEngine/populace#225).
+(PolicyEngine/microcosm#225).
 
 For the CLI, `axiom-oracles compare euromod axiom ...` reads
 `EUROMOD_MODEL_ROOT`, `EUROMOD_COUNTRY`, `EUROMOD_SYSTEM`,
@@ -682,14 +747,17 @@ the results; a seventh suite, Texas, depends on the unmerged rulespec-us#891):
 uv run scripts/run_comparison.py co-snap-qc --summary
 ```
 
-The comparison bridge (`axiom_oracles.bridges.snap_qc_compare`) downloads and
-sha256-verifies the pinned public-use file, materializes a patched FY2024 rule overlay,
+The comparison bridge (`axiom_oracles.bridges.snap_qc_compare`) loads the
+pinned public-use file, checking the zip's sha256 after a download and, on every load,
+the sha256 of the CSV bytes it then parses, materializes a patched FY2024 rule overlay,
 and evaluates at a nominal period; the run skips gracefully and re-emits the
 committed dashboard report on any machine that lacks the engine binary, the dated
 rulespec checkout, or the QC file, and that re-emission never replaces a
-committed report. The suites declare `ci: manual`: the weekly
-matrix and the 6-hourly affected rerun never dispatch them, and a supervised run
-refreshes the committed reports. The standing recipe — the FY-gap overlay
+committed report from a real run. In CI the six suites run only in the SNAP QC
+live replay lane (`.github/workflows/snap-qc-replay.yml`): weekly as a check, and
+from the 6-hourly affected rerun when rulespec-us moves, which publishes a report
+to the `oracle-data` branch only when the replay is live and exact. Texas stays
+manual until its composition lands. The standing recipe — the FY-gap overlay
 mechanism, the exclusion table, and how to add a fiscal year or a second state —
 is in [docs/snap-qc-oracle-playbook.md](docs/snap-qc-oracle-playbook.md).
 

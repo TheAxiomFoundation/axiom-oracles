@@ -6,7 +6,7 @@ Stage 1 attributed rows to ``investment`` when replacing Axiom's 26 USC
 differs, not why. The two aggregates differ in exactly five ways, each a
 switch in ``aggregate()`` below:
 
-- ``div_aggregate``: dividends. The pinned Populace artifact stores a
+- ``div_aggregate``: dividends. The pinned Microcosm artifact stores a
   ``dividend_income`` value beside ``qualified_dividend_income`` and
   ``non_qualified_dividend_income``, and the two disagree. PolicyEngine uses
   the stored aggregate; the bridge sums the components.
@@ -208,6 +208,11 @@ def main() -> int:
         "base_counterfactual_only_rows": extra,
         "policyengine_aggregate_variant_clears_all": all_clear,
         "variants": {("+".join(sorted(f)) or "bridge_aggregate"): len(r) for f, r in variants.items()},
+        # The rows themselves, so the disposition builder can re-derive every
+        # label with minimal_sets.attribute instead of trusting it.
+        "variant_rows": {
+            (switch_name(f) or "bridge_aggregate"): sorted(r) for f, r in variants.items()
+        },
         "attribution": attribution,
     }
     args.out.write_text(json.dumps(payload, indent=1, sort_keys=True))
