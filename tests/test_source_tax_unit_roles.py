@@ -50,9 +50,8 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from axiom_oracles.adapters.axiom.tax_projection import (
-    _filing_status,
-    _tax_dependents,
     _tax_filers,
+    _tax_unit_filing,
     attach_axiom_tax_inputs_to_case,
 )
 from axiom_oracles.bridges import tax_populace
@@ -633,13 +632,10 @@ def test_case_loader_relations_follow_the_constructor(sample_size):
 def test_case_surface_filing_status_is_joint_only_with_a_source_spouse():
     """26 USC 6013(a): only unit 5's roles name a spouse."""
     cases = _case_loader_cases(ISSUE_UNITS)
-    statuses = {}
-    for tid, case in cases.items():
-        people = list(case.entities)
-        head, spouse = _tax_filers(people)
-        statuses[tid] = _filing_status(
-            spouse=spouse, dependents=_tax_dependents(people, head, spouse)
-        )
+    statuses = {
+        tid: _tax_unit_filing(case, list(case.entities)).filing_status
+        for tid, case in cases.items()
+    }
     assert {tid for tid, status in statuses.items() if status == 1} == {5}
 
 
@@ -734,10 +730,8 @@ def test_property_case_surface_files_jointly_only_with_a_source_spouse(units):
     """26 USC 6013(a): joint only for "a husband and wife"."""
     for tid, rows in _case_rows(units, _applied_sim(units)).items():
         people = [_person_entity(row, i, case_unit="tax_unit") for i, row in enumerate(rows)]
-        head, spouse = _tax_filers(people)
-        status = _filing_status(
-            spouse=spouse, dependents=_tax_dependents(people, head, spouse)
-        )
+        case = Case(case_id=tid, period=str(YEAR), entities=tuple(people))
+        status = _tax_unit_filing(case, people).filing_status
         has_spouse = any(role == "SPOUSE" for _, role in units[tid])
         assert (status == 1) is has_spouse
 
