@@ -7,7 +7,7 @@ from typing import Any
 
 from ...core.engine import EngineAdapter
 from ...core.case import Case, Concepts, Entity
-from ...core.filing import SeparateFiling, separate_filing
+from ...core.filing import SeparateFiling, recorded_tax_roles, separate_filing
 from ...core.geography import pe_inputs_for_scope
 from ...core.household import Household
 from ...core.results import EngineResult
@@ -375,9 +375,9 @@ class PolicyEngineRunner(EngineAdapter):
         people = {}
         person_names = []
         person_entities = list(case.entities_of_kind("person"))
-        head, spouse = _tax_filers(person_entities)
+        heads, spouses = _case_filers(case, person_entities)
         head_separate_inputs, tax_unit_separate_inputs = _separate_filing_inputs(
-            _separate_filing(case, head, spouse)
+            _separate_filing(case, heads, spouses)
         )
         for index, entity in enumerate(person_entities):
             person_name = entity.entity_id or f"person_{index}"
@@ -390,14 +390,14 @@ class PolicyEngineRunner(EngineAdapter):
                 "is_pregnant": {year: bool(entity.fact(Concepts.PREGNANT, False))},
                 "is_disabled": {year: bool(entity.fact(Concepts.DISABLED, False))},
                 "is_blind": {year: bool(entity.fact(Concepts.BLIND, False))},
-                "is_tax_unit_head": {year: entity is head},
-                "is_tax_unit_spouse": {year: entity is spouse},
+                "is_tax_unit_head": {year: entity in heads},
+                "is_tax_unit_spouse": {year: entity in spouses},
             }
             for pe_variable, value in self._case_person_income_inputs(
                 entity, variables
             ).items():
                 person_inputs[pe_variable] = {year: value}
-            if entity is head:
+            if heads and entity is heads[0]:
                 for concept, pe_variable in _PERSON_CASE_CONCEPT_TO_PE.items():
                     value = case.fact(concept)
                     if value is not None:
@@ -445,9 +445,9 @@ class PolicyEngineRunner(EngineAdapter):
     ) -> dict[str, Any]:
         year = int(str(case.period).split("-", 1)[0])
         person_entities = list(case.entities_of_kind("person"))
-        head, spouse = _tax_filers(person_entities)
+        heads, spouses = _case_filers(case, person_entities)
         head_separate_inputs, tax_unit_separate_inputs = _separate_filing_inputs(
-            _separate_filing(case, head, spouse)
+            _separate_filing(case, heads, spouses)
         )
         people = []
         for entity in person_entities:
@@ -459,11 +459,11 @@ class PolicyEngineRunner(EngineAdapter):
                 "is_pregnant": bool(entity.fact(Concepts.PREGNANT, False)),
                 "is_disabled": bool(entity.fact(Concepts.DISABLED, False)),
                 "is_blind": bool(entity.fact(Concepts.BLIND, False)),
-                "is_tax_unit_head": entity is head,
-                "is_tax_unit_spouse": entity is spouse,
+                "is_tax_unit_head": entity in heads,
+                "is_tax_unit_spouse": entity in spouses,
             }
             person_inputs.update(self._case_person_income_inputs(entity, variables))
-            if entity is head:
+            if heads and entity is heads[0]:
                 for concept, pe_variable in _PERSON_CASE_CONCEPT_TO_PE.items():
                     value = case.fact(concept)
                     if value is not None:
@@ -854,9 +854,9 @@ class PolicyEngineRunner(EngineAdapter):
                     spm_unit_row[pe_variable] = float(value)
             spm_unit_rows.append(spm_unit_row)
             person_entities = list(case.entities_of_kind("person"))
-            head, spouse = _tax_filers(person_entities)
+            heads, spouses = _case_filers(case, person_entities)
             head_separate_inputs, tax_unit_separate_inputs = _separate_filing_inputs(
-                _separate_filing(case, head, spouse)
+                _separate_filing(case, heads, spouses)
             )
             tax_unit_row: dict[str, Any] = {
                 "tax_unit_id": tax_unit_id,
@@ -905,13 +905,13 @@ class PolicyEngineRunner(EngineAdapter):
                     "is_pregnant": bool(entity.fact(Concepts.PREGNANT, False)),
                     "is_disabled": bool(entity.fact(Concepts.DISABLED, False)),
                     "is_blind": bool(entity.fact(Concepts.BLIND, False)),
-                    "is_tax_unit_head": entity is head,
-                    "is_tax_unit_spouse": entity is spouse,
+                    "is_tax_unit_head": entity in heads,
+                    "is_tax_unit_spouse": entity in spouses,
                 }
                 person_row.update(self._case_person_income_inputs(entity, variables))
                 for pe_variable in _PERSON_CASE_CONCEPT_TO_PE.values():
                     person_row[pe_variable] = 0
-                if entity is head:
+                if heads and entity is heads[0]:
                     for concept, pe_variable in _PERSON_CASE_CONCEPT_TO_PE.items():
                         value = case.fact(concept)
                         if value is not None:
@@ -1317,6 +1317,16 @@ def _scope_inputs_for_variables(
     return {}
 
 
+def _case_filers(case: Case, people: list[Entity]) -> tuple[list[Entity], list[Entity]]:
+    # A household Case lacks person-to-return IDs. Preserve every head and
+    # spouse flag, but put household amounts on only the first head.
+    recorded = recorded_tax_roles(people, case_id=case.case_id)
+    if recorded is not None:
+        return recorded
+    head, spouse = _tax_filers(people)
+    return ([head] if head else [], [spouse] if spouse else [])
+
+
 def _tax_filers(people: list[Entity]) -> tuple[Entity | None, Entity | None]:
     if not people:
         return None, None
@@ -1345,8 +1355,8 @@ def _tax_filers(people: list[Entity]) -> tuple[Entity | None, Entity | None]:
 
 def _separate_filing(
     case: Case,
-    head: Entity | None,
-    spouse: Entity | None,
+    heads: list[Entity],
+    spouses: list[Entity],
 ) -> SeparateFiling:
     """Resolve a Case's separate-return facts against its tax-unit roles.
 
@@ -1367,12 +1377,13 @@ def _separate_filing(
         raise RuntimeError(str(exc)) from exc
     if not filing.married_filing_separately:
         return filing
-    if head is None:
+    if not heads:
         raise RuntimeError(
             f"Case {case.case_id!r} is a married-filing-separately return "
             "with no person entity to file it."
         )
-    if spouse is not None:
+    if spouses:
+        head, spouse = heads[0], spouses[0]
         if _relation(spouse) in _SPOUSE_RELATIONS:
             reason = f"has spouse entity {spouse.entity_id!r}"
         else:

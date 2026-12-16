@@ -446,7 +446,7 @@ jobs:
       - name: Install a policyengine-us that has #9617
         run: |
           uv sync --extra dev
-          # The commit released as 2.42.7, which PyPI's index no longer has.
+          # Install the commit released as 2.42.7.
           uv pip install "policyengine-us @ git+https://github.com/PolicyEngine/policyengine-us@f4539bc050400372ac2a4a8634b7df70c9a960bf"
 
       - name: Constructor tax-unit role tests, native path

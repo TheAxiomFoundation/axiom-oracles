@@ -64,9 +64,9 @@ credits, the bridge's filers and person contexts, and the Case loader's
 relations all read those flags, so they describe one unit. Filing status is
 never supplied: PolicyEngine computes it from the roles, and the artifact's `filing_status_input` column is not read.
 
-`fiit-ecps` runs this repo's bridge through axiom-encode's pinned copy of
-axiom-oracles, so it follows the constructor's roles once axiom-encode moves
-that pin past the change.
+`scripts/run_comparison.py` puts this checkout first on `PYTHONPATH` for
+`fiit-ecps`. The next run from this checkout uses the updated bridge even
+if axiom-encode still pins an older version of axiom-oracles.
 
 ## TL;DR — run it locally
 

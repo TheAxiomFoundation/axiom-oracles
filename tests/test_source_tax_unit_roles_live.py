@@ -321,3 +321,31 @@ def test_property_real_policyengine_follows_any_constructor_unit(pe, units):
     for tax_unit_id, members in units.items():
         has_spouse = any(role == "SPOUSE" for _, role in members)
         assert (statuses[tax_unit_id] == "JOINT") is has_spouse
+
+
+@pytest.mark.parametrize("sample_size", [None, 1])
+def test_local_file_preserves_roles_through_subsampling(pe, tmp_path, monkeypatch, sample_size):
+    import sys
+
+    # The two live CI jobs install policyengine-us alone. Supply just the
+    # managed entry point there, still loading the file with the real engine.
+    try:
+        import policyengine  # noqa: F401
+    except ImportError:
+        def managed(*, dataset, allow_unmanaged):
+            assert allow_unmanaged
+            return pe.module.Microsimulation(dataset=dataset)
+
+        monkeypatch.setitem(
+            sys.modules, "policyengine",
+            SimpleNamespace(us=SimpleNamespace(managed_microsimulation=managed)),
+        )
+    dataset = populace_dataset(pe, {1: [(80, "HEAD"), (55, "DEPENDENT")]})
+    path = str(tmp_path / "local.h5")
+    dataset.save(path)
+    [case] = PopulaceUsCaseLoader(dataset=path).load_cases(
+        period=str(YEAR), sample_size=sample_size, case_unit="household"
+    )
+    assert [p.fact(Concepts.TAX_UNIT_RELATION) for p in case.entities] == [
+        "HeadOfHousehold", "Dependent"
+    ]

@@ -1,4 +1,4 @@
-"""Married-filing-separately facts, read one way for every projection.
+"""Tax-unit roles and separate-filing facts shared by Case projections.
 
 The TAXSIM, Axiom and PolicyEngine projections each need to know whether a
 Case is one spouse's separate return and, if so, whether the spouses lived
@@ -12,7 +12,51 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from .case import Case, Concepts
+from .case import Case, Concepts, Entity
+
+
+def recorded_tax_roles(
+    people: list[Entity], *, case_id: int | str
+) -> tuple[list[Entity], list[Entity]] | None:
+    """Return recorded heads and spouses, or None for a Case without roles.
+
+    A household can contain several heads. Its person facts record roles
+    but do not identify which dependents belong to which return.
+    """
+    roles = [person.fact(Concepts.TAX_UNIT_RELATION) for person in people]
+    if not any(roles):
+        return None
+    heads, spouses = [], []
+    for person, role in zip(people, roles, strict=True):
+        if not role:
+            raise RuntimeError(
+                f"Case {case_id!r} supplies tax-unit roles for only some people "
+                f"(missing role for {person.entity_id!r})."
+            )
+        name = str(role).strip().lower()
+        if name in {"headofhousehold", "head"}:
+            heads.append(person)
+        elif name == "spouse":
+            spouses.append(person)
+        elif name not in {"child", "dependent"}:
+            raise RuntimeError(f"Case {case_id!r} has unknown tax-unit role {role!r}.")
+    return heads, spouses
+
+
+def recorded_tax_filers(
+    people: list[Entity], *, case_id: int | str
+) -> tuple[Entity, Entity | None] | None:
+    """Require one return for adapters that project a single tax unit."""
+    roles = recorded_tax_roles(people, case_id=case_id)
+    if roles is None:
+        return None
+    heads, spouses = roles
+    if len(heads) != 1 or len(spouses) > 1:
+        raise RuntimeError(
+            f"Case {case_id!r} needs one tax-unit head and at most one spouse "
+            f"for a single return, got {len(heads)} heads and {len(spouses)} spouses."
+        )
+    return heads[0], spouses[0] if spouses else None
 
 
 @dataclass(frozen=True)

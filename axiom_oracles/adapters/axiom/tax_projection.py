@@ -5,7 +5,7 @@ from typing import Any
 
 from ...bridges.relation_binding import relation_tuple
 from ...core.case import Case, Concepts, Entity
-from ...core.filing import SeparateFiling, separate_filing
+from ...core.filing import SeparateFiling, recorded_tax_filers, separate_filing
 from .runner import (
     AXIOM_INPUT_RECORD_OVERLAYS_METADATA_KEY,
     AXIOM_INPUT_RECORDS_METADATA_KEY,
@@ -4255,7 +4255,7 @@ class _TaxUnitFiling:
 
 
 def _tax_unit_filing(case: Case, people: list[Entity]) -> _TaxUnitFiling:
-    head, spouse = _tax_filers(people)
+    head, spouse = _tax_filers(people, case_id=case.case_id)
     separate = separate_filing(case)
     if separate.married_filing_separately and spouse is not None:
         # _tax_filers takes an explicit spouse relation, or else promotes the
@@ -4510,7 +4510,12 @@ def _head(people: list[Entity]) -> Entity:
     return people[0]
 
 
-def _tax_filers(people: list[Entity]) -> tuple[Entity, Entity | None]:
+def _tax_filers(
+    people: list[Entity], *, case_id: int | str = "unknown"
+) -> tuple[Entity, Entity | None]:
+    recorded = recorded_tax_filers(people, case_id=case_id)
+    if recorded is not None:
+        return recorded
     explicit_head = _head(people)
     explicit_spouse = _spouse(people, explicit_head)
     if explicit_spouse is not None:
@@ -4563,7 +4568,10 @@ def _spouse(people: list[Entity], head: Entity) -> Entity | None:
 
 def _relation(entity: Entity) -> str:
     return (
-        str(entity.fact(Concepts.HOUSEHOLD_RELATION, ""))
+        str(
+            entity.fact(Concepts.TAX_UNIT_RELATION)
+            or entity.fact(Concepts.HOUSEHOLD_RELATION, "")
+        )
         .strip()
         .lower()
         .replace(" ", "_")

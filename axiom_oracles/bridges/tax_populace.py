@@ -629,6 +629,7 @@ class PersonProjectionContext:
     is_head: bool
     is_spouse: bool
     is_tax_unit_dependent: bool
+    individual_is_younger_than_taxpayer: bool
     qualifying_child_under_section_152_c: bool
     qualifying_child_described_in_subsection_c: bool
     has_valid_child_ssn: bool
@@ -974,6 +975,11 @@ def load_policyengine_tax_data(
     )
     log(f"Microcosm tax-unit roles: {tax_unit_roles}")
     log("Running PolicyEngine tax outputs...")
+    # Outputs and the positive-CTC selection mask below are positional.
+    # Checking the roles by ID alone does not establish this ordering.
+    for key, table in (("person_id", raw_persons), ("tax_unit_id", raw_tax_units)):
+        if not np.array_equal(calculate(sim, key, year), table[key]):
+            raise ValueError(f"PolicyEngine {key} order differs from the source table")
     tax_unit_outputs = raw_tax_units[["tax_unit_id"]].copy()
     for variable in tax_unit_variables:
         tax_unit_outputs[variable] = calculate(sim, variable, year)
@@ -2650,7 +2656,7 @@ def project_section_152_c_person_inputs(
         "individual_is_permanently_and_totally_disabled": bool_value(
             person.get("is_permanently_and_totally_disabled", False)
         ),
-        "individual_is_younger_than_taxpayer": context.is_tax_unit_dependent,
+        "individual_is_younger_than_taxpayer": context.individual_is_younger_than_taxpayer,
         "individual_age_at_close_of_calendar_year": money(person["age"]),
         "individual_is_student": bool_value(
             person.get("is_full_time_college_student", False)
@@ -2737,6 +2743,9 @@ def project_tax_unit_person_contexts(
     persons: list[Any],
 ) -> list[PersonProjectionContext]:
     head_index, spouse_index = tax_unit_head_spouse_indices(persons)
+    # The pinned 152(c) module takes one comparison, against the taxpayer
+    # (the Case projection's head), including on a joint return.
+    head_age = money(persons[head_index]["age"]) if head_index is not None else None
     filer_has_valid_child_ctc_ssn = any(
         index in {head_index, spouse_index}
         and valid_child_ssn_type(str(person.get("ssn_card_type", "")))
@@ -2748,13 +2757,12 @@ def project_tax_unit_person_contexts(
         is_head = index == head_index
         is_spouse = index == spouse_index
         is_tax_unit_dependent = not is_head and not is_spouse
+        younger = head_age is not None and age < head_age
+        # 152(c)(3)(B) waives the whole of (A), including "younger than".
+        student = bool_value(person.get("is_full_time_college_student", False))
         qualifying_child_under_section_152_c = is_tax_unit_dependent and (
-            age < 19
-            or (
-                bool_value(person.get("is_full_time_college_student", False))
-                and age < 24
-            )
-            or bool_value(person.get("is_permanently_and_totally_disabled", False))
+            bool_value(person.get("is_permanently_and_totally_disabled", False))
+            or (younger and (age < 19 or (student and age < 24)))
         )
         ctc_qualifying_child = (
             qualifying_child_under_section_152_c
@@ -2768,6 +2776,7 @@ def project_tax_unit_person_contexts(
                 is_head=is_head,
                 is_spouse=is_spouse,
                 is_tax_unit_dependent=is_tax_unit_dependent,
+                individual_is_younger_than_taxpayer=younger,
                 qualifying_child_under_section_152_c=(
                     qualifying_child_under_section_152_c
                 ),

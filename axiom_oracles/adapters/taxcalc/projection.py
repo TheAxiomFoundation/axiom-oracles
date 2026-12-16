@@ -5,6 +5,7 @@ from dataclasses import replace
 from typing import Any
 
 from ...core.case import Case, Concepts, Entity
+from ...core.filing import recorded_tax_filers
 
 
 _SPOUSE_RELATIONS = {
@@ -60,8 +61,9 @@ def taxcalc_input_for_case(
             "Tax-Calculator projection requires at least one person entity."
         )
 
-    head = _head(people)
-    spouse = _spouse(people, head)
+    head, spouse = recorded_tax_filers(
+        people, case_id=case.case_id
+    ) or _household_filers(people)
     dependents = [
         person for person in people if person is not head and person is not spouse
     ]
@@ -144,6 +146,11 @@ def _people(case: Case) -> list[Entity]:
         for entity in case.entities
         if str(entity.kind).lower().replace("_", "-") == "person"
     ]
+
+
+def _household_filers(people: list[Entity]) -> tuple[Entity, Entity | None]:
+    head = _head(people)
+    return head, _spouse(people, head)
 
 
 def _head(people: list[Entity]) -> Entity:

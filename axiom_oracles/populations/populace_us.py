@@ -206,19 +206,25 @@ class PopulaceUsCaseLoader:
         normalized_scope = normalize_scope(scope)
         dataset = self.dataset or dataset_for_scope(normalized_scope)
         sim, engine_dataset = self._build_microsimulation_and_dataset(dataset)
+        calculation_period = _year(period)
+        data_year = dataset_year(engine_dataset, calculation_period)
+        # Local HDF5 paths can be expanded into USMultiYearDataset. Keep the
+        # original person table before subsampling replaces sim.dataset.
+        if hasattr(engine_dataset, "get_year"):
+            engine_dataset = engine_dataset.get_year(data_year)
+        persons = dataset_person_table(engine_dataset)
         if sample_size:
             sim.subsample(sample_size)
 
-        calculation_period = _year(period)
-        if engine_dataset is not None:
+        if persons is not None:
             # The tax-unit relations below read PolicyEngine's role flags, so
             # they follow the Microcosm constructor's roles, as the tax bridge's
             # filers do (axiom-oracles#633). After subsample, which rebuilds
             # the simulation.
             apply_source_tax_unit_roles(
                 sim,
-                dataset_person_table(engine_dataset),
-                data_year=dataset_year(engine_dataset, calculation_period),
+                persons,
+                data_year=data_year,
                 year=calculation_period,
             )
         households = self._households(sim, calculation_period)
@@ -315,10 +321,10 @@ class PopulaceUsCaseLoader:
         return cases
 
     def _build_microsimulation_and_dataset(self, dataset: str) -> tuple[Any, Any]:
-        """The simulation, and the engine dataset it was built from when this
-        loader built one over a ``populace://`` artifact (else ``None``)."""
+        """Return the simulation and its source dataset, when available."""
         if self.microsimulation_factory is not None:
-            return self.microsimulation_factory(dataset), None
+            sim = self.microsimulation_factory(dataset)
+            return sim, getattr(sim, "dataset", None)
         try:
             import policyengine as pe
         except ImportError as exc:
@@ -340,13 +346,11 @@ class PopulaceUsCaseLoader:
             local_path = _resolve_microcosm_dataset(dataset)
             engine_dataset = USSingleYearDataset(file_path=local_path)
             return Microsimulation(dataset=engine_dataset), engine_dataset
-        return (
-            pe.us.managed_microsimulation(
-                dataset=dataset,
-                allow_unmanaged=dataset != ENHANCED_CPS_DATASET,
-            ),
-            None,
+        sim = pe.us.managed_microsimulation(
+            dataset=dataset,
+            allow_unmanaged=dataset != ENHANCED_CPS_DATASET,
         )
+        return sim, getattr(sim, "dataset", None)
 
     def _households(self, sim, period: int) -> list["_HouseholdRow"]:
         household_ids = _values(sim.calculate("household_id", period=period))

@@ -97,6 +97,7 @@ def source_tax_unit_roles(person_table: Any) -> dict[int, str] | None:
             f"Microcosm person table has {ROLE_COLUMN} but lacks "
             + ", ".join(sorted(missing))
         )
+    seen: set[int] = set()
     members: dict[int, list[tuple[int, str]]] = defaultdict(list)
     for person_id, tax_unit_id, value in zip(
         person_table["person_id"],
@@ -104,12 +105,16 @@ def source_tax_unit_roles(person_table: Any) -> dict[int, str] | None:
         person_table[ROLE_COLUMN],
         strict=True,
     ):
+        person_id = int(person_id)
+        if person_id in seen:
+            raise SourceTaxUnitRoleError(f"source table has duplicate person_id {person_id}")
+        seen.add(person_id)
         role = normalize_role(value)
         if role and role not in SUPPLIED_ROLES:
             raise SourceTaxUnitRoleError(
                 f"person_id {int(person_id)} has unknown {ROLE_COLUMN} {value!r}"
             )
-        members[int(tax_unit_id)].append((int(person_id), role))
+        members[int(tax_unit_id)].append((person_id, role))
 
     roles: dict[int, str] = {}
     for tax_unit_id, unit in members.items():
@@ -136,10 +141,10 @@ def source_tax_unit_roles(person_table: Any) -> dict[int, str] | None:
 
 def role_years(*, data_year: int, year: int) -> tuple[int, ...]:
     """The years whose role flags are set as inputs: the data year through the
-    comparison year, plus one year either side, for formulas that read the
-    previous or the next year."""
+    comparison year, two prior years and one following year. Indiana's
+    over-65 property credit uses filing status and AGI two years earlier."""
     first, last = sorted((int(data_year), int(year)))
-    return tuple(range(first - 1, last + 2))
+    return tuple(range(first - 2, last + 2))
 
 
 def policyengine_reads_role_input(sim: Any) -> bool:
@@ -178,6 +183,8 @@ def apply_source_tax_unit_roles(
     import numpy as np
 
     person_ids = _person_ids(sim, data_year)
+    if len(set(person_ids)) != len(person_ids):
+        raise SourceTaxUnitRoleError("simulation has duplicate person_id values")
     # Roles are matched by person_id. A simulation person missing from the
     # table (a loader that renumbered people) would otherwise read as having
     # no supplied role and keep PolicyEngine's age ranking unnoticed.

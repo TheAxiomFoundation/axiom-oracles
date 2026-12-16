@@ -6,7 +6,7 @@ from math import isnan
 from typing import Any
 
 from ...core.case import Case, Concepts, Entity
-from ...core.filing import separate_filing
+from ...core.filing import recorded_tax_filers, separate_filing
 
 
 TAXSIM_MAX_YEAR = 2026
@@ -233,8 +233,9 @@ def taxsim_input_for_case(
         raise RuntimeError("TAXSIM projection requires at least one person entity.")
 
     filing = separate_filing(case)
-    head = _head(people)
-    spouse = _spouse(people, head)
+    head, spouse = recorded_tax_filers(
+        people, case_id=case.case_id
+    ) or _household_filers(people)
     if filing.married_filing_separately and spouse is not None:
         raise RuntimeError(
             f"Case {case.case_id!r} is a married-filing-separately return but "
@@ -416,8 +417,9 @@ def taxsim_unprojected_inputs_for_case(case: Case) -> dict[str, float] | None:
     people = _people(case)
     if not people:
         return None
-    head = _head(people)
-    spouse = _spouse(people, head)
+    head, spouse = recorded_tax_filers(
+        people, case_id=case.case_id
+    ) or _household_filers(people)
     earners = [head] + ([spouse] if spouse is not None else [])
     tax_exempt_interest = _sum_fact(earners, Concepts.TAX_EXEMPT_INTEREST_INCOME)
     if not tax_exempt_interest:
@@ -461,6 +463,11 @@ def _people(case: Case) -> list[Entity]:
         for entity in case.entities
         if str(entity.kind).lower().replace("_", "-") == "person"
     ]
+
+
+def _household_filers(people: list[Entity]) -> tuple[Entity, Entity | None]:
+    head = _head(people)
+    return head, _spouse(people, head)
 
 
 def _head(people: list[Entity]) -> Entity:

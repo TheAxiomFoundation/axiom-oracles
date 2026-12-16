@@ -39,7 +39,9 @@ a real PolicyEngine-US.
 
 from __future__ import annotations
 
+import ast
 import sys
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -50,9 +52,16 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from axiom_oracles.adapters.axiom.tax_projection import (
+    _section_152c_person_inputs,
     _tax_filers,
     _tax_unit_filing,
     attach_axiom_tax_inputs_to_case,
+)
+from axiom_oracles.adapters.policyengine.runner import PolicyEngineRunner
+from axiom_oracles.adapters.taxcalc.projection import taxcalc_input_for_case
+from axiom_oracles.adapters.taxsim.projection import (
+    taxsim_input_for_case,
+    taxsim_unprojected_inputs_for_case,
 )
 from axiom_oracles.bridges import tax_populace
 from axiom_oracles.bridges.tax_populace import (
@@ -147,6 +156,8 @@ class AgeRankedSimulation:
             return self.inputs[key]
         if variable == "person_id":
             return np.asarray(self.person_ids)
+        if variable == "tax_unit_id":
+            return np.asarray(list(dict.fromkeys(self.tax_unit_ids)))
         if variable == "is_tax_unit_head":
             return self._flags(int(period))[0]
         if variable == "is_tax_unit_spouse":
@@ -287,8 +298,19 @@ def test_malformed_roles_raise_rather_than_fall_back(roles, message):
 
 
 def test_role_years_cover_the_data_year_through_the_comparison_year():
-    assert role_years(data_year=2024, year=2026) == (2023, 2024, 2025, 2026, 2027)
-    assert role_years(data_year=2024, year=2024) == (2023, 2024, 2025)
+    assert role_years(data_year=2024, year=2026) == (2022, 2023, 2024, 2025, 2026, 2027)
+    assert role_years(data_year=2024, year=2024) == (2022, 2023, 2024, 2025)
+
+
+@settings(max_examples=20, deadline=None, derandomize=True)
+@given(data_year=st.integers(2020, 2030), year=st.integers(2020, 2030))
+def test_role_inputs_cover_two_prior_years_and_one_following(data_year, year):
+    table = person_table({1: HEAD_80_DEPENDENT_55})
+    sim = AgeRankedSimulation(table)
+    apply_source_tax_unit_roles(sim, table, data_year=data_year, year=year)
+    assert {period for _, period in sim.set_input_calls} == set(
+        range(min(data_year, year) - 2, max(data_year, year) + 2)
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -413,29 +435,96 @@ def test_populace_us_microsimulation_applies_the_roles(monkeypatch):
     assert spouse.tolist() == [False, False]
 
 
+@pytest.mark.parametrize("factory", [
+    "calculate_policyengine_targets",
+    "calculate_taxsim_targets",
+    "calculate_policyengine_projection_inputs",
+])
+@settings(max_examples=6, deadline=None, derandomize=True)
+@given(members=st.permutations([(80, "HEAD"), (55, "DEPENDENT"), (30, "SPOUSE")]))
+def test_default_state_factories_apply_roles(factory, members):
+    from axiom_oracles.bridges import state_tax_populace_runner as runner
+
+    table = person_table({1: members})
+    built = []
+
+    class ProjectionStarted(Exception):
+        pass
+
+    class Sim(AgeRankedSimulation):
+        def calculate(self, variable, period, map_to=None):
+            # TAXSIM reads person IDs again for the comparison year. Stop
+            # before it needs income variables or an executable.
+            if variable == "person_id" and period == YEAR:
+                raise ProjectionStarted
+            return super().calculate(variable, period, map_to)
+
+    def build(*, dataset):
+        built.append(Sim(dataset.person))
+        return built[-1]
+
+    args = dict(
+        dataset=SimpleNamespace(person=table, time_period=DATA_YEAR),
+        raw_persons=table,
+        raw_tax_units=pd.DataFrame({"tax_unit_id": [1]}),
+        year=YEAR,
+        routes=[],
+    )
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(sys.modules, "policyengine_us", SimpleNamespace(Microsimulation=build))
+        if factory == "calculate_taxsim_targets":
+            args["routes"] = [SimpleNamespace(disposition="ready", state="CA")]
+            with pytest.raises(ProjectionStarted):
+                runner.calculate_taxsim_targets(**args, taxsim_runner_factory=lambda _: None)
+        else:
+            getattr(runner, factory)(**args)
+    [sim] = built
+    for year in (DATA_YEAR, YEAR):
+        assert [v.tolist() for v in role_flags(sim, year)] == [
+            v.tolist() for v in expected_flags(table)
+        ]
+
+
 def test_every_microcosm_us_simulation_goes_through_the_roles():
-    """A module that loads the US artifact and builds its own PolicyEngine-US
-    simulation must apply the constructor's roles to it."""
+    """Inventory direct constructors, including aliases and qualified calls."""
     root = Path(__file__).resolve().parents[1]
-    builders = [
-        path
-        for folder in ("axiom_oracles", "scripts")
-        for path in sorted((root / folder).rglob("*.py"))
-        if "from policyengine_us import Microsimulation" in (text := path.read_text())
-        and ("load_populace_dataset" in text or "populace://" in text)
+    builders = []
+    for folder in ("axiom_oracles", "scripts"):
+        for path in sorted((root / folder).rglob("*.py")):
+            tree = ast.parse(path.read_text(), filename=str(path))
+            constructors = {
+                alias.asname or alias.name
+                for node in ast.walk(tree)
+                if isinstance(node, ast.ImportFrom) and node.module == "policyengine_us"
+                for alias in node.names if alias.name == "Microsimulation"
+            }
+            calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
+            for call in calls:
+                func = call.func
+                if not (
+                    isinstance(func, ast.Name) and func.id in constructors
+                    or isinstance(func, ast.Attribute) and func.attr == "Microsimulation"
+                ):
+                    continue
+                if path.name == "run_nyc_income_tax_ecps_diagnostic.py" and any(
+                    k.arg == "dataset" and isinstance(k.value, ast.Name)
+                    and k.value.id == "NYC_ECPS_DATASET" for k in call.keywords
+                ):
+                    continue  # This diagnostic uses the separate NYC eCPS file.
+                builders.append(str(path.relative_to(root)))
+                assert any(
+                    isinstance(c.func, ast.Name) and c.func.id == "apply_source_tax_unit_roles"
+                    for c in calls
+                ), path
+
+    assert sorted(builders) == [
+        "axiom_oracles/bridges/medicaid_populace.py",
+        "axiom_oracles/bridges/snap_populace.py",
+        "axiom_oracles/bridges/tax_populace.py",
+        "axiom_oracles/bridges/tax_unit_roles.py",
+        "axiom_oracles/bridges/us_populace.py",
+        "axiom_oracles/populations/populace_us.py",
     ]
-    assert {path.name for path in builders} >= {
-        "medicaid_populace.py",
-        "populace_us.py",
-        "snap_populace.py",
-        "tax_populace.py",
-        "us_populace.py",
-    }
-    assert [
-        path.name
-        for path in builders
-        if "apply_source_tax_unit_roles(" not in path.read_text()
-    ] == []
 
 
 # ---------------------------------------------------------------------------
@@ -777,3 +866,207 @@ def test_property_applying_is_idempotent_and_order_free(units, data):
     apply_source_tax_unit_roles(sim, table, data_year=DATA_YEAR, year=YEAR)
     second = role_flags(sim, YEAR)
     assert [f.tolist() for f in first] == [f.tolist() for f in second]
+
+
+def _household_case(members):
+    units = {1: members}
+    rows = _case_rows(units, _applied_sim(units))[1]
+    return Case(
+        case_id="test-household",
+        period=str(YEAR),
+        facts={Concepts.STATE_CODE: "CA"},
+        entities=tuple(
+            _person_entity(row, i, case_unit="household") for i, row in enumerate(rows)
+        ),
+    )
+
+
+@pytest.mark.parametrize("members", [HEAD_80_DEPENDENT_55, DEPENDENT_65_HEAD_30])
+def test_policyengine_household_rows_keep_adult_dependents(members):
+    case = _household_case(members)
+    runner = PolicyEngineRunner()
+    rows = runner._policyengine_dataset_rows([case], [])[0]
+    calculator = runner._build_household_calculator_input_from_case(case)["people"]
+    situation = runner._build_situation_from_case(case)["people"]
+    for role in ("head", "spouse"):
+        flag = f"is_tax_unit_{role}"
+        expected = [source == role.upper() for _, source in members]
+        assert [row[flag] for row in rows] == expected
+        assert [row[flag] for row in calculator] == expected
+        assert [row[flag][YEAR] for row in situation.values()] == expected
+
+
+@pytest.mark.parametrize("project", [
+    lambda c: PolicyEngineRunner()._policyengine_dataset_rows([c], []),
+    attach_axiom_tax_inputs_to_case,
+    taxsim_input_for_case,
+    taxcalc_input_for_case,
+    taxsim_unprojected_inputs_for_case,
+])
+def test_partial_case_roles_name_the_case(project):
+    case = _household_case(HEAD_80_DEPENDENT_55)
+    head, dependent = case.entities
+    facts = dict(dependent.facts)
+    del facts[Concepts.TAX_UNIT_RELATION]
+    case = replace(case, entities=(head, replace(dependent, facts=facts)))
+    with pytest.raises(RuntimeError, match=case.case_id):
+        project(case)
+
+
+@PROPERTY_SETTINGS
+@given(units=constructor_units())
+def test_property_case_adapters_use_the_recorded_filers(units):
+    members = units[1]
+    case = _household_case(members)
+    expected = [role for _, role in members]
+    people = list(case.entities)
+    filing = _tax_unit_filing(case, people)
+    assert filing.head is people[expected.index("HEAD")]
+    assert filing.spouse is (people[expected.index("SPOUSE")] if "SPOUSE" in expected else None)
+    rows = PolicyEngineRunner()._policyengine_dataset_rows([case], [])[0]
+    assert [p["is_tax_unit_head"] for p in rows] == [r == "HEAD" for r in expected]
+    assert [p["is_tax_unit_spouse"] for p in rows] == [r == "SPOUSE" for r in expected]
+    taxsim = taxsim_input_for_case(case)
+    taxcalc = taxcalc_input_for_case(case)
+    head, *spouse = _filers_by_role(units)[1]
+    assert taxsim["page"] == taxcalc["age_head"] == head
+    assert taxsim["sage"] == taxcalc["age_spouse"] == (spouse or [0])[0]
+    assert (taxsim["mstat"] == 2) == (taxcalc["MARS"] == 2) == bool(spouse)
+    assert taxsim["depx"] == expected.count("DEPENDENT")
+
+
+def test_household_roles_survive_even_without_unit_membership():
+    table = person_table({1: HEAD_80_DEPENDENT_55, 2: DEPENDENT_65_HEAD_30})
+    loader = PopulaceUsCaseLoader(dataset="populace://test/populace.h5")
+    loader._build_microsimulation_and_dataset = lambda _: (
+        CaseLoaderSimulation(table), SimpleNamespace(person=table, time_period=DATA_YEAR)
+    )
+    [case] = loader.load_cases(period=str(YEAR), case_unit="household")
+    rows = PolicyEngineRunner()._policyengine_dataset_rows([case], [])[0]
+    assert [row["is_tax_unit_head"] for row in rows] == [True, False, False, True]
+    assert not any(row["is_tax_unit_spouse"] for row in rows)
+
+
+def test_medicaid_case_with_partial_roles_is_rejected(tmp_path):
+    from axiom_oracles.adapters.axiom.generic_inputs import attach_generic_inputs
+
+    case = _household_case(HEAD_80_DEPENDENT_55)
+    head, dependent = case.entities
+    case = replace(case, entities=(head, replace(dependent, facts={})))
+    program = tmp_path / "empty.json"
+    program.write_text("{}")
+    with pytest.raises(RuntimeError, match=case.case_id):
+        attach_generic_inputs([case], compiled_program_path=program)
+
+
+@settings(max_examples=30, deadline=None, derandomize=True)
+@given(units=constructor_units(), sample=st.booleans(), roles=st.booleans())
+def test_property_dataset_roles_survive_rebuilding_the_simulation(units, sample, roles):
+    table = person_table(units, roles=roles)
+
+    class Simulation(CaseLoaderSimulation):
+        def subsample(self, size):
+            super().subsample(size)
+            self.dataset = None
+
+    sim = Simulation(table)
+    sim.dataset = SimpleNamespace(person=table, time_period=DATA_YEAR)
+    loader = PopulaceUsCaseLoader(dataset="custom", microsimulation_factory=lambda _: sim)
+    loader.load_cases(period=str(YEAR), sample_size=1 if sample else None)
+    if not roles:
+        assert not sim.set_input_calls
+        return
+    assert [v.tolist() for v in role_flags(sim, YEAR)] == [
+        v.tolist() for v in expected_flags(table)
+    ]
+
+
+@pytest.mark.parametrize("disabled", [False, True])
+def test_older_student_is_not_younger_even_on_a_joint_return(disabled):
+    people = [
+        {"age": 20, "tax_unit_role_input": "HEAD"},
+        {"age": 30, "tax_unit_role_input": "SPOUSE"},
+        {
+            "age": 22, "tax_unit_role_input": "DEPENDENT",
+            "is_full_time_college_student": True,
+            "is_permanently_and_totally_disabled": disabled,
+        },
+    ]
+    context = project_tax_unit_person_contexts(people)[2]
+    inputs = tax_populace.project_section_152_c_person_inputs(people[2], context)
+    assert inputs["individual_is_younger_than_taxpayer"] is False
+    assert context.qualifying_child_under_section_152_c is disabled
+
+
+@PROPERTY_SETTINGS
+@given(units=constructor_units(), student=st.booleans(), disabled=st.booleans())
+def test_property_section_152_age_agrees_with_the_case(units, student, disabled):
+    """152(c)(3)(B) waives all of (A), without changing the age comparison."""
+    case = _household_case(units[1])
+    filing = _tax_unit_filing(case, list(case.entities))
+    rows = _bridge_rows(units, _applied_sim(units))[1]
+    for row in rows:
+        row["is_full_time_college_student"] = student
+        row["is_permanently_and_totally_disabled"] = disabled
+    for person, row, context in zip(
+        case.entities, rows, project_tax_unit_person_contexts(rows), strict=True
+    ):
+        dependent = person in filing.dependents
+        facts = _section_152c_person_inputs(person, head=filing.head, is_dependent=dependent)
+        younger = facts["individual_is_younger_than_taxpayer"]
+        age = facts["individual_age_at_close_of_calendar_year"]
+        bridge = tax_populace.project_section_152_c_person_inputs(row, context)
+        assert bridge["individual_is_younger_than_taxpayer"] is younger
+        assert context.qualifying_child_under_section_152_c is (
+            dependent and (disabled or (younger and age < (24 if student else 19)))
+        )
+
+
+@pytest.mark.parametrize("entity", ["person", "tax_unit"])
+@settings(max_examples=12, deadline=None, derandomize=True)
+@given(order=st.permutations(range(4)).filter(lambda p: list(p) != list(range(4))))
+def test_federal_outputs_reject_reordered_simulation_ids(entity, order):
+    """An array can be attached by position only in the simulation's order."""
+    tables = {
+        "person": person_table({1: HEAD_80_DEPENDENT_55, 2: DEPENDENT_65_HEAD_30,
+                                3: [(50, "HEAD")], 4: [(40, "HEAD")]}),
+        "tax_unit": pd.DataFrame({"tax_unit_id": [1, 2, 3, 4], "tax_unit_weight": 1.0}),
+        "household": pd.DataFrame([{}]),
+    }
+
+    class Sim(AgeRankedSimulation):
+        def calculate(self, variable, period, map_to=None):
+            if variable == "tax_unit_id":
+                return np.array([1, 2, 3, 4])
+            if variable == "filing_status":
+                return np.array(["SINGLE"] * 4)
+            return super().calculate(variable, period, map_to)
+
+    sim = Sim(tables["person"])
+    positions = list(order) + list(range(4, len(tables[entity])))
+    tables[entity] = tables[entity].iloc[positions].reset_index(drop=True)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(sys.modules, "policyengine_us", SimpleNamespace(Microsimulation=lambda **_: sim))
+        patch.setattr(tax_populace, "load_populace_dataset", lambda *a, **kw: object())
+        patch.setattr(tax_populace, "population_table", lambda _, kind: tables[kind])
+        with pytest.raises(ValueError, match=f"{entity}_id"):
+            tax_populace.load_policyengine_tax_data(
+                year=YEAR, sample_size=0, positive_ctc_only=False, data_folder=None,
+                populace_year=DATA_YEAR, tax_unit_variables=("filing_status",),
+                person_variables=("is_tax_unit_head", "is_tax_unit_spouse"),
+            )
+
+
+@pytest.mark.parametrize("duplicate_in", ["source", "simulation"])
+@settings(max_examples=12, deadline=None, derandomize=True)
+@given(person_id=st.integers(min_value=1, max_value=1000))
+def test_duplicate_person_ids_are_rejected_before_applying_roles(duplicate_in, person_id):
+    table = person_table({1: HEAD_80_DEPENDENT_55})
+    table["person_id"] = [person_id, person_id + 1]
+    sim = AgeRankedSimulation(table)
+    if duplicate_in == "source":
+        table["person_id"] = person_id
+    sim.person_ids = [person_id, person_id]
+    with pytest.raises(SourceTaxUnitRoleError, match=f"{duplicate_in}.*duplicate person_id"):
+        apply_source_tax_unit_roles(sim, table, data_year=DATA_YEAR, year=YEAR)
+    assert not sim.set_input_calls

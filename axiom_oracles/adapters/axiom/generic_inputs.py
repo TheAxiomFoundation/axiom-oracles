@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from axiom_oracles.bridges.relation_binding import RelationBinder
+from axiom_oracles.core.filing import recorded_tax_roles
 
 
 # Projection keys these entity scopes by the household id. This is an adapter
@@ -507,6 +508,8 @@ def attach_generic_inputs(
             for entity in case.entities
             if str(entity.kind).lower().replace("_", "-") == "person"
         ]
+        # Check completeness before Medicaid reads the roles from plain facts.
+        recorded_tax_roles(people, case_id=case.case_id)
         person_ids = [f"member-{i}" for i, _ in enumerate(people)]
         # Build facts dicts so the generic resolver can look up values by
         # unqualified input name. The household-level dict includes the case's
