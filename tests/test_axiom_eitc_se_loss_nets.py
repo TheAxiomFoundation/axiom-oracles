@@ -18,9 +18,8 @@ the 164(f) adjustment, so a loss never netted against wages.
 
 The 164(f) deduction is one-half of each individual's own SE tax, so it is
 taken per filer: a spouse's loss does not reduce the other spouse's SE tax.
-For a positive amount the projection keeps its existing factor,
-1 - 0.0765 x 0.9235 (one-half of 15.3% of 92.35% of profit); a loss carries
-no SE tax and enters unchanged.
+The deduction accounts for the individual exemption and remaining wage
+base. A loss carries no SE tax and enters unchanged.
 
 Worked examples (Rev. Proc. 2025-32 section 4.06(1) amounts, single, one
 qualifying child: 4,427 maximum, 15.98% phase-out above 23,890; no child: 664
@@ -54,10 +53,11 @@ EITC = "us:statutes/26/32#eitc"
 POSITIVE_FACTOR = 1 - 0.5 * (0.124 + 0.029) * (1 - 0.5 * (0.124 + 0.029))
 
 
-def _se_earned_income(self_employment: float) -> float:
+def _se_earned_income(self_employment: float, wages: float = 0) -> float:
     """32(c)(2)(A)(ii) for one individual: a loss carries no SE tax."""
-    if self_employment > 0:
-        return self_employment * POSITIVE_FACTOR
+    net = self_employment * 0.9235
+    if net >= 400:
+        return self_employment - 0.5 * (0.124 * min(net, 184_500 - wages) + 0.029 * net)
     return self_employment
 
 
@@ -155,7 +155,7 @@ def test_section_32_self_employment_is_the_filers_signed_sum(
         })
     )
     case = Case(case_id="se-property", period="2026", entities=tuple(people))
-    expected = _se_earned_income(head_se) + (
+    expected = _se_earned_income(head_se, 20_000) + (
         _se_earned_income(spouse_se) if spouse_se is not None else 0
     )
 

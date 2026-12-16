@@ -332,6 +332,7 @@ class AxiomRulesRunner(EngineAdapter):
                         artifact_path,
                         allowed_program_refs=allowed_program_refs,
                         input_record_overlay=overlay,
+                        output_aliases=output_aliases,
                     ),
                     output_aliases or {},
                 )
@@ -343,6 +344,7 @@ class AxiomRulesRunner(EngineAdapter):
             output_targets,
             artifact_path,
             allowed_program_refs=allowed_program_refs,
+            output_aliases=output_aliases,
         )
 
     def _run_cases(
@@ -363,7 +365,10 @@ class AxiomRulesRunner(EngineAdapter):
         # those cases on the single-case request path, where the response can
         # preserve and sum the ordered component results. The ordinary batch
         # path intentionally retains its one-query-result-per-case contract.
-        if any(_case_result_aggregation(case) is not None for case in cases):
+        if any(
+            _case_result_aggregation(case, output_targets, output_aliases)
+            for case in cases
+        ):
             return [
                 self._run_case(
                     case,
@@ -660,12 +665,15 @@ class AxiomRulesRunner(EngineAdapter):
         *,
         allowed_program_refs: "_AllowedProgramRefs | None" = None,
         input_record_overlay: list[dict[str, Any]] | None = None,
+        output_aliases: Mapping[str, str] | None = None,
     ) -> EngineResult:
+        aggregation = _case_result_aggregation(case, output_targets, output_aliases)
         request = self._execution_request(
             case,
             output_targets,
             allowed_program_refs=allowed_program_refs,
             input_record_overlay=input_record_overlay,
+            aggregation=aggregation,
         )
         ambiguities = []
         if request["dataset"]["relations"]:
@@ -681,44 +689,52 @@ class AxiomRulesRunner(EngineAdapter):
             )
             ambiguities.extend(raw_ambiguities)
         diagnostics = relation_binding_diagnostics(ambiguities)
-        process = self._execute_engine(
-            [
-                str(self.binary_path),
-                "run-compiled",
-                "--artifact",
-                str(artifact_path),
-            ],
-            input=json.dumps(request),
-            text=True,
-            capture_output=True,
-            check=False,
-        )
-        if process.returncode != 0:
-            error = process.stderr.strip() or "Axiom RuleSpec execution failed"
-            return EngineResult(
-                engine=self.name,
-                household_id=case.case_id,
-                values={},
-                errors=(error,),
-                raw=self._raw_with_engine_receipt(
-                    with_relation_binding_diagnostics(None, diagnostics)
-                ),
+        requests = _aggregation_requests(case, request, aggregation, output_aliases)
+        queries = []
+        payload = {}
+        for part in requests:
+            process = self._execute_engine(
+                [
+                    str(self.binary_path),
+                    "run-compiled",
+                    "--artifact",
+                    str(artifact_path),
+                ],
+                input=json.dumps(part),
+                text=True,
+                capture_output=True,
+                check=False,
             )
-        try:
-            payload = json.loads(process.stdout)
-        except json.JSONDecodeError as exc:
-            return EngineResult(
-                engine=self.name,
-                household_id=case.case_id,
-                values={},
-                errors=(f"Axiom RuleSpec execution emitted invalid JSON: {exc}",),
-                raw=self._raw_with_engine_receipt(
-                    with_relation_binding_diagnostics(process.stdout, diagnostics)
-                ),
-            )
-        aggregation = _case_result_aggregation(case)
+            if process.returncode != 0:
+                error = process.stderr.strip() or "Axiom RuleSpec execution failed"
+                return EngineResult(
+                    engine=self.name,
+                    household_id=case.case_id,
+                    values={},
+                    errors=(error,),
+                    raw=self._raw_with_engine_receipt(
+                        with_relation_binding_diagnostics(None, diagnostics)
+                    ),
+                )
+            try:
+                response = json.loads(process.stdout)
+            except json.JSONDecodeError as exc:
+                return EngineResult(
+                    engine=self.name,
+                    household_id=case.case_id,
+                    values={},
+                    errors=(f"Axiom RuleSpec execution emitted invalid JSON: {exc}",),
+                    raw=self._raw_with_engine_receipt(
+                        with_relation_binding_diagnostics(process.stdout, diagnostics)
+                    ),
+                )
+            queries.extend(part["queries"])
+            if payload:
+                payload.setdefault("results", []).extend(response.get("results", []))
+            else:
+                payload = response
         raw: Any = payload
-        if aggregation is None:
+        if not aggregation:
             values = _values_from_response(
                 payload,
                 include_trace=self.record_all_outputs,
@@ -726,14 +742,14 @@ class AxiomRulesRunner(EngineAdapter):
         else:
             values, components, aggregation_errors = _sum_query_results(
                 payload,
-                aggregation["entity_ids"],
-                tuple(output_targets),
+                queries,
+                aggregation,
                 include_trace=self.record_all_outputs,
             )
             raw = {
                 **payload,
                 "aggregation": {
-                    "strategy": aggregation["strategy"],
+                    "strategy": "sum",
                     "components": components,
                 },
             }
@@ -763,6 +779,7 @@ class AxiomRulesRunner(EngineAdapter):
         *,
         allowed_program_refs: "_AllowedProgramRefs | None" = None,
         input_record_overlay: list[dict[str, Any]] | None = None,
+        aggregation: Mapping[str, tuple[str, ...]] | None = None,
     ) -> dict[str, Any]:
         period = _period_for_case(case)
         entity_id = str(case.metadata.get(AXIOM_ENTITY_ID_METADATA_KEY) or "")
@@ -787,10 +804,15 @@ class AxiomRulesRunner(EngineAdapter):
                 for record in relation_records
                 if allowed_program_refs.accepts_relation(str(record["name"]))
             ]
-        aggregation = _case_result_aggregation(case)
-        query_entity_ids = (
-            aggregation["entity_ids"] if aggregation is not None else (entity_id,)
-        )
+        if aggregation is None:
+            aggregation = _case_result_aggregation(case, outputs)
+        queries: dict[str, list[str]] = {}
+        if aggregation:
+            for output in outputs:
+                for target in aggregation.get(output, (entity_id,)):
+                    queries.setdefault(target, []).append(output)
+        else:
+            queries[entity_id] = outputs
         return {
             "mode": self._execution_mode(),
             "dataset": {
@@ -801,9 +823,9 @@ class AxiomRulesRunner(EngineAdapter):
                 {
                     "entity_id": query_entity_id,
                     "period": period,
-                    "outputs": outputs,
+                    "outputs": entity_outputs,
                 }
-                for query_entity_id in query_entity_ids
+                for query_entity_id, entity_outputs in queries.items()
             ],
         }
 
@@ -1227,23 +1249,98 @@ def _case_input_record_overlays(
     ]
 
 
-def _case_result_aggregation(case: Case) -> dict[str, Any] | None:
-    """Validate and normalize an optional cross-entity result aggregation.
+def _case_result_aggregation(
+    case: Case,
+    outputs: list[str],
+    output_aliases: Mapping[str, str] | None = None,
+) -> dict[str, tuple[str, ...]]:
+    """Map each requested sum to its ordered entity ids.
 
-    RuleSpec outputs are entity-scoped. A comparison whose oracle reports a
-    household sum can therefore request the same output for several entity ids
-    and sum the executed values without inventing a household-level legal rule.
+    The original entity_ids form applies to every output. With
+    entity_ids_by_output, unlisted outputs stay on the case entity and
+    unrequested sums need no queries. Optional input_records_by_output
+    overrides apply only to the corresponding sum, after candidate overlays.
     """
 
     raw = case.metadata.get(AXIOM_RESULT_AGGREGATION_METADATA_KEY)
     if raw is None:
-        return None
+        return {}
     if not isinstance(raw, Mapping):
         raise RuntimeError("metadata['axiom_result_aggregation'] must be a mapping.")
     strategy = str(raw.get("strategy", ""))
     if strategy != "sum":
         raise RuntimeError("metadata['axiom_result_aggregation'].strategy must be sum.")
-    raw_entity_ids = raw.get("entity_ids")
+    if "entity_ids_by_output" not in raw:
+        ids = _aggregation_entity_ids(raw.get("entity_ids"))
+        return dict.fromkeys(outputs, ids)
+    by_output = raw["entity_ids_by_output"]
+    if "entity_ids" in raw or not isinstance(by_output, Mapping):
+        raise RuntimeError(
+            "metadata['axiom_result_aggregation'].entity_ids_by_output must be a "
+            "mapping used in place of entity_ids."
+        )
+    aliases = output_aliases or {}
+    aggregation = {}
+    for name, entity_ids in by_output.items():
+        if not isinstance(name, str) or not name:
+            raise RuntimeError("Aggregation outputs must be non-empty names.")
+        ids = _aggregation_entity_ids(entity_ids)
+        output = aliases.get(name, name)
+        if output in outputs:
+            if output in aggregation and aggregation[output] != ids:
+                raise RuntimeError(f"Conflicting aggregation for {output!r}.")
+            aggregation[output] = ids
+    return aggregation
+
+
+def _aggregation_requests(
+    case: Case,
+    request: dict[str, Any],
+    aggregation: Mapping[str, tuple[str, ...]],
+    output_aliases: Mapping[str, str] | None,
+) -> list[dict[str, Any]]:
+    """Isolate sums that need different inputs on the same entity ids."""
+    if not aggregation:
+        return [request]
+    raw = case.metadata[AXIOM_RESULT_AGGREGATION_METADATA_KEY]
+    by_output = raw.get("input_records_by_output", {})
+    if not isinstance(by_output, Mapping):
+        raise RuntimeError("input_records_by_output must be a mapping.")
+    aliases = output_aliases or {}
+    overrides = {}
+    for name, records in by_output.items():
+        output = aliases.get(name, name)
+        if output in aggregation:
+            overrides[output] = records
+    if not overrides:
+        return [request]
+
+    parts = []
+    for target in [None, *overrides]:
+        queries = []
+        for query in request["queries"]:
+            outputs = [
+                name for name in query["outputs"]
+                if name == target or (target is None and name not in overrides)
+            ]
+            if outputs:
+                queries.append({**query, "outputs": outputs})
+        if not queries:
+            continue
+        dataset = request["dataset"]
+        if target:
+            records = _normalize_input_records(
+                overrides[target], _period_for_case(case), "input_records_by_output"
+            )
+            dataset = {
+                **dataset,
+                "inputs": _apply_input_record_overlay(dataset["inputs"], records),
+            }
+        parts.append({**request, "dataset": dataset, "queries": queries})
+    return parts
+
+
+def _aggregation_entity_ids(raw_entity_ids: Any) -> tuple[str, ...]:
     if not isinstance(raw_entity_ids, list | tuple) or isinstance(raw_entity_ids, str):
         raise RuntimeError(
             "metadata['axiom_result_aggregation'].entity_ids must be a list."
@@ -1257,7 +1354,7 @@ def _case_result_aggregation(case: Case) -> dict[str, Any] | None:
         raise RuntimeError(
             "metadata['axiom_result_aggregation'].entity_ids must be unique."
         )
-    return {"strategy": strategy, "entity_ids": entity_ids}
+    return entity_ids
 
 
 def _normalize_input_records(
@@ -1599,55 +1696,64 @@ def _values_from_response(
 
 def _sum_query_results(
     payload: Mapping[str, Any],
-    entity_ids: tuple[str, ...],
-    aggregate_outputs: tuple[str, ...],
+    queries: list[dict[str, Any]],
+    aggregation: Mapping[str, tuple[str, ...]],
     *,
     include_trace: bool = False,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], tuple[str, ...]]:
     """Sum requested numeric outputs across ordered entity query results.
 
-    Only ``aggregate_outputs`` are summed. Trace intermediates (full-evidence
-    mode) stay on their entity's component: they are not household sums.
+    Keep evidence for each component. Only the case entity's intermediates
+    belong on the top-level result, where requested sums take precedence.
     """
 
     query_results = [
         result for result in payload.get("results", []) if isinstance(result, Mapping)
     ]
+    evidence = {}
+    aggregated = {}
+    by_entity = {}
+    for query, result in zip(queries, query_results):
+        entity_id = query["entity_id"]
+        values = _values_from_query_result(result, include_trace=include_trace)
+        if any(output not in aggregation for output in query["outputs"]):
+            aggregated.update(values)
+        if any(output in aggregation for output in query["outputs"]):
+            evidence.setdefault(entity_id, {}).update(values)
+            by_entity.setdefault(entity_id, {}).update(
+                _values_from_query_result(result) if include_trace else values
+            )
     components = [
-        {
-            "entity_id": entity_id,
-            "values": _values_from_query_result(result, include_trace=include_trace),
-        }
-        for entity_id, result in zip(entity_ids, query_results)
+        {"entity_id": entity_id, "values": {**values, **by_entity[entity_id]}}
+        for entity_id, values in evidence.items()
     ]
-    if len(query_results) != len(entity_ids):
+    if len(query_results) != len(queries):
         return (
             {},
             components,
             (
                 "Axiom RuleSpec execution returned "
                 f"{len(query_results)} query results for "
-                f"{len(entity_ids)} aggregated entities.",
+                f"{len(queries)} aggregated entities.",
             ),
         )
 
-    aggregated: dict[str, Any] = {}
     errors: list[str] = []
-    for output in aggregate_outputs:
-        if any(output not in component["values"] for component in components):
+    for output, entity_ids in aggregation.items():
+        if any(output not in by_entity[entity_id] for entity_id in entity_ids):
             errors.append(
                 "Axiom entity aggregation requires every query to return "
                 f"output {output!r}."
             )
             continue
-        values = [component["values"][output] for component in components]
-        if not all(_is_numeric_value(value) for value in values):
+        amounts = [by_entity[entity_id][output] for entity_id in entity_ids]
+        if not all(_is_numeric_value(value) for value in amounts):
             errors.append(
                 "Axiom entity aggregation can only sum numeric output "
-                f"{output!r}; got {values!r}."
+                f"{output!r}; got {amounts!r}."
             )
             continue
-        aggregated[output] = sum(values)
+        aggregated[output] = sum(amounts)
     return aggregated, components, tuple(errors)
 
 

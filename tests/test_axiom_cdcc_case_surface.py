@@ -40,6 +40,8 @@ income tax is 4,040 - 1,050 - 2,200 = 790.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 from bridge_formula import BridgeReader, reader_for_case
 from hypothesis import given, settings
@@ -302,3 +304,97 @@ def test_reader_reads_the_limit_from_the_projected_case() -> None:
     )
 
     assert reader.value(LIMIT) == pytest.approx(4_040)
+
+
+def _business_family(wages, profit):
+    return Case(
+        case_id=f"care-{profit}",
+        period="2026",
+        facts={Concepts.CHILDCARE_EXPENSES: 3_000},
+        entities=(
+            _person("head", "HeadOfHousehold", 40, **{
+                Concepts.YEARLY_EARNED_INCOME: 70_000,
+            }),
+            _person("spouse", "Spouse", 40, **{
+                Concepts.YEARLY_EARNED_INCOME: wages,
+                Concepts.SELF_EMPLOYMENT_INCOME: profit,
+            }),
+            _person("child", "Child", 5),
+        ),
+    )
+
+
+@PROPERTY_SETTINGS
+@given(wages=st.integers(0, 20_000), profit=st.integers(-20_000, 20_000))
+def test_care_limit_nets_business_income_before_flooring(wages, profit):
+    records = _records(_business_family(wages, profit))
+    net = profit * 0.9235
+    deduction = 0 if net < 400 else 0.0765 * net
+    expected = max(0, wages + profit - deduction)
+    assert records["tax_unit", CDCC + "spouse_earned_income_for_cdcc"] == pytest.approx(
+        expected
+    )
+    assert records["tax_unit", CDCC + "taxpayer_earned_income_for_cdcc"] == 70_000
+
+
+def _engine_credits(cases):
+    from test_axiom_tax_exempt_interest_engine import _pinned_engine
+
+    binary, roots = _pinned_engine()
+    with pytest.MonkeyPatch.context() as env:
+        env.setenv("AXIOM_RULESPEC_REPO_ROOTS", str(roots))
+        env.delenv("AXIOM_RULESPEC_ROOT", raising=False)
+        runner = _build_runner(
+            "axiom", "api", None, None, (Concepts.CDCC,), axiom_engine_binary=binary
+        )
+        projected = [
+            attach_axiom_tax_itemization_choice_to_case(attach_axiom_tax_inputs_to_case(case))
+            for case in cases
+        ]
+        results = runner.run_cases(projected, [Concepts.CDCC])
+    assert not any(r.errors for r in results)
+    return [r.values["us:statutes/26/21#cdcc"] for r in results]
+
+
+def test_engine_each_spouses_earnings_limit_care_expenses():
+    assert _engine_credits([
+        _business_family(2_000, -4_000),
+        _business_family(0, 20_000),
+        _business_family(2_000, -1_000),
+    ]) == [0, 1_050, 350]
+
+
+def test_engine_explicit_zero_care_expenses_override_childcare():
+    case = replace(
+        _family(3_000),
+        metadata={"axiom_tax_unit_inputs": {"employment_related_expenses_paid": 0}},
+    )
+    records = _records(case)
+    assert _engine_credits([case]) == [0]
+    assert records["tax_unit", CDCC + "employment_related_expenses_paid"] == 0
+    assert not records["tax_unit", CDCC + "employment_related_expense_requirements_satisfied"]
+
+
+@PROPERTY_SETTINGS
+@given(amount=st.integers(0, 10_000))
+def test_supplied_tax_unit_facts_win_over_all_derived_defaults(amount):
+    supplied = dict.fromkeys((
+        "deduction_provided_in_section_170_p",
+        "deduction_provided_in_section_224",
+        "deduction_provided_in_section_225",
+        "taxpayer_earned_income_for_cdcc",
+        "spouse_earned_income_for_cdcc",
+        "employment_related_expenses_paid",
+        "qualifying_children_count",
+        "passenger_vehicle_loan_interest_paid_or_accrued",
+        "qualified_dividend_income",
+        "age",
+    ), amount)
+    supplied["service_provider_identifying_information_requirement_satisfied"] = False
+    records = _records(replace(_family(), metadata={"axiom_tax_unit_inputs": supplied}))
+    for name, expected in supplied.items():
+        values = [
+            value for (entity, ref), value in records.items()
+            if entity == "tax_unit" and ref.endswith("#input." + name)
+        ]
+        assert values and all(value == expected for value in values), name

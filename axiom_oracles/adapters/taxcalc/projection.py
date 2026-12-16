@@ -5,6 +5,7 @@ from dataclasses import replace
 from typing import Any
 
 from ...core.case import Case, Concepts, Entity
+from ...core.filing import person_dividends
 from ...core.us_tax_parameters import QUALIFYING_RELATIVE_GROSS_INCOME_LIMIT_2026
 
 
@@ -85,7 +86,7 @@ def taxcalc_input_for_case(
         if spouse is not None
         else 0
     )
-    dividend_income = _sum_fact(earners, Concepts.DIVIDEND_INCOME)
+    dividend_income = sum(person_dividends(person) for person in earners)
     qualified_dividend_income = min(
         dividend_income,
         _sum_fact(
@@ -211,7 +212,7 @@ def _dependent_gross_income(dependent: Entity) -> float:
     return (
         _number(dependent.fact(Concepts.YEARLY_EARNED_INCOME, 0))
         + max(0, _number(dependent.fact(Concepts.SELF_EMPLOYMENT_INCOME, 0)))
-        + _number(dependent.fact(Concepts.DIVIDEND_INCOME, 0))
+        + person_dividends(dependent)
         + _number(dependent.fact(Concepts.INTEREST_INCOME, 0))
         + _number(dependent.fact(Concepts.SHORT_TERM_CAPITAL_GAINS, 0))
         + _number(dependent.fact(Concepts.LONG_TERM_CAPITAL_GAINS, 0))

@@ -1,4 +1,4 @@
-"""Married-filing-separately facts, read one way for every projection.
+"""Filing facts, read one way for every projection.
 
 The TAXSIM, Axiom and PolicyEngine projections each need to know whether a
 Case is one spouse's separate return and, if so, whether the spouses lived
@@ -12,7 +12,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from .case import Case, Concepts
+from .case import Case, Concepts, Entity
+
+
+def person_dividends(person: Entity) -> float:
+    """Qualified dividends are part of the total, sometimes its only recorded part."""
+    return max(
+        float(person.fact(Concepts.DIVIDEND_INCOME) or 0),
+        float(person.fact(Concepts.QUALIFIED_DIVIDEND_INCOME) or 0),
+    )
 
 
 @dataclass(frozen=True)

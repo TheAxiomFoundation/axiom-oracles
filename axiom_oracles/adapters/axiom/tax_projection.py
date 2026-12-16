@@ -5,22 +5,27 @@ from typing import Any
 
 from ...bridges.relation_binding import relation_tuple
 from ...core.case import Case, Concepts, Entity
-from ...core.filing import SeparateFiling, separate_filing
+from ...core.filing import SeparateFiling, person_dividends, separate_filing
 from ...core.us_tax_parameters import (
     EXCESS_BUSINESS_LOSS_THRESHOLD_2026,
     EXCESS_BUSINESS_LOSS_THRESHOLD_JOINT_2026,
     OASDI_CONTRIBUTION_AND_BENEFIT_BASE_2026,
     QUALIFYING_RELATIVE_GROSS_INCOME_LIMIT_2026,
+    SELF_EMPLOYMENT_MEDICARE_RATE,
+    SELF_EMPLOYMENT_NET_EARNINGS_EXEMPTION,
+    SELF_EMPLOYMENT_OASDI_RATE,
 )
 from .runner import (
     AXIOM_INPUT_RECORD_OVERLAYS_METADATA_KEY,
     AXIOM_INPUT_RECORDS_METADATA_KEY,
     AXIOM_RELATIONS_METADATA_KEY,
+    AXIOM_RESULT_AGGREGATION_METADATA_KEY,
     AXIOM_RESULT_SELECTION_METADATA_KEY,
 )
 
 
 AXIOM_TAX_UNIT_INPUTS_METADATA_KEY = "axiom_tax_unit_inputs"
+_OASDI_WAGE_TAX = "us:statutes/26/3101/a#oasdi_wage_tax"
 
 
 def _generated_parameter_rule(
@@ -128,8 +133,8 @@ US_TAX_ORACLE_IMPORTS = (
     "us:statutes/26/164/f",
     "us:statutes/26/1401",
     # The employee_fica concept reads the 1401(a) tax from its own module, and
-    # 26/1401 does not import it. An output whose module is not imported comes
-    # back as no value and no error.
+    # 26/1401 does not import it. The runner filters absent outputs before
+    # execution. An unfiltered request gets an "unknown derived output" error.
     "us:statutes/26/1401/a",
     "us:statutes/26/1402/a",
     # 1402(a)(12) lives in a child fragment; the engine resolves rule names
@@ -275,7 +280,7 @@ US_TAX_ORACLE_PROGRAM_RULES = (
         dtype="Money",
         unit="USD",
         source="26 USC 1402(b)(2)",
-        formula="400",
+        formula=str(SELF_EMPLOYMENT_NET_EARNINGS_EXEMPTION),
     ),
     _generated_parameter_rule(
         "capital_loss_limit_joint_or_non_separate",
@@ -617,7 +622,7 @@ US_TAX_ORACLE_PROGRAM_RULES = (
             "* max("
             "0, "
             "sum_where("
-            "payroll_member_of_tax_unit, "
+            "filer_adjusted_earnings_of_tax_unit, "
             "employee_payroll_wages, "
             "employee_has_payroll_wages"
             ") - additional_medicare_wage_tax_threshold"
@@ -631,7 +636,7 @@ US_TAX_ORACLE_PROGRAM_RULES = (
         source="26 USC 24(d)(2)(A)(i), resolved from tax-unit member payroll-tax leaves",
         formula=(
             "sum_where("
-            "payroll_member_of_tax_unit, "
+            "filer_adjusted_earnings_of_tax_unit, "
             "employee_3101_tax_before_additional_medicare, "
             "employee_has_payroll_wages"
             ") + employee_additional_medicare_tax_for_ctc"
@@ -683,38 +688,40 @@ US_TAX_ORACLE_PROGRAM_RULES = (
         source="26 USC 21(a)(1), limited by 26 USC 26(a)",
         formula="max(0, income_tax_before_credits - foreign_tax_credit)",
     ),
-    # 26 USC 24(d)(1)(B) compares "the aggregate amount of credits allowed by
-    # this subpart" under the 26(a) limit and under a raised one. Subpart A
-    # holds the CDCC as well as the CTC, so a CDCC that absorbs the tax
-    # leaves more of the CTC to refund.
+    # The pinned 25A rules already limit education credits after care.
+    # Follow the section 26 module's Schedule 3 order for the remaining
+    # subpart A credits. Only amounts actually allowed can displace CTC.
+    _generated_tax_unit_rule(
+        "subpart_a_credits_before_ctc",
+        dtype="Money",
+        unit="USD",
+        source="26 USC 24(d)(1)(B) and 26(a), Schedule 3",
+        formula=(
+            "cdcc + min(max(0, tax_imposed_by_chapter_before_cdcc - cdcc), "
+            "non_refundable_american_opportunity_credit + lifetime_learning_credit "
+            "+ savers_credit + residential_clean_energy_credit "
+            "+ energy_efficient_home_improvement_credit + elderly_disabled_credit "
+            "+ used_clean_vehicle_credit)"
+        ),
+    ),
     _generated_tax_unit_rule(
         "aggregate_subpart_c_credits_without_subsection",
         dtype="Money",
         unit="USD",
-        source=(
-            "Oracle composition bridge resolving the section 26(a) limit on "
-            "the CTC and CDCC"
-        ),
+        source="26 USC 24(d)(1)(B), original section 26(a) limit",
         formula=(
-            "min("
-            "ctc_credit_without_subsection_and_26a_limit + cdcc, "
-            "income_tax_before_credits"
-            ")"
+            "min(ctc_credit_without_subsection_and_26a_limit + subpart_a_credits_before_ctc, "
+            "tax_imposed_by_chapter_before_cdcc)"
         ),
     ),
     _generated_tax_unit_rule(
         "aggregate_subpart_c_credits_with_increased_26a_limit",
         dtype="Money",
         unit="USD",
-        source=(
-            "Oracle composition bridge resolving the section 24(d) "
-            "refundability limit on the CTC and CDCC"
-        ),
+        source="26 USC 24(d)(1)(B), increased section 26(a) limit",
         formula=(
-            "min("
-            "ctc_credit_without_subsection_and_26a_limit + cdcc, "
-            "income_tax_before_credits + ctc_refundable_limitation_increase_amount"
-            ")"
+            "min(ctc_credit_without_subsection_and_26a_limit + subpart_a_credits_before_ctc, "
+            "tax_imposed_by_chapter_before_cdcc + ctc_refundable_limitation_increase_amount)"
         ),
     ),
     _generated_tax_unit_rule(
@@ -783,33 +790,16 @@ US_TAX_ORACLE_PROGRAM_RULES = (
         source="Oracle composition bridge applying 26 USC 1402(a) before 26 USC 1401",
         formula="max(0, net_earnings_from_self_employment)",
     ),
-    # us:statutes/26/1402/a defers its executable net-earnings rule, so the
-    # tax-unit name is supplied by aggregating the existing person-level
-    # person_self_employment_net_earnings_after_paragraph_12 machinery — no
-    # new computation, only the same member aggregation the SE-tax ALD rule
-    # uses. The encoded us:statutes/26/1402/b `self_employment_income`
-    # (which replaces the dropped shim; see
-    # _tax_oracle_program_rules_for_concepts) consumes this name.
-    _generated_tax_unit_rule(
+    # Section 1402(a) defers net earnings. Both operands of the imported
+    # 1402(b) rule must therefore read the same individual's earnings.
+    _generated_person_rule(
         "net_earnings_from_self_employment",
         dtype="Money",
         unit="USD",
-        source=(
-            "Oracle composition bridge summing member-level 26 USC 1402(a) "
-            "net earnings for the encoded us:statutes/26/1402/b rules"
-        ),
-        formula=(
-            "sum_where("
-            "business_income_of_tax_unit, "
-            "person_self_employment_net_earnings_after_paragraph_12, "
-            "person_has_positive_self_employment_income_for_agi"
-            ")"
-        ),
+        source="26 USC 1402(a)(12)",
+        formula="person_self_employment_net_earnings_after_paragraph_12",
     ),
-    # The encoded 1402/b rule tests its 1402(b)(2) threshold against this
-    # leaf; the operand is the same 1402(a) net earnings the rule includes
-    # when the test passes, so it aliases the aggregate above.
-    _generated_tax_unit_rule(
+    _generated_person_rule(
         "net_earnings_from_self_employment_for_paragraph_2_threshold_test",
         dtype="Money",
         unit="USD",
@@ -824,7 +814,12 @@ US_TAX_ORACLE_PROGRAM_RULES = (
         dtype="Money",
         unit="USD",
         source="Oracle composition bridge exposing 26 USC 1401(a) and (b)(1) taxes for 26 USC 24(d)(2)",
-        formula="self_employment_oasdi_tax + self_employment_hospital_insurance_tax",
+        formula=(
+            "sum_where("
+            "filer_adjusted_earnings_of_tax_unit, "
+            "person_self_employment_1401_tax_before_additional_medicare, "
+            "person_has_self_employment_tax_ald_for_qbid)"
+        ),
     ),
     _generated_tax_unit_rule(
         "self_employment_tax_ald",
@@ -839,11 +834,11 @@ US_TAX_ORACLE_PROGRAM_RULES = (
         unit="USD",
         source="Oracle composition bridge applying 26 USC 164(f) to earned income used by 26 USC 24(d)",
         formula=(
-            "sum_where("
+            "max(0, sum_where("
             "filer_adjusted_earnings_of_tax_unit, "
             "person_adjusted_earnings_for_eitc, "
             "person_has_adjusted_earnings_for_eitc"
-            ")"
+            "))"
         ),
     ),
     _generated_tax_unit_rule(
@@ -1164,19 +1159,16 @@ US_TAX_ORACLE_PROGRAM_RULES = (
         unit="USD",
         source="Oracle comparison bridge matching PolicyEngine person-level adjusted earnings for 26 USC 32",
         formula=(
-            "max("
-            "0, "
             "person_payroll_earnings "
             "+ person_self_employment_income_for_qbid "
             "- person_self_employment_tax_ald_for_qbid"
-            ")"
         ),
     ),
     _generated_person_rule(
         "person_has_adjusted_earnings_for_eitc",
         dtype="Judgment",
-        source="Oracle comparison bridge identifying tax-unit filers with positive adjusted earnings for 26 USC 32",
-        formula="person_adjusted_earnings_for_eitc > 0",
+        source="Oracle comparison bridge identifying tax-unit filers with signed earnings for 26 USC 32",
+        formula="person_adjusted_earnings_for_eitc != 0",
     ),
     _generated_person_rule(
         "person_has_self_employment_tax_ald_for_qbid",
@@ -1261,7 +1253,7 @@ US_TAX_ORACLE_PROGRAM_RULES = (
         source="Oracle comparison bridge summing member-level 26 USC 164(f) deductions for PolicyEngine AGI alignment",
         formula=(
             "sum_where("
-            "business_income_of_tax_unit, "
+            "filer_adjusted_earnings_of_tax_unit, "
             "person_self_employment_tax_ald_for_qbid, "
             "person_has_self_employment_tax_ald_for_qbid"
             ")"
@@ -3582,28 +3574,38 @@ def attach_axiom_tax_inputs_to_case(case: Case) -> Case:
     records = _tax_unit_input_records(case, people, filing)
     records.extend(_person_input_records(people, filing))
     relations = _relation_records(people)
+    filers = [p for p in (filing.head, filing.spouse) if p is not None]
+    filer_ids = [p.entity_id for p in filers]
+    payroll_outputs = (
+        _OASDI_WAGE_TAX,
+        "us:statutes/26/3101/b/1#hospital_insurance_wage_tax",
+        "us:statutes/26/1401/a#old_age_survivors_and_disability_insurance_tax",
+        "us:statutes/26/1401/b/1#self_employment_income_tax",
+        "us:statutes/26/1402/b#self_employment_income",
+        "us:statutes/26/1402/b#self_employment_income_for_section_1401_a",
+    )
+    aggregation = {
+        "strategy": "sum",
+        "entity_ids_by_output": dict.fromkeys(payroll_outputs, filer_ids),
+    }
+    # Both 3101 modules read the same wages slot, even with qualified input
+    # names. Only OASDI excludes wages above the per-person base.
+    capped = [
+        _input_record(
+            "wages", "Person", p.entity_id, OASDI_CONTRIBUTION_AND_BENEFIT_BASE_2026
+        )
+        for p in filers
+        if _earned_income(p) > OASDI_CONTRIBUTION_AND_BENEFIT_BASE_2026
+    ]
+    if capped:
+        aggregation["input_records_by_output"] = {_OASDI_WAGE_TAX: capped}
+    metadata.setdefault(AXIOM_RESULT_AGGREGATION_METADATA_KEY, aggregation)
     metadata[AXIOM_INPUT_RECORDS_METADATA_KEY] = records
     metadata[AXIOM_RELATIONS_METADATA_KEY] = [
         *metadata.get(AXIOM_RELATIONS_METADATA_KEY, []),
         *relations,
     ]
     return replace(case, metadata=metadata)
-
-
-def _sum_dividends(entities) -> float:
-    """Total dividends, never less than the qualified split.
-
-    ECPS rows sometimes carry only the qualified-dividend leaf; qualified
-    dividends are a subset of total dividends, so the ordinary total is at
-    least the qualified amount.
-    """
-    return sum(
-        max(
-            _number(entity.fact(Concepts.DIVIDEND_INCOME, 0)),
-            _number(entity.fact(Concepts.QUALIFIED_DIVIDEND_INCOME, 0)),
-        )
-        for entity in entities
-    )
 
 
 def _eitc_relevant_investment_income(
@@ -3638,18 +3640,25 @@ def _eitc_relevant_investment_income(
     )
 
 
-def _section_32_self_employment_earned_income(self_employment: float) -> float:
-    """One filer's 32(c)(2)(A)(ii) amount from Schedule C income.
+def _section_32_self_employment_earned_income(profit: float, wages: float) -> float:
+    """Signed Schedule C income less this filer's section 164(f) deduction."""
+    combined_rate = SELF_EMPLOYMENT_OASDI_RATE + SELF_EMPLOYMENT_MEDICARE_RATE
+    net = profit * (1 - 0.5 * combined_rate)
+    if net < SELF_EMPLOYMENT_NET_EARNINGS_EXEMPTION:
+        return profit
+    remaining = max(0, OASDI_CONTRIBUTION_AND_BENEFIT_BASE_2026 - max(0, wages))
+    return profit - 0.5 * (
+        SELF_EMPLOYMENT_OASDI_RATE * min(net, remaining)
+        + SELF_EMPLOYMENT_MEDICARE_RATE * net
+    )
 
-    A profit nets out the 164(f) deduction, one-half of the SECA tax on
-    92.35% of it. A loss carries no SECA tax and enters unchanged, so it
-    reduces earned income, as the EIC Worksheet B line 4b total does.
-    """
-    if self_employment > 0:
-        return self_employment * (
-            1 - 0.5 * (0.124 + 0.029) * (1 - 0.5 * (0.124 + 0.029))
-        )
-    return self_employment
+
+def _care_earned_income(person: Entity) -> float:
+    # Section 21(d) uses each filer's earnings. The pinned module takes
+    # the lesser amount without a zero floor, so floor only after losses.
+    wages = _earned_income(person)
+    profit = _number(person.fact(Concepts.SELF_EMPLOYMENT_INCOME, 0))
+    return max(0, wages + _section_32_self_employment_earned_income(profit, wages))
 
 
 def _tax_unit_input_records(
@@ -3663,7 +3672,7 @@ def _tax_unit_input_records(
     # Investment / unearned income pulled from the Case so Axiom matches what
     # PolicyEngine and TAXSIM see.
     earners = [person for person in (head, spouse) if person is not None]
-    filer_dividends = _sum_dividends(earners)
+    filer_dividends = sum(person_dividends(person) for person in earners)
     filer_interest = _sum_concept(earners, Concepts.INTEREST_INCOME)
     # Form 1040 line 2a, filers only: 26 USC 86(b)(2)(B) adds interest
     # "received or accrued by the taxpayer" (PolicyEngine's taxable_ss_magi
@@ -3697,7 +3706,7 @@ def _tax_unit_input_records(
         earners,
         Concepts.LONG_TERM_CAPITAL_GAINS,
     )
-    tax_unit_dividends = _sum_dividends(earners)
+    tax_unit_dividends = filer_dividends
     tax_unit_interest = _sum_concept(earners, Concepts.INTEREST_INCOME)
     filer_pensions = _sum_concept(earners, Concepts.PENSION_INCOME)
     # 26 USC 86(d)(1): benefits "received by the taxpayer by reason of
@@ -3808,23 +3817,6 @@ def _tax_unit_input_records(
         "trust_all_unexpired_interests_devoted_to_section_170_c_2_B_purposes": False,
         "wages": wages,
         "wages_paid_to_individual_for_section_1401_a": wages,
-        # 26 USC 1402(b)(1): 1401(a) reaches net earnings only up to the
-        # contribution and benefit base minus "the wages paid to such
-        # individual". The pinned us:statutes/26/1402/b reads both names;
-        # without them its self_employment_income_for_section_1401_a never
-        # evaluates. The base is the constant social_security_wage_base
-        # reads, so the SECA tax and its 164(f) deduction use one base. The
-        # module computes one cap per tax unit, so the wages are those of the
-        # filers with self-employment income: exact when one filer is
-        # self-employed, the combined amount when both are.
-        "contribution_and_benefit_base_effective_for_calendar_year_in_which_taxable_year_begins": (
-            OASDI_CONTRIBUTION_AND_BENEFIT_BASE_2026
-        ),
-        "wages_paid_to_individual_during_taxable_year_for_section_1401_a": sum(
-            _earned_income(person)
-            for person in earners
-            if _number(person.fact(Concepts.SELF_EMPLOYMENT_INCOME, 0)) > 0
-        ),
         "employee_compensation_includible_in_gross_income": wages,
         "wages_taken_into_account_for_additional_medicare_tax": wages,
         # Investment / unearned income — projected from Case concepts.
@@ -3858,7 +3850,8 @@ def _tax_unit_input_records(
         # nets against wages. Each filer takes their own deduction.
         "net_earnings_from_self_employment_after_self_employment_tax_deduction": sum(
             _section_32_self_employment_earned_income(
-                _number(person.fact(Concepts.SELF_EMPLOYMENT_INCOME, 0))
+                _number(person.fact(Concepts.SELF_EMPLOYMENT_INCOME, 0)),
+                _earned_income(person),
             )
             for person in earners
         ),
@@ -3881,7 +3874,10 @@ def _tax_unit_input_records(
         # Applied only to a separate return, so every other Case keeps its
         # records and their order unchanged.
         inputs.update(_separate_return_tax_unit_inputs(filing))
-    inputs.update(_case_axiom_tax_unit_inputs(case))
+    # A Case can supply both source facts and the more specific amounts
+    # derived from them. Read its sources first and give its amounts final say.
+    supplied = _case_axiom_tax_unit_inputs(case)
+    inputs.update(supplied)
     inputs["deduction_provided_in_section_170_p"] = inputs.get(
         "charitable_deduction_for_non_itemizers",
         0,
@@ -3894,19 +3890,17 @@ def _tax_unit_input_records(
         "overtime_income_deduction",
         0,
     )
-    inputs["taxpayer_earned_income_for_cdcc"] = _earned_income(head)
+    inputs["taxpayer_earned_income_for_cdcc"] = _care_earned_income(head)
     # 26 USC 21(d)(1)(A): an unmarried individual's limit is their own
     # earned income. The spouse slot carries that amount, as the Populace
     # bridge passes it, so the lesser of the two slots is the taxpayer's.
-    inputs["spouse_earned_income_for_cdcc"] = _earned_income(
+    inputs["spouse_earned_income_for_cdcc"] = _care_earned_income(
         spouse if spouse is not None else head
     )
     inputs["employment_related_expenses_paid"] = inputs.get(
         "tax_unit_childcare_expenses",
         0,
     )
-    for name, value in _cdcc_tax_unit_claim_facts(inputs).items():
-        inputs.setdefault(name, value)
     inputs["qualifying_children_count"] = sum(
         1 for dependent in dependents if _age(dependent) < 17
     )
@@ -3914,6 +3908,9 @@ def _tax_unit_input_records(
         "auto_loan_interest_deduction",
         0,
     )
+    inputs.update(supplied)
+    for name, value in _cdcc_tax_unit_claim_facts(inputs).items():
+        inputs.setdefault(name, value)
     inputs.setdefault(
         "cost_of_living_adjustment_under_section_1_f_3",
         _standard_deduction_cola(case),
@@ -3931,7 +3928,7 @@ def _tax_unit_input_records(
             "us:statutes/26/1401#input.filing_status",
             "TaxUnit",
             _TAX_UNIT_ID,
-            filing_status,
+            supplied.get("filing_status", filing_status),
         )
     )
     for name, value in {
@@ -3950,7 +3947,7 @@ def _tax_unit_input_records(
                 f"us:statutes/26/1/h#input.{name}",
                 "TaxUnit",
                 _TAX_UNIT_ID,
-                value,
+                supplied.get(name, value),
             )
         )
     for name, value in {
@@ -3971,7 +3968,7 @@ def _tax_unit_input_records(
                 f"us:statutes/26/151#input.{name}",
                 "TaxUnit",
                 _TAX_UNIT_ID,
-                value,
+                supplied.get(name, value),
             )
         )
     # Raw section 112 combat-zone inputs, zero-defaulted from Microcosm
@@ -3994,7 +3991,7 @@ def _tax_unit_input_records(
                 f"us:statutes/26/112#input.{name}",
                 "TaxUnit",
                 _TAX_UNIT_ID,
-                value,
+                supplied.get(name, value),
             )
         )
     return records
@@ -4010,6 +4007,7 @@ def _person_input_records(
     for person in people:
         age = _age(person)
         is_dependent = _is_tax_dependent(person, head, spouse)
+        qualifying_child = is_dependent and (age < 19 or _permanently_disabled(person))
         inputs: dict[str, Any] = {
             "age": age,
             "age_at_close_of_taxable_year": age,
@@ -4017,8 +4015,8 @@ def _person_input_records(
             "earned_income": _earned_income(person),
             "has_same_principal_place_of_abode_more_than_half_year": is_dependent,
             "is_blind": bool(person.fact(Concepts.BLIND, False)),
-            "is_qualifying_child_dependent": is_dependent and age < 19,
-            "is_section_152_a_1_dependent": is_dependent and age < 19,
+            "is_qualifying_child_dependent": qualifying_child,
+            "is_section_152_a_1_dependent": qualifying_child,
             "is_spouse": person is spouse,
             "is_tax_unit_dependent": is_dependent,
             "is_taxpayer": person is head or person is spouse,
@@ -4026,15 +4024,9 @@ def _person_input_records(
             "meets_eitc_identification_requirements": is_dependent,
             "noncitizen_exception_to_other_dependent_credit_under_subsection_h": False,
             "oracle_person_age": age,
-            "oracle_person_is_qualifying_child_dependent": is_dependent and age < 19,
+            "oracle_person_is_qualifying_child_dependent": qualifying_child,
             "oracle_person_is_tax_unit_dependent": is_dependent,
-            # Qualified dividends are a subset of total dividends and some
-            # ECPS rows carry only the qualified leaf; AGI must include them
-            # either way (mirrors _sum_dividends).
-            "person_dividend_income": max(
-                _number(person.fact(Concepts.DIVIDEND_INCOME, 0)),
-                _number(person.fact(Concepts.QUALIFIED_DIVIDEND_INCOME, 0)),
-            ),
+            "person_dividend_income": person_dividends(person),
             "person_long_term_capital_gains": _number(
                 person.fact(Concepts.LONG_TERM_CAPITAL_GAINS, 0)
             ),
@@ -4067,13 +4059,19 @@ def _person_input_records(
             "qualifying_child_principal_place_of_abode_is_in_united_states": is_dependent,
             "qualifying_child_ssn_included_on_return": is_dependent,
             "qualifying_child_ssn_is_valid_for_subsection_h": is_dependent,
-            "qualifying_child_under_section_152_c_as_modified_for_eitc": is_dependent
-            and age < 19,
+            "qualifying_child_under_section_152_c_as_modified_for_eitc": qualifying_child,
             "taxpayer_entitled_to_section_151_deduction_for_child_or_would_be_but_for_section_152_e": is_dependent,
             "taxpayer_or_spouse_ssn_included_on_return": True,
             "taxpayer_or_spouse_ssn_is_valid_for_subsection_h": True,
             **_cdcc_person_inputs(is_dependent=is_dependent),
         }
+        if person is head or person is spouse:
+            wages = max(0, _earned_income(person))
+            inputs["wages"] = wages
+            inputs[
+                "contribution_and_benefit_base_effective_for_calendar_year_in_which_taxable_year_begins"
+            ] = OASDI_CONTRIBUTION_AND_BENEFIT_BASE_2026
+            inputs["wages_paid_to_individual_during_taxable_year_for_section_1401_a"] = wages
         for name in _BOOLEAN_DEFAULTS_FALSE:
             inputs.setdefault(name, False)
         # These Person zeros share refs with TaxUnit inputs such as the
@@ -4162,7 +4160,7 @@ def _section_152c_person_inputs(
             is_child_or_descendant
         ),
         "individual_is_sibling_stepsibling_or_descendant_of_such_relative": False,
-        "individual_is_permanently_and_totally_disabled": False,
+        "individual_is_permanently_and_totally_disabled": _permanently_disabled(person),
         "individual_is_younger_than_taxpayer": age < _age(head),
         "individual_age_at_close_of_calendar_year": age,
         "individual_is_student": False,
@@ -4249,30 +4247,25 @@ def _section_7703_person_inputs(
     }
 
 
-def _section_152_c_qualifying_child(dependent: Entity, *, head: Entity) -> bool:
-    """Whether the pinned us:statutes/26/152/c qualifying_child holds for a
-    dependent on the facts _section_152c_person_inputs projects: a child
-    relation, age under 19 (child_age_limit) and younger than the taxpayer.
-    The remaining projected facts (shared abode all year, no self-support,
-    no joint return, no competing claimant, no student or disability status)
-    never change the result. The same person facts drive the pinned
-    us:statutes/26/32 eitc_qualifying_child."""
+def _permanently_disabled(person: Entity) -> bool:
+    """The Case's disability flag represents permanent and total disability."""
+    return bool(person.fact(Concepts.DISABLED, False))
 
+
+def _section_152_c_qualifying_child(dependent: Entity, *, head: Entity) -> bool:
+    """Mirror the pinned 152(c) relationship and age tests for separated filers."""
     age = _age(dependent)
-    return (
-        _relation(dependent) in _DEPENDENT_RELATIONS and age < 19 and age < _age(head)
+    return _relation(dependent) in _DEPENDENT_RELATIONS and (
+        _permanently_disabled(dependent) or (age < 19 and age < _age(head))
     )
 
 
 def _section_7703_child(person: Entity, *, is_dependent: bool) -> bool:
-    """The projection's 26 USC 7703(b)(1) child: a dependent under 19 with a
-    child relation. _section_7703_person_inputs projects the other 7703(b)(1)
-    person facts (the household is the child's principal abode for the whole
-    year; the 151 deduction, or the 152(e) would-be entitlement) true for
-    every dependent."""
-
+    """A dependent child, with the same disability exception as section 152(c)."""
     return (
-        is_dependent and _relation(person) in _DEPENDENT_RELATIONS and _age(person) < 19
+        is_dependent
+        and _relation(person) in _DEPENDENT_RELATIONS
+        and (_age(person) < 19 or _permanently_disabled(person))
     )
 
 
@@ -4598,7 +4591,7 @@ def _hoh_qualifying_dependent(dependent: Entity) -> bool:
     # gross-income test, so 2(b)(1)(A)(i) applies. The Case's disabled fact
     # stands for "permanently and totally disabled"; relationship, abode and
     # support are unrecorded and assumed met, as for dependents under 19.
-    if bool(dependent.fact(Concepts.DISABLED, False)):
+    if _permanently_disabled(dependent):
         return True
     age = _age(dependent)
     if age < 19:
@@ -4617,7 +4610,7 @@ def _dependent_gross_income(dependent: Entity) -> float:
     return (
         _earned_income(dependent)
         + max(0, _number(dependent.fact(Concepts.SELF_EMPLOYMENT_INCOME, 0)))
-        + _number(dependent.fact(Concepts.DIVIDEND_INCOME, 0))
+        + person_dividends(dependent)
         + _number(dependent.fact(Concepts.INTEREST_INCOME, 0))
         + _number(dependent.fact(Concepts.SHORT_TERM_CAPITAL_GAINS, 0))
         + _number(dependent.fact(Concepts.LONG_TERM_CAPITAL_GAINS, 0))

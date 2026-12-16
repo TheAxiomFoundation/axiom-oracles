@@ -204,3 +204,67 @@ def test_engine_gives_the_head_of_household_standard_deduction() -> None:
 
     assert not result.errors, result.errors
     assert result.values[STANDARD_DEDUCTION] == pytest.approx(24_150, abs=0.01)
+
+
+def _adult_child(age, disabled, *, separate):
+    return Case(
+        case_id=f"adult-child-{separate}",
+        period="2026",
+        facts={
+            Concepts.MARRIED_FILING_SEPARATELY: True,
+            Concepts.SPOUSE_ABSENT_LAST_SIX_MONTHS: True,
+        } if separate else {},
+        entities=(
+            _person("parent", "HeadOfHousehold", 50, **{
+                Concepts.YEARLY_EARNED_INCOME: 30_000,
+            }),
+            _person("child", "Child", age, **{
+                Concepts.DISABLED: disabled,
+                Concepts.YEARLY_EARNED_INCOME: 9_000,
+            }),
+        ),
+    )
+
+
+@PROPERTY_SETTINGS
+@given(age=st.integers(19, 80), disabled=st.booleans())
+def test_disability_controls_152_eitc_and_living_apart_tests(age, disabled):
+    case = _adult_child(age, disabled, separate=True)
+    projected = attach_axiom_tax_inputs_to_case(case)
+    facts = {
+        (r["entity_id"], r["name"].split("#input.")[-1]): r["value"]
+        for r in projected.metadata["axiom_input_records"]
+    }
+    for name in (
+        "individual_is_permanently_and_totally_disabled",
+        "qualifying_child_under_section_152_c_as_modified_for_eitc",
+        "person_is_child_within_federal_tax_child_definition",
+        "is_section_152_a_1_dependent",
+    ):
+        assert facts["child", name] is disabled
+    assert facts["tax_unit", "satisfies_eitc_separated_spouse_rules"] is disabled
+    assert _filing_status(case) == (HEAD_OF_HOUSEHOLD if disabled else 2)
+    assert not facts["child", "ctc_child_satisfies_subsection_c"]
+
+
+def test_engine_counts_disabled_adult_child_on_both_returns():
+    from test_axiom_tax_exempt_interest_engine import _pinned_engine
+
+    binary, roots = _pinned_engine()
+    cases = [_adult_child(26, True, separate=separate) for separate in (False, True)]
+    count = "us:statutes/26/32#eitc_child_count"
+    apart = "us:statutes/26/7703#taxpayer_not_considered_married_when_living_apart"
+    with pytest.MonkeyPatch.context() as env:
+        env.setenv("AXIOM_RULESPEC_REPO_ROOTS", str(roots))
+        env.delenv("AXIOM_RULESPEC_ROOT", raising=False)
+        runner = _build_runner(
+            "axiom", "api", None, None, (Concepts.EITC,), axiom_engine_binary=binary
+        )
+        results = runner.run_cases(
+            [attach_axiom_tax_inputs_to_case(case) for case in cases],
+            [count, apart, STANDARD_DEDUCTION],
+        )
+    assert not any(result.errors for result in results)
+    assert [result.values[count] for result in results] == [1, 1]
+    assert [result.values[apart] for result in results] == [False, True]
+    assert [result.values[STANDARD_DEDUCTION] for result in results] == [24_150, 24_150]

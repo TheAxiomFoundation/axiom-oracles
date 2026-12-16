@@ -94,11 +94,14 @@ MAX_CONSOLE_MISMATCHES = 50
 EUROMOD_TO_AXIOM_INPUT_BRIDGE_METADATA_KEY = "euromod_to_axiom_input_bridge"
 
 _SNAP_CONCEPTS = frozenset({Concepts.SNAP_BENEFIT, Concepts.SNAP_ELIGIBLE})
+# Checked against the compiled election dependencies in test_axiom_itemization_selection.
 _STATE_TAX_DEPENDENT_FEDERAL_TAX_CONCEPTS = frozenset(
     {
         Concepts.FEDERAL_INCOME_TAX,
         Concepts.TAXABLE_INCOME,
         Concepts.TAX_BEFORE_CREDITS,
+        Concepts.CDCC,
+        Concepts.NONREFUNDABLE_CREDITS,
         Concepts.AMT,
     }
 )
@@ -1604,15 +1607,14 @@ def _prepare_cases_for_engines(
     if "taxcalc" in engines:
         prepared = attach_taxcalc_inputs(prepared)
     if "axiom" in engines and axiom_program is None and _wants_tax(concept_ids):
-        if _needs_axiom_tax_itemization_choice(concept_ids):
+        needs_election = _needs_axiom_tax_itemization_choice(concept_ids)
+        if needs_election:
             # The generated state-income-tax bridge currently implements
             # Colorado. Federal taxable-income and liability comparisons also
             # need the encoded state tax for SALT/itemization resolution.
             prepared = [case for case in prepared if _is_co_household(case)]
         prepared = attach_axiom_tax_inputs(prepared)
-        if engines & {"policyengine", "taxsim"} and _needs_axiom_tax_itemization_choice(
-            concept_ids
-        ):
+        if needs_election:
             # One election per tax unit on every lane: the candidate with the
             # lower federal income tax (26 USC 63(e)), whatever concepts the
             # lane compares, so a state-only lane reports the state tax of

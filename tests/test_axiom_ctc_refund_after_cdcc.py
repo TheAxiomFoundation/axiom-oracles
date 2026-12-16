@@ -48,12 +48,20 @@ PROPERTY_SETTINGS = settings(max_examples=300, deadline=None, derandomize=True)
 TAX_INCREASE = "ctc_refundable_tax_increase"
 
 
-def _tax_increase(*, ctc, cdcc, tax, increase) -> float:
+def _tax_increase(*, ctc, cdcc, tax, increase, foreign=0, education=0, saver=0) -> float:
     reader = BridgeReader(
         US_TAX_ORACLE_PROGRAM_RULES,
         values={
             "ctc_credit_without_subsection_and_26a_limit": ctc,
             "cdcc": cdcc,
+            "foreign_tax_credit": foreign,
+            "non_refundable_american_opportunity_credit": education,
+            "lifetime_learning_credit": 0,
+            "savers_credit": saver,
+            "residential_clean_energy_credit": 0,
+            "energy_efficient_home_improvement_credit": 0,
+            "elderly_disabled_credit": 0,
+            "used_clean_vehicle_credit": 0,
             "income_tax_before_credits": tax,
             "ctc_refundable_limitation_increase_amount": increase,
         },
@@ -103,12 +111,42 @@ def test_without_a_cdcc_the_increase_counts_the_ctc_alone(ctc, tax, increase) ->
     )
 
 
-def test_engine_refunds_the_ctc_the_cdcc_crowds_out() -> None:
+@PROPERTY_SETTINGS
+@given(
+    tax=st.integers(0, 10_000),
+    foreign=st.integers(0, 5_000),
+    care=st.integers(0, 1_000),
+    education=st.integers(0, 1_000),
+    saver=st.integers(0, 1_000),
+    increase=st.integers(0, 4_000),
+)
+@example(tax=2_148, foreign=500, care=1_050, education=0, saver=0, increase=4_000)
+@example(tax=2_500, foreign=0, care=0, education=300, saver=500, increase=1_000)
+def test_shared_capacity_for_subpart_a_credits(tax, foreign, care, education, saver, increase):
+    capacity = max(0, tax - foreign)
+    care = min(care, capacity)
+    education = min(education, capacity - care)
+    available = max(0, capacity - care - education - saver)
+    expected = min(increase, max(0, 2_200 - available))
+    assert _tax_increase(
+        ctc=2_200, cdcc=care, tax=tax, increase=increase,
+        foreign=foreign, education=education, saver=saver,
+    ) == expected
+
+
+@pytest.mark.parametrize(
+    "wages, foreign, care, increase",
+    [(30_000, 0, 585, 2_200), (45_000, 500, 1_050, 1_602)],
+)
+def test_engine_refunds_the_ctc_the_cdcc_crowds_out(
+    wages, foreign, care, increase
+) -> None:
     from test_axiom_tax_exempt_interest_engine import _pinned_engine
 
     binary, roots = _pinned_engine()
     case = Case(
         case_id="ctc-after-cdcc",
+        metadata={"axiom_tax_unit_inputs": {"foreign_tax_credit": foreign}},
         period="2026",
         facts={Concepts.CHILDCARE_EXPENSES: 3_000},
         entities=(
@@ -118,7 +156,7 @@ def test_engine_refunds_the_ctc_the_cdcc_crowds_out() -> None:
                 facts={
                     Concepts.HOUSEHOLD_RELATION: "HeadOfHousehold",
                     Concepts.PERSON_AGE: 32,
-                    Concepts.YEARLY_EARNED_INCOME: 30_000,
+                    Concepts.YEARLY_EARNED_INCOME: wages,
                 },
             ),
             Entity(
@@ -131,7 +169,10 @@ def test_engine_refunds_the_ctc_the_cdcc_crowds_out() -> None:
             ),
         ),
     )
-    outputs = ["us:statutes/26/21#cdcc", f"us:tax/oracle-bridge#{TAX_INCREASE}"]
+    outputs = [
+        "us:statutes/26/21#cdcc", f"us:tax/oracle-bridge#{TAX_INCREASE}",
+        "us:tax/oracle-bridge#refundable_ctc",
+    ]
     with pytest.MonkeyPatch.context() as env:
         env.setenv("AXIOM_RULESPEC_REPO_ROOTS", str(roots))
         env.delenv("AXIOM_RULESPEC_ROOT", raising=False)
@@ -149,7 +190,10 @@ def test_engine_refunds_the_ctc_the_cdcc_crowds_out() -> None:
         [result] = runner.run_cases([projected], outputs)
 
     assert not result.errors, result.errors
-    assert result.values["us:statutes/26/21#cdcc"] == pytest.approx(585, abs=0.01)
+    assert result.values["us:statutes/26/21#cdcc"] == pytest.approx(care, abs=0.01)
     assert result.values[f"us:tax/oracle-bridge#{TAX_INCREASE}"] == pytest.approx(
-        2_200, abs=0.01
+        increase, abs=0.01
     )
+    if foreign:
+        # Here the increase is below the separate per-child refund cap.
+        assert result.values["us:tax/oracle-bridge#refundable_ctc"] == pytest.approx(1_602)

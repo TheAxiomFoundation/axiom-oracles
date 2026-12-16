@@ -2,7 +2,7 @@
 
 An amount lives here when two projections, or two slots of the Axiom oracle
 bridge, read it, so the legs of one Case cannot disagree about it. Each
-constant quotes the publication that sets it.
+constant cites the source that sets it.
 """
 
 from __future__ import annotations
@@ -12,6 +12,12 @@ from __future__ import annotations
 #: benefit base is $184,500 for remuneration paid in 2026 and self-employment
 #: income earned in tax years beginning in 2026."
 OASDI_CONTRIBUTION_AND_BENEFIT_BASE_2026 = 184_500
+
+# 26 USC 1402(b)(2), 1401(a) and (b)(1). The composed program imports the
+# rates from section 1401. The Case projection also needs them for section 32.
+SELF_EMPLOYMENT_NET_EARNINGS_EXEMPTION = 400
+SELF_EMPLOYMENT_OASDI_RATE = 0.124
+SELF_EMPLOYMENT_MEDICARE_RATE = 0.029
 
 #: Rev. Proc. 2025-32, section 4.31: "For taxable years beginning in 2026, in
 #: determining a taxpayer's excess business loss, the amount under

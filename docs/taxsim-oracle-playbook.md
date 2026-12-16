@@ -207,15 +207,12 @@ do not chase the Axiom encoding):
 - NIIT bookkeeping against the composed Axiom program while
   axiom-encode#1213 keeps §1411 out of the composition (TAXSIM `fiitax`
   includes it; the residual equals TAXSIM's own `niit` column).
-- Units where a **dependent** carries non-wage income: TAXSIM-35 has no
-  dependent-income input, so the shared projection sums non-wage columns
-  over head+spouse only, while the Axiom/PolicyEngine side computes the
-  full tax-unit value. The one-sided AGI gap equals the dependents'
-  unearned income; it is a projection-surface limitation (all lanes,
-  ECPS and Microcosm alike), not an oracle disagreement. Social-security
-  benefits (`gssi`) follow the same rule: the §86 member is exactly
-  0.85 × the non-earner members' benefits, plus the H.R.1 §70103
-  senior-deduction phaseout knock-on of the shifted MAGI.
+- **Dependent income in earlier reports.** TAXSIM-35 has no separate
+  dependent-income input. Earlier Axiom projections included dependents'
+  Social Security benefits in §86 and their investment income in some
+  worksheets. The Case projection now uses only the filers' amounts for
+  those calculations. Recheck any attributed AGI or senior-deduction
+  difference on a fresh run before applying the old explanation.
 - Units with **tax-exempt interest** (Form 1040 line 2a): the complete
   [NBER input list](https://taxsim.nber.org/taxsimtest/) has no input for it
   and defines `intrec` as taxable interest. The pinned macOS binary rejected
@@ -336,14 +333,13 @@ not a reproduced rejection or a passing calculation. The input-list
 evidence and this rejection establish the missing surface; they do not
 reconcile any particular liability mismatch.
 
-**Axiom-side, classified `axiom_encoding_gap` (visible until fixed):**
+**Historical Axiom gap in §32 earned income**
 
-- The bridge's `earned_income` input for §32 does not net self-employment
-  losses; §32(c)(2)(A)(ii) nets net earnings from self-employment. Units
-  with wages and an SE loss phase out on the unnetted wage figure (or keep
-  a sliver of childless credit when the netted figure would be ≤ 0).
-  Four rows across the CO intersection and national lanes. Fixing the
-  projection converts them to matches.
+Four rows in the Colorado intersection and national reports were classified
+as `axiom_encoding_gap` because the bridge ignored self-employment losses.
+The Case projection now nets each filer's signed profit or loss against
+wages and subtracts that filer's §164(f) deduction. The published reports
+still reflect the earlier calculation.
 
 ## Status
 

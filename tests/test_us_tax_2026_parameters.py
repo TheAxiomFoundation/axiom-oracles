@@ -178,3 +178,30 @@ def test_axiom_and_taxcalc_projections_file_the_same_status(
     case = _case(*people)
 
     assert AXIOM_TO_MARS[_axiom_filing_status(case)] == _taxcalc_mars(case)
+
+
+@PROPERTY_SETTINGS
+@given(total=st.one_of(st.none(), st.integers(0, 100)), qualified=st.integers(0, 100))
+@example(total=None, qualified=100)
+@example(total=30, qualified=30)
+def test_qualified_dividends_count_once_per_person(total, qualified):
+    facts = {Concepts.QUALIFIED_DIVIDEND_INCOME: qualified}
+    if total is not None:
+        facts[Concepts.DIVIDEND_INCOME] = total
+    head = _person("head", "HeadOfHousehold", 45, **{Concepts.DIVIDEND_INCOME: 500})
+    child = _person("child", "Child", 20, **facts, **{Concepts.YEARLY_EARNED_INCOME: 5_250})
+    family = _case(head, child)
+    dividends = max(total or 0, qualified)
+    status = HEAD_OF_HOUSEHOLD if 5_250 + dividends < 5_300 else SINGLE
+    assert (_axiom_filing_status(family), _taxcalc_mars(family)) == (
+        status, AXIOM_TO_MARS[status]
+    )
+
+    joint = _case(head, _person("spouse", "Spouse", 40, **facts))
+    row = taxcalc_input_for_case(joint)
+    assert (row["e00600"], row["e00650"]) == (500 + dividends, qualified)
+    records = attach_axiom_tax_inputs_to_case(joint).metadata["axiom_input_records"]
+    assert [
+        record["value"] for record in records
+        if record["name"].endswith("#input.person_dividend_income")
+    ] == [500, dividends]

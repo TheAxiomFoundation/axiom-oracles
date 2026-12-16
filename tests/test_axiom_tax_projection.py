@@ -661,7 +661,7 @@ def test_axiom_tax_projection_keeps_dependent_self_employment_out_of_filer_qbi()
     assert "- self_employment_tax_deduction" not in qualified_business_income_formula
 
 
-def test_axiom_tax_projection_floors_eitc_adjusted_earnings_per_filer() -> None:
+def test_axiom_tax_projection_floors_eitc_adjusted_earnings_after_summing_filers() -> None:
     case = Case(
         case_id="negative-spouse-self-employment",
         period="2026",
@@ -703,12 +703,12 @@ def test_axiom_tax_projection_floors_eitc_adjusted_earnings_per_filer() -> None:
             "person_self_employment_income_for_qbid",
         )
     ] == -10_019.35
-    assert "max(0, person_payroll_earnings" in (
+    assert "person_payroll_earnings + person_self_employment_income_for_qbid" in (
         generated_rules_by_name["person_adjusted_earnings_for_eitc"]["versions"][0][
             "formula"
         ]
     )
-    assert "sum_where(filer_adjusted_earnings_of_tax_unit" in (
+    assert "max(0, sum_where(filer_adjusted_earnings_of_tax_unit" in (
         generated_rules_by_name["taxable_earned_income_under_section_32"]["versions"][
             0
         ]["formula"]
@@ -833,7 +833,7 @@ def test_axiom_tax_projection_uses_tax_unit_wages_for_ctc_payroll_tax() -> None:
     generated_rules_by_name = {
         rule["name"]: rule for rule in US_TAX_ORACLE_PROGRAM_RULES
     }
-    assert "sum_where(payroll_member_of_tax_unit" in (
+    assert "sum_where(filer_adjusted_earnings_of_tax_unit" in (
         generated_rules_by_name["employee_3101_3201a_taxes"]["versions"][0][
             "formula"
         ]
@@ -2089,21 +2089,18 @@ def _non_separate_regression_cases() -> list[Case]:
     ]
 
 
-# SHA-256 of the canonical JSON of {"records": axiom_input_records,
-# "relations": axiom_relations} that the projection without
-# married-filing-separately support produces for each case above. They were
-# taken at 358f433b9 and retaken when the section 21 claim facts (#609) and the
-# section 1402(b) inputs (#612) were added: 4aa63d17a has those and no
-# separate-return code, and gives the digests below.
+# Canonical records and relations for the three non-separate controls.
+# Compared with 7ed434933, only the section 1402(b) record scope and the
+# new per-filer wages differ. All other records and their order are unchanged.
 _NON_SEPARATE_PRE_MFS_DIGESTS = {
     "regression-single": (
-        "8b4cb09d7b46bffb3c71d49efb4199f2561df327c87981826bb803585e521874"
+        "88462b544f47b58617c8cecbe68bf52de9e20d1b5e44628ac5ae8e6cae553bb4"
     ),
     "regression-joint": (
-        "af3b6777eb2d6d87463356a6b538045b399deb2bcc7c5805a1bf374e9cf8cad7"
+        "f66ac2ff9840bf1fb917ae8b0f850cccd09e84950cd53505752e0f4d829983c5"
     ),
     "regression-head-of-household": (
-        "5a6a3ba93f96fa079442ce01582a5ea2b6efed2d7ba7a8e5e70cab127458ee0a"
+        "741afaa4f5dbb561725c0491826e79efa754a6f087ab86e502868ac360299bd7"
     ),
 }
 

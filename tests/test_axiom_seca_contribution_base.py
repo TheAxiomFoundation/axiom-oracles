@@ -11,10 +11,10 @@ of the wages paid to such individual during such taxable years".
 The pinned rulespec-us module (us/statutes/26/1402/b.yaml at ca2d424f, line
 151, quoted in #612) computes that cap as
 ``contribution_and_benefit_base_effective_for_calendar_year_in_which_taxable_year_begins
-- wages_paid_to_individual_during_taxable_year_for_section_1401_a``. The Case
-projection supplied neither name, so the engine answered
-``missing input contribution_and_benefit_base_effective_for_calendar_year_in_which_taxable_year_begins``
-and ``us:tax/payroll#employee_fica`` lost its 1401(a) component on every unit.
+- wages_paid_to_individual_during_taxable_year_for_section_1401_a``. The
+projection must supply both on each filer. A missing module is a different
+failure. The runner prunes absent targets before execution, while the
+pinned engine rejects an unfiltered request with "unknown derived output".
 
 The base is SSA's 2026 amount (90 FR 49047): "The OASDI contribution and
 benefit base is $184,500 for remuneration paid in 2026 and self-employment
@@ -33,9 +33,8 @@ Worked example (single, age 40, wages 50,000, Schedule C 20,000):
 With wages 180,000 the 1401(a) cap binds: 12.4% x (184,500 - 180,000) =
 558.00 (744.00 at the old 186,000).
 
-The wages subtracted are the self-employed individual's. The module computes
-one cap per tax unit, so the projection passes the wages of the filers with
-self-employment income. A joint return where the head's Schedule C shows
+The wages subtracted are the self-employed individual's. A joint return
+where the head's Schedule C shows
 100,000 (net earnings 92,350) and only the spouse earns wages of 150,000 keeps
 the full 12.4% x 92,350 = 11,451.40; subtracting both spouses' wages would
 have cut it to 12.4% x 34,500 = 4,278.00.
@@ -43,12 +42,16 @@ have cut it to 12.4% x 34,500 = 4,278.00.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
+from bridge_formula import STATUTORY_SECA_VALUES, reader_for_case
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from axiom_oracles.adapters.axiom.tax_projection import (
     US_TAX_ORACLE_PROGRAM_RULES,
+    _section_32_self_employment_earned_income,
     attach_axiom_tax_inputs_to_case,
 )
 from axiom_oracles.cli import _build_runner, _tax_oracle_imports_for_concepts
@@ -115,17 +118,17 @@ def _split_couple():
     )
 
 
-def _tax_unit_inputs(case: Case) -> dict[str, object]:
+def _person_inputs(case: Case, entity_id="person-1") -> dict[str, object]:
     projected = attach_axiom_tax_inputs_to_case(case)
     return {
         record["name"]: record["value"]
         for record in projected.metadata["axiom_input_records"]
-        if record["entity_id"] == "tax_unit"
+        if record["entity_id"] == entity_id
     }
 
 
 def test_projection_supplies_the_1402_b_base_and_wages() -> None:
-    inputs = _tax_unit_inputs(_self_employed(50_000))
+    inputs = _person_inputs(_self_employed(50_000))
 
     assert inputs[BASE_INPUT] == 184_500
     assert inputs[WAGES_INPUT] == 50_000
@@ -138,14 +141,14 @@ def test_one_base_for_seca_and_its_deduction() -> None:
         for rule in US_TAX_ORACLE_PROGRAM_RULES
         if rule["name"] == "social_security_wage_base"
     ]
-    inputs = _tax_unit_inputs(_self_employed(50_000))
+    inputs = _person_inputs(_self_employed(50_000))
 
     assert inputs[BASE_INPUT] == OASDI_CONTRIBUTION_AND_BENEFIT_BASE_2026
     assert float(wage_base) == inputs[BASE_INPUT]
 
 
 def test_the_cap_subtracts_the_self_employed_spouses_wages() -> None:
-    assert _tax_unit_inputs(_split_couple())[WAGES_INPUT] == 0
+    assert _person_inputs(_split_couple())[WAGES_INPUT] == 0
 
 
 _SELF_EMPLOYMENT = st.one_of(
@@ -192,19 +195,59 @@ def test_1402_b_wages_are_the_self_employed_filers_wages(
             Concepts.SELF_EMPLOYMENT_INCOME: 5_000,
         })
     )
-    inputs = _tax_unit_inputs(
-        Case(case_id="seca-wages", period="2026", entities=tuple(people))
+    case = Case(case_id="seca-wages", period="2026", entities=tuple(people))
+    for name, (wages, _) in zip(("head", "spouse"), filers):
+        inputs = _person_inputs(case, name)
+        assert inputs[WAGES_INPUT] == wages
+        assert inputs[BASE_INPUT] == OASDI_CONTRIBUTION_AND_BENEFIT_BASE_2026
+    assert WAGES_INPUT not in _person_inputs(case, "child")
+
+
+@PROPERTY_SETTINGS
+@given(filers=st.lists(
+    st.tuples(st.integers(0, 250_000), st.integers(-50_000, 300_000)),
+    min_size=1, max_size=2,
+))
+def test_section_32_and_bridge_take_the_same_filer_deductions(filers) -> None:
+    case = _family("generated", *filers, child=(100_000, 10_000))
+    reader = reader_for_case(
+        attach_axiom_tax_inputs_to_case(case),
+        US_TAX_ORACLE_PROGRAM_RULES,
+        values=STATUTORY_SECA_VALUES,
+    )
+    deductions = []
+    for person, (wages, profit) in zip(case.entities, filers):
+        deduction = profit - _section_32_self_employment_earned_income(profit, wages)
+        assert reader.value(
+            "person_self_employment_tax_ald_for_qbid", person.entity_id
+        ) == pytest.approx(deduction, abs=1e-8)
+        deductions.append(deduction)
+    total = sum(deductions)
+    assert reader.value("self_employment_tax_ald_for_agi") == pytest.approx(total)
+    assert reader.value("self_employment_1401_taxes") == pytest.approx(2 * total)
+    assert reader.value("taxable_earned_income_under_section_32") == pytest.approx(
+        max(0, sum(w + p for w, p in filers) - total), abs=1e-8
     )
 
-    assert inputs[WAGES_INPUT] == sum(wages for wages, se in filers if se > 0)
-    assert inputs[BASE_INPUT] == OASDI_CONTRIBUTION_AND_BENEFIT_BASE_2026
+
+def _family(name, *filers, child=None):
+    people = [
+        _person(role, role, 40, **{
+            Concepts.YEARLY_EARNED_INCOME: wages,
+            Concepts.SELF_EMPLOYMENT_INCOME: profit,
+        })
+        for role, (wages, profit) in zip(("HeadOfHousehold", "Spouse"), filers)
+    ]
+    if child:
+        people.append(_person("child", "Child", 16, **{
+            Concepts.YEARLY_EARNED_INCOME: child[0],
+            Concepts.SELF_EMPLOYMENT_INCOME: child[1],
+        }))
+    return Case(case_id=name, period="2026", entities=tuple(people))
 
 
 def test_the_composed_program_imports_the_1401_a_tax() -> None:
-    """26/1401 does not import 26/1401/a, so the composition must name it: the
-    engine returns no value and no error for an output whose module is left
-    out. The engine tests below skip where the pinned engine is not built, so
-    this checks the import itself."""
+    """The runner would filter the target if the 1401(a) import were absent."""
     imports = _tax_oracle_imports_for_concepts(("us:tax/payroll#employee_fica",))
 
     assert "us:statutes/26/1401/a" in imports
@@ -232,9 +275,23 @@ def engine_fica() -> dict[str, dict]:
                 _self_employed(50_000),
                 _self_employed(180_000),
                 _split_couple(),
+                _family("two-bases", (95_000, 10_000), (80_000, 10_000)),
+                _family("two-exemptions", (0, 300), (0, 300)),
+                _family("dependent", (50_000, 0), child=(0, 10_000)),
+                _family("working-child", (50_000, 0), child=(100_000, 10_000)),
+                _family("offset", (5_000, 400), (0, -400), child=(0, 0)),
+                _family("high-wages", (190_000, 0)),
+                _family("no-wages", (0, 20_000)),
+                replace(
+                    _family("separate", (50_000, 20_000)),
+                    facts={Concepts.MARRIED_FILING_SEPARATELY: True},
+                ),
             )
         ]
-        results = runner.run_cases(cases, list(EMPLOYEE_FICA_TARGETS))
+        results = runner.run_cases(cases, [
+            *EMPLOYEE_FICA_TARGETS, "adjusted_gross_income", "us:statutes/26/32#eitc",
+            "us:tax/oracle-bridge#ctc_social_security_tax",
+        ])
     values = {}
     for result in results:
         assert not result.errors, result.errors
@@ -245,6 +302,14 @@ def engine_fica() -> dict[str, dict]:
 @pytest.mark.parametrize(
     ("case_id", "expected"),
     [
+        ("two-bases", (10_850, 2_537.50, 2_290.28, 535.63)),
+        ("two-exemptions", (0, 0, 0, 0)),
+        ("dependent", (3_100, 725, 0, 0)),
+        ("working-child", (3_100, 725, 0, 0)),
+        ("offset", (310, 72.50, 0, 0)),
+        ("high-wages", (11_439, 2_755, 0, 0)),
+        ("no-wages", (0, 0, 2_290.28, 535.63)),
+        ("separate", (3_100, 725, 2_290.28, 535.63)),
         pytest.param(
             "seca-50000", (3_100.00, 725.00, 2_290.28, 535.63), id="below-base"
         ),
@@ -267,3 +332,14 @@ def test_engine_returns_all_four_employee_fica_components(
     for target, amount in zip(EMPLOYEE_FICA_TARGETS, expected, strict=True):
         assert target in values, f"{target} missing"
         assert values[target] == pytest.approx(amount, abs=0.01), target
+    assert values["us:tax/oracle-bridge#ctc_social_security_tax"] == pytest.approx(
+        sum(expected[:2]) + sum(expected[2:]) / 2, abs=0.01
+    )
+
+
+def test_engine_dependent_profit_does_not_reduce_parent_agi(engine_fica):
+    assert engine_fica["dependent"]["adjusted_gross_income"] == 50_000
+
+
+def test_engine_exempt_profit_nets_against_loss_without_deduction(engine_fica):
+    assert engine_fica["offset"]["us:statutes/26/32#eitc"] == 1_700

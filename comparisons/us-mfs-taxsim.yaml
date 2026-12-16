@@ -70,13 +70,9 @@ runner:
     sample_size: 0
     period: "2026"
     suite: us-mfs-taxsim
-    # Ordinary evidence, as on every other TAXSIM lane. Full evidence (the
-    # CLI default for a suite this small) queries every derived rule in the
-    # oracle bridge's dependency closure, which reaches 26 USC 21 rules whose
-    # inputs the tax projection never supplies (e.g.
-    # employment_related_expense_requirements_satisfied,
-    # cdcc_temporary_expansion_applies); ordinary lazy evaluation never reads
-    # them, but full evidence aborts the whole engine batch on the first one.
+    # Keep the published suite's ordinary evidence setting. Earlier runs
+    # lacked section 21 claim facts. The projection now supplies them, and
+    # full evidence reads the trace of the rules the engine evaluated.
     include_case_inputs: false
     concepts:
       - us:tax/federal-income-tax#liability

@@ -202,7 +202,7 @@ def test_taxcalc_package_runner_limits_head_of_household_to_qualifying_dependent
     assert captured_inputs[0]["MARS"] == 1
 
 
-def test_taxcalc_package_runner_caps_qualified_dividends_at_total_dividends() -> None:
+def test_taxcalc_package_runner_includes_all_qualified_dividends_in_total() -> None:
     captured_inputs: list[dict] = []
 
     class FakeTaxCalcRunner:
@@ -237,8 +237,8 @@ def test_taxcalc_package_runner_caps_qualified_dividends_at_total_dividends() ->
         variables=[Concepts.FEDERAL_INCOME_TAX],
     )
 
-    assert captured_inputs[0]["e00600"] == 100
-    assert captured_inputs[0]["e00650"] == 100
+    assert captured_inputs[0]["e00600"] == 250
+    assert captured_inputs[0]["e00650"] == 250
     assert captured_inputs[0]["e01500"] == 1_000
     assert captured_inputs[0]["e01700"] == 1_000
     assert captured_inputs[0]["e02000"] == 500
