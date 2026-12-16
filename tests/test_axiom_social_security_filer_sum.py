@@ -15,11 +15,11 @@ person in the tax unit into ``title_II_monthly_benefits_received_during_taxable_
 The TAXSIM (``gssi``) and Tax-Calculator (``e02400``) projections already sum
 the head and spouse only.
 
-Worked example (ecps-tax-unit-58696's shape): joint filers with 17,492.96 of
-wages and an 18-year-old child receiving 65,028.39. Counting the child's
-benefits, 0.5 x 65,028.39 + 17,492.96 = 50,007.16 exceeds the 44,000 joint
-adjusted base amount, so 0.85 x 6,007.16 + 6,000 = 11,106.08 became taxable.
-With the filers' own benefits (none), nothing is taxable and AGI is 17,492.96.
+Worked example: joint filers with 17,500 of wages and an 18-year-old child
+receiving 65,000. Counting the child's benefits, 0.5 x 65,000 + 17,500 =
+50,000 exceeds the 44,000 joint adjusted base amount, so 0.85 x 6,000 + 6,000
+= 11,100 became taxable. With the filers' own benefits (none), nothing is
+taxable and AGI is 17,500.
 """
 
 from __future__ import annotations
@@ -65,15 +65,15 @@ def _tax_unit_inputs(case: Case) -> dict[str, object]:
 
 def _joint_filers_with_child_beneficiary():
     return Case(
-        case_id="ss-58696-shape",
+        case_id="ss-child-beneficiary",
         period="2026",
         entities=(
             _person("person-1", "HeadOfHousehold", 50, **{
-                Concepts.YEARLY_EARNED_INCOME: 17_492.96,
+                Concepts.YEARLY_EARNED_INCOME: 17_500,
             }),
             _person("person-2", "Spouse", 48),
             _person("person-3", "Child", 18, **{
-                Concepts.SOCIAL_SECURITY_BENEFITS: 65_028.39,
+                Concepts.SOCIAL_SECURITY_BENEFITS: 65_000,
             }),
         ),
     )
@@ -84,10 +84,9 @@ def test_child_beneficiary_benefits_stay_off_the_filers_base() -> None:
 
 
 def test_disabled_adult_dependent_benefits_stay_off_the_filers_base() -> None:
-    # ecps-tax-unit-59151's shape: filers with their own benefits and a
-    # disabled 37-year-old dependent receiving 23,091.88.
+    # Filers with their own benefits and a disabled adult dependent with theirs.
     case = Case(
-        case_id="ss-59151-shape",
+        case_id="ss-disabled-dependent",
         period="2026",
         entities=(
             _person("person-1", "HeadOfHousehold", 70, **{
@@ -96,9 +95,9 @@ def test_disabled_adult_dependent_benefits_stay_off_the_filers_base() -> None:
             _person("person-2", "Spouse", 69, **{
                 Concepts.SOCIAL_SECURITY_BENEFITS: 12_000,
             }),
-            _person("person-3", "Dependent", 37, **{
+            _person("person-3", "Dependent", 35, **{
                 Concepts.DISABLED: True,
-                Concepts.SOCIAL_SECURITY_BENEFITS: 23_091.88,
+                Concepts.SOCIAL_SECURITY_BENEFITS: 23_000,
             }),
         ),
     )
@@ -193,4 +192,4 @@ def test_engine_keeps_a_childs_benefits_out_of_the_filers_agi() -> None:
         [result] = runner.run_cases([attach_axiom_tax_inputs_to_case(case)], [AGI])
 
     assert not result.errors, result.errors
-    assert result.values[AGI] == pytest.approx(17_492.96, abs=0.01)
+    assert result.values[AGI] == pytest.approx(17_500, abs=0.01)

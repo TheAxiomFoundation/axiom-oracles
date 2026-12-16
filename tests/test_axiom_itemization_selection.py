@@ -117,7 +117,7 @@ def test_selection_does_not_depend_on_the_concept_set(concepts) -> None:
 
 def _fake_engine(calls):
     """Itemizing lowers federal tax (400 < 500) and raises state tax
-    (150 > 100), the shape of ecps-tax-unit-162440 and 59285."""
+    (150 > 100)."""
 
     def fake_run(args, **kwargs):
         calls.append(args[1])

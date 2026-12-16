@@ -26,12 +26,12 @@ Worked examples (Rev. Proc. 2025-32 section 4.06(1) amounts, single, one
 qualifying child: 4,427 maximum, 15.98% phase-out above 23,890; no child: 664
 maximum, 7.65% phase-out above 10,860):
 
-- wages 47,269.90, Schedule C -973.98: earned income and AGI are 46,295.92,
-  so the credit is 4,427 - 0.1598 x 22,405.92 = 846.53 (690.89 un-netted);
-- wages 14,204.28, Schedule C -425,168.66: earned income is negative, so no
-  credit (4,427 un-netted);
-- childless, wages 16,011.53, Schedule C -1,122.78: 664 - 0.0765 x
-  (14,888.75 - 10,860) = 355.80 (269.91 un-netted).
+- wages 47,000, Schedule C -1,000: earned income and AGI are 46,000, so the
+  credit is 4,427 - 0.1598 x 22,110 = 893.82 (734.02 un-netted);
+- wages 14,000, Schedule C -400,000: earned income is negative, so no credit
+  (4,427 un-netted);
+- childless, wages 16,000, Schedule C -1,100: 664 - 0.0765 x
+  (14,900 - 10,860) = 354.94 (270.79 un-netted).
 """
 
 from __future__ import annotations
@@ -96,11 +96,11 @@ def _worker(case_id, wages, self_employment, *, child_age=None):
 
 
 def test_a_wage_earners_se_loss_reaches_section_32() -> None:
-    assert _se_input(_worker("loss", 47_269.90, -973.98, child_age=5)) == (
-        pytest.approx(-973.98)
+    assert _se_input(_worker("loss", 47_000, -1_000, child_age=5)) == (
+        pytest.approx(-1_000)
     )
-    assert _se_input(_worker("big-loss", 14_204.28, -425_168.66, child_age=5)) == (
-        pytest.approx(-425_168.66)
+    assert _se_input(_worker("big-loss", 14_000, -400_000, child_age=5)) == (
+        pytest.approx(-400_000)
     )
 
 
@@ -168,9 +168,9 @@ def engine_eitc() -> dict[str, float]:
 
     binary, roots = _pinned_engine()
     cases = [
-        _worker("one-child-phase-out", 47_269.90, -973.98, child_age=5),
-        _worker("one-child-net-loss", 14_204.28, -425_168.66, child_age=5),
-        _worker("childless-phase-out", 16_011.53, -1_122.78),
+        _worker("one-child-phase-out", 47_000, -1_000, child_age=5),
+        _worker("one-child-net-loss", 14_000, -400_000, child_age=5),
+        _worker("childless-phase-out", 16_000, -1_100),
     ]
     with pytest.MonkeyPatch.context() as env:
         env.setenv("AXIOM_RULESPEC_REPO_ROOTS", str(roots))
@@ -196,9 +196,9 @@ def engine_eitc() -> dict[str, float]:
 @pytest.mark.parametrize(
     ("case_id", "eitc"),
     [
-        pytest.param("one-child-phase-out", 846.53, id="phase-out-nets-loss"),
+        pytest.param("one-child-phase-out", 893.82, id="phase-out-nets-loss"),
         pytest.param("one-child-net-loss", 0.0, id="negative-earned-income"),
-        pytest.param("childless-phase-out", 355.80, id="childless-phase-out"),
+        pytest.param("childless-phase-out", 354.94, id="childless-phase-out"),
     ],
 )
 def test_engine_eitc_nets_the_loss(engine_eitc, case_id, eitc) -> None:

@@ -69,16 +69,16 @@ def _filing_status(case: Case) -> int:
 
 
 def _filer_with_disabled_adult():
-    # ecps-tax-unit-136208's shape: a 64-year-old filer and a 29-year-old
-    # dependent with disabled and blind facts.
+    # A 60-year-old filer and a 30-year-old dependent with disabled and blind
+    # facts.
     return Case(
-        case_id="hoh-disabled-29",
+        case_id="hoh-disabled-30",
         period="2026",
         entities=(
-            _person("person-1", "HeadOfHousehold", 64, **{
+            _person("person-1", "HeadOfHousehold", 60, **{
                 Concepts.YEARLY_EARNED_INCOME: 30_000,
             }),
-            _person("person-2", "Dependent", 29, **{
+            _person("person-2", "Dependent", 30, **{
                 Concepts.DISABLED: True,
                 Concepts.BLIND: True,
             }),
@@ -91,17 +91,17 @@ def test_disabled_adult_dependent_makes_filer_head_of_household() -> None:
 
 
 def test_disabled_dependent_has_no_gross_income_test() -> None:
-    """152(c)(1) has no gross-income test, so a disabled 34-year-old earning
-    26,876 still qualifies the filer (the projection used to file single)."""
+    """152(c)(1) has no gross-income test, so a disabled 35-year-old earning
+    27,000 still qualifies the filer (the projection used to file single)."""
     case = Case(
-        case_id="hoh-disabled-34-with-income",
+        case_id="hoh-disabled-35-with-income",
         period="2026",
         entities=(
-            _person("person-1", "HeadOfHousehold", 66),
-            _person("person-2", "Dependent", 34, **{
+            _person("person-1", "HeadOfHousehold", 65),
+            _person("person-2", "Dependent", 35, **{
                 Concepts.DISABLED: True,
-                Concepts.YEARLY_EARNED_INCOME: 21_866,
-                Concepts.SELF_EMPLOYMENT_INCOME: 5_010,
+                Concepts.YEARLY_EARNED_INCOME: 22_000,
+                Concepts.SELF_EMPLOYMENT_INCOME: 5_000,
             }),
         ),
     )
