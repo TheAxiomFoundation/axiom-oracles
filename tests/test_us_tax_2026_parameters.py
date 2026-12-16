@@ -144,6 +144,7 @@ _DEPENDENT = st.tuples(
     st.integers(min_value=0, max_value=40),
     _DEPENDENT_INCOME,
     st.sampled_from(["Child", "Dependent"]),
+    st.booleans(),
 )
 
 
@@ -152,16 +153,14 @@ _DEPENDENT = st.tuples(
     has_spouse=st.booleans(),
     dependents=st.lists(_DEPENDENT, min_size=0, max_size=3),
 )
-@example(has_spouse=False, dependents=[(20, 5_250, "Child")])
-@example(has_spouse=False, dependents=[(22, 5_400, "Dependent")])
+@example(has_spouse=False, dependents=[(20, 5_250, "Child", False)])
+@example(has_spouse=False, dependents=[(22, 5_400, "Dependent", False)])
+@example(has_spouse=False, dependents=[(35, 27_000, "Dependent", True)])
 def test_axiom_and_taxcalc_projections_file_the_same_status(
     has_spouse, dependents
 ) -> None:
-    """Differential: the two projections of one Case agree on filing status.
-
-    Dependents here carry no disabled fact, so the property covers the age and
-    gross-income test the two projections share.
-    """
+    """Differential: the two projections of one Case agree on filing status,
+    through the disabled rule and the age and gross-income test alike."""
     people = [
         _person("head", "HeadOfHousehold", 45, **{
             Concepts.YEARLY_EARNED_INCOME: 30_000,
@@ -169,10 +168,11 @@ def test_axiom_and_taxcalc_projections_file_the_same_status(
     ]
     if has_spouse:
         people.append(_person("spouse", "Spouse", 44))
-    for index, (age, income, relation) in enumerate(dependents):
+    for index, (age, income, relation, disabled) in enumerate(dependents):
         people.append(
             _person(f"dependent-{index}", relation, age, **{
                 Concepts.YEARLY_EARNED_INCOME: income,
+                Concepts.DISABLED: disabled,
             })
         )
     case = _case(*people)

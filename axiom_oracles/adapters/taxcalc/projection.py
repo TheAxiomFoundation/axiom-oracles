@@ -196,7 +196,9 @@ def _mars(*, spouse: Entity | None, dependents: list[Entity]) -> int:
 
 def _hoh_qualifying_dependent(dependent: Entity) -> bool:
     age = _age(dependent)
-    if age < 19:
+    # A disabled dependent qualifies at any age and income (26 USC
+    # 152(c)(3)(B)), as the Axiom projection of the same Case has it.
+    if age < 19 or bool(dependent.fact(Concepts.DISABLED, False)):
         return True
     return (
         age < _HOH_YOUNG_ADULT_DEPENDENT_AGE_LIMIT

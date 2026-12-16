@@ -187,7 +187,6 @@ def test_taxcalc_package_runner_limits_head_of_household_to_qualifying_dependent
                 facts={
                     Concepts.HOUSEHOLD_RELATION: "Dependent",
                     Concepts.PERSON_AGE: 34,
-                    Concepts.DISABLED: True,
                     Concepts.YEARLY_EARNED_INCOME: 21_866,
                     Concepts.SELF_EMPLOYMENT_INCOME: 5_010,
                 },
