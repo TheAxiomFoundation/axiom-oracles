@@ -393,22 +393,23 @@ def sanity_check(
                     )
                 )
                 continue
-            # A qualified output and its bare alias can both be present.
-            # Prefer the configured engine name over a generic fragment.
+            # A configured output remains authoritative even when its
+            # judgment is unknown. A trace entry cannot stand in for it.
             values = engine_result.values
             target = mapping.target_for_engine(engine_name) if mapping else None
-            actual = values.get(target) if isinstance(target, str) else None
-            if actual is None:
+            if isinstance(target, str) and target in values:
+                actual = values[target]
+            else:
                 actual = next(
                     (value for key, value in values.items()
                      if canonical_concept_id(key) == concept and value is not None),
                     None,
                 )
-            if actual is None:
-                actual = values.get(concept.rsplit("#", 1)[-1])
-            if actual is None:
-                non_none = [v for v in values.values() if v is not None]
-                actual = non_none[0] if len(non_none) == 1 else None
+                if actual is None:
+                    actual = values.get(concept.rsplit("#", 1)[-1])
+                if actual is None:
+                    non_none = [v for v in values.values() if v is not None]
+                    actual = non_none[0] if len(non_none) == 1 else None
             err = "; ".join(engine_result.errors or ()) or None
             # An engine that returns None (couldn't compute) is a hard
             # failure for a sanity check — it means the engine pipeline

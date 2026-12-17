@@ -26,9 +26,9 @@ def test_snap_receipt_keeps_historical_identity_when_joining_current_report():
     live = {**row, "concept": current}
     expanded = reconciliation._expanded_dispositions([entry], expected_rows=1)
     assert expanded[reconciliation._identity(live)] == entry
-    assert reconciliation._identity_digest([entry]) == reconciliation._identity_digest(
-        [{**entry, "concept": current}]
-    )
+    receipt = reconciliation._identity_digest([entry])
+    assert receipt == "7b50537c6353efb200b115395480061d2dd5cfb3eee3b51dc8f5651cae1082f0"
+    assert receipt == reconciliation._identity_digest([{**entry, "concept": current}])
 
 
 def test_current_check_dispatches_to_reconciler_and_prints_receipt(

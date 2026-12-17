@@ -49,7 +49,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from functools import lru_cache
 
-from ..core.case import canonical_concept_id
+from ..core.case import LEGACY_CONCEPT_IDS, canonical_concept_id
 from .observations import (
     OutputEvidence, native_fiit_report, native_lbtt_pairs, observed_output_value, returned_output_rows,
 )
@@ -178,9 +178,15 @@ class OracleTargetResolver:
         concept_id = canonical_concept_id(concept_id)
         names = self._concept_targets.get(concept_id, {}).get(engine, frozenset())
         if engine == "policyengine" and self._policyengine_registry is not None:
-            mapping = self._policyengine_registry.mapping_for_legal_id(concept_id)
-            if mapping is not None and mapping.policyengine_variable:
-                names = names | {mapping.policyengine_variable}
+            aliases = (old for old, current in LEGACY_CONCEPT_IDS.items() if current == concept_id)
+            variables = set()
+            for key in (concept_id, *aliases):
+                mapping = self._policyengine_registry.mapping_for_legal_id(key)
+                if mapping is not None and mapping.policyengine_variable:
+                    variables.add(mapping.policyengine_variable)
+            if len(variables) > 1:
+                raise ValueError(f"conflicting bindings for {concept_id}/{engine}")
+            names = names | variables
         return names
 
 

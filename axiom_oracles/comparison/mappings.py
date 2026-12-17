@@ -214,6 +214,12 @@ def canonical_mappings(
             for engine in engines:
                 if previous.target_for_engine(engine) != mapping.target_for_engine(engine):
                     raise ValueError(f"conflicting bindings for {concept}/{engine}")
+            if (
+                previous.comparison != mapping.comparison
+                or previous.tolerance != mapping.tolerance
+                or previous.relative_tolerance != mapping.relative_tolerance
+            ):
+                raise ValueError(f"conflicting comparison settings for {concept}")
         by_concept[concept] = mapping
     return by_concept
 

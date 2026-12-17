@@ -49,8 +49,11 @@ globalThis.fetch = async url => {
   return { ok: Object.hasOwn(payloads, path), json: async () => structuredClone(payloads[path]) };
 };
 for (const overview of [false, true]) {
-  if (overview) payloads["/data/overview.json"] = { reports: [report] };
+  if (overview) {
+    payloads["/data/overview.json"] = { reports: [{ ...report, file: "bundled.json" }] };
+  }
   const data = await loadOracleData();
+  assert.equal(data.reports[0].file, overview ? "bundled.json" : "fixture.json");
   assert.deepEqual(data.concepts.map(c => c.id), [benefit, eligible]);
   assert.deepEqual(data.programs.map(p => p.id), [benefit, "other"]);
   assert.equal(data.matrix[benefit].axiom.policyengine, 50);
@@ -66,8 +69,10 @@ assert.equal(cases[0].m[0].c, benefit);
 assert.equal(cases[0].v[0].c, eligible);
 
 const { topLevelAggregates } = await import(moduleURL("suites.js", shared));
-const parent = { concept: oldBenefit };
-assert.deepEqual(topLevelAggregates([parent, { concept: "child", parent: benefit }]), [parent]);
+for (const [concept, parent] of [[oldBenefit, benefit], [benefit, oldBenefit]]) {
+  const root = { concept };
+  assert.deepEqual(topLevelAggregates([root, { concept: "child", parent }]), [root]);
+}
 
 const unexplained = moduleURL("unexplained.js", shared);
 const { publishedUnexplained } = await import(unexplained);

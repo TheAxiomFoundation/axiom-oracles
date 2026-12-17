@@ -586,3 +586,46 @@ def test_snap_shards_keep_one_denominator_per_concept(old_first, second_matches)
     assert {b["value"]: b["count"] for b in buckets} == {
         key: 2 - second_matches for key in expected
     }
+
+
+@settings(deadline=None)
+@given(st.booleans(), st.booleans(), st.integers(1, 3), st.booleans())
+def test_snap_generic_shards_match_unsharded(first_old, second_old, weight, uncompared):
+    from axiom_oracles.comparison.comparator import Comparator
+    from axiom_oracles.comparison.mappings import mappings_by_concept
+    from axiom_oracles.comparison.report import build_comparison_report
+    from axiom_oracles.core.case import Case, Concepts, pinned_concept_id
+    from axiom_oracles.core.results import EngineResult
+
+    registry = mappings_by_concept()
+    mappings = [registry[Concepts.SNAP_BENEFIT], registry[Concepts.SNAP_ELIGIBLE]]
+    cases = [Case(1, "2026-01"), Case(2, "2026-01", metadata={"household_weight": weight})]
+    comparisons = Comparator(mappings).compare(
+        [EngineResult("axiom", i, {"snap_benefit": amount, "snap_eligible": bool(amount)})
+         for i, amount in [(1, 20), (2, 0)]],
+        [EngineResult("policyengine", i, {"snap_normal_allotment": 20, "is_snap_eligible": True})
+         for i in (1, 2)],
+    )
+
+    def report(rows):
+        return build_comparison_report(
+            suite_name="snap", population="synthetic", locales=set(), scope=None,
+            cases=cases[rows], mappings=mappings, comparisons=comparisons[rows],
+        )
+
+    expected = report(slice(None))["aggregates"]
+    shards = [report(slice(1)), report(slice(1, 2))]
+    for shard, old in zip(shards, (first_old, second_old)):
+        if old:
+            for row in shard["aggregates"]:
+                row["concept"] = pinned_concept_id(row["concept"])
+            for row in shard["concepts"]:
+                row["id"] = pinned_concept_id(row["id"])
+    if uncompared:
+        # An engine error adds a mismatch without adding a comparison.
+        for row in shards[0]["aggregates"] + expected:
+            row["uncompared_mismatches"] = 1
+            row["mismatch_count"] += 1
+    merge = _load_merge_shard_reports().merge
+    for order in (shards, shards[::-1]):
+        assert merge(order)["aggregates"] == expected

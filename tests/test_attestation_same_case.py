@@ -8,6 +8,7 @@ import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
+from axiom_oracles.bridges.registry import PolicyEngineMapping, PolicyEngineOracleRegistry
 from axiom_oracles.conformance.attestation import OracleTargetResolver, attest
 from axiom_oracles.conformance.loader import OracleIdentity, Universe
 from axiom_oracles.conformance.schema import UniversePolicy
@@ -499,6 +500,41 @@ def test_snap_caller_mapping():
     targets[BENEFIT] = {"policyengine": frozenset({"unrelated"})}
     with pytest.raises(ValueError, match="conflict"):
         OracleTargetResolver(targets)
+
+
+@settings(deadline=None)
+@given(
+    st.dictionaries(st.sampled_from([OLD_BENEFIT, BENEFIT]), st.sampled_from([ALLOTMENT, "other"])),
+    st.sampled_from([ALLOTMENT, "unrelated"]),
+)
+@example({OLD_BENEFIT: ALLOTMENT}, "unrelated")
+@example({BENEFIT: ALLOTMENT}, "unrelated")
+@example({OLD_BENEFIT: ALLOTMENT, BENEFIT: ALLOTMENT}, ALLOTMENT)
+@example({OLD_BENEFIT: ALLOTMENT, BENEFIT: "other"}, "unrelated")
+@example({}, "unrelated")
+def test_snap_policyengine_registry(bindings, recorded):
+    registry = PolicyEngineOracleRegistry({
+        key: PolicyEngineMapping(key, "us", "direct_variable", policyengine_variable=variable)
+        for key, variable in bindings.items()
+    })
+    resolver = OracleTargetResolver(policyengine_registry=registry)
+    targets = set(bindings.values())
+    if len(targets) > 1:
+        with pytest.raises(ValueError, match="conflict"):
+            resolver.resolve(BENEFIT, "policyengine")
+        return
+
+    report = _snap_report()
+    del report["output_bindings"]
+    for row in report["observed_outputs"] + report["attestation"]["outputs"]:
+        if row["engine"] == "policyengine":
+            row["variable"] = recorded
+    evidence = attest(report, oracle="policyengine", resolver=resolver)
+    accepted = not targets or recorded in targets
+    assert evidence.eligible == accepted
+    assert evidence.binds([recorded]) == accepted
+    for concept in (OLD_BENEFIT, BENEFIT):
+        assert resolver.resolve(concept, "policyengine") == targets
 
 
 @settings(deadline=None)

@@ -236,6 +236,15 @@ def test_snap_verdict_identity(pair, value):
         row = evidence._Verdict("case", concept, amount, amount, "match", None, "fixture")
         return evidence._case_verdicts_sha256((row,))
 
+    historical = {
+        "us:statutes/7/2014/u#snap_benefit": (
+            "0f4066829fcc8407aa0165cfbc61730f4be6c6926a4d8f6cbf99ad9d260d02ff"
+        ),
+        "us:statutes/7/2014/o#snap_eligible": (
+            "bab37c2529f183c917a43109efd4ecdb6e75f6405be0e42d58521e15693171b3"
+        ),
+    }
+    assert digest(old, 10) == historical[old]
     assert digest(old, value) == digest(current, value)
     assert digest(old, value) != digest(current, value + 1)
 
@@ -263,7 +272,9 @@ def test_snap_chunk_replay_keeps_semantics_and_rebinds_bytes(tmp_path):
     before = replay(old, old)
     mixed = replay(current, old)
     after = replay(current, current)
-    assert before["case_verdicts_sha256"] == mixed["case_verdicts_sha256"] == after["case_verdicts_sha256"]
+    historical = before["case_verdicts_sha256"]
+    assert historical == "2ebec81fb900e3d56a07088d396547d19dab4d1009f4fd963a70c6ed8ba411f4"
+    assert historical == mixed["case_verdicts_sha256"] == after["case_verdicts_sha256"]
     assert before["report_sha256"] != after["report_sha256"]
     assert before["chunks"][0]["sha256"] != after["chunks"][0]["sha256"]
     index.write_text(json.dumps(before))

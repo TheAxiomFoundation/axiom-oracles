@@ -239,10 +239,11 @@ def test_tax_itemization_preserves_case_ids():
     )
 
 
+@pytest.mark.parametrize("output", ["known", "unknown", "absent"])
 @settings(deadline=None)
 @given(st.booleans(), st.booleans())
-def test_snap_sanity_qualified_california_outputs(reverse, extra):
-    from axiom_oracles.adapters.axiom.runner import _remap_output_aliases
+def test_snap_sanity_qualified_california_outputs(output, reverse, extra):
+    from axiom_oracles.adapters.axiom.runner import _output_value, _remap_output_aliases
 
     path = Path(__file__).parents[1] / "comparisons/ca-snap-ecps.fixtures.yaml"
     _, _, fixtures = load_fixtures(path)
@@ -257,7 +258,11 @@ def test_snap_sanity_qualified_california_outputs(reverse, extra):
             for case in cases:
                 name = "us:example#snap_eligible" if self.engine == "axiom" else "is_snap_eligible"
                 values = {name: expected[case.case_id]}
-                if extra:
+                if output != "known":
+                    values = {"eligible" if extra else "other": expected[case.case_id]}
+                    if output == "unknown":
+                        values[name] = _output_value({"kind": "judgment", "outcome": "unknown"})
+                elif extra:
                     values["eligible"] = not expected[case.case_id]
                 result = EngineResult(self.engine, case.case_id, values)
                 if self.engine == "axiom":
@@ -270,6 +275,11 @@ def test_snap_sanity_qualified_california_outputs(reverse, extra):
         patch.setattr(cli, "_prepare_cases_for_engines", lambda cases, *a, **kw: cases)
         options = ["--left", "policyengine", "--right", "axiom"] if reverse else []
         result = CliRunner().invoke(cli.cli, ["sanity", str(path), *options])
+    if output == "unknown":
+        assert result.exit_code == 1, result.output
+        assert result.output.count("engine returned no value") == 4
+        assert "Total checks: 4; failed: 4" in result.output
+        return
     assert result.exit_code == 0, result.output
     assert result.output.count("[PASS]") == 4
     assert "Total checks: 4; failed: 0" in result.output

@@ -332,3 +332,27 @@ def test_snap_registry_rejects_alias_target_conflicts(select):
             comparable_mappings("axiom", "policyengine", [first, other])
         else:
             mappings_by_concept([first, other])
+
+
+@pytest.mark.parametrize("select", [False, True])
+@given(st.booleans(), st.sampled_from([
+    {"tolerance": 7}, {"relative_tolerance": 0.5}, {"comparison": "eligibility"},
+]))
+def test_snap_registry_rejects_alias_comparison_conflicts(select, reverse, change):
+    from dataclasses import replace
+
+    from axiom_oracles.comparison.mappings import comparable_mappings, mappings_by_concept
+    from axiom_oracles.core.case import Concepts
+
+    first = ProgramMapping(
+        "us:statutes/7/2014/u#snap_benefit", "SNAP", "food",
+        {"axiom": "snap_benefit", "policyengine": "snap_normal_allotment"},
+        comparison="amount",
+    )
+    other = replace(first, standard=Concepts.SNAP_BENEFIT, **change)
+    mappings = [other, first] if reverse else [first, other]
+    with pytest.raises(ValueError, match="conflicting"):
+        if select:
+            comparable_mappings("axiom", "policyengine", mappings)
+        else:
+            mappings_by_concept(mappings)

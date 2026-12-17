@@ -29,6 +29,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from axiom_oracles.adapters.taxsim.pins import normalize_build_stamp
+from axiom_oracles.comparison.report import _percentage, _quality_flags
 from axiom_oracles.core.case import Concepts, canonical_concept_id
 
 _SUM_SUMMARY = (
@@ -90,6 +91,29 @@ def _merge_snap_metrics(bucket: dict, aggregate: dict) -> None:
                 "right_positive_weight"):
         if key in bucket or key in aggregate:
             bucket[key] = (bucket.get(key) or 0) + (aggregate.get(key) or 0)
+
+    # Generic reports omit match_count. Only compared mismatches reduce
+    # the number of matches, as in evidence._aggregate_verdicts.
+    if "match_count" not in bucket and "match_rate" in bucket:
+        compared = bucket["comparison_count"]
+        mismatches = bucket["mismatch_count"] - bucket.get("uncompared_mismatches", 0)
+        bucket["match_rate"] = _percentage(compared - mismatches, compared)
+        if "weighted_match_rate" in bucket:
+            bucket["weighted_match_rate"] = _percentage(
+                bucket["match_weight"], bucket["comparison_weight"]
+            )
+        if "quality_flags" in bucket:
+            weight = bucket["comparison_weight"]
+            left = bucket["left_positive_weight"]
+            right = bucket["right_positive_weight"]
+            bucket["left_positive_rate"] = _percentage(left, weight)
+            bucket["right_positive_rate"] = _percentage(right, weight)
+            bucket["positive_rate_difference"] = _percentage(left - right, weight)
+            bucket["quality_flags"] = _quality_flags(
+                bucket["left_positive_rate"], bucket["right_positive_rate"]
+            )
+        return
+
     for rate, numerator, denominator in (
         ("match_rate", "match_count", "comparison_count"),
         ("weighted_match_rate", "match_weight", "comparison_weight"),
