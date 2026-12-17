@@ -7,11 +7,7 @@
  */
 
 import { topLevelAggregates } from "./suites";
-import {
-  comparedMismatchCount,
-  normalizeSnapConcepts,
-  uncomparedCount,
-} from "./caseMismatches.mjs";
+import { comparedMismatchCount, normalizeSnapConcepts, uncomparedCount } from "./caseMismatches.mjs";
 
 /**
  * @typedef {Object} OracleData
