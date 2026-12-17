@@ -16,7 +16,7 @@ from .comparator import (
 from .mappings import ProgramMapping
 from ..conformance.attestation import EXECUTION_ATTESTATION_SCHEMA
 from ..conformance.observations import observed_output_value
-from ..core.case import Case, Concepts
+from ..core.case import Case, Concepts, canonical_concept_id
 from ..core.geography import GeographyScope
 from ..core.results import Value
 from ..bridges.relation_binding import (
@@ -205,7 +205,9 @@ class ComparisonReportAccumulator:
                 if mapping.target_for_engine(item.left_engine)
                 and mapping.target_for_engine(item.right_engine)
             ]
-            expected_outputs = list(case.outputs) if case.outputs else available_outputs
+            expected_outputs = (
+                list(map(canonical_concept_id, case.outputs)) if case.outputs else available_outputs
+            )
             unsupported = set(expected_outputs) - set(available_outputs)
             if unsupported:
                 raise ValueError(

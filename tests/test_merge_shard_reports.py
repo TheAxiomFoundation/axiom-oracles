@@ -546,3 +546,43 @@ def test_merge_refuses_shards_run_under_different_pin_profiles() -> None:
     ]
     with pytest.raises(SystemExit, match="shards disagree on engine_identity.taxsim"):
         _load_merge_shard_reports().merge(shards)
+
+
+@settings(deadline=None)
+@given(st.booleans(), st.booleans())
+def test_snap_shards_keep_one_denominator_per_concept(old_first, second_matches):
+    import json
+
+    from axiom_oracles.core.case import LEGACY_CONCEPT_IDS
+    from scripts.run_comparison import _adapt_snap_ecps_csv_to_v2
+
+    def shard(case_id, matches):
+        return _adapt_snap_ecps_csv_to_v2([{
+            "spm_unit_id": str(case_id), "pe_snap": "20", "match": str(matches),
+            "axiom_snap_allotment": "20" if matches else "10",
+            "pe_snap_eligible": "true", "axiom_snap_eligible": "true" if matches else "false",
+        }], {"parameters": {"jurisdiction": "us-co"}})
+
+    old = json.dumps(shard(1, False))
+    for legacy, current in LEGACY_CONCEPT_IDS.items():
+        old = old.replace(current, legacy)
+    shards = [json.loads(old), shard(2, second_matches)]
+    if not old_first:
+        shards.reverse()
+    original = deepcopy(shards)
+    merged = _load_merge_shard_reports().merge(shards)
+    assert shards == original
+    expected = set(LEGACY_CONCEPT_IDS.values())
+    assert len(merged["aggregates"]) == len(merged["concepts"]) == 2
+    assert {row["id"] for row in merged["concepts"]} == expected
+    assert {row["concept"] for row in merged["aggregates"]} == expected
+    assert merged["summary"]["comparison_count"] == 4
+    for row in merged["aggregates"]:
+        assert row["comparison_count"] == row["compared"] == 2
+        assert row["match_count"] == row["matched"] == int(second_matches)
+        assert row["match_rate"] == 50 * second_matches
+    buckets = merged["summary"]["mismatches_by_concept"]
+    assert len(buckets) == 2
+    assert {b["value"]: b["count"] for b in buckets} == {
+        key: 2 - second_matches for key in expected
+    }

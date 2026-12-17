@@ -43,6 +43,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from axiom_oracles.core.case import canonical_concept_id  # noqa: E402
 from axiom_oracles.evidence import (  # noqa: E402
     dashboard_delta,
     dashboard_match_rate,
@@ -106,7 +107,7 @@ def explained_lookup(report: dict | None) -> dict:
     for m in (report or {}).get("mismatches") or []:
         note = m.get("disposition")
         if note:
-            out[(m.get("case_id"), m.get("concept"))] = note.get(
+            out[(m.get("case_id"), canonical_concept_id(m.get("concept")))] = note.get(
                 "disposition"
             )
     return out
@@ -177,7 +178,7 @@ def compact_case(case: dict, explained: dict) -> dict:
             "x": m.get("right"),
             "d": dashboard_delta(m.get("left"), m.get("right")),
         }
-        kind = explained.get((case.get("case_id"), m.get("concept")))
+        kind = explained.get((case.get("case_id"), canonical_concept_id(m.get("concept"))))
         if kind:
             row["e"] = kind
         if m.get("uncompared") is True:
@@ -408,13 +409,34 @@ def mismatch_only_rows(report: dict, explained: dict) -> list[dict]:
             "x": m["right"],
             "d": dashboard_delta(m["left"], m["right"]),
         }
-        kind = explained.get((m["case_id"], m["concept"]))
+        kind = explained.get((m["case_id"], canonical_concept_id(m["concept"])))
         if kind:
             entry["e"] = kind
         if m.get("uncompared") is True:
             entry["u"] = True
         row["m"].append(entry)
     return list(by_case.values())
+
+
+def mismatch_concepts(rows: list[dict]) -> list[str]:
+    """Keep the first recorded spelling for each distinct mismatch concept."""
+    labels = {}
+    for row in rows:
+        for mismatch in row["m"]:
+            if concept := mismatch.get("c"):
+                labels.setdefault(canonical_concept_id(concept), concept)
+    return sorted(labels.values())
+
+
+def matches_concept_index(labels: object, expected: set[str]) -> bool:
+    """The stored list must still be sorted, complete and duplicate-free."""
+    return (
+        isinstance(labels, list)
+        and all(isinstance(label, str) for label in labels)
+        and labels == sorted(labels)
+        and len(labels) == len(expected)
+        and set(map(canonical_concept_id, labels)) == expected
+    )
 
 
 def write_artifacts(
@@ -434,9 +456,7 @@ def write_artifacts(
         (out_dir / f"chunk-{i}.json").write_text(
             json.dumps(chunk, separators=(",", ":"))
         )
-    concepts = sorted(
-        {m["c"] for row in rows for m in row["m"] if m.get("c")}
-    )
+    concepts = mismatch_concepts(rows)
     index = {
         "suite": suite,
         "count": len(rows),
@@ -681,7 +701,7 @@ def _canonical_mismatch_payloads(
         if case_id is None or concept is None:
             problems.append("canonical mismatch is missing case_id/concept")
             continue
-        key = (str(case_id), str(concept))
+        key = (str(case_id), canonical_concept_id(str(concept)))
         if key in payloads:
             problems.append(f"canonical duplicate mismatch identity {key}")
             continue
@@ -735,7 +755,7 @@ def _served_mismatch_payloads(
                     f"served mismatch for case {case_key} is missing concept"
                 )
                 continue
-            key = (case_key, str(concept))
+            key = (case_key, canonical_concept_id(str(concept)))
             if key in payloads:
                 problems.append(f"served duplicate mismatch identity {key}")
                 continue
@@ -857,8 +877,8 @@ def check_suite_artifacts(
             f"examples={value_drift[:5]}"
         )
 
-    concepts = sorted({key[1] for key in canonical})
-    if index.get("mismatch_concepts") != concepts:
+    concepts = {key[1] for key in canonical}
+    if not matches_concept_index(index.get("mismatch_concepts"), concepts):
         problems.append(f"{suite}: index mismatch_concepts drift from canonical")
     unique_mismatch_cases = len({key[0] for key in canonical})
     if index.get("partial") == "mismatch-only":

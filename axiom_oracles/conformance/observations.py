@@ -8,6 +8,8 @@ from collections import defaultdict
 from math import isclose, isfinite
 from numbers import Number
 
+from ..core.case import canonical_concept_id
+
 
 # Exact queries made by scripts/generate_uk_lbtt_ltt.py::TxnCase. The native
 # report records each query and country, while its engine heading groups both.
@@ -125,7 +127,7 @@ class OutputEvidence:
             if isinstance(self.engines.get(side), str)
         }
         compared_concepts = {
-            row["concept"] for row in report.get("aggregates") or []
+            canonical_concept_id(row["concept"]) for row in report.get("aggregates") or []
             if isinstance(row, dict) and isinstance(row.get("concept"), str)
             and isinstance(row.get("comparison_count"), int)
             and not isinstance(row["comparison_count"], bool)
@@ -179,7 +181,7 @@ class OutputEvidence:
                 if valid_case_id(row.get("case_id")):
                     self.observed_by_case_output[(row["engine"], row["variable"], row["case_id"])].append(row)
             if all(isinstance(row.get(key), str) for key in ("engine", "concept", "variable")):
-                key = (row["engine"], row["concept"], row["variable"])
+                key = (row["engine"], canonical_concept_id(row["concept"]), row["variable"])
                 self.observed_by_output[key].append(row)
                 self.ledger_targets[key[:2]].add(row["variable"])
                 if not _contradiction(row):
@@ -203,7 +205,7 @@ class OutputEvidence:
             if not valid_case_id(case_id):
                 continue
             self.cases_by_id[case_id].append(case)
-            concept = case.get("concept", sole_concept)
+            concept = canonical_concept_id(case.get("concept", sole_concept))
             if isinstance(concept, str):
                 for engine in grid_engines:
                     if engine in case or f"{engine}_components" in case:
@@ -216,7 +218,7 @@ class OutputEvidence:
                 if not isinstance(row, dict):
                     continue
                 self.actual_comparisons_by_case[case_id].append(row)
-                concept = row.get("concept")
+                concept = canonical_concept_id(row.get("concept"))
                 if isinstance(concept, str):
                     self.comparisons_by_case_concept[(case_id, concept)].append((case, row))
                     if isinstance(row.get("variable"), str):
@@ -255,7 +257,7 @@ class OutputEvidence:
                             engine, row["variable"], case_id,
                         )].append((row, side))
                         if isinstance(row.get("concept"), str) and side in row:
-                            self.comparisons_by_engine_concept[(engine, row["concept"])].append(
+                            self.comparisons_by_engine_concept[(engine, canonical_concept_id(row["concept"]))].append(
                                 (case_id, row, side)
                             )
 
@@ -266,7 +268,7 @@ class OutputEvidence:
                 self.actual_comparisons.append((row.get("case_id"), row))
             if isinstance(row, dict) and valid_case_id(row.get("case_id")):
                 self.actual_comparisons_by_case[row["case_id"]].append(row)
-                concept = row.get("concept")
+                concept = canonical_concept_id(row.get("concept"))
                 if isinstance(concept, str):
                     self.mismatches_by_case_concept[(row["case_id"], concept)].append(row)
                     if isinstance(row.get("variable"), str):
@@ -284,7 +286,7 @@ class OutputEvidence:
                         )
         for row in report.get("aggregates") or []:
             if isinstance(row, dict) and isinstance(row.get("concept"), str):
-                self.aggregates_by_concept[row["concept"]].append(row)
+                self.aggregates_by_concept[canonical_concept_id(row["concept"])].append(row)
 
         stamp = report.get("attestation")
         summary = report.get("summary") or {}
@@ -294,7 +296,7 @@ class OutputEvidence:
         # ledger, even when both of its labels have been changed. Case and
         # top-level copies of one mismatch share one comparison identity.
         identities = {
-            (case_id, row.get("concept") if isinstance(row.get("concept"), str) else None,
+            (case_id, canonical_concept_id(row.get("concept")) if isinstance(row.get("concept"), str) else None,
              row.get("variable") if isinstance(row.get("variable"), str) else None)
             for case_id, rows in self.actual_comparisons_by_case.items() for row in rows
         }
@@ -305,7 +307,7 @@ class OutputEvidence:
         self.unreconciled_cases = {
             case_id for case_id, rows in self.actual_comparisons_by_case.items()
             if compared_concepts and any(
-                not isinstance(row.get("concept"), str) or row["concept"] not in compared_concepts
+                not isinstance(row.get("concept"), str) or canonical_concept_id(row["concept"]) not in compared_concepts
                 for row in rows
             )
         }
@@ -359,7 +361,7 @@ class OutputEvidence:
         declared = defaultdict(list)
         for row in report.get("concepts") or []:
             if isinstance(row, dict) and isinstance(row.get("id"), str):
-                declared[row["id"]].append(row)
+                declared[canonical_concept_id(row["id"])].append(row)
         authorities = {
             concept: rows[0] for concept, rows in declared.items()
             if len(rows) == 1 and _authority(rows[0]) is not None
@@ -375,7 +377,7 @@ class OutputEvidence:
         ]
         errors = report.get("errors")
         errored = {
-            (str(error["case_id"]), error["concept"])
+            (str(error["case_id"]), canonical_concept_id(error["concept"]))
             for error in (errors if isinstance(errors, list) else ())
             if isinstance(error, dict)
             and valid_case_id(error.get("case_id"))
@@ -387,14 +389,15 @@ class OutputEvidence:
                     or not isinstance(row.get("concept"), str)
                     or not ("left" in row or "right" in row)):
                 continue
-            identity = (case_id, row["concept"])
+            concept = canonical_concept_id(row["concept"])
+            identity = (case_id, concept)
             verdicts[identity].add(matched)
             if self.native_fiit and not matched and "output" in row:
                 continue
             if (not matched and row.get("uncompared") is True
-                    and (str(case_id), row["concept"]) in errored):
+                    and (str(case_id), concept) in errored):
                 continue
-            if not _scalar_row_valid(row, matched, authorities.get(row["concept"])):
+            if not _scalar_row_valid(row, matched, authorities.get(concept)):
                 self.contradicted_scalar_comparisons.add(identity)
         for identity, retained_verdicts in verdicts.items():
             if len(retained_verdicts) > 1:
@@ -417,6 +420,7 @@ class OutputEvidence:
 
     def rows(self, *, engine, concept, output, targets=()):
         """Cached returned rows for one binding, including its case index."""
+        concept = canonical_concept_id(concept)
         key = (engine, concept, output, frozenset(targets))
         if key in self._returned_rows:
             return self._returned_rows[key]
@@ -479,11 +483,13 @@ class OutputEvidence:
         return rows
 
     def rows_for_case(self, *, case_id, engine, concept, output, targets=()):
+        concept = canonical_concept_id(concept)
         self.rows(engine=engine, concept=concept, output=output, targets=targets)
         return self._returned_by_case[(engine, concept, output, frozenset(targets))].get(case_id, ())
 
     def scored_member_cases(self, concept, output):
         """Member comparison identities whose verdict and residual are retained."""
+        concept = canonical_concept_id(concept)
         mismatches = sum(
             any(not matched for _, matched in rows)
             for rows in self.scored_members.values()
@@ -645,6 +651,7 @@ def observed_output_value(
     """
     evidence = evidence if evidence is not None else OutputEvidence(report)
     _check_context(report, evidence)
+    concept = canonical_concept_id(concept)
     if not evidence.execution_valid or not valid_case_id(case_id):
         return False
     if case_id in evidence.unreconciled_cases:
@@ -851,9 +858,9 @@ def native_fiit_report(report):
 
 def _case_concepts(case):
     if isinstance(case.get("concept"), str):
-        return {case["concept"]}
+        return {canonical_concept_id(case["concept"])}
     return {
-        row["concept"] for row in (case.get("matches") or []) + (case.get("mismatches") or [])
+        canonical_concept_id(row["concept"]) for row in (case.get("matches") or []) + (case.get("mismatches") or [])
         if isinstance(row, dict) and isinstance(row.get("concept"), str)
     }
 

@@ -38,6 +38,13 @@ except ImportError:
     sys.exit(1)
 
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from axiom_oracles.core.case import canonical_concept_id  # noqa: E402
+
+
 # US state codes → display name. Add as new state repos land.
 US_STATE_NAMES = {
     "al": "Alabama", "ak": "Alaska", "az": "Arizona", "ar": "Arkansas",
@@ -132,7 +139,7 @@ def load_existing(programs_json: Path) -> dict[str, dict]:
     if not programs_json.exists():
         return {}
     payload = json.loads(programs_json.read_text())
-    return {p["id"]: p for p in payload.get("programs", [])}
+    return {canonical_concept_id(p["id"]): p for p in payload.get("programs", [])}
 
 
 def main() -> int:
@@ -168,7 +175,8 @@ def main() -> int:
     existing = load_existing(args.output)
 
     programs: list[dict] = []
-    for concept_id, concept in (mappings.get("concepts") or {}).items():
+    for key, concept in (mappings.get("concepts") or {}).items():
+        concept_id = canonical_concept_id(key)
         targets = concept.get("targets") or {}
         axiom_target = targets.get("axiom")
         if not axiom_target:

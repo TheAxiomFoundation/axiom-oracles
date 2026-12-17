@@ -29,6 +29,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from axiom_oracles.adapters.taxsim.pins import normalize_build_stamp
+from axiom_oracles.core.case import Concepts, canonical_concept_id
 
 _SUM_SUMMARY = (
     "match_count",
@@ -50,11 +51,14 @@ _SUM_AGGREGATE = (
 )
 
 
-def _merge_count_rows(rows_lists: list[list[dict]]) -> list[dict]:
+def _merge_count_rows(rows_lists: list[list[dict]], *, concepts: bool = False) -> list[dict]:
     totals: dict[str, int] = defaultdict(int)
     for rows in rows_lists:
         for row in rows or []:
-            totals[str(row.get("value"))] += int(row.get("count") or 0)
+            value = row.get("value")
+            if concepts:
+                value = canonical_concept_id(row.get("value", row.get("concept")))
+            totals[str(value)] += int(row.get("count") or 0)
     return [
         {"value": value, "count": count}
         for value, count in sorted(totals.items(), key=lambda kv: -kv[1])
@@ -69,6 +73,35 @@ def _merge_count_objects(count_objects: list[dict[str, int]]) -> dict[str, int]:
     return dict(sorted(totals.items()))
 
 
+def _concept_row(row: dict, field: str) -> dict:
+    result = dict(row)
+    for key in (field, "parent"):
+        if key in row:
+            result[key] = canonical_concept_id(row[key])
+    if isinstance(row.get("components"), list):
+        result["components"] = list(map(canonical_concept_id, row["components"]))
+    return result
+
+
+def _merge_snap_metrics(bucket: dict, aggregate: dict) -> None:
+    # The Colorado adapter also publishes denominator aliases and percentages.
+    for key in ("compared", "matched", "missing_both_count", "left_weighted_sum",
+                "right_weighted_sum", "weighted_difference", "left_positive_weight",
+                "right_positive_weight"):
+        if key in bucket or key in aggregate:
+            bucket[key] = (bucket.get(key) or 0) + (aggregate.get(key) or 0)
+    for rate, numerator, denominator in (
+        ("match_rate", "match_count", "comparison_count"),
+        ("weighted_match_rate", "match_weight", "comparison_weight"),
+        ("left_positive_rate", "left_positive_weight", "comparison_weight"),
+        ("right_positive_rate", "right_positive_weight", "comparison_weight"),
+    ):
+        if rate in bucket and numerator in bucket and bucket.get(denominator):
+            bucket[rate] = bucket[numerator] / bucket[denominator] * 100
+    if {"positive_rate_difference", "left_positive_rate", "right_positive_rate"} <= bucket.keys():
+        bucket["positive_rate_difference"] = bucket["left_positive_rate"] - bucket["right_positive_rate"]
+
+
 def merge(shards: list[dict]) -> dict:
     first = shards[0]
     for key in ("schema_version", "suite", "population", "engines", "locales"):
@@ -80,6 +113,8 @@ def merge(shards: list[dict]) -> dict:
                 )
 
     merged = dict(first)
+    if "concepts" in first:
+        merged["concepts"] = [_concept_row(row, "id") for row in first["concepts"]]
     merged["case_count"] = sum(int(s.get("case_count") or 0) for s in shards)
     for key in ("cases", "mismatches", "errors"):
         merged[key] = [row for shard in shards for row in shard.get(key) or []]
@@ -104,7 +139,8 @@ def merge(shards: list[dict]) -> dict:
         "mismatches_by_scenario",
     ):
         summary[key] = _merge_count_rows(
-            [(s.get("summary") or {}).get(key) or [] for s in shards]
+            [(s.get("summary") or {}).get(key) or [] for s in shards],
+            concepts=key == "mismatches_by_concept",
         )
     summary["errors_by_engine"] = _merge_count_objects(
         [
@@ -132,16 +168,18 @@ def merge(shards: list[dict]) -> dict:
     buckets: dict[str, dict] = {}
     for shard in shards:
         for aggregate in shard.get("aggregates") or []:
-            concept = aggregate.get("concept")
+            concept = canonical_concept_id(aggregate.get("concept"))
             bucket = buckets.get(concept)
             if bucket is None:
-                buckets[concept] = dict(aggregate)
+                buckets[concept] = _concept_row(aggregate, "concept")
                 continue
             for key in _SUM_AGGREGATE:
                 if key in aggregate or key in bucket:
                     bucket[key] = (bucket.get(key) or 0) + (
                         aggregate.get(key) or 0
                     )
+            if concept in (Concepts.SNAP_BENEFIT, Concepts.SNAP_ELIGIBLE):
+                _merge_snap_metrics(bucket, aggregate)
     merged["aggregates"] = list(buckets.values())
     engine_identity = _merge_engine_identity(shards)
     _require_binaries_for_rows(

@@ -727,7 +727,7 @@ def _cause_for(
         c
         for c in known_causes
         if c.get("suite") == report.get("suite")
-        and c.get("concept") == concept
+        and canonical_concept_id(c.get("concept")) == canonical_concept_id(concept)
         and c.get("kind") == kind
     ]
     engines = engine_pair(report.get("engines"))
@@ -749,7 +749,7 @@ def _known_cause_live(
     cause's concept keeps it live (fail closed: attributed).
     """
 
-    concept, kind = cause.get("concept"), cause.get("kind")
+    concept, kind = canonical_concept_id(cause.get("concept")), cause.get("kind")
     for report in reports:
         # Only the cause the dashboard would show for this bucket is live, so
         # two causes for one bucket never both attribute.
@@ -757,7 +757,7 @@ def _known_cause_live(
             continue
         rows = report.get("mismatches") or []
         if any(
-            row.get("concept") == concept and row.get("kind") == kind
+            canonical_concept_id(row.get("concept")) == concept and row.get("kind") == kind
             for row in rows
         ):
             return True
@@ -766,7 +766,10 @@ def _known_cause_live(
             for bucket in summary.get("mismatches_by_concept") or []:
                 if (
                     isinstance(bucket, dict)
-                    and concept in (bucket.get("concept"), bucket.get("value"))
+                    and concept in (
+                        canonical_concept_id(bucket.get("concept")),
+                        canonical_concept_id(bucket.get("value")),
+                    )
                     and bucket.get("count")
                 ):
                     return True
@@ -774,11 +777,11 @@ def _known_cause_live(
 
 
 def _known_cause_rows(cause: dict, known_causes: list[dict], reports: list[dict]):
-    concept, kind = cause.get("concept"), cause.get("kind")
+    concept, kind = canonical_concept_id(cause.get("concept")), cause.get("kind")
     for report in reports:
         if _cause_for(known_causes, report, concept, kind) is cause:
             for row in report.get("mismatches") or []:
-                if row.get("concept") == concept and row.get("kind") == kind:
+                if canonical_concept_id(row.get("concept")) == concept and row.get("kind") == kind:
                     yield report, row
 
 
@@ -1044,11 +1047,13 @@ def _has_keys(item: object, keys: set[str], strict: bool) -> bool:
     return set(item) == keys if strict else keys <= set(item)
 
 
-def _row_for(record: Record) -> dict:
+def _row_for(record: Record, current: Ratchet | None) -> dict:
+    # Preserve the original label when tightening an existing history row.
+    prior = current.grandfathered[record.key] if current is not None else {}
     return {
         "source": record.source,
         "id": record.id,
-        "concept": canonical_concept_id(record.concept),
+        "concept": prior.get("concept", record.concept),
         "basis": record.basis,
         "pe_issue": record.pe_issue_status,
         "axiom": record.axiom_status,
@@ -1112,8 +1117,8 @@ def derive_ratchet(
             )
             open_max = open_count
     rows = sorted(
-        (_row_for(r) for r in grandfathered),
-        key=lambda row: (row["source"], row["id"], row["concept"]),
+        (_row_for(r, current) for r in grandfathered),
+        key=lambda row: (row["source"], row["id"], canonical_concept_id(row["concept"])),
     )
     document = {
         "schema": RATCHET_SCHEMA,

@@ -1203,7 +1203,7 @@ def _expected_compact_mismatches(
         key = (case_id, canonical_concept_id(nested["concept"]), nested["kind"])
         canonical = report_by_identity[key]
         row = {
-            "c": nested["concept"],
+            "c": key[1],
             "l": nested["left"],
             "x": nested["right"],
             "d": nested.get("difference"),
@@ -1315,9 +1315,11 @@ def _validate_compact_rows(
         "input_slots" not in index and "output_slots" not in index,
         "CA compact index is not the current id/r/h/m schema",
     )
-    expected_concepts = sorted({row["concept"] for row in report_by_identity.values()})
+    from scripts.emit_case_artifacts import matches_concept_index
+
+    expected_concepts = {concept for _, concept, _ in report_by_identity}
     _require(
-        index.get("mismatch_concepts") == expected_concepts,
+        matches_concept_index(index.get("mismatch_concepts"), expected_concepts),
         "CA compact mismatch_concepts drifted",
     )
 
@@ -1362,7 +1364,10 @@ def _validate_compact_rows(
                 report_by_identity,
             )
             _require(
-                row["m"] == expected_rows,
+                isinstance(row["m"], list)
+                and all(isinstance(m, dict) and "c" in m for m in row["m"])
+                and [dict(m, c=canonical_concept_id(m["c"])) for m in row["m"]]
+                == expected_rows,
                 f"CA compact mismatch payload drift for {case_id}",
             )
         for mismatch in row["m"]:

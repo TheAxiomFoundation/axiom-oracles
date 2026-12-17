@@ -462,3 +462,54 @@ def test_historical_tv_licence_diagnostic_rows_alone_cannot_cover_final_output()
     universe = Universe("uk-pe", oracle, [UniversePolicy("tv_licence", "tv_licence", ("tv_licence",), True, suite=report["suite"])])
     report.get("provenance", {}).pop("oracle", None)
     assert score_jurisdiction(universe, [report])[0].covered == 0
+
+
+OLD_BENEFIT = "us:statutes/7/2014/u#snap_benefit"
+BENEFIT = "us:programs/snap#benefit"
+ALLOTMENT = "snap_normal_allotment"
+
+
+def _snap_report():
+    report, _, _ = _report("ledger", [(1, 1)])
+    targets = {"axiom": "snap_benefit", "policyengine": ALLOTMENT}
+    report["aggregates"][0]["concept"] = BENEFIT
+    report["output_bindings"] = {BENEFIT: targets}
+    for row in report["observed_outputs"] + report["attestation"]["outputs"]:
+        row.update(concept=BENEFIT, variable=targets[row["engine"]])
+    return report
+
+
+@pytest.mark.parametrize("keep_current", [False, True])
+def test_snap_contradictory_binding_cannot_attest(keep_current):
+    report = _snap_report()
+    bindings = report["output_bindings"]
+    if not keep_current:
+        bindings.clear()
+    bindings[OLD_BENEFIT] = {"policyengine": "unrelated"}
+    evidence = attest(report, oracle="policyengine")
+    assert not evidence.eligible
+    assert not evidence.binds([ALLOTMENT])
+
+
+def test_snap_caller_mapping():
+    targets = {OLD_BENEFIT: {"policyengine": frozenset({"snap_benefit"})}}
+    resolver = OracleTargetResolver(targets)
+    for concept in (OLD_BENEFIT, BENEFIT):
+        assert resolver.resolve(concept, "policyengine") == {"snap_benefit"}
+    targets[BENEFIT] = {"policyengine": frozenset({"unrelated"})}
+    with pytest.raises(ValueError, match="conflict"):
+        OracleTargetResolver(targets)
+
+
+@settings(deadline=None)
+@given(st.tuples(*(st.sampled_from([OLD_BENEFIT, BENEFIT]) for _ in range(6))))
+def test_snap_binding_and_output_aliases(ids):
+    report = _snap_report()
+    report["aggregates"][0]["concept"] = ids[0]
+    report["output_bindings"][ids[1]] = {"policyengine": [ALLOTMENT]}
+    for row, concept in zip(report["observed_outputs"] + report["attestation"]["outputs"], ids[2:]):
+        row["concept"] = concept
+    before = json.dumps(report)
+    evidence = attest(report, oracle="policyengine")
+    assert evidence.eligible and evidence.binds([ALLOTMENT])
+    assert json.dumps(report) == before

@@ -20,12 +20,14 @@ const moduleURL = source => `data:text/javascript;base64,${Buffer.from(source).t
 const caseMismatchesURL = moduleURL(await readFile(new URL('../src/utils/caseMismatches.mjs', import.meta.url), 'utf8'));
 const suiteURL = moduleURL((await readFile(new URL('../src/utils/suites.js', import.meta.url), 'utf8'))
   .replace('"./caseMismatches.mjs"', JSON.stringify(caseMismatchesURL)));
-const unexplainedURL = moduleURL(await readFile(new URL('../src/utils/unexplained.js', import.meta.url), 'utf8'));
+const unexplainedURL = moduleURL((await readFile(new URL('../src/utils/unexplained.js', import.meta.url), 'utf8'))
+  .replace('"./caseMismatches.mjs"', JSON.stringify(caseMismatchesURL)));
 const dataSource = (await readFile(new URL('../src/utils/data.js', import.meta.url), 'utf8'))
   .replace('"./suites"', JSON.stringify(suiteURL))
   .replace('"./caseMismatches.mjs"', JSON.stringify(caseMismatchesURL));
 const programSource = (await readFile(new URL('../src/utils/programs.js', import.meta.url), 'utf8'))
   .replace('"./suites.js"', JSON.stringify(suiteURL))
+  .replace('"./caseMismatches.mjs"', JSON.stringify(caseMismatchesURL))
   .replace('"./unexplained.js"', JSON.stringify(unexplainedURL));
 const { loadOracleData } = await import(moduleURL(dataSource));
 const { countUnexplained } = await import(moduleURL(programSource));

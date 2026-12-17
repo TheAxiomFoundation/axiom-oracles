@@ -70,6 +70,7 @@ export async function loadOracleData(basePath = "") {
     normalizeSnapConcepts(report.aggregates, "parent");
     normalizeSnapConcepts(report.mismatches);
     normalizeSnapConcepts(report.errors);
+    normalizeSnapConcepts(report.summary?.mismatches_by_concept);
     normalizeSnapConcepts(report.summary?.mismatches_by_concept, "value");
     for (const row of report.cases || []) {
       normalizeSnapConcepts(row?.mismatches);

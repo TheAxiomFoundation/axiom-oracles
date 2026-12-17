@@ -64,4 +64,24 @@ assert.equal((await loadSuiteDispositions(suite)).entries[0].concept, benefit);
 const { cases } = await loadSuiteCases(suite);
 assert.equal(cases[0].m[0].c, benefit);
 assert.equal(cases[0].v[0].c, eligible);
+
+const { topLevelAggregates } = await import(moduleURL("suites.js", shared));
+const parent = { concept: oldBenefit };
+assert.deepEqual(topLevelAggregates([parent, { concept: "child", parent: benefit }]), [parent]);
+
+const unexplained = moduleURL("unexplained.js", shared);
+const { publishedUnexplained } = await import(unexplained);
+const { causeFor } = await import(moduleURL("programs.js", {
+  ...shared, "./suites.js": moduleURL("suites.js", shared), "./unexplained.js": unexplained,
+}));
+for (const [a, b] of [[oldBenefit, benefit], [eligible, oldEligible]]) {
+  const cause = { suite, concept: a, kind: "difference" };
+  const row = { case_id: 1, concept: b, kind: cause.kind };
+  const raw = { suite, mismatches: [row] };
+  assert.equal(publishedUnexplained(raw, { known_causes: [cause] }), 0);
+  assert.equal(causeFor([cause], raw, b, cause.kind), cause);
+  row.uncompared = true;
+  raw.errors = [{ case_id: 1, concept: a }];
+  assert.equal(publishedUnexplained(raw), 0);
+}
 console.log("SNAP CONCEPT IDS: true");

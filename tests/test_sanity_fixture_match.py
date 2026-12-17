@@ -1,15 +1,17 @@
 """Keep sanity expectations paired with their cases through preparation."""
 
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 import yaml
 from click.testing import CliRunner
+from hypothesis import given, settings, strategies as st
 
 from axiom_oracles import Concepts, EngineResult, cli
 from axiom_oracles.adapters.axiom import generic_inputs
 from axiom_oracles.adapters.axiom.runner import AXIOM_INPUT_RECORD_OVERLAYS_METADATA_KEY
-from axiom_oracles.sanity import SanityFixture, fixture_to_case
+from axiom_oracles.sanity import SanityFixture, fixture_to_case, load_fixtures
 
 
 @pytest.fixture
@@ -235,3 +237,68 @@ def test_tax_itemization_preserves_case_ids():
     assert all(
         case.metadata[AXIOM_INPUT_RECORD_OVERLAYS_METADATA_KEY] for case in prepared
     )
+
+
+@settings(deadline=None)
+@given(st.booleans(), st.booleans())
+def test_snap_sanity_qualified_california_outputs(reverse, extra):
+    from axiom_oracles.adapters.axiom.runner import _remap_output_aliases
+
+    path = Path(__file__).parents[1] / "comparisons/ca-snap-ecps.fixtures.yaml"
+    _, _, fixtures = load_fixtures(path)
+    expected = {f"sanity-{f.id}": f.expected["axiom"] for f in fixtures}
+
+    class Runner:
+        def __init__(self, engine, *args, **kwargs):
+            self.engine = engine
+
+        def run_cases(self, cases, variables):
+            results = []
+            for case in cases:
+                name = "us:example#snap_eligible" if self.engine == "axiom" else "is_snap_eligible"
+                values = {name: expected[case.case_id]}
+                if extra:
+                    values["eligible"] = not expected[case.case_id]
+                result = EngineResult(self.engine, case.case_id, values)
+                if self.engine == "axiom":
+                    result = _remap_output_aliases(result, {"snap_eligible": name})
+                results.append(result)
+            return results
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(cli, "_build_runner", Runner)
+        patch.setattr(cli, "_prepare_cases_for_engines", lambda cases, *a, **kw: cases)
+        options = ["--left", "policyengine", "--right", "axiom"] if reverse else []
+        result = CliRunner().invoke(cli.cli, ["sanity", str(path), *options])
+    assert result.exit_code == 0, result.output
+    assert result.output.count("[PASS]") == 4
+    assert "Total checks: 4; failed: 0" in result.output
+
+
+def test_snap_legacy_engine_selection():
+    assert cli._wants_snap(("us:statutes/7/2014/o#snap_eligible",))
+
+
+def test_snap_policyengine_target_precedes_fragment(tmp_path, monkeypatch):
+    class Runner:
+        def __init__(self, engine, *args, **kwargs):
+            self.engine = engine
+
+        def run_cases(self, cases, variables):
+            values = {"snap_eligible": True, "is_snap_eligible": True, "eligible": False}
+            return [EngineResult(self.engine, case.case_id, values) for case in cases]
+
+    monkeypatch.setattr(cli, "_build_runner", Runner)
+    monkeypatch.setattr(cli, "_prepare_cases_for_engines", lambda cases, *a, **kw: cases)
+    result = _run(tmp_path, [_fixture("test", "CA", 0, True)])
+    _assert_summary(result, 2, 0, _passed("test", True))
+
+
+def test_snap_alias_is_not_an_extra_trace_output():
+    from axiom_oracles.core.case import Case
+
+    result = EngineResult("axiom", 1, {
+        "us:statutes/7/2014/o#snap_eligible": True, "us:other#snap_eligible": False,
+    })
+    [case] = cli._attach_axiom_outputs([Case(1, "2026-01")], [result], (Concepts.SNAP_ELIGIBLE,))
+    assert case.metadata["axiom_all_outputs"] == {"us:other#snap_eligible": False}
