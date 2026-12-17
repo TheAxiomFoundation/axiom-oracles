@@ -277,6 +277,7 @@ def test_python_javascript_parity_on_every_committed_report_and_mutants():
 @pytest.mark.skipif(shutil.which("node") is None, reason="node runtime unavailable")
 def test_javascript_publication_switch_is_off():
     source = (ROOT / "dashboard/src/utils/unexplained.js").read_text()
+    source = source.replace("./caseMismatches.mjs", (ROOT / "dashboard/src/utils/caseMismatches.mjs").as_uri())
     report = _report(8702, 8605, 97)
     report["mismatches"] = [{}] * 50
     script = source + "\n" + f"const report = {json.dumps(report)};\n" + """

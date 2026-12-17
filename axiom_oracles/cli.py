@@ -40,6 +40,7 @@ from .comparison.mappings import (
     comparison_scope_for_targets,
     engine_targets_for_concepts,
     load_program_mappings,
+    mappings_by_concept,
 )
 from .comparison.report import (
     FULL_CASE_INPUT_LIMIT,
@@ -51,7 +52,7 @@ from .conformance.compositions import (
     load_composition,
     rulespec_imports_for_concepts,
 )
-from .core.case import Case, Concepts
+from .core.case import Case, Concepts, canonical_concept_id
 from .core.engine import EngineAdapter
 from .core.geography import GeographyScope, scope_contains, scope_intersection
 from .populations import load_populace_us_cases
@@ -105,7 +106,7 @@ _STATE_TAX_DEPENDENT_FEDERAL_TAX_CONCEPTS = frozenset(
 
 
 def _wants_snap(concept_ids: tuple[str, ...]) -> bool:
-    return any(c in _SNAP_CONCEPTS for c in concept_ids)
+    return any(canonical_concept_id(c) in _SNAP_CONCEPTS for c in concept_ids)
 
 
 def _wants_tax(concept_ids: tuple[str, ...]) -> bool:
@@ -194,7 +195,7 @@ def _attach_axiom_outputs(
     """
 
     compared = set(engine_targets_for_concepts(list(concept_ids), "axiom"))
-    compared.update(concept_ids)
+    compared.update(map(canonical_concept_id, concept_ids))
     by_id = {result.household_id: result for result in axiom_results}
     out = []
     for case in cases:
@@ -203,7 +204,7 @@ def _attach_axiom_outputs(
         aggregation_applied = None
         if result is not None:
             for name, value in (result.values or {}).items():
-                if name in compared:
+                if canonical_concept_id(name) in compared:
                     continue
                 if isinstance(value, (int, float, bool)):
                     extras[name] = value
@@ -360,6 +361,7 @@ def sanity_check(
     left_results = left_runner.run_cases(prepared, list(concept_ids))
     right_results = right_runner.run_cases(prepared, list(concept_ids))
 
+    mapping = mappings_by_concept().get(concept)
     summary = SanitySummary(concept=concept, period=period)
     by_left = {r.household_id: r for r in left_results}
     by_right = {r.household_id: r for r in right_results}
@@ -391,19 +393,23 @@ def sanity_check(
                     )
                 )
                 continue
-            # Engines key their output dicts differently — axiom uses bare
-            # derived names (`snap_eligible`), PolicyEngine uses its
-            # variable names (`is_snap_eligible`), and some emit the full
-            # concept ID. Look up by the concept ID first, then by the
-            # fragment after `#`, then by any non-None value.
+            # A configured output remains authoritative even when its
+            # judgment is unknown. A trace entry cannot stand in for it.
             values = engine_result.values
-            fragment = concept.rsplit("#", 1)[-1]
-            actual = values.get(concept)
-            if actual is None:
-                actual = values.get(fragment)
-            if actual is None:
-                non_none = [v for v in values.values() if v is not None]
-                actual = non_none[0] if len(non_none) == 1 else None
+            target = mapping.target_for_engine(engine_name) if mapping else None
+            if isinstance(target, str) and target in values:
+                actual = values[target]
+            else:
+                actual = next(
+                    (value for key, value in values.items()
+                     if canonical_concept_id(key) == concept and value is not None),
+                    None,
+                )
+                if actual is None:
+                    actual = values.get(concept.rsplit("#", 1)[-1])
+                if actual is None:
+                    non_none = [v for v in values.values() if v is not None]
+                    actual = non_none[0] if len(non_none) == 1 else None
             err = "; ".join(engine_result.errors or ()) or None
             # An engine that returns None (couldn't compute) is a hard
             # failure for a sanity check — it means the engine pipeline
@@ -707,6 +713,8 @@ def compare(
 ) -> None:
     """Compare two executable program systems over a validation population."""
 
+    concepts = tuple(map(canonical_concept_id, concepts))
+
     if left == right:
         raise click.ClickException("Choose two different systems to compare.")
     if "taxsim" in (left, right):
@@ -851,7 +859,9 @@ def compare(
                 replace(
                     case,
                     outputs=tuple(
-                        output for output in case.outputs if output in selected
+                        output
+                        for output in map(canonical_concept_id, case.outputs)
+                        if output in selected
                     ),
                 )
                 for case in cases
@@ -1132,7 +1142,7 @@ def _case_locales(cases: list[Case]) -> set[str]:
 
 def _case_output_concepts(cases: list[Case]) -> set[str]:
     return {
-        output
+        canonical_concept_id(output)
         for case in cases
         for output in case.outputs
         if isinstance(output, str) and output
@@ -1153,7 +1163,7 @@ def _filter_comparisons_for_case_outputs(
     behavior.
     """
 
-    outputs_by_id = {case.case_id: set(case.outputs) for case in cases}
+    outputs_by_id = {case.case_id: set(map(canonical_concept_id, case.outputs)) for case in cases}
     filtered: list[HouseholdComparison] = []
     for comparison in comparisons:
         declared = outputs_by_id.get(comparison.household_id)
@@ -1560,6 +1570,7 @@ def _microcosm_us_case_unit(
     mappings: list[ProgramMapping] | None = None,
 ) -> CaseUnit:
     if mappings is None:
+        concepts = tuple(map(canonical_concept_id, concepts))
         mappings = (
             [
                 mapping

@@ -191,7 +191,7 @@ def _double_population_weights(value):
 
 def _ca_snap_report() -> dict:
     """Two households retain the native CA SNAP result/provenance structure."""
-    concept = "us:statutes/7/2014/u#snap_benefit"
+    concept = "us:programs/snap#benefit"
     return {
         "aggregates": [
             {

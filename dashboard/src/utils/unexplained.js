@@ -1,3 +1,5 @@
+import { canonicalConceptId } from "./caseMismatches.mjs";
+
 /**
  * Dependency-free mirror of axiom_oracles/conformance/unexplained.py.
  * Assess the unfiltered report. Browser consumers cannot validate repository
@@ -71,7 +73,7 @@ function caseConceptKey(row) {
   if (!object(row) || typeof row.concept !== "string") return null;
   const id = row.case_id;
   if (!Number.isInteger(id) && !(typeof id === "string" && id.length > 0)) return null;
-  return JSON.stringify([String(id), row.concept]);
+  return JSON.stringify([String(id), canonicalConceptId(row.concept)]);
 }
 
 export function publishedUnexplained(report, {
@@ -161,7 +163,7 @@ function isOpenRulespecIssue(url) {
 function causeFor(knownCauses, report, concept, kind, suite) {
   const engines = report.engines || {};
   const candidates = knownCauses.filter(cause => cause.suite === suite &&
-    cause.concept === concept && (cause.kind ?? null) === (kind ?? null));
+    canonicalConceptId(cause.concept) === canonicalConceptId(concept) && (cause.kind ?? null) === (kind ?? null));
   return candidates.find(cause => truthy(cause.engines) &&
     (cause.engines.left ?? null) === (engines.left ?? null) &&
     (cause.engines.right ?? null) === (engines.right ?? null)) ||

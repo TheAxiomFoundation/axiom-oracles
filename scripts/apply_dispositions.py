@@ -52,6 +52,8 @@ from axiom_oracles.comparison.dispositions import (  # noqa: E402
     suite_context,
 )
 
+from axiom_oracles.core.case import canonical_concept_id  # noqa: E402
+
 DISPOSITIONS_DIR = REPO_ROOT / "dispositions"
 DASHBOARD_DATA_DIR = REPO_ROOT / "dashboard" / "public" / "data"
 # This ledger is consumed and validated by us_tariff_schedule_campaign.py.
@@ -297,7 +299,7 @@ def _premerged_block_problems(
     embedded_rows = [
         (
             row.get("case_id"),
-            row.get("concept"),
+            canonical_concept_id(row.get("concept")),
             row.get("output"),
             row.get("disposition"),
         )
@@ -356,9 +358,11 @@ def _premerged_block_problems(
                 "the embedded block; refresh the report"
             )
         merged_by_row = {
-            (row.get("case_id"), row.get("concept"), row.get("output")): row.get(
-                "disposition"
-            )
+            (
+                row.get("case_id"),
+                canonical_concept_id(row.get("concept")),
+                row.get("output"),
+            ): row.get("disposition")
             for row in merged.get("mismatches") or []
         }
         for case_id, concept, output, annotation in embedded_rows:

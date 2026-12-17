@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 import yaml
 
+from ..core.case import LEGACY_CONCEPT_IDS, canonical_concept_id
 from ..core.geography import (
     GeographyScope,
     normalize_scope,
@@ -41,6 +42,8 @@ class ProgramMapping:
     case_unit: Literal["household", "tax_unit"] = "household"
 
     def __post_init__(self) -> None:
+        if self.standard in LEGACY_CONCEPT_IDS:
+            object.__setattr__(self, "standard", canonical_concept_id(self.standard))
         # A repeated sum term has a different comparison identity from its
         # independently returned scalar. Reject it before report compaction
         # can erase multiplicity from the per-output observation ledger.
@@ -52,8 +55,10 @@ class ProgramMapping:
             object.__setattr__(self, "locales", (self.locales,))
         elif not isinstance(self.locales, tuple):
             object.__setattr__(self, "locales", tuple(self.locales))
-        if isinstance(self.components, list):
-            object.__setattr__(self, "components", tuple(self.components))
+        if self.components or isinstance(self.components, list):
+            object.__setattr__(self, "components", tuple(map(canonical_concept_id, self.components)))
+        if self.parent:
+            object.__setattr__(self, "parent", canonical_concept_id(self.parent))
         if self.scope is not None:
             object.__setattr__(self, "scope", normalize_scope(self.scope))
 
@@ -196,13 +201,39 @@ def comparison_scope_for_targets(
     return scope_intersection(scopes.get(left_engine), scopes.get(right_engine))
 
 
+def canonical_mappings(
+    mappings: list[ProgramMapping] | None = None,
+) -> dict[str, ProgramMapping]:
+    """Index each comparison once, checking aliases before they can shadow one another."""
+    by_concept: dict[str, ProgramMapping] = {}
+    for mapping in mappings if mappings is not None else load_program_mappings():
+        concept = mapping.concept_id
+        previous = by_concept.get(concept)
+        if previous is not None and concept in LEGACY_CONCEPT_IDS.values():
+            engines = set(previous.targets) | set(mapping.targets) | {"axiom", "policyengine", "accessnyc"}
+            for engine in engines:
+                if previous.target_for_engine(engine) != mapping.target_for_engine(engine):
+                    raise ValueError(f"conflicting bindings for {concept}/{engine}")
+            if (
+                previous.comparison != mapping.comparison
+                or previous.tolerance != mapping.tolerance
+                or previous.relative_tolerance != mapping.relative_tolerance
+            ):
+                raise ValueError(f"conflicting comparison settings for {concept}")
+        by_concept[concept] = mapping
+    return by_concept
+
+
 def mappings_by_concept(
     mappings: list[ProgramMapping] | None = None,
 ) -> dict[str, ProgramMapping]:
-    return {
-        mapping.concept_id: mapping
-        for mapping in (mappings if mappings is not None else load_program_mappings())
-    }
+    by_concept = canonical_mappings(mappings)
+    # Aliases belong only in the lookup index. Iterating the registry still
+    # yields each comparison once.
+    for old, current in LEGACY_CONCEPT_IDS.items():
+        if current in by_concept:
+            by_concept[old] = by_concept[current]
+    return by_concept
 
 
 def engine_targets_for_concepts(
@@ -210,9 +241,14 @@ def engine_targets_for_concepts(
     engine: str,
     mappings: list[ProgramMapping] | None = None,
 ) -> list[str]:
-    by_concept = mappings_by_concept(mappings)
+    by_concept = canonical_mappings(mappings)
     targets: list[str] = []
-    for concept_id in concept_ids:
+    seen_aliases: set[str] = set()
+    for concept_id in map(canonical_concept_id, concept_ids):
+        if concept_id in LEGACY_CONCEPT_IDS.values():
+            if concept_id in seen_aliases:
+                continue
+            seen_aliases.add(concept_id)
         mapping = by_concept.get(concept_id)
         if mapping is None:
             continue
@@ -236,10 +272,12 @@ def comparable_mappings(
     categories: set[str] | None = None,
     include_components: bool = False,
 ) -> list[ProgramMapping]:
+    if concepts:
+        concepts = {canonical_concept_id(concept) for concept in concepts}
     selected = []
     selected_ids: set[str] = set()
     source = mappings if mappings is not None else load_program_mappings()
-    by_concept = {mapping.concept_id: mapping for mapping in source}
+    by_concept = canonical_mappings(source)
     scopes = target_scopes if target_scopes is not None else load_target_scopes()
 
     def _engine_ok(mapping: ProgramMapping) -> bool:
