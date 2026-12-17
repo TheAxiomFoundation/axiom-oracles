@@ -253,6 +253,51 @@ def test_the_composed_program_imports_the_1401_a_tax() -> None:
     assert "us:statutes/26/1401/a" in imports
 
 
+_NONRESIDENT = "individual_is_nonresident_alien"
+_AGREEMENT = "agreement_under_social_security_act_section_233_provides_for_individual"
+_TERRITORY = (
+    "individual_is_not_united_states_citizen_and_resident_of_"
+    "puerto_rico_virgin_islands_guam_or_american_samoa"
+)
+_SECTION_1402 = "us:statutes/26/1402/b#input."
+
+
+def _nonresident(*, agreement=False, territory=False):
+    return replace(
+        _self_employed(0), case_id="nonresident",
+        metadata={"axiom_tax_unit_inputs": {
+            _NONRESIDENT: True, _AGREEMENT: agreement, _TERRITORY: territory,
+        }},
+    )
+
+
+def _mixed_coverage():
+    case = _family("mixed", (0, 20_000), (0, 20_000))
+    head, spouse = case.entities
+    head = replace(head, facts={**head.facts, _SECTION_1402 + _NONRESIDENT: True})
+    return replace(case, entities=(head, spouse))
+
+
+@PROPERTY_SETTINGS
+@given(agreement=st.booleans(), territory=st.booleans(), wages=st.integers(0, 200_000))
+def test_coverage_controls_both_earned_income_adjustments(agreement, territory, wages):
+    case = _nonresident(agreement=agreement, territory=territory)
+    projected = attach_axiom_tax_inputs_to_case(
+        replace(case, entities=_self_employed(wages).entities)
+    )
+    inputs = {
+        r["name"].split("#input.")[-1]: r["value"]
+        for r in projected.metadata["axiom_input_records"] if r["entity_id"] == "tax_unit"
+    }
+    deduction = 0
+    if agreement or territory:
+        deduction = (0.124 * min(18_470, max(0, 184_500 - wages)) + 0.029 * 18_470) / 2
+    assert inputs["taxpayer_earned_income_for_cdcc"] == pytest.approx(wages + 20_000 - deduction)
+    assert inputs["net_earnings_from_self_employment_after_self_employment_tax_deduction"] == (
+        pytest.approx(20_000 - deduction)
+    )
+
+
 @pytest.fixture(scope="module")
 def engine_fica() -> dict[str, dict]:
     from test_axiom_tax_exempt_interest_engine import _pinned_engine
@@ -272,6 +317,10 @@ def engine_fica() -> dict[str, dict]:
         cases = [
             attach_axiom_tax_inputs_to_case(case)
             for case in (
+                _nonresident(),
+                replace(_nonresident(agreement=True), case_id="agreement"),
+                replace(_nonresident(territory=True), case_id="territory"),
+                _mixed_coverage(),
                 _self_employed(50_000),
                 _self_employed(180_000),
                 _split_couple(),
@@ -291,6 +340,8 @@ def engine_fica() -> dict[str, dict]:
         results = runner.run_cases(cases, [
             *EMPLOYEE_FICA_TARGETS, "adjusted_gross_income", "us:statutes/26/32#eitc",
             "us:tax/oracle-bridge#ctc_social_security_tax",
+            "us:tax/oracle-bridge#self_employment_tax_ald_for_agi",
+            "us:tax/oracle-bridge#taxable_earned_income_under_section_32",
         ])
     values = {}
     for result in results:
@@ -343,3 +394,18 @@ def test_engine_dependent_profit_does_not_reduce_parent_agi(engine_fica):
 
 def test_engine_exempt_profit_nets_against_loss_without_deduction(engine_fica):
     assert engine_fica["offset"]["us:statutes/26/32#eitc"] == 1_700
+
+
+@pytest.mark.parametrize("name", ["nonresident", "mixed", "agreement", "territory"])
+def test_engine_deducts_only_covered_self_employment_tax(engine_fica, name):
+    values = engine_fica[name]
+    profit = 40_000 if name == "mixed" else 20_000
+    oasdi, medicare = (0, 0) if name == "nonresident" else (2_290.28, 535.63)
+    assert values[EMPLOYEE_FICA_TARGETS[2]] == pytest.approx(oasdi)
+    assert values[EMPLOYEE_FICA_TARGETS[3]] == pytest.approx(medicare)
+    deduction = (oasdi + medicare) / 2
+    assert values["us:tax/oracle-bridge#self_employment_tax_ald_for_agi"] == pytest.approx(deduction)
+    assert values["adjusted_gross_income"] == pytest.approx(profit - deduction)
+    assert values["us:tax/oracle-bridge#taxable_earned_income_under_section_32"] == (
+        pytest.approx(profit - deduction)
+    )

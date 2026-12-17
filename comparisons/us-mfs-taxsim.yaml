@@ -6,11 +6,10 @@
 # separate-return facts. Same composed oracle-bridge program and pinned
 # stack as fiit-taxsim-ecps and co-tax-intersection-taxsim.
 #
-# Read the first report against these TAXSIM-side observations. They come
-# from piping this suite's projected rows, with mstat forced to 6 and again
-# at mstat 1 for contrast, through the pinned 2.30.0 macOS binary
-# (cdate-20260521, idtl=2) on 2026-09-25, so they are engine outputs
-# (hypotheses), not evidence:
+# Prior observations from a reported 2026-09-25 comparison of mstat 6
+# and mstat 1 on the 2.30.0 macOS TAXSIM binary (cdate-20260521, idtl=2).
+# The figures and explanations below are historical hypotheses. This
+# change supplies no new binary run or aggregate receipt for them.
 # - Brackets: mstat 6 and mstat 1 agree on fiitax up to $250k of wages and
 #   part ways above it ($450k: 120,182.25 vs 119,248.65; $750k: 232,625.25
 #   vs 227,500.25), consistent with the binary applying separate-return
@@ -70,9 +69,8 @@ runner:
     sample_size: 0
     period: "2026"
     suite: us-mfs-taxsim
-    # Keep the published suite's ordinary evidence setting. Earlier runs
-    # lacked section 21 claim facts. The projection now supplies them, and
-    # full evidence reads the trace of the rules the engine evaluated.
+    # Keep the published suite's ordinary evidence setting. The projection
+    # supplies section 21 claim facts independently of this setting.
     include_case_inputs: false
     concepts:
       - us:tax/federal-income-tax#liability

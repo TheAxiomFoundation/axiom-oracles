@@ -26,6 +26,8 @@ nor who provides support. The projection reads ``disabled`` as 152(c)(3)(B)'s
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -247,11 +249,39 @@ def test_disability_controls_152_eitc_and_living_apart_tests(age, disabled):
     assert not facts["child", "ctc_child_satisfies_subsection_c"]
 
 
+def _disabled_relative(relation, age=26):
+    case = _adult_child(age, True, separate=True)
+    parent, child = case.entities
+    child = replace(child, facts={**child.facts, Concepts.HOUSEHOLD_RELATION: relation})
+    return replace(case, case_id=relation, entities=(parent, child))
+
+
+@PROPERTY_SETTINGS
+@given(
+    relation=st.sampled_from([
+        "Child", "Daughter", "Stepchild", "Foster Child", "Adopted Child",
+        "Grandchild", "Dependent",
+    ]),
+    age=st.integers(1, 45),
+)
+def test_living_apart_requires_a_direct_child_even_with_disability(relation, age):
+    case = _disabled_relative(relation, age)
+    direct = relation not in ("Grandchild", "Dependent")
+    assert _filing_status(case) == (HEAD_OF_HOUSEHOLD if direct else 2)
+    inputs = attach_axiom_tax_inputs_to_case(case).metadata["axiom_input_records"]
+    [child_flag] = [
+        record["value"] for record in inputs if record["entity_id"] == "child"
+        and record["name"].endswith("#input.person_is_child_within_federal_tax_child_definition")
+    ]
+    assert child_flag is direct
+
+
 def test_engine_counts_disabled_adult_child_on_both_returns():
     from test_axiom_tax_exempt_interest_engine import _pinned_engine
 
     binary, roots = _pinned_engine()
     cases = [_adult_child(26, True, separate=separate) for separate in (False, True)]
+    cases.append(_disabled_relative("Grandchild"))
     count = "us:statutes/26/32#eitc_child_count"
     apart = "us:statutes/26/7703#taxpayer_not_considered_married_when_living_apart"
     with pytest.MonkeyPatch.context() as env:
@@ -265,6 +295,7 @@ def test_engine_counts_disabled_adult_child_on_both_returns():
             [count, apart, STANDARD_DEDUCTION],
         )
     assert not any(result.errors for result in results)
-    assert [result.values[count] for result in results] == [1, 1]
-    assert [result.values[apart] for result in results] == [False, True]
-    assert [result.values[STANDARD_DEDUCTION] for result in results] == [24_150, 24_150]
+    # The grandchild is still a §152(c) descendant for EITC.
+    assert [result.values[count] for result in results] == [1, 1, 1]
+    assert [result.values[apart] for result in results] == [False, True, False]
+    assert [result.values[STANDARD_DEDUCTION] for result in results] == [24_150, 24_150, 16_100]

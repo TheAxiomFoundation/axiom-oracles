@@ -27,6 +27,7 @@ the tax is 585 (Rev. Proc. 2025-32 sections 4.14(1) and 4.01 Table 2). The
 CDCC rate is 50 - 8 = 42% (21(a)(2)(A)), on 3,000: 1,260, limited to 585.
 The 24(d) increase is 0.15 x (30,000 - 2,500) = 4,125, so (B) is
 min(2,785, 4,710) - min(2,785, 585) = 2,200 (1,615 counting the CTC alone).
+The 2026 per-child refund limit reduces that increase to 1,700.
 """
 
 from __future__ import annotations
@@ -42,6 +43,7 @@ from axiom_oracles.adapters.axiom.tax_projection import (
     attach_axiom_tax_itemization_choice_to_case,
 )
 from axiom_oracles.cli import _build_runner
+from axiom_oracles.comparison.mappings import engine_targets_for_concepts
 from axiom_oracles.core.case import Case, Concepts, Entity
 
 PROPERTY_SETTINGS = settings(max_examples=300, deadline=None, derandomize=True)
@@ -61,6 +63,7 @@ def _tax_increase(*, ctc, cdcc, tax, increase, foreign=0, education=0, saver=0) 
             "residential_clean_energy_credit": 0,
             "energy_efficient_home_improvement_credit": 0,
             "elderly_disabled_credit": 0,
+            "new_clean_vehicle_credit": 0,
             "used_clean_vehicle_credit": 0,
             "income_tax_before_credits": tax,
             "ctc_refundable_limitation_increase_amount": increase,
@@ -123,6 +126,7 @@ def test_without_a_cdcc_the_increase_counts_the_ctc_alone(ctc, tax, increase) ->
 @example(tax=2_148, foreign=500, care=1_050, education=0, saver=0, increase=4_000)
 @example(tax=2_500, foreign=0, care=0, education=300, saver=500, increase=1_000)
 def test_shared_capacity_for_subpart_a_credits(tax, foreign, care, education, saver, increase):
+    """Test ordering given allowed amounts. This does not test §25B eligibility."""
     capacity = max(0, tax - foreign)
     care = min(care, capacity)
     education = min(education, capacity - care)
@@ -135,11 +139,11 @@ def test_shared_capacity_for_subpart_a_credits(tax, foreign, care, education, sa
 
 
 @pytest.mark.parametrize(
-    "wages, foreign, care, increase",
-    [(30_000, 0, 585, 2_200), (45_000, 500, 1_050, 1_602)],
+    "wages, foreign, care, increase, refundable, nonrefundable",
+    [(30_000, 0, 585, 2_200, 1_700, 0), (45_000, 500, 1_050, 1_602, 1_602, 598)],
 )
 def test_engine_refunds_the_ctc_the_cdcc_crowds_out(
-    wages, foreign, care, increase
+    wages, foreign, care, increase, refundable, nonrefundable
 ) -> None:
     from test_axiom_tax_exempt_interest_engine import _pinned_engine
 
@@ -169,7 +173,12 @@ def test_engine_refunds_the_ctc_the_cdcc_crowds_out(
             ),
         ),
     )
+    [mapped] = engine_targets_for_concepts([Concepts.CTC], "axiom")
     outputs = [
+        mapped,
+        "us:tax/oracle-bridge#non_refundable_ctc",
+        "us:statutes/26/6401#refundable_credit_excess_overpayment",
+        "us:statutes/26/32#eitc",
         "us:statutes/26/21#cdcc", f"us:tax/oracle-bridge#{TAX_INCREASE}",
         "us:tax/oracle-bridge#refundable_ctc",
     ]
@@ -194,6 +203,34 @@ def test_engine_refunds_the_ctc_the_cdcc_crowds_out(
     assert result.values[f"us:tax/oracle-bridge#{TAX_INCREASE}"] == pytest.approx(
         increase, abs=0.01
     )
-    if foreign:
-        # Here the increase is below the separate per-child refund cap.
-        assert result.values["us:tax/oracle-bridge#refundable_ctc"] == pytest.approx(1_602)
+    assert result.values["us:tax/oracle-bridge#refundable_ctc"] == pytest.approx(refundable)
+    assert result.values["us:tax/oracle-bridge#non_refundable_ctc"] == pytest.approx(nonrefundable)
+    assert result.values[mapped] == pytest.approx(refundable + nonrefundable)
+    # Both households have no tax left after nonrefundable credits.
+    assert result.values["us:statutes/26/6401#refundable_credit_excess_overpayment"] == (
+        pytest.approx(result.values["us:statutes/26/32#eitc"] + refundable)
+    )
+
+
+@PROPERTY_SETTINGS
+@given(
+    children=st.integers(0, 4), tax=st.integers(0, 10_000),
+    prior=st.integers(0, 5_000), increase=st.integers(0, 10_000),
+)
+@example(children=1, tax=585, prior=585, increase=4_125)
+def test_realized_ctc_uses_remaining_tax_and_the_per_child_cap(children, tax, prior, increase):
+    credit = children * 2_200
+    used = min(credit, max(0, tax - prior))
+    refund = min(credit - used, increase, children * 1_700)
+    reader = BridgeReader(US_TAX_ORACLE_PROGRAM_RULES, values={
+        "ctc_credit_without_subsection_and_26a_limit": credit,
+        "ctc_refundable_child_amount": 1_700,
+        "ctc_qualifying_children_under_subsection_h": children,
+        "ctc_refundable_foreign_income_eligible": True,
+        "ctc_refundable_limitation_increase_amount": increase,
+        "tax_imposed_by_chapter_before_cdcc": tax,
+        "subpart_a_credits_before_ctc": min(prior, tax),
+    })
+    assert reader.value("refundable_ctc") == refund
+    assert reader.value("non_refundable_ctc") == used
+    assert reader.value("ctc_value") == used + refund

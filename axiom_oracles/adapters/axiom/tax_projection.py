@@ -701,7 +701,7 @@ US_TAX_ORACLE_PROGRAM_RULES = (
             "non_refundable_american_opportunity_credit + lifetime_learning_credit "
             "+ savers_credit + residential_clean_energy_credit "
             "+ energy_efficient_home_improvement_credit + elderly_disabled_credit "
-            "+ used_clean_vehicle_credit)"
+            "+ new_clean_vehicle_credit + used_clean_vehicle_credit)"
         ),
     ),
     _generated_tax_unit_rule(
@@ -742,7 +742,10 @@ US_TAX_ORACLE_PROGRAM_RULES = (
         dtype="Money",
         unit="USD",
         source="26 USC 24(d)(1)(A), resolved through 26 USC 24(h)",
-        formula="ctc_credit_without_subsection_and_26a_limit",
+        formula=(
+            "min(ctc_credit_without_subsection_and_26a_limit, "
+            "ctc_refundable_child_amount * ctc_qualifying_children_under_subsection_h)"
+        ),
     ),
     _generated_tax_unit_rule(
         "ctc_refundable_foreign_income_eligible",
@@ -769,19 +772,17 @@ US_TAX_ORACLE_PROGRAM_RULES = (
         dtype="Money",
         unit="USD",
         source="26 USC 24(d)(1), resolved through 26 USC 24(h)",
-        formula="max(0, ctc_credit_without_subsection_and_26a_limit - refundable_ctc)",
+        formula=(
+            "min(ctc_credit_without_subsection_and_26a_limit, "
+            "max(0, tax_imposed_by_chapter_before_cdcc - subpart_a_credits_before_ctc))"
+        ),
     ),
     _generated_tax_unit_rule(
         "ctc_value",
         dtype="Money",
         unit="USD",
-        source="Oracle comparison bridge matching PolicyEngine's realized CTC value",
-        formula=(
-            "min("
-            "ctc_credit_without_subsection_and_26a_limit, "
-            "ctc_refundable_limitation_increase_amount"
-            ")"
-        ),
+        source="26 USC 24 and 26(a), realized child tax credit",
+        formula="non_refundable_ctc + refundable_ctc",
     ),
     _generated_tax_unit_rule(
         "self_employment_income",
@@ -1095,7 +1096,8 @@ US_TAX_ORACLE_PROGRAM_RULES = (
         unit="USD",
         source="Oracle comparison bridge applying 26 USC 1402(b)(2) to person-level ECPS self-employment leaves",
         formula=(
-            "if person_self_employment_net_earnings_after_paragraph_12 "
+            "if individual_excluded_from_self_employment_income_definition: 0 "
+            "else: if person_self_employment_net_earnings_after_paragraph_12 "
             "< self_employment_net_earnings_exemption: "
             "0 "
             "else: person_self_employment_net_earnings_after_paragraph_12"
@@ -2842,14 +2844,7 @@ US_TAX_ORACLE_PROGRAM_RULES = (
         dtype="Money",
         unit="USD",
         source="Oracle composition bridge aggregating refundable credits for 26 USC 6401(b)(1)",
-        formula=(
-            "eitc "
-            "+ min("
-            "refundable_ctc, "
-            "ctc_refundable_child_amount "
-            "* ctc_qualifying_children_under_subsection_h"
-            ")"
-        ),
+        formula="eitc + refundable_ctc",
     ),
     _generated_tax_unit_rule(
         "tax_imposed_by_subtitle_a_reduced_by_subparts_a_b_d_and_g_credits",
@@ -2915,15 +2910,12 @@ _HEAD_RELATIONS = {
     "self",
 }
 
-_DEPENDENT_RELATIONS = {
-    "child",
-    "daughter",
-    "dependent",
-    "foster_child",
-    "grandchild",
-    "son",
-    "stepchild",
+# §152(f)(1) is narrower than the descendant test under §152(c).
+_SECTION_152_F_CHILD_RELATIONS = {
+    "child", "daughter", "son", "stepchild", "stepson", "stepdaughter",
+    "adopted_child", "foster_child", "eligible_foster_child",
 }
+_DEPENDENT_RELATIONS = _SECTION_152_F_CHILD_RELATIONS | {"dependent", "grandchild"}
 
 _BOOLEAN_DEFAULTS_FALSE = (
     "abode_relationship_violates_local_law",
@@ -3571,8 +3563,10 @@ def attach_axiom_tax_inputs_to_case(case: Case) -> Case:
         )
 
     filing = _tax_unit_filing(case, people)
-    records = _tax_unit_input_records(case, people, filing)
-    records.extend(_person_input_records(people, filing))
+    supplied = _case_axiom_tax_unit_inputs(case)
+    coverage = _self_employment_coverage(filing, supplied)
+    records = _tax_unit_input_records(case, people, filing, supplied, coverage)
+    records.extend(_person_input_records(people, filing, coverage))
     relations = _relation_records(people)
     filers = [p for p in (filing.head, filing.spouse) if p is not None]
     filer_ids = [p.entity_id for p in filers]
@@ -3640,11 +3634,42 @@ def _eitc_relevant_investment_income(
     )
 
 
-def _section_32_self_employment_earned_income(profit: float, wages: float) -> float:
+_NONRESIDENT = "individual_is_nonresident_alien"
+_SECTION_233_AGREEMENT = "agreement_under_social_security_act_section_233_provides_for_individual"
+_TERRITORY_RESIDENT = (
+    "individual_is_not_united_states_citizen_and_resident_of_"
+    "puerto_rico_virgin_islands_guam_or_american_samoa"
+)
+
+
+def _self_employment_coverage(
+    filing: _TaxUnitFiling, supplied: dict[str, Any]
+) -> dict[str, dict[str, bool]]:
+    """Read §1402(b) facts on the filer. A sole filer can use unit defaults."""
+    coverage = {}
+    for person in (filing.head, filing.spouse):
+        if person is None:
+            continue
+        facts = {}
+        for name in (_NONRESIDENT, _SECTION_233_AGREEMENT, _TERRITORY_RESIDENT):
+            ref = f"us:statutes/26/1402/b#input.{name}"
+            default = (
+                supplied.get(name, supplied.get(ref, False))
+                if filing.spouse is None
+                else False
+            )
+            facts[name] = bool(person.fact(ref, person.fact(name, default)))
+        coverage[person.entity_id] = facts
+    return coverage
+
+
+def _section_32_self_employment_earned_income(
+    profit: float, wages: float, *, covered: bool = True
+) -> float:
     """Signed Schedule C income less this filer's section 164(f) deduction."""
     combined_rate = SELF_EMPLOYMENT_OASDI_RATE + SELF_EMPLOYMENT_MEDICARE_RATE
     net = profit * (1 - 0.5 * combined_rate)
-    if net < SELF_EMPLOYMENT_NET_EARNINGS_EXEMPTION:
+    if not covered or net < SELF_EMPLOYMENT_NET_EARNINGS_EXEMPTION:
         return profit
     remaining = max(0, OASDI_CONTRIBUTION_AND_BENEFIT_BASE_2026 - max(0, wages))
     return profit - 0.5 * (
@@ -3653,25 +3678,36 @@ def _section_32_self_employment_earned_income(profit: float, wages: float) -> fl
     )
 
 
-def _care_earned_income(person: Entity) -> float:
-    # Section 21(d) uses each filer's earnings. The pinned module takes
-    # the lesser amount without a zero floor, so floor only after losses.
-    wages = _earned_income(person)
-    profit = _number(person.fact(Concepts.SELF_EMPLOYMENT_INCOME, 0))
-    return max(0, wages + _section_32_self_employment_earned_income(profit, wages))
-
-
 def _tax_unit_input_records(
     case: Case,
     people: list[Entity],
     filing: _TaxUnitFiling,
+    supplied: dict[str, Any],
+    coverage: dict[str, dict[str, bool]],
 ) -> list[dict[str, Any]]:
     head, spouse, dependents = filing.head, filing.spouse, filing.dependents
     wages = _earned_income(head) + (_earned_income(spouse) if spouse else 0)
 
-    # Investment / unearned income pulled from the Case so Axiom matches what
-    # PolicyEngine and TAXSIM see.
     earners = [person for person in (head, spouse) if person is not None]
+    # Use the same §1402(b) exclusion as the person-level tax when
+    # adjusting signed earnings for §§32 and 21.
+    adjusted_profit = {}
+    for person in earners:
+        flags = coverage[person.entity_id]
+        adjusted_profit[person.entity_id] = _section_32_self_employment_earned_income(
+            _number(person.fact(Concepts.SELF_EMPLOYMENT_INCOME, 0)),
+            _earned_income(person),
+            covered=(
+                not flags[_NONRESIDENT]
+                or flags[_SECTION_233_AGREEMENT]
+                or flags[_TERRITORY_RESIDENT]
+            ),
+        )
+
+    def care_earned_income(filer: Entity) -> float:
+        return max(0, _earned_income(filer) + adjusted_profit[filer.entity_id])
+
+    # Investment and unearned income on this return belong to the filers.
     filer_dividends = sum(person_dividends(person) for person in earners)
     filer_interest = _sum_concept(earners, Concepts.INTEREST_INCOME)
     # Form 1040 line 2a, filers only: 26 USC 86(b)(2)(B) adds interest
@@ -3849,11 +3885,7 @@ def _tax_unit_input_records(
         # determined with regard to the 164(f) deduction, signed, so a loss
         # nets against wages. Each filer takes their own deduction.
         "net_earnings_from_self_employment_after_self_employment_tax_deduction": sum(
-            _section_32_self_employment_earned_income(
-                _number(person.fact(Concepts.SELF_EMPLOYMENT_INCOME, 0)),
-                _earned_income(person),
-            )
-            for person in earners
+            adjusted_profit.values()
         ),
         "alaska_permanent_fund_dividend_eligible_person_count": _alaska_permanent_fund_dividend_eligible_person_count(
             case,
@@ -3876,7 +3908,6 @@ def _tax_unit_input_records(
         inputs.update(_separate_return_tax_unit_inputs(filing))
     # A Case can supply both source facts and the more specific amounts
     # derived from them. Read its sources first and give its amounts final say.
-    supplied = _case_axiom_tax_unit_inputs(case)
     inputs.update(supplied)
     inputs["deduction_provided_in_section_170_p"] = inputs.get(
         "charitable_deduction_for_non_itemizers",
@@ -3890,13 +3921,8 @@ def _tax_unit_input_records(
         "overtime_income_deduction",
         0,
     )
-    inputs["taxpayer_earned_income_for_cdcc"] = _care_earned_income(head)
-    # 26 USC 21(d)(1)(A): an unmarried individual's limit is their own
-    # earned income. The spouse slot carries that amount, as the Populace
-    # bridge passes it, so the lesser of the two slots is the taxpayer's.
-    inputs["spouse_earned_income_for_cdcc"] = _care_earned_income(
-        spouse if spouse is not None else head
-    )
+    inputs["taxpayer_earned_income_for_cdcc"] = care_earned_income(head)
+    inputs["spouse_earned_income_for_cdcc"] = care_earned_income(spouse) if spouse else 0
     inputs["employment_related_expenses_paid"] = inputs.get(
         "tax_unit_childcare_expenses",
         0,
@@ -3909,6 +3935,10 @@ def _tax_unit_input_records(
         0,
     )
     inputs.update(supplied)
+    if spouse is None:
+        # §21(d)(1)(A) uses the taxpayer's final amount. The pinned module
+        # always takes the lesser of two slots, even for an unmarried filer.
+        inputs["spouse_earned_income_for_cdcc"] = inputs["taxpayer_earned_income_for_cdcc"]
     for name, value in _cdcc_tax_unit_claim_facts(inputs).items():
         inputs.setdefault(name, value)
     inputs.setdefault(
@@ -4000,6 +4030,7 @@ def _tax_unit_input_records(
 def _person_input_records(
     people: list[Entity],
     filing: _TaxUnitFiling,
+    coverage: dict[str, dict[str, bool]],
 ) -> list[dict[str, Any]]:
     head, spouse = filing.head, filing.spouse
     filing_status = filing.filing_status
@@ -4063,7 +4094,7 @@ def _person_input_records(
             "taxpayer_entitled_to_section_151_deduction_for_child_or_would_be_but_for_section_152_e": is_dependent,
             "taxpayer_or_spouse_ssn_included_on_return": True,
             "taxpayer_or_spouse_ssn_is_valid_for_subsection_h": True,
-            **_cdcc_person_inputs(is_dependent=is_dependent),
+            **_cdcc_person_inputs(person, head=head, is_dependent=is_dependent),
         }
         if person is head or person is spouse:
             wages = max(0, _earned_income(person))
@@ -4074,6 +4105,8 @@ def _person_input_records(
             inputs["wages_paid_to_individual_during_taxable_year_for_section_1401_a"] = wages
         for name in _BOOLEAN_DEFAULTS_FALSE:
             inputs.setdefault(name, False)
+        if person.entity_id in coverage and any(coverage[person.entity_id].values()):
+            inputs.update(coverage[person.entity_id])
         # These Person zeros share refs with TaxUnit inputs such as the
         # 86(b)(2)(B) tax-exempt interest and eitc_relevant_investment_income.
         # They never shadow the TaxUnit values: the engine indexes input
@@ -4216,16 +4249,37 @@ def _cdcc_tax_unit_claim_facts(inputs: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _cdcc_person_inputs(*, is_dependent: bool) -> dict[str, Any]:
+_CDCC_CHILD_RELATIONS = (_DEPENDENT_RELATIONS - {"dependent"}) | {
+    "sibling", "brother", "sister", "stepsibling", "stepbrother", "stepsister",
+    "half_brother", "half_sister", "niece", "nephew",
+}
+
+
+def _cdcc_child_dependent(person: Entity, head: Entity) -> bool:
+    # §152(c)(2) includes descendants and siblings. Section 21 separately
+    # limits this route to children under 13.
+    return _relation(person) in _CDCC_CHILD_RELATIONS and (
+        _age(person) < _age(head) or _permanently_disabled(person)
+    )
+
+
+def _incapable_of_self_care(person: Entity) -> bool:
+    # Disability alone does not establish inability to care for oneself.
+    return bool(person.fact(
+        "us:statutes/26/21#input.physically_or_mentally_incapable_of_self_care", False
+    ))
+
+
+def _cdcc_person_inputs(
+    person: Entity, *, head: Entity, is_dependent: bool
+) -> dict[str, Any]:
     """26 USC 21(b)(1) and 21(e)(5) person facts on the Case surface."""
     return {
-        # 21(b)(1)(A)-(B): the dependent tests, read with the Case's dependent
-        # flag; the module applies the age-13 limit.
-        "is_cdcc_child_dependent": is_dependent,
+        # §21(b)(1)(B) can apply independently of the child relationship.
+        "is_cdcc_child_dependent": is_dependent and _cdcc_child_dependent(person, head),
         "is_cdcc_dependent_disregarding_listed_subsections": is_dependent,
         "same_principal_place_of_abode_more_than_half_year": is_dependent,
-        # 21(b)(1)(B)-(C): the Case records no self-care fact.
-        "physically_or_mentally_incapable_of_self_care": False,
+        "physically_or_mentally_incapable_of_self_care": _incapable_of_self_care(person),
         # 21(e)(5): no divorced-parent custody split.
         "noncustodial_parent_exception_applies": False,
     }
@@ -4261,11 +4315,11 @@ def _section_152_c_qualifying_child(dependent: Entity, *, head: Entity) -> bool:
 
 
 def _section_7703_child(person: Entity, *, is_dependent: bool) -> bool:
-    """A dependent child, with the same disability exception as section 152(c)."""
+    """§7703(b)(1) requires a §152(f)(1) child and dependency entitlement."""
     return (
         is_dependent
-        and _relation(person) in _DEPENDENT_RELATIONS
-        and (_age(person) < 19 or _permanently_disabled(person))
+        and _relation(person) in _SECTION_152_F_CHILD_RELATIONS
+        and _hoh_qualifying_dependent(person)
     )
 
 
@@ -4570,14 +4624,15 @@ def _separate_return_tax_unit_inputs(filing: _TaxUnitFiling) -> dict[str, Any]:
         # 26 USC 21(e)(3): MARRIED_FILING_SEPARATELY means married under
         # 7703(a), which excludes a filer separated under a decree.
         "legally_separated_under_decree": False,
-        # 26 USC 21(e)(4)(A). A qualifying individual under 21(b)(1)(A) is a
-        # dependent under 13; the projection sets no incapable-of-self-care
-        # fact, so 21(b)(1)(B)-(C) never apply. The household facts follow
-        # the assumption documented on _section_7703_b_applies.
+        # §21(e)(4)(A) uses the same qualifying individuals as §21(b)(1).
         "maintains_household_principal_abode_of_qualifying_individual_more_than_half_year": (
             absent
             and any(
-                _age(dependent) < _CDCC_QUALIFYING_INDIVIDUAL_AGE_LIMIT
+                _incapable_of_self_care(dependent)
+                or (
+                    _age(dependent) < _CDCC_QUALIFYING_INDIVIDUAL_AGE_LIMIT
+                    and _cdcc_child_dependent(dependent, filing.head)
+                )
                 for dependent in filing.dependents
             )
         ),

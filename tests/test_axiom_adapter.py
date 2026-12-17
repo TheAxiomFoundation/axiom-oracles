@@ -1113,7 +1113,7 @@ def test_cli_builds_generated_federal_tax_axiom_runner() -> None:
     assert "ctc_value" in generated_rule_names
     assert (
         generated_rules_by_name["ctc_value"]["versions"][0]["formula"]
-        == "min(ctc_credit_without_subsection_and_26a_limit, ctc_refundable_limitation_increase_amount)"
+        == "non_refundable_ctc + refundable_ctc"
     )
     assert "business_income_of_tax_unit" in generated_rule_names
     assert "business_income_for_qbid" in generated_rule_names

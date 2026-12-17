@@ -100,6 +100,7 @@ _STATE_TAX_DEPENDENT_FEDERAL_TAX_CONCEPTS = frozenset(
         Concepts.FEDERAL_INCOME_TAX,
         Concepts.TAXABLE_INCOME,
         Concepts.TAX_BEFORE_CREDITS,
+        Concepts.CTC,
         Concepts.CDCC,
         Concepts.NONREFUNDABLE_CREDITS,
         Concepts.AMT,
@@ -883,6 +884,13 @@ def compare(
                 err=True,
             )
 
+        # Check the complete selection before executing even the first batch.
+        if "axiom" in (left, right) and axiom_program is None:
+            try:
+                _require_itemization_scope(cases, concept_ids)
+            except RuntimeError as exc:
+                raise click.ClickException(str(exc)) from exc
+
         # Resolved once: small suites (or an explicit flag) persist full
         # evidence — raw input records AND the axiom engine's complete
         # output surface per case.
@@ -1592,6 +1600,18 @@ def _filter_cases_for_scope(
     ]
 
 
+def _require_itemization_scope(cases: list[Case], concept_ids: tuple[str, ...]) -> None:
+    if not _needs_axiom_tax_itemization_choice(concept_ids):
+        return
+    unsupported = sum(not _is_co_household(case) for case in cases)
+    if unsupported:
+        raise RuntimeError(
+            "Axiom itemization requires Colorado state tax for the SALT deduction. "
+            f"{unsupported} of {len(cases)} cases lack Colorado scope. "
+            "Select only Colorado cases or omit itemization-dependent concepts."
+        )
+
+
 def _prepare_cases_for_engines(
     cases: list[Case],
     engines: set[str],
@@ -1607,14 +1627,9 @@ def _prepare_cases_for_engines(
     if "taxcalc" in engines:
         prepared = attach_taxcalc_inputs(prepared)
     if "axiom" in engines and axiom_program is None and _wants_tax(concept_ids):
-        needs_election = _needs_axiom_tax_itemization_choice(concept_ids)
-        if needs_election:
-            # The generated state-income-tax bridge currently implements
-            # Colorado. Federal taxable-income and liability comparisons also
-            # need the encoded state tax for SALT/itemization resolution.
-            prepared = [case for case in prepared if _is_co_household(case)]
+        _require_itemization_scope(prepared, concept_ids)
         prepared = attach_axiom_tax_inputs(prepared)
-        if needs_election:
+        if _needs_axiom_tax_itemization_choice(concept_ids):
             # One election per tax unit on every lane: the candidate with the
             # lower federal income tax (26 USC 63(e)), whatever concepts the
             # lane compares, so a state-only lane reports the state tax of

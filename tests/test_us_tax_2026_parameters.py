@@ -23,6 +23,8 @@ and the Tax-Calculator leg of the same Case alike.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
@@ -132,6 +134,23 @@ def test_taxcalc_projection_applies_the_152_d_1_b_limit() -> None:
     assert _taxcalc_mars(_single_parent_with_young_adult(5_250)) == 4
     assert _taxcalc_mars(_single_parent_with_young_adult(5_299.99)) == 4
     assert _taxcalc_mars(_single_parent_with_young_adult(5_300)) == 1
+
+
+@PROPERTY_SETTINGS
+@given(
+    year=st.sampled_from([2023, 2024, 2025, 2026]),
+    income=st.integers(4_500, 5_500),
+)
+@example(year=2025, income=5_250)
+@example(year=2025, income=5_200)
+@example(year=2025, income=5_199)
+@example(year=2026, income=5_250)
+def test_taxcalc_uses_the_filing_year_qualifying_relative_limit(year, income):
+    case = replace(_single_parent_with_young_adult(income), period=str(year))
+    row = taxcalc_input_for_case(case)
+    limit = {2023: 4_700, 2024: 5_050, 2025: 5_200, 2026: 5_300}[year]
+    assert row["FLPDYR"] == year
+    assert row["MARS"] == (4 if income < limit else 1)
 
 
 # Incomes cluster around the two stale limits and the published one, so the

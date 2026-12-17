@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -32,7 +33,7 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from axiom_oracles.adapters.axiom.runner import AxiomRulesRunner
-from axiom_oracles.cli import _prepare_cases_for_engines
+from axiom_oracles.cli import _attach_axiom_outputs, _prepare_cases_for_engines
 from axiom_oracles.core.case import Case, Concepts, Entity
 
 PROPERTY_SETTINGS = settings(max_examples=100, deadline=None, derandomize=True)
@@ -52,11 +53,11 @@ ITEMIZATION_CONCEPTS = (
     Concepts.AMT,
     Concepts.NONREFUNDABLE_CREDITS,
     Concepts.CDCC,
+    Concepts.CTC,
 )
 OTHER_TAX_CONCEPTS = (
     Concepts.STANDARD_DEDUCTION,
     Concepts.EITC,
-    Concepts.CTC,
     Concepts.EMPLOYEE_FICA,
 )
 
@@ -114,6 +115,28 @@ def test_selection_does_not_depend_on_the_concept_set(concepts) -> None:
             "axiom_input_record_overlays"
         ]
     )
+
+
+@pytest.mark.parametrize("concept", [Concepts.CDCC, Concepts.NONREFUNDABLE_CREDITS])
+@PROPERTY_SETTINGS
+@given(states=st.lists(st.sampled_from(["06", "08", None]), min_size=1, max_size=6))
+@example(states=["06"])
+@example(states=["08", "06"])
+def test_election_rejects_the_whole_unsupported_population(concept, states):
+    cases = [
+        replace(
+            _colorado_filer(), case_id=i,
+            metadata={"scope": {"type": "census_state", "geoid": state}} if state else {},
+        )
+        for i, state in enumerate(states)
+    ]
+    unsupported = len(states) - states.count("08")
+    if unsupported:
+        with pytest.raises(RuntimeError, match=f"Colorado.*{unsupported} of {len(states)}"):
+            _prepare_cases_for_engines(cases, {"axiom"}, (concept,))
+    else:
+        assert len(_prepare_cases_for_engines(cases, {"axiom"}, (concept,))) == len(cases)
+    assert len(_prepare_cases_for_engines(cases, {"axiom"}, (Concepts.EITC,))) == len(cases)
 
 
 def _fake_engine(calls):
@@ -302,6 +325,29 @@ def test_engine_runner_returns_every_supported_tax_target(tax_program):
     assert set(engine_targets_for_concepts([Concepts.EMPLOYEE_FICA], "axiom")) <= (
         component["values"].keys()
     )
+
+
+def test_engine_selected_payroll_reaches_full_evidence(tax_program, monkeypatch):
+    runner, _ = tax_program
+    monkeypatch.setattr(runner, "record_all_outputs", True)
+    case = replace(_colorado_filer(), entities=tuple(
+        Entity(role, "person", facts={
+            Concepts.HOUSEHOLD_RELATION: role,
+            Concepts.PERSON_AGE: 40,
+            Concepts.YEARLY_EARNED_INCOME: wages,
+        })
+        for role, wages in (("Head", 200_000), ("Spouse", 10_000))
+    ))
+    concepts = (Concepts.EMPLOYEE_FICA, Concepts.FEDERAL_INCOME_TAX)
+    cases = _prepare_cases_for_engines([case], {"axiom"}, concepts)
+    [result] = runner.run_cases(cases, list(concepts))
+    assert not result.errors, result.errors
+    [attached] = _attach_axiom_outputs(cases, [result], concepts)
+    components = attached.metadata["axiom_result_aggregation_applied"]["components"]
+    oasdi = "us:statutes/26/3101/a#oasdi_wage_tax"
+    assert {c["entity_id"]: c["values"][oasdi] for c in components} == {
+        "Head": 11_439, "Spouse": 620,
+    }
 
 
 def test_engine_rejects_an_unfiltered_missing_output(tax_program):

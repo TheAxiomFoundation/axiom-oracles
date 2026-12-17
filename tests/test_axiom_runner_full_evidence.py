@@ -805,6 +805,34 @@ def test_per_output_aggregation_keeps_entity_scope_and_evidence(
     assert ("claim_allowed" in components["first"]) is full_evidence
 
 
+@settings(max_examples=30, deadline=None)
+@given(
+    taxes=st.lists(st.integers(0, 100), min_size=2, max_size=5),
+    strategy=st.sampled_from(["min", "max"]),
+)
+def test_attached_components_belong_to_the_selected_candidate(taxes, strategy):
+    from axiom_oracles.adapters.axiom.runner import _select_candidate_result
+    from axiom_oracles.cli import _attach_axiom_outputs
+    from axiom_oracles.core.results import EngineResult
+
+    case = _case("joint", True, True, 500)
+    case.metadata["axiom_result_selection"] = {"strategy": strategy, "output": OUTPUT}
+    candidates = [
+        EngineResult("axiom", case.case_id, {OUTPUT: tax}, raw={
+            "aggregation": {"strategy": "sum", "components": [
+                {"entity_id": "filer", "values": {"amount": i}}
+            ]}
+        })
+        for i, tax in enumerate(taxes)
+    ]
+    result = _select_candidate_result("axiom", case, candidates)
+    [attached] = _attach_axiom_outputs([case], [result], ())
+    chosen = taxes.index((min if strategy == "min" else max)(taxes))
+    assert attached.metadata["axiom_result_aggregation_applied"] == (
+        candidates[chosen].raw["aggregation"]
+    )
+
+
 def test_per_output_aggregation_preserves_selection_and_component_aliases(tmp_path):
     case = _case("joint", True, True, 500)
     member = _case("first", True, True, 100, entity_id="first")

@@ -26,6 +26,9 @@ from typing import Any
 
 #: Rates and fractions the imported RuleSpec modules define, from the statute.
 STATUTORY_SECA_VALUES = {
+    # These formula fixtures model covered filers. Engine tests also exercise
+    # the pinned §1402(b) exclusion and its two exceptions.
+    "individual_excluded_from_self_employment_income_definition": False,
     # 26 USC 1401(a): 12.4 percent of self-employment income.
     "self_employment_oasdi_tax_rate": 0.124,
     # 26 USC 1401(b)(1): 2.9 percent of self-employment income.

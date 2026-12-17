@@ -1497,17 +1497,19 @@ def _select_candidate_result(
         valid_candidates,
         key=lambda item: item[1].values[output],
     )
+    raw = {
+        "selection": dict(raw_selection),
+        "selected_candidate": selected_index,
+        "candidates": _candidate_raw(candidates),
+    }
+    # Full evidence consumes the same component results with or without an election.
+    if isinstance(selected.raw, Mapping) and "aggregation" in selected.raw:
+        raw["aggregation"] = selected.raw["aggregation"]
     return EngineResult(
         engine=engine_name,
         household_id=case.case_id,
         values=selected.values,
-        raw=selection_raw(
-            {
-                "selection": dict(raw_selection),
-                "selected_candidate": selected_index,
-                "candidates": _candidate_raw(candidates),
-            }
-        ),
+        raw=selection_raw(raw),
         errors=selected.errors,
     )
 

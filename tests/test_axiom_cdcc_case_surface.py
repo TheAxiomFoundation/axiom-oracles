@@ -24,8 +24,8 @@ compliant filer, as the Populace bridge does
 (``project_cdcc_tax_unit_inputs``): identifying information on the return, no
 payment to a related individual (21(e)(6)), no legal separation (21(e)(3)) or
 married-living-apart test (21(e)(4)), no noncustodial-parent rule (21(e)(5)),
-and none of the 2021-only rules (21(g), 21(h)(3)). It records no self-care
-fact, so only dependents under 13 qualify (21(b)(1)(A)).
+and none of the 2021-only rules (21(g), 21(h)(3)). Without an explicit
+self-care fact only qualifying children under 13 qualify (21(b)(1)(A)).
 
 Worked example (the issue's family): married filing jointly, wages 50,000 and
 20,000, an 8-year-old, 4,000 of childcare. AGI 70,000 exceeds 15,000 by 28
@@ -398,3 +398,81 @@ def test_supplied_tax_unit_facts_win_over_all_derived_defaults(amount):
             if entity == "tax_unit" and ref.endswith("#input." + name)
         ]
         assert values and all(value == expected for value in values), name
+
+
+def _unmarried_parent(income, **overrides):
+    return Case(
+        case_id=f"parent-{income}",
+        period="2026",
+        facts={Concepts.CHILDCARE_EXPENSES: 3_000},
+        metadata={"axiom_tax_unit_inputs": overrides},
+        entities=(
+            _person("head", "HeadOfHousehold", 40, **{income: 45_000}),
+            _person("child", "Child", 5),
+        ),
+    )
+
+
+@PROPERTY_SETTINGS
+@given(own=st.integers(0, 50_000), absent=st.integers(0, 50_000))
+def test_unmarried_care_limit_uses_final_taxpayer_earnings(own, absent):
+    records = _records(_unmarried_parent(
+        Concepts.YEARLY_EARNED_INCOME,
+        taxpayer_earned_income_for_cdcc=own,
+        spouse_earned_income_for_cdcc=absent,
+    ))
+    assert records["tax_unit", CDCC + "taxpayer_earned_income_for_cdcc"] == own
+    assert records["tax_unit", CDCC + "spouse_earned_income_for_cdcc"] == own
+    assert records["tax_unit", CDCC + "employment_related_expense_requirements_satisfied"] is (
+        own > 0
+    )
+
+
+def test_engine_no_spouse_override_can_reduce_unmarried_care_credit():
+    assert _engine_credits([
+        _unmarried_parent(Concepts.YEARLY_EARNED_INCOME, spouse_earned_income_for_cdcc=0),
+        _unmarried_parent(Concepts.INTEREST_INCOME, taxpayer_earned_income_for_cdcc=3_000),
+    ]) == [1_050, 1_050]
+
+
+def _care_dependent(relation, *, age=8, separate=False, incapable=False):
+    case = _family()
+    child = _person("person-3", relation, age, **{
+        CDCC + "physically_or_mentally_incapable_of_self_care": incapable,
+    })
+    facts = dict(case.facts)
+    if separate:
+        facts.update({
+            Concepts.MARRIED_FILING_SEPARATELY: True,
+            Concepts.SPOUSE_ABSENT_LAST_SIX_MONTHS: True,
+        })
+    return replace(
+        case, case_id=f"care-{relation}-{incapable}", facts=facts,
+        entities=(*case.entities[:1 if separate else 2], child),
+    )
+
+
+@PROPERTY_SETTINGS
+@given(
+    relation=st.sampled_from(["Child", "Sibling", "Grandchild", "Unrelated"]),
+    age=st.integers(1, 17), incapable=st.booleans(),
+)
+def test_separate_care_household_uses_the_same_qualifying_individual(relation, age, incapable):
+    case = _care_dependent(relation, age=age, separate=True, incapable=incapable)
+    records = _records(case)
+    child = relation != "Unrelated"
+    assert records["person-3", CDCC + "is_cdcc_child_dependent"] is child
+    assert records["person-3", CDCC + "is_cdcc_dependent_disregarding_listed_subsections"]
+    assert records[
+        "tax_unit",
+        CDCC + "maintains_household_principal_abode_of_qualifying_individual_more_than_half_year",
+    ] is ((child and age < 13) or incapable)
+
+
+def test_engine_care_distinguishes_related_children_and_incapable_dependents():
+    assert _engine_credits([
+        _care_dependent("Child"),
+        _care_dependent("Unrelated"),
+        _care_dependent("Unrelated", age=15, incapable=True),
+        _care_dependent("Grandchild"),
+    ]) == [1_050, 0, 1_050, 1_050]

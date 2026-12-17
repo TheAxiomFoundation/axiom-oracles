@@ -1,3 +1,5 @@
+import pytest
+
 from axiom_oracles.adapters.prd import PrdPackageRunner
 from axiom_oracles.adapters.axiom import AxiomRulesRunner
 from axiom_oracles.adapters.axiom.runner import _input_record_names
@@ -204,8 +206,13 @@ def test_cli_prepares_axiom_tax_inputs_for_state_income_tax() -> None:
         entities=co_case.entities,
     )
 
+    with pytest.raises(RuntimeError, match="Colorado.*1 of 2"):
+        _prepare_cases_for_engines(
+            [co_case, ny_case], {"policyengine", "axiom"}, (Concepts.STATE_INCOME_TAX,)
+        )
+
     [projected] = _prepare_cases_for_engines(
-        [co_case, ny_case],
+        [co_case],
         {"policyengine", "axiom"},
         (Concepts.STATE_INCOME_TAX,),
         axiom_program=None,
@@ -245,14 +252,13 @@ def test_cli_filters_state_tax_dependent_federal_tax_to_encoded_state() -> None:
         entities=co_case.entities,
     )
 
-    prepared = _prepare_cases_for_engines(
-        [co_case, ca_case],
-        {"policyengine", "axiom"},
-        (Concepts.FEDERAL_INCOME_TAX,),
-        axiom_program=None,
-    )
-
-    assert [case.case_id for case in prepared] == ["co-federal-tax"]
+    with pytest.raises(RuntimeError, match="Colorado.*1 of 2"):
+        _prepare_cases_for_engines(
+            [co_case, ca_case],
+            {"policyengine", "axiom"},
+            (Concepts.FEDERAL_INCOME_TAX,),
+            axiom_program=None,
+        )
 
 
 def test_cli_keeps_scope_free_federal_components_national() -> None:

@@ -157,19 +157,25 @@ re-verify an expired disposition and re-bind it, see
 | `co-state-income-tax-taxsim` | CO Microcosm slice | CO state liability | `siitax` |
 | `co-tax-intersection-taxsim` | CO Microcosm slice | 9 federal + CO state | per mapping |
 | `fiit-taxsim-ecps` | national Microcosm | std deduction, EITC, FICA | per mapping |
-
-The national federal lane is scoped to itemization-*independent* concepts.
-Smoke-verified 2026-08-23: liability, taxable income, tax before credits,
-and AMT pull in the oracle-bridge's generated state-income-tax leg for the
-SALT/itemization choice, and that leg implements Colorado only —
-`_prepare_cases_for_engines` filters those concepts to CO households, so a
-national sample prepares zero cases. Growing the state bridge beyond
-Colorado is the unlock for a national liability lane; until then the CO
-intersection suite carries those concepts. CTC/CDCC are excluded from the
-national lane on signal grounds (the 2026 binary's child-credit gap makes
-every child row a known NBER artifact).
 | State grids (~39 suites) | 12-case synthetic grids | per-state liability concept | per mapping |
 | Microcosm campaign | national Microcosm, 43 jurisdictions | per-state output concept | per mapping, or skipped |
+
+The generated Axiom tax comparison needs Colorado state tax to choose
+between the standard deduction and itemizing. This applies to state and
+federal liability, taxable income, tax before credits, AMT, the child tax
+credit, the child and dependent care credit (CDCC) and total nonrefundable
+credits. If any selected case is outside Colorado or lacks a Colorado
+scope, the comparison stops before the first batch and reports how many
+cases are unsupported. Select Colorado cases for those outputs. The national
+lane can still compare the standard deduction, EITC and employee FICA.
+
+The child tax credit uses the tax left after earlier allowed credits.
+The savings credit is tested only as a supplied amount in the ordering
+formula. In a synthetic 2026 test, the pinned §25B program denied a
+40-year-old nonstudent the credit despite recognizing $2,000 of contributions
+and a 10% rate. It requires the §151 exemption eligibility flag to be false,
+but the taxpayer's own identification and filing facts make that flag true.
+Positive savings-credit eligibility remains unverified.
 
 **The graded output column is always resolved from
 `axiom_oracles/config/concept_mappings.yaml`**, never hardcoded:
@@ -195,8 +201,10 @@ every child row a known NBER artifact).
   (`tfica`).
 - State flat-rate cores (e.g. CO's taxable × 4.40%).
 
-**Disagreement presumed TAXSIM-side** (a vintage or model gap; disposition it,
-do not chase the Axiom encoding):
+**Prior TAXSIM observations**
+
+These historical binary results and explanations can guide triage. Verify
+them against the binary and law year in use before assigning a cause.
 
 - Any child-credit machinery at law year 2026: the pinned binary's CTC
   collapses to the $500 ODC path; ACTC, CDCC, and EITC-with-children return
@@ -240,14 +248,15 @@ do not chase the Axiom encoding):
   Retain and investigate the unreconciled portion, including a mismatch
   larger than the explained effect. No automatic disposition follows from
   this key, and this rule makes no claim about other omitted income.
-- **SE-tax ALD**: the pinned binary deducts half of the §1401(b)(2)
-  additional Medicare tax in its self-employment-tax ALD, which §164(f)(1)
-  excludes (isolated probe: w=0, se=810,431 → ALD 24,759.23 = 22,291.28
-  statutory + 0.5 × 0.009 × (748,433 − 200,000)). Its OASDI base is the
-  official 184,500, which the oracle bridge also reads since #611 (SSA,
-  90 FR 49047). Until then the bridge pinned 186,000, so wage-straddling
-  rows differed by exactly 0.5 × 0.124 × 1,500 = 93.00. Axiom's ALD is
-  statutory at the bridge base.
+- **Self-employment tax deduction.** An earlier TAXSIM probe reported
+  that the binary included half of additional Medicare tax in the deduction.
+  Section 164(f)(1) excludes it. Axiom uses the 2026 Social Security base
+  of $184,500 (SSA, 90 FR 49047). The earlier $186,000 base could increase
+  the deduction by **up to $93 per filer**. The full difference applies
+  when covered wages are at most $184,500 and covered net self-employment
+  earnings fill the remaining room through $186,000. At $185,000 of wages,
+  only $1,000 of room remains under the old base. With enough earnings,
+  the difference is $1,000 × 12.4% × ½ = $62.
 - **QBID**: plain 20% of (psemp + ssemp − its SE ALD) — no §199A(b)(3)
   wage/UBIA limitation, no H.R.1 §70105 $400 minimum, no rental in the
   QBI base. Rows above the phase-in ceiling collapse to axiom's $400
@@ -335,23 +344,19 @@ reconcile any particular liability mismatch.
 
 **Historical Axiom gap in §32 earned income**
 
-Four rows in the Colorado intersection and national reports were classified
-as `axiom_encoding_gap` because the bridge ignored self-employment losses.
-The Case projection now nets each filer's signed profit or loss against
-wages and subtracts that filer's §164(f) deduction. The published reports
-still reflect the earlier calculation.
+An earlier review attributed four Colorado intersection and national
+discrepancies to omitted self-employment losses. That count has not been
+independently verified here. The projection now nets each filer's signed
+profit or loss against wages and subtracts that filer's §164(f) deduction.
+This change leaves committed reports unchanged.
 
 ## Status
 
-As of 2026-09-01 every TAXSIM lane is at **100% explained, zero
-unexplained rows** (PR #515 closed the last 72: 57 + 7 CO, 3 national, 1 ND,
-4 RI). The row-by-row member decomposition that licensed the final CO
-entries — full-evidence axiom closure (337 outputs per unit, compared
-concepts reproducing every committed mismatch value before any chain was
-read) plus pinned-binary synthetic probes — is committed as
+A 2026-09-01 status update reported **100% explained, zero unexplained
+rows** on every TAXSIM lane and attributed the last 72 to PR #515.
+That update cited the Colorado decomposition in
 `reports/axiom-taxsim-co-tax-intersection-ecps-member-decomposition-2026-08-31.json`.
-The `unexplained_ratchet` pins the ceiling at zero; a regression on any
-TAXSIM lane now fails CI.
+Check current aggregate results before quoting a match rate.
 
 ## Extending coverage
 
