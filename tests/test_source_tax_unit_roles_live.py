@@ -53,10 +53,12 @@ from axiom_oracles.bridges.tax_populace import (
 from axiom_oracles.bridges.tax_unit_roles import (
     ROLES_INPUTS,
     ROLES_NATIVE,
+    SourceTaxUnitRoleError,
     policyengine_reads_role_input,
     populace_us_microsimulation,
 )
-from axiom_oracles.core.case import Concepts
+from axiom_oracles.adapters.policyengine.runner import PolicyEngineRunner
+from axiom_oracles.core.case import Case, Concepts, Entity
 from axiom_oracles.populations.populace_us import PopulaceUsCaseLoader
 
 REQUIRE_LIVE = os.environ.get("AXIOM_ORACLES_REQUIRE_POLICYENGINE_LIVE") == "1"
@@ -172,7 +174,7 @@ def issue_sim(pe):
 def test_role_flags_are_the_constructors_in_every_compared_year(pe, issue_sim):
     dataset, sim = issue_sim
     roles = list(dataset.person["tax_unit_role_input"])
-    for year in range(DATA_YEAR, YEAR + 1):
+    for year in range(2022, 2028):
         assert [bool(v) for v in values(sim, "is_tax_unit_head", year)] == [
             role == "HEAD" for role in roles
         ]
@@ -269,6 +271,7 @@ def test_bridge_and_case_loader_describe_the_constructors_unit(pe, monkeypatch):
             str(entity.fact(Concepts.HOUSEHOLD_RELATION, ""))
             for entity in cases[tax_unit_id].entities
         ]
+        assert [entity.fact(Concepts.TAX_UNIT_RELATION) for entity in cases[tax_unit_id].entities] == relations
         assert relations == [
             {"HEAD": "HeadOfHousehold", "SPOUSE": "Spouse", "DEPENDENT": "Dependent"}[
                 role
@@ -349,3 +352,49 @@ def test_local_file_preserves_roles_through_subsampling(pe, tmp_path, monkeypatc
     assert [p.fact(Concepts.TAX_UNIT_RELATION) for p in case.entities] == [
         "HeadOfHousehold", "Dependent"
     ]
+
+
+def test_live_stale_dependent_flag_is_rejected_before_filing(pe):
+    dataset = populace_dataset(pe, {1: [(80, "HEAD"), (55, "DEPENDENT")]})
+    dataset.person["is_tax_unit_dependent"] = [False, False]
+    with pytest.raises(SourceTaxUnitRoleError, match="is_tax_unit_dependent"):
+        populace_us_microsimulation(dataset, data_year=DATA_YEAR, year=YEAR)
+
+
+def test_household_tax_amounts_match_explicitly_separated_returns(pe):
+    members = [
+        ("parent", 40, 28_000, "HeadOfHousehold", 10),
+        ("child", 8, 0, "Child", 10),
+        ("other", 30, 18_000, "HeadOfHousehold", 20),
+    ]
+    case = Case(
+        case_id="two-returns",
+        period=str(YEAR),
+        facts={Concepts.STATE_CODE: "CO"},
+        entities=tuple(
+            Entity(name, "person", {
+                Concepts.PERSON_AGE: age,
+                Concepts.YEARLY_EARNED_INCOME: wages,
+                Concepts.TAX_UNIT_RELATION: role,
+                Concepts.TAX_UNIT_ID: unit,
+            })
+            for name, age, wages, role, unit in members
+        ),
+    )
+    runner = PolicyEngineRunner()
+    situation = runner._build_situation_from_case(case)
+    separate = {
+        **situation,
+        "tax_units": {
+            "parent_return": {"members": ["parent", "child"]},
+            "other_return": {"members": ["other"]},
+        },
+    }
+    outputs = ["eitc", "income_tax"]
+    reference = pe.module.Simulation(situation=separate)
+    expected = {key: sum(values(reference, key, YEAR)) for key in outputs}
+    actual = pe.module.Simulation(situation=situation)
+    assert {key: sum(values(actual, key, YEAR)) for key in outputs} == pytest.approx(expected)
+    result = runner.run_case(case, outputs)
+    assert not result.errors
+    assert result.values == pytest.approx(expected)

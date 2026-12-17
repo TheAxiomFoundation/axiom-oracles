@@ -52,7 +52,6 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from axiom_oracles.adapters.axiom.tax_projection import (
-    _section_152c_person_inputs,
     _tax_filers,
     _tax_unit_filing,
     attach_axiom_tax_inputs_to_case,
@@ -150,18 +149,22 @@ class AgeRankedSimulation:
         self.inputs.clear()
 
     def calculate(self, variable, period, map_to=None):
-        del map_to
         key = (variable, int(period))
         if key in self.inputs:
             return self.inputs[key]
         if variable == "person_id":
             return np.asarray(self.person_ids)
         if variable == "tax_unit_id":
+            if map_to == "person":
+                return np.asarray(self.tax_unit_ids)
             return np.asarray(list(dict.fromkeys(self.tax_unit_ids)))
         if variable == "is_tax_unit_head":
             return self._flags(int(period))[0]
         if variable == "is_tax_unit_spouse":
             return self._flags(int(period))[1]
+        if variable == "is_tax_unit_dependent":
+            head, spouse = role_flags(self, period)
+            return ~head & ~spouse
         raise KeyError(variable)
 
     def _flags(self, period):
@@ -463,13 +466,13 @@ def test_default_state_factories_apply_roles(factory, members):
         built.append(Sim(dataset.person))
         return built[-1]
 
-    args = dict(
-        dataset=SimpleNamespace(person=table, time_period=DATA_YEAR),
-        raw_persons=table,
-        raw_tax_units=pd.DataFrame({"tax_unit_id": [1]}),
-        year=YEAR,
-        routes=[],
-    )
+    args = {
+        "dataset": SimpleNamespace(person=table, time_period=DATA_YEAR),
+        "raw_persons": table,
+        "raw_tax_units": pd.DataFrame({"tax_unit_id": [1]}),
+        "year": YEAR,
+        "routes": [],
+    }
     with pytest.MonkeyPatch.context() as patch:
         patch.setitem(sys.modules, "policyengine_us", SimpleNamespace(Microsimulation=build))
         if factory == "calculate_taxsim_targets":
@@ -665,11 +668,8 @@ class CaseLoaderSimulation(AgeRankedSimulation):
     """The variables PopulaceUsCaseLoader reads, over one household."""
 
     def calculate(self, variable, period, map_to=None):
-        if variable in {"is_tax_unit_head", "is_tax_unit_spouse", "person_id"}:
+        if variable in {"is_tax_unit_head", "is_tax_unit_spouse", "is_tax_unit_dependent", "person_id"}:
             return super().calculate(variable, period)
-        if variable == "is_tax_unit_dependent":
-            head, spouse = role_flags(self, period)
-            return ~head & ~spouse
         n = len(self.ages)
         if map_to == "person" or variable in {"age", "tax_unit_id"}:
             values = {
@@ -716,6 +716,54 @@ def test_case_loader_relations_follow_the_constructor(sample_size):
         4: ["Dependent", "HeadOfHousehold"],
         5: ["Dependent", "HeadOfHousehold", "Spouse"],
     }
+
+
+@settings(max_examples=25, deadline=None, derandomize=True)
+@given(ages=st.lists(st.integers(0, 100), min_size=2, max_size=6), data=st.data())
+def test_tax_unit_cases_keep_all_recorded_roles(ages, data):
+    roles = data.draw(st.permutations(["HEAD"] + ["DEPENDENT"] * (len(ages) - 1)))
+    case = _case_loader_cases({1: list(zip(ages, roles, strict=True))})[1]
+    assert [p.fact(Concepts.TAX_UNIT_RELATION) for p in case.entities] == [
+        "HeadOfHousehold" if role == "HEAD" else "Child" if age < 19 else "Dependent"
+        for age, role in zip(ages, roles, strict=True)
+    ]
+
+
+@pytest.mark.parametrize("native", [False, True])
+@pytest.mark.parametrize("index", [0, 1, 2])
+def test_a_stale_dependent_flag_for_any_member_is_rejected(native, index):
+    table = person_table({1: [(40, "HEAD"), (50, "SPOUSE"), (60, "DEPENDENT")]})
+    sim = AgeRankedSimulation(table, native=native)
+    flags = np.array([False, False, True])
+    flags[index] = not flags[index]
+    sim.inputs["is_tax_unit_dependent", YEAR] = flags
+    with pytest.raises(SourceTaxUnitRoleError, match="is_tax_unit_dependent"):
+        apply_source_tax_unit_roles(sim, table, data_year=DATA_YEAR, year=YEAR)
+
+
+def test_failed_dependent_calculation_cannot_create_an_other_adult():
+    class Sim(CaseLoaderSimulation):
+        def calculate(self, variable, period, map_to=None):
+            if variable == "is_tax_unit_dependent":
+                raise ValueError("unavailable")
+            return super().calculate(variable, period, map_to)
+
+    sim = Sim(person_table({1: HEAD_80_DEPENDENT_55}))
+    loader = PopulaceUsCaseLoader(dataset="custom", microsimulation_factory=lambda _: sim)
+    with pytest.raises(RuntimeError, match="is_tax_unit_dependent"):
+        loader.load_cases(period=str(YEAR), case_unit="tax_unit")
+
+
+@pytest.mark.parametrize("sample", [None, 1])
+def test_case_membership_checked_by_person_id_after_sampling(sample):
+    table = person_table({1: HEAD_80_DEPENDENT_55, 2: [(40, "HEAD")]})
+    sim = CaseLoaderSimulation(table)
+    sim.dataset = SimpleNamespace(person=table.iloc[::-1], time_period=DATA_YEAR)
+    loader = PopulaceUsCaseLoader(dataset="custom", microsimulation_factory=lambda _: sim)
+    assert len(loader.load_cases(period=str(YEAR), sample_size=sample)) == 1
+    sim.tax_unit_ids[1] = 2
+    with pytest.raises(ValueError, match="person_tax_unit_id"):
+        loader.load_cases(period=str(YEAR), sample_size=sample)
 
 
 def test_case_surface_filing_status_is_joint_only_with_a_source_spouse():
@@ -935,7 +983,7 @@ def test_property_case_adapters_use_the_recorded_filers(units):
     assert taxsim["depx"] == expected.count("DEPENDENT")
 
 
-def test_household_roles_survive_even_without_unit_membership():
+def test_household_roles_and_membership_survive_case_loading():
     table = person_table({1: HEAD_80_DEPENDENT_55, 2: DEPENDENT_65_HEAD_30})
     loader = PopulaceUsCaseLoader(dataset="populace://test/populace.h5")
     loader._build_microsimulation_and_dataset = lambda _: (
@@ -945,6 +993,59 @@ def test_household_roles_survive_even_without_unit_membership():
     rows = PolicyEngineRunner()._policyengine_dataset_rows([case], [])[0]
     assert [row["is_tax_unit_head"] for row in rows] == [True, False, False, True]
     assert not any(row["is_tax_unit_spouse"] for row in rows)
+    first, second = dict.fromkeys(row["tax_unit_id"] for row in rows)
+    assert [row["tax_unit_id"] for row in rows] == [first, first, second, second]
+
+
+@settings(max_examples=35, deadline=None, derandomize=True)
+@given(units=constructor_units(), data=st.data())
+def test_household_partition_matches_recorded_returns(units, data):
+    rows = _case_rows(units, _applied_sim(units))
+    people = data.draw(st.permutations([row for unit in rows.values() for row in unit]))
+    case = Case(
+        case_id="several",
+        period=str(YEAR),
+        entities=tuple(
+            _person_entity(row, i, case_unit="household") for i, row in enumerate(people)
+        ),
+    )
+    runner = PolicyEngineRunner()
+    persons, *_, returns, ids = runner._policyengine_dataset_rows([case, case], [])
+    assert len(returns) == 2 * len(units)
+    assert set(ids[0]["tax_unit"]).isdisjoint(ids[1]["tax_unit"])
+    expected = {frozenset(f"person-{p.person_id}" for p in group) for group in rows.values()}
+    for batch in ids:
+        assert {
+            frozenset(p["person_id"].split("__", 1)[1] for p in persons if p["tax_unit_id"] == tid)
+            for tid in batch["tax_unit"]
+        } == expected
+    situation = runner._build_situation_from_case(case)
+    assert {frozenset(unit["members"]) for unit in situation["tax_units"].values()} == expected
+
+
+@pytest.mark.parametrize("problem", ["membership", "childcare"])
+def test_ambiguous_returns_produce_one_case_error(problem):
+    rows = _case_rows(ISSUE_UNITS, _applied_sim(ISSUE_UNITS))
+    people = tuple(
+        _person_entity(row, i, case_unit="household")
+        for i, row in enumerate(rows[1] + rows[2])
+    )
+    if problem == "membership":
+        people = tuple(
+            replace(p, facts={k: v for k, v in p.facts.items() if k != Concepts.TAX_UNIT_ID})
+            for p in people
+        )
+    case = Case(
+        case_id="ambiguous", period=str(YEAR), entities=people,
+        facts={Concepts.CHILDCARE_EXPENSES: 1000 if problem == "childcare" else 0},
+    )
+    runner = PolicyEngineRunner()
+    with pytest.raises(RuntimeError, match=case.case_id):
+        runner._policyengine_dataset_rows([case], [])
+    [result] = runner.run_cases([case], ["eitc"])
+    assert result.values == {}
+    assert len(result.errors) == 1
+    assert case.case_id in result.errors[0]
 
 
 def test_medicaid_case_with_partial_roles_is_rejected(tmp_path):
@@ -981,21 +1082,34 @@ def test_property_dataset_roles_survive_rebuilding_the_simulation(units, sample,
     ]
 
 
-@pytest.mark.parametrize("disabled", [False, True])
-def test_older_student_is_not_younger_even_on_a_joint_return(disabled):
-    people = [
-        {"age": 20, "tax_unit_role_input": "HEAD"},
-        {"age": 30, "tax_unit_role_input": "SPOUSE"},
-        {
-            "age": 22, "tax_unit_role_input": "DEPENDENT",
-            "is_full_time_college_student": True,
-            "is_permanently_and_totally_disabled": disabled,
-        },
-    ]
-    context = project_tax_unit_person_contexts(people)[2]
-    inputs = tax_populace.project_section_152_c_person_inputs(people[2], context)
-    assert inputs["individual_is_younger_than_taxpayer"] is False
-    assert context.qualifying_child_under_section_152_c is disabled
+@pytest.mark.parametrize("first,second", [(20, 30), (30, 20)])
+@pytest.mark.parametrize("age,disabled,expected", [(22, False, True), (30, False, False), (40, True, True)])
+@pytest.mark.parametrize("surface", ["bridge", "case"])
+def test_joint_student_age_uses_either_filer(first, second, age, disabled, expected, surface):
+    table = person_table({1: [(first, "HEAD"), (second, "SPOUSE"), (age, "DEPENDENT")]})
+    table["is_full_time_college_student"] = [False, False, True]
+    table["is_permanently_and_totally_disabled"] = [False, False, disabled]
+    if surface == "bridge":
+        people = table.to_dict("records")
+        context = project_tax_unit_person_contexts(people)[2]
+        facts = tax_populace.project_section_152_c_person_inputs(people[2], context)
+        qualifying = context.qualifying_child_under_section_152_c
+    else:
+        sim = CaseLoaderSimulation(table)
+        sim.dataset = SimpleNamespace(person=table, time_period=DATA_YEAR)
+        loader = PopulaceUsCaseLoader(dataset="custom", microsimulation_factory=lambda _: sim)
+        [case] = loader.load_cases(period=str(YEAR), case_unit="tax_unit")
+        projected = attach_axiom_tax_inputs_to_case(case)
+        facts = {
+            record["name"].split("#input.")[-1]: record["value"]
+            for record in projected.metadata["axiom_input_records"]
+            if record["entity_id"] == case.entities[2].entity_id
+        }
+        qualifying = facts["qualifying_child_under_section_152_c_as_modified_for_eitc"]
+    assert facts["individual_is_younger_than_taxpayer"] is (age < 30)
+    assert facts["individual_is_student"] is True
+    assert facts["individual_is_permanently_and_totally_disabled"] is disabled
+    assert qualifying is expected
 
 
 @PROPERTY_SETTINGS
@@ -1003,26 +1117,30 @@ def test_older_student_is_not_younger_even_on_a_joint_return(disabled):
 def test_property_section_152_age_agrees_with_the_case(units, student, disabled):
     """152(c)(3)(B) waives all of (A), without changing the age comparison."""
     case = _household_case(units[1])
-    filing = _tax_unit_filing(case, list(case.entities))
     rows = _bridge_rows(units, _applied_sim(units))[1]
     for row in rows:
         row["is_full_time_college_student"] = student
         row["is_permanently_and_totally_disabled"] = disabled
+    projected = attach_axiom_tax_inputs_to_case(case)
+    ages_by_person = {
+        r["entity_id"]: r["value"] for r in projected.metadata["axiom_input_records"]
+        if r["name"].endswith("#input.individual_is_younger_than_taxpayer")
+    }
     for person, row, context in zip(
         case.entities, rows, project_tax_unit_person_contexts(rows), strict=True
     ):
-        dependent = person in filing.dependents
-        facts = _section_152c_person_inputs(person, head=filing.head, is_dependent=dependent)
-        younger = facts["individual_is_younger_than_taxpayer"]
-        age = facts["individual_age_at_close_of_calendar_year"]
+        dependent = row["tax_unit_role_input"] == "DEPENDENT"
+        age = row["age"]
+        younger = any(age < filer_age for filer_age, role in units[1] if role != "DEPENDENT")
         bridge = tax_populace.project_section_152_c_person_inputs(row, context)
+        assert ages_by_person[person.entity_id] is younger
         assert bridge["individual_is_younger_than_taxpayer"] is younger
         assert context.qualifying_child_under_section_152_c is (
             dependent and (disabled or (younger and age < (24 if student else 19)))
         )
 
 
-@pytest.mark.parametrize("entity", ["person", "tax_unit"])
+@pytest.mark.parametrize("entity", ["person", "tax_unit", "person_tax_unit"])
 @settings(max_examples=12, deadline=None, derandomize=True)
 @given(order=st.permutations(range(4)).filter(lambda p: list(p) != list(range(4))))
 def test_federal_outputs_reject_reordered_simulation_ids(entity, order):
@@ -1036,15 +1154,19 @@ def test_federal_outputs_reject_reordered_simulation_ids(entity, order):
 
     class Sim(AgeRankedSimulation):
         def calculate(self, variable, period, map_to=None):
-            if variable == "tax_unit_id":
+            if variable == "tax_unit_id" and map_to is None:
                 return np.array([1, 2, 3, 4])
             if variable == "filing_status":
                 return np.array(["SINGLE"] * 4)
             return super().calculate(variable, period, map_to)
 
     sim = Sim(tables["person"])
-    positions = list(order) + list(range(4, len(tables[entity])))
-    tables[entity] = tables[entity].iloc[positions].reset_index(drop=True)
+    if entity == "person_tax_unit":
+        # Move only the first dependent. Person and return order stay fixed.
+        sim.tax_unit_ids[1] = next(i + 1 for i in order if i != 0)
+    else:
+        positions = list(order) + list(range(4, len(tables[entity])))
+        tables[entity] = tables[entity].iloc[positions].reset_index(drop=True)
     with pytest.MonkeyPatch.context() as patch:
         patch.setitem(sys.modules, "policyengine_us", SimpleNamespace(Microsimulation=lambda **_: sim))
         patch.setattr(tax_populace, "load_populace_dataset", lambda *a, **kw: object())
@@ -1057,11 +1179,16 @@ def test_federal_outputs_reject_reordered_simulation_ids(entity, order):
             )
 
 
+@pytest.mark.parametrize("role_column", ["missing", "empty", "supplied"])
 @pytest.mark.parametrize("duplicate_in", ["source", "simulation"])
 @settings(max_examples=12, deadline=None, derandomize=True)
 @given(person_id=st.integers(min_value=1, max_value=1000))
-def test_duplicate_person_ids_are_rejected_before_applying_roles(duplicate_in, person_id):
-    table = person_table({1: HEAD_80_DEPENDENT_55})
+def test_duplicate_person_ids_are_rejected_before_applying_roles(
+    duplicate_in, role_column, person_id
+):
+    table = person_table({1: HEAD_80_DEPENDENT_55}, roles=role_column != "missing")
+    if role_column == "empty":
+        table["tax_unit_role_input"] = ""
     table["person_id"] = [person_id, person_id + 1]
     sim = AgeRankedSimulation(table)
     if duplicate_in == "source":
@@ -1070,3 +1197,23 @@ def test_duplicate_person_ids_are_rejected_before_applying_roles(duplicate_in, p
     with pytest.raises(SourceTaxUnitRoleError, match=f"{duplicate_in}.*duplicate person_id"):
         apply_source_tax_unit_roles(sim, table, data_year=DATA_YEAR, year=YEAR)
     assert not sim.set_input_calls
+
+
+@pytest.mark.parametrize("native", [False, True])
+@settings(max_examples=9, deadline=None, derandomize=True)
+@given(
+    year=st.sampled_from([2022, 2023, 2027]),
+    stale=st.sampled_from(["is_tax_unit_head", "is_tax_unit_spouse", "is_tax_unit_dependent"]),
+)
+def test_verify_every_year_used_by_role_calculations(native, year, stale):
+    class Sim(AgeRankedSimulation):
+        def calculate(self, variable, period, map_to=None):
+            values = super().calculate(variable, period, map_to)
+            if period == year and variable == stale:
+                return ~values
+            return values
+
+    table = person_table({1: HEAD_80_DEPENDENT_55})
+    sim = Sim(table, native=native)
+    with pytest.raises(SourceTaxUnitRoleError, match=f"{stale}.*{year}"):
+        apply_source_tax_unit_roles(sim, table, data_year=DATA_YEAR, year=YEAR)

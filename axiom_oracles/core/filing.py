@@ -15,31 +15,47 @@ from typing import Any
 from .case import Case, Concepts, Entity
 
 
-def recorded_tax_roles(
-    people: list[Entity], *, case_id: int | str
-) -> tuple[list[Entity], list[Entity]] | None:
-    """Return recorded heads and spouses, or None for a Case without roles.
+_TAX_ROLE_NAMES = {
+    "head": "HeadOfHousehold",
+    "headofhousehold": "HeadOfHousehold",
+    "spouse": "Spouse",
+    "child": "Child",
+    "dependent": "Dependent",
+}
 
-    A household can contain several heads. Its person facts record roles
-    but do not identify which dependents belong to which return.
-    """
+
+def canonical_tax_roles(people: list[Entity], *, case_id: int | str) -> list[str] | None:
+    """Return one canonical role per person, or None for a Case without roles."""
     roles = [person.fact(Concepts.TAX_UNIT_RELATION) for person in people]
     if not any(roles):
         return None
-    heads, spouses = [], []
+    names = []
     for person, role in zip(people, roles, strict=True):
         if not role:
             raise RuntimeError(
                 f"Case {case_id!r} supplies tax-unit roles for only some people "
                 f"(missing role for {person.entity_id!r})."
             )
-        name = str(role).strip().lower()
-        if name in {"headofhousehold", "head"}:
-            heads.append(person)
-        elif name == "spouse":
-            spouses.append(person)
-        elif name not in {"child", "dependent"}:
+        name = _TAX_ROLE_NAMES.get(str(role).strip().lower())
+        if name is None:
             raise RuntimeError(f"Case {case_id!r} has unknown tax-unit role {role!r}.")
+        names.append(name)
+    return names
+
+
+def recorded_tax_roles(
+    people: list[Entity], *, case_id: int | str
+) -> tuple[list[Entity], list[Entity]] | None:
+    """A household can contain several heads, one per recorded tax unit."""
+    roles = canonical_tax_roles(people, case_id=case_id)
+    if roles is None:
+        return None
+    heads, spouses = [], []
+    for person, name in zip(people, roles, strict=True):
+        if name == "HeadOfHousehold":
+            heads.append(person)
+        elif name == "Spouse":
+            spouses.append(person)
     return heads, spouses
 
 

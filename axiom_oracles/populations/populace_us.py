@@ -256,6 +256,7 @@ class PopulaceUsCaseLoader:
             sim,
             calculation_period,
             household_ids=household_ids,
+            persons=persons,
         )
         del household_ids
         cases = []
@@ -408,6 +409,7 @@ class PopulaceUsCaseLoader:
         period: int,
         *,
         household_ids: list[Any] | None = None,
+        persons: Any = None,
     ) -> dict[int | str, list["_PersonRow"]]:
         if household_ids is None:
             household_ids = _values(
@@ -422,20 +424,25 @@ class PopulaceUsCaseLoader:
             default=None,
             size=size,
         )
-        tax_unit_ids = _calculate_values(
-            sim,
-            "tax_unit_id",
-            period,
-            map_to="person",
-            default=None,
-            size=size,
-        )
+        tax_unit_ids = _values(sim.calculate("tax_unit_id", period=period, map_to="person"))
+        if len(tax_unit_ids) != size or any(
+            tid in (None, "") or tid != tid for tid in tax_unit_ids
+        ):
+            raise RuntimeError(f"PolicyEngine returned incomplete tax_unit_id membership for {period}")
+        if persons is not None and "person_tax_unit_id" in persons.columns:
+            # The simulation may have been sampled since the table was read.
+            source = dict(zip(persons["person_id"], persons["person_tax_unit_id"], strict=True))
+            if any(
+                source.get(pid) != tid
+                for pid, tid in zip(person_ids, tax_unit_ids, strict=True)
+            ):
+                raise ValueError("PolicyEngine membership differs from source person_tax_unit_id")
         is_tax_unit_head = _calculate_values(
             sim,
             "is_tax_unit_head",
             period,
             map_to="person",
-            default=False,
+            default=None,
             size=size,
         )
         is_tax_unit_spouse = _calculate_values(
@@ -443,7 +450,7 @@ class PopulaceUsCaseLoader:
             "is_tax_unit_spouse",
             period,
             map_to="person",
-            default=False,
+            default=None,
             size=size,
         )
         is_tax_unit_dependent = _calculate_values(
@@ -451,9 +458,16 @@ class PopulaceUsCaseLoader:
             "is_tax_unit_dependent",
             period,
             map_to="person",
-            default=False,
+            # A source without any roles can still use household relations.
+            # Once a filer is known, losing a dependent would change filing.
+            strict=any(v is not None for v in is_tax_unit_head)
+            or any(v is not None for v in is_tax_unit_spouse),
+            default=None,
             size=size,
         )
+        for flags in zip(is_tax_unit_head, is_tax_unit_spouse, is_tax_unit_dependent, strict=True):
+            if flags != (None, None, None) and (None in flags or sum(map(bool, flags)) != 1):
+                raise RuntimeError(f"PolicyEngine returned inconsistent tax-unit roles for {period}")
         ages = _calculate_values(sim, "age", period, map_to="person", default=0, size=size)
         employment_income = _calculate_values(
             sim,
@@ -532,6 +546,15 @@ class PopulaceUsCaseLoader:
             }
         )
 
+        # Read the same recorded facts as the federal bridge. General
+        # disability alone does not establish permanent and total disability.
+        def flagged_ids(column: str) -> set[int | str]:
+            if persons is None or column not in persons.columns:
+                return set()
+            return set(persons.loc[persons[column].fillna(False).astype(bool), "person_id"])
+
+        students = flagged_ids("is_full_time_college_student")
+        permanently_disabled = flagged_ids("is_permanently_and_totally_disabled")
         people_by_household: dict[int | str, list[_PersonRow]] = defaultdict(list)
         for index, household_id in enumerate(household_ids):
             key = _clean_id(household_id)
@@ -543,11 +566,7 @@ class PopulaceUsCaseLoader:
                         if person_id is not None
                         else f"{key}-{len(people_by_household[key])}"
                     ),
-                    tax_unit_id=(
-                        _clean_id(tax_unit_ids[index])
-                        if tax_unit_ids[index] is not None
-                        else key
-                    ),
+                    tax_unit_id=_clean_id(tax_unit_ids[index]),
                     is_tax_unit_head=bool(is_tax_unit_head[index]),
                     is_tax_unit_spouse=bool(is_tax_unit_spouse[index]),
                     is_tax_unit_dependent=bool(is_tax_unit_dependent[index]),
@@ -555,6 +574,8 @@ class PopulaceUsCaseLoader:
                     yearly_earned_income=float(_clean_number(employment_income[index])),
                     pregnant=bool(pregnant[index]),
                     disabled=bool(disabled[index]),
+                    full_time_college_student=person_id in students,
+                    permanently_and_totally_disabled=person_id in permanently_disabled,
                     blind=bool(blind[index]),
                     veteran=bool(veteran[index]),
                     benefits_medicaid=bool(medicaid[index]),
@@ -626,6 +647,8 @@ class _PersonRow:
     veteran: bool
     benefits_medicaid: bool
     non_wage_income: dict[str, float]
+    full_time_college_student: bool = False
+    permanently_and_totally_disabled: bool = False
 
 
 def _person_entity(
@@ -636,6 +659,7 @@ def _person_entity(
 ) -> Entity:
     facts: dict[str, Any] = {
         Concepts.PERSON_AGE: person.age,
+        Concepts.TAX_UNIT_ID: person.tax_unit_id,
         Concepts.HOUSEHOLD_RELATION: _relation_for_person(
             person,
             index,
@@ -648,9 +672,11 @@ def _person_entity(
         Concepts.VETERAN: person.veteran,
         Concepts.BENEFITS_MEDICAID: person.benefits_medicaid,
     }
-    if case_unit == "household" and (
-        person.is_tax_unit_head or person.is_tax_unit_spouse or person.is_tax_unit_dependent
-    ):
+    if person.full_time_college_student:
+        facts[Concepts.FULL_TIME_COLLEGE_STUDENT] = True
+    if person.permanently_and_totally_disabled:
+        facts[Concepts.PERMANENTLY_AND_TOTALLY_DISABLED] = True
+    if person.is_tax_unit_head or person.is_tax_unit_spouse or person.is_tax_unit_dependent:
         # The household's first person need not be the tax-unit head.
         # Medicaid uses tax roles independently of household relationships.
         # Leave the fact absent when the dataset supplies no role.

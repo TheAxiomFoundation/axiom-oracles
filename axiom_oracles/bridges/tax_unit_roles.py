@@ -11,10 +11,8 @@ rank members by age instead. In PolicyEngine-US 1.764.6:
 - ``is_tax_unit_spouse``: the next-oldest such member, unless the unit is
   separated.
 
-On the pinned artifact that age ranking makes 1,056 adults the constructor
-marks ``DEPENDENT`` a filer, and files their units as joint returns
-(axiom-oracles#633). Filing status, the dependents, every credit and the
-bridge's own filers all follow those role flags.
+Age ranking can make a recorded adult dependent a spouse, turning a single
+return into a joint return (axiom-oracles#633).
 
 PolicyEngine/policyengine-us#9617 (first released in 2.34.0) adds
 ``tax_unit_role_input`` and makes ``is_tax_unit_head`` / ``is_tax_unit_spouse``
@@ -51,7 +49,8 @@ from typing import Any
 #: The Microcosm person column holding each member's constructor role.
 ROLE_COLUMN = "tax_unit_role_input"
 #: The PolicyEngine-US role flags the constructor's roles decide.
-ROLE_FLAGS = ("is_tax_unit_head", "is_tax_unit_spouse")
+FILER_FLAGS = ("is_tax_unit_head", "is_tax_unit_spouse")
+ROLE_FLAGS = (*FILER_FLAGS, "is_tax_unit_dependent")
 SUPPLIED_ROLES = frozenset({"HEAD", "SPOUSE", "DEPENDENT"})
 #: Values that mean "no role supplied": an empty cell, or the enum default of
 #: PolicyEngine-US's ``tax_unit_role_input``.
@@ -89,7 +88,12 @@ def source_tax_unit_roles(person_table: Any) -> dict[int, str] | None:
     not name exactly one ``HEAD`` and at most one ``SPOUSE``, is an error, not
     a silent fallback.
     """
-    if person_table is None or ROLE_COLUMN not in getattr(person_table, "columns", ()):
+    columns = getattr(person_table, "columns", ())
+    if "person_id" in columns:
+        ids = person_table["person_id"]
+        if len({int(value) for value in ids}) != len(ids):
+            raise SourceTaxUnitRoleError("source table has duplicate person_id values")
+    if ROLE_COLUMN not in columns:
         return None
     missing = {"person_id", "person_tax_unit_id"} - set(person_table.columns)
     if missing:
@@ -97,7 +101,6 @@ def source_tax_unit_roles(person_table: Any) -> dict[int, str] | None:
             f"Microcosm person table has {ROLE_COLUMN} but lacks "
             + ", ".join(sorted(missing))
         )
-    seen: set[int] = set()
     members: dict[int, list[tuple[int, str]]] = defaultdict(list)
     for person_id, tax_unit_id, value in zip(
         person_table["person_id"],
@@ -106,9 +109,6 @@ def source_tax_unit_roles(person_table: Any) -> dict[int, str] | None:
         strict=True,
     ):
         person_id = int(person_id)
-        if person_id in seen:
-            raise SourceTaxUnitRoleError(f"source table has duplicate person_id {person_id}")
-        seen.add(person_id)
         role = normalize_role(value)
         if role and role not in SUPPLIED_ROLES:
             raise SourceTaxUnitRoleError(
@@ -172,13 +172,13 @@ def apply_source_tax_unit_roles(
       ``is_tax_unit_spouse`` inputs for each of :func:`role_years`.
 
     Members of units without supplied roles keep PolicyEngine's own flags.
-    The flags are verified for every year from ``data_year`` to ``year``.
+    All three flags are verified for every year in :func:`role_years`.
 
     Call it before anything that depends on the roles is calculated, and after
     any ``subsample``, because subsampling rebuilds the simulation.
     """
     roles = source_tax_unit_roles(person_table)
-    if not roles:
+    if "person_id" not in getattr(person_table, "columns", ()):
         return ROLES_ABSENT
     import numpy as np
 
@@ -196,36 +196,38 @@ def apply_source_tax_unit_roles(
             f"table (person_id {', '.join(str(pid) for pid in unknown[:5])}), "
             "so their roles cannot be matched"
         )
+    if not roles:
+        return ROLES_ABSENT
     supplied = np.array([pid in roles for pid in person_ids], dtype=bool)
     source = {
         flag: np.array([roles.get(pid) == role for pid in person_ids], dtype=bool)
-        for flag, role in zip(ROLE_FLAGS, ("HEAD", "SPOUSE"), strict=True)
+        for flag, role in zip(ROLE_FLAGS, ("HEAD", "SPOUSE", "DEPENDENT"), strict=True)
     }
     native = policyengine_reads_role_input(sim)
+    years = role_years(data_year=data_year, year=year)
     if not native:
-        for input_year in role_years(data_year=data_year, year=year):
+        for input_year in years:
             if supplied.all():
                 values = source
             else:
-                # Read both of PolicyEngine's flags before setting either:
+                # Read both filer flags before setting either:
                 # its spouse formula reads the head flag.
                 computed = {
                     flag: _bool_array(sim.calculate(flag, input_year))
-                    for flag in ROLE_FLAGS
+                    for flag in FILER_FLAGS
                 }
                 values = {
                     flag: np.where(supplied, source[flag], computed[flag])
-                    for flag in ROLE_FLAGS
+                    for flag in FILER_FLAGS
                 }
-            for flag in ROLE_FLAGS:
+            for flag in FILER_FLAGS:
                 sim.set_input(flag, input_year, values[flag])
-    first, last = sorted((int(data_year), int(year)))
     verify_source_tax_unit_roles(
         sim,
         person_ids=person_ids,
         supplied=supplied,
         source=source,
-        years=tuple(range(first, last + 1)),
+        years=years,
     )
     return ROLES_NATIVE if native else ROLES_INPUTS
 
@@ -243,7 +245,14 @@ def verify_source_tax_unit_roles(
 
     for year in years:
         for flag in ROLE_FLAGS:
-            values = _bool_array(sim.calculate(flag, year))
+            # Check the dependent formula too. An explicit stale input can
+            # override it even when both filer flags are correct.
+            try:
+                values = _bool_array(sim.calculate(flag, year))
+            except Exception as exc:
+                raise SourceTaxUnitRoleError(
+                    f"PolicyEngine could not calculate {flag} for {year}"
+                ) from exc
             if len(values) != len(person_ids):
                 raise SourceTaxUnitRoleError(
                     f"PolicyEngine {flag} returned {len(values)} rows for "

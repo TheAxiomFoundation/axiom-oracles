@@ -45,10 +45,6 @@ from axiom_oracles.bridges.state_tax_populace import (  # noqa: E402
 from axiom_oracles.bridges.state_tax_populace_runner import (  # noqa: E402
     validate_campaign_dataset_identity,
 )
-from axiom_oracles.bridges.tax_unit_roles import (  # noqa: E402
-    dataset_year,
-    populace_us_microsimulation,
-)
 
 YEAR = 2026
 RATE = 0.0399
@@ -56,6 +52,11 @@ MORTGAGE_AND_PROPERTY_TAX_CAP = 20000.0
 
 
 def main() -> int:
+    from axiom_oracles.bridges.tax_unit_roles import (
+        dataset_year,
+        populace_us_microsimulation,
+    )
+
     campaign_path = Path(sys.argv[1])
     out_path = Path(sys.argv[2])
     campaign = json.loads(campaign_path.read_text())

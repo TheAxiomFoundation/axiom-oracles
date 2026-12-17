@@ -7,7 +7,7 @@ from typing import Any
 
 from ...core.engine import EngineAdapter
 from ...core.case import Case, Concepts, Entity
-from ...core.filing import SeparateFiling, recorded_tax_roles, separate_filing
+from ...core.filing import SeparateFiling, recorded_tax_filers, separate_filing
 from ...core.geography import pe_inputs_for_scope
 from ...core.household import Household
 from ...core.results import EngineResult
@@ -189,7 +189,23 @@ class PolicyEngineRunner(EngineAdapter):
         results: list[EngineResult] = []
         for start in range(0, len(cases), self.batch_size):
             batch = cases[start : start + self.batch_size]
-            results.extend(self._run_case_batch(batch, pe_variables))
+            # Keep unprojectable households in the comparison's error count,
+            # without discarding the other households in their batch.
+            valid = []
+            refused = {}
+            for index, case in enumerate(batch):
+                try:
+                    _case_tax_units(case, list(case.entities_of_kind("person")))
+                except RuntimeError as exc:
+                    refused[index] = EngineResult(
+                        engine=self.name, household_id=case.case_id, values={}, errors=(str(exc),)
+                    )
+                else:
+                    valid.append(case)
+            projected = iter(self._run_case_batch(valid, pe_variables) if valid else ())
+            results.extend(
+                refused[i] if i in refused else next(projected) for i in range(len(batch))
+            )
             # Each batch builds a PolicyEngine-US Microsimulation whose
             # populations, holders and tax-benefit system refer back to it, so
             # it is freed only by a full collection. `compare` disables
@@ -201,6 +217,34 @@ class PolicyEngineRunner(EngineAdapter):
         return results
 
     def run_case(self, case: Case, variables: list[str]) -> EngineResult:
+        try:
+            units, _, _ = _case_tax_units(case, list(case.entities_of_kind("person")))
+        except RuntimeError as exc:
+            return EngineResult(
+                engine=self.name, household_id=case.case_id, values={}, errors=(str(exc),)
+            )
+        if len(set(units)) > 1:
+            # calculate_household accepts a single return. A batch retry or a
+            # mixed-period request must retain the same partition as the batch.
+            try:
+                simulation = _policyengine_us_simulation(
+                    self._build_situation_from_case(case, variables)
+                )
+            except Exception as exc:
+                return EngineResult(
+                    engine=self.name, household_id=case.case_id, values={}, errors=(str(exc),)
+                )
+            values = {}
+            errors = []
+            for variable in variables:
+                try:
+                    period = self._calculation_period(simulation, variable, str(case.period))
+                    values[variable] = self._coerce_value(simulation.calculate(variable, period))
+                except Exception as exc:
+                    errors.append(f"{variable}: {exc}")
+            return EngineResult(
+                engine=self.name, household_id=case.case_id, values=values, errors=tuple(errors)
+            )
         pe = _policyengine()
         values = {}
         errors = []
@@ -375,7 +419,7 @@ class PolicyEngineRunner(EngineAdapter):
         people = {}
         person_names = []
         person_entities = list(case.entities_of_kind("person"))
-        heads, spouses = _case_filers(case, person_entities)
+        units, heads, spouses = _case_tax_units(case, person_entities)
         head_separate_inputs, tax_unit_separate_inputs = _separate_filing_inputs(
             _separate_filing(case, heads, spouses)
         )
@@ -415,13 +459,17 @@ class PolicyEngineRunner(EngineAdapter):
             for variable, value in scope_inputs.items():
                 household_inputs[variable] = {year: value}
 
-        tax_unit_inputs: dict[str, Any] = {"members": person_names}
+        tax_unit_inputs: dict[str, Any] = {}
         for concept, pe_variable in _TAX_UNIT_CONCEPT_TO_PE.items():
             value = case.fact(concept)
             if value is not None:
                 tax_unit_inputs[pe_variable] = {year: float(value)}
         for pe_variable, value in tax_unit_separate_inputs.items():
             tax_unit_inputs[pe_variable] = {year: value}
+
+        tax_units = {}
+        for name, unit in zip(person_names, units, strict=True):
+            tax_units.setdefault(unit, {**tax_unit_inputs, "members": []})["members"].append(name)
 
         spm_unit_inputs: dict[str, Any] = {"members": person_names}
         for concept, pe_variable in _SPM_UNIT_CASE_CONCEPT_TO_PE.items():
@@ -433,7 +481,7 @@ class PolicyEngineRunner(EngineAdapter):
             "people": people,
             "marital_units": {"marital_unit": {"members": person_names}},
             "families": {"family": {"members": person_names}},
-            "tax_units": {"tax_unit": tax_unit_inputs},
+            "tax_units": tax_units,
             "spm_units": {"spm_unit": spm_unit_inputs},
             "households": {"household": household_inputs},
         }
@@ -445,10 +493,12 @@ class PolicyEngineRunner(EngineAdapter):
     ) -> dict[str, Any]:
         year = int(str(case.period).split("-", 1)[0])
         person_entities = list(case.entities_of_kind("person"))
-        heads, spouses = _case_filers(case, person_entities)
+        units, heads, spouses = _case_tax_units(case, person_entities)
         head_separate_inputs, tax_unit_separate_inputs = _separate_filing_inputs(
             _separate_filing(case, heads, spouses)
         )
+        if len(set(units)) > 1:
+            raise RuntimeError(f"Case {case.case_id!r} requires multiple tax units")
         people = []
         for entity in person_entities:
             person_inputs = {
@@ -827,7 +877,6 @@ class PolicyEngineRunner(EngineAdapter):
             marital_unit_id = _namespaced_entity_id(prefix, "marital_unit")
             family_id = _namespaced_entity_id(prefix, "family")
             spm_unit_id = _namespaced_entity_id(prefix, "spm_unit")
-            tax_unit_id = _namespaced_entity_id(prefix, "tax_unit")
             weight = float(case.metadata.get("household_weight", 1) or 1)
             household_row: dict[str, Any] = {
                 "household_id": household_id,
@@ -854,14 +903,14 @@ class PolicyEngineRunner(EngineAdapter):
                     spm_unit_row[pe_variable] = float(value)
             spm_unit_rows.append(spm_unit_row)
             person_entities = list(case.entities_of_kind("person"))
-            heads, spouses = _case_filers(case, person_entities)
+            units, heads, spouses = _case_tax_units(case, person_entities)
             head_separate_inputs, tax_unit_separate_inputs = _separate_filing_inputs(
                 _separate_filing(case, heads, spouses)
             )
-            tax_unit_row: dict[str, Any] = {
-                "tax_unit_id": tax_unit_id,
-                "tax_unit_weight": weight,
+            tax_unit_ids = {
+                unit: _namespaced_entity_id(prefix, unit) for unit in dict.fromkeys(units)
             }
+            tax_unit_row: dict[str, Any] = {"tax_unit_weight": weight}
             for pe_variable in _TAX_UNIT_CONCEPT_TO_PE.values():
                 tax_unit_row[pe_variable] = 0
             for concept, pe_variable in _TAX_UNIT_CONCEPT_TO_PE.items():
@@ -869,7 +918,8 @@ class PolicyEngineRunner(EngineAdapter):
                 if value is not None:
                     tax_unit_row[pe_variable] = float(value)
             tax_unit_row.update(tax_unit_separate_inputs)
-            tax_unit_rows.append(tax_unit_row)
+            for tax_unit_id in tax_unit_ids.values():
+                tax_unit_rows.append({**tax_unit_row, "tax_unit_id": tax_unit_id})
 
             person_ids = []
             for person_index, entity in enumerate(person_entities):
@@ -890,7 +940,7 @@ class PolicyEngineRunner(EngineAdapter):
                     "marital_unit_id": marital_unit_id,
                     "family_id": family_id,
                     "spm_unit_id": spm_unit_id,
-                    "tax_unit_id": tax_unit_id,
+                    "tax_unit_id": tax_unit_ids[units[person_index]],
                     "person_weight": weight,
                     "age": int(entity.fact(Concepts.PERSON_AGE, 0) or 0),
                     "employment_income": employment_income,
@@ -926,7 +976,7 @@ class PolicyEngineRunner(EngineAdapter):
                     "marital_unit": [marital_unit_id],
                     "family": [family_id],
                     "spm_unit": [spm_unit_id],
-                    "tax_unit": [tax_unit_id],
+                    "tax_unit": list(tax_unit_ids.values()),
                 }
             )
 
@@ -1317,14 +1367,41 @@ def _scope_inputs_for_variables(
     return {}
 
 
-def _case_filers(case: Case, people: list[Entity]) -> tuple[list[Entity], list[Entity]]:
-    # A household Case lacks person-to-return IDs. Preserve every head and
-    # spouse flag, but put household amounts on only the first head.
-    recorded = recorded_tax_roles(people, case_id=case.case_id)
-    if recorded is not None:
-        return recorded
-    head, spouse = _tax_filers(people)
-    return ([head] if head else [], [spouse] if spouse else [])
+def _case_tax_units(
+    case: Case, people: list[Entity]
+) -> tuple[list[str], list[Entity], list[Entity]]:
+    """Return one local unit name per person and the filers of those units."""
+    groups: dict[int | str | None, list[Entity]] = {}
+    for person in people:
+        groups.setdefault(person.fact(Concepts.TAX_UNIT_ID), []).append(person)
+    if len(groups) > 1:
+        if None in groups or "" in groups:
+            raise RuntimeError(f"Case {case.case_id!r} has incomplete tax-unit membership")
+        # These amounts are recorded once for the household. There is no
+        # information assigning them to a particular filer or return.
+        for concept in (
+            *_PERSON_CASE_CONCEPT_TO_PE,
+            *_TAX_UNIT_CONCEPT_TO_PE,
+            Concepts.MARRIED_FILING_SEPARATELY,
+        ):
+            if case.fact(concept):
+                raise RuntimeError(
+                    f"Case {case.case_id!r} cannot assign {concept} to a tax unit"
+                )
+
+    names = {}
+    heads, spouses = [], []
+    for index, (unit_id, members) in enumerate(groups.items()):
+        names[unit_id] = "tax_unit" if index == 0 else f"tax_unit_{index}"
+        filers = recorded_tax_filers(members, case_id=case.case_id)
+        if filers is None and len(groups) > 1:
+            raise RuntimeError(f"Case {case.case_id!r} lacks roles for a tax unit")
+        head, spouse = filers or _tax_filers(members)
+        if head is not None:
+            heads.append(head)
+        if spouse is not None:
+            spouses.append(spouse)
+    return [names[p.fact(Concepts.TAX_UNIT_ID)] for p in people], heads, spouses
 
 
 def _tax_filers(people: list[Entity]) -> tuple[Entity | None, Entity | None]:

@@ -310,7 +310,7 @@ def load_stub(monkeypatch, value, *, entity):
               "person": pd.DataFrame([{"person_id": 9, "person_tax_unit_id": 7}]),
               "household": pd.DataFrame([{}])}
     variable = "adjusted_gross_income" if entity == "tax_unit" else "employment_income"
-    def calculate(name, period):
+    def calculate(name, period, map_to=None):
         return [{"tax_unit_id": 7, "person_id": 9}.get(name, value)]
 
     sim = SimpleNamespace(calculate=calculate)

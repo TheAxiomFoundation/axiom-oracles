@@ -3867,6 +3867,9 @@ def _person_input_records(
     for person in people:
         age = _age(person)
         is_dependent = _is_tax_dependent(person, head, spouse)
+        qualifying_child = is_dependent and _section_152_c_qualifying_child(
+            person, head=head, spouse=spouse
+        )
         inputs: dict[str, Any] = {
             "age": age,
             "age_at_close_of_taxable_year": age,
@@ -3874,8 +3877,8 @@ def _person_input_records(
             "earned_income": _earned_income(person),
             "has_same_principal_place_of_abode_more_than_half_year": is_dependent,
             "is_blind": bool(person.fact(Concepts.BLIND, False)),
-            "is_qualifying_child_dependent": is_dependent and age < 19,
-            "is_section_152_a_1_dependent": is_dependent and age < 19,
+            "is_qualifying_child_dependent": qualifying_child,
+            "is_section_152_a_1_dependent": qualifying_child,
             "is_spouse": person is spouse,
             "is_tax_unit_dependent": is_dependent,
             "is_taxpayer": person is head or person is spouse,
@@ -3883,7 +3886,7 @@ def _person_input_records(
             "meets_eitc_identification_requirements": is_dependent,
             "noncitizen_exception_to_other_dependent_credit_under_subsection_h": False,
             "oracle_person_age": age,
-            "oracle_person_is_qualifying_child_dependent": is_dependent and age < 19,
+            "oracle_person_is_qualifying_child_dependent": qualifying_child,
             "oracle_person_is_tax_unit_dependent": is_dependent,
             # Qualified dividends are a subset of total dividends and some
             # ECPS rows carry only the qualified leaf; AGI must include them
@@ -3915,17 +3918,16 @@ def _person_input_records(
             "person_unemployment_compensation": _number(
                 person.fact(Concepts.UNEMPLOYMENT_INSURANCE_INCOME, 0)
             ),
-            "ctc_child_satisfies_subsection_c": is_dependent and age < 17,
+            "ctc_child_satisfies_subsection_c": qualifying_child and age < 17,
             "ctc_person_satisfies_dependency_rules": is_dependent,
-            "qualifying_child_described_in_subsection_c": is_dependent and age < 17,
+            "qualifying_child_described_in_subsection_c": qualifying_child and age < 17,
             "qualifying_child_is_married_at_close_of_taxable_year": False,
             "qualifying_child_marital_status_requires_section_151_entitlement": False,
             "qualifying_child_name_age_and_tin_included_on_return": is_dependent,
             "qualifying_child_principal_place_of_abode_is_in_united_states": is_dependent,
             "qualifying_child_ssn_included_on_return": is_dependent,
             "qualifying_child_ssn_is_valid_for_subsection_h": is_dependent,
-            "qualifying_child_under_section_152_c_as_modified_for_eitc": is_dependent
-            and age < 19,
+            "qualifying_child_under_section_152_c_as_modified_for_eitc": qualifying_child,
             "taxpayer_entitled_to_section_151_deduction_for_child_or_would_be_but_for_section_152_e": is_dependent,
             "taxpayer_or_spouse_ssn_included_on_return": True,
             "taxpayer_or_spouse_ssn_is_valid_for_subsection_h": True,
@@ -3958,6 +3960,7 @@ def _person_input_records(
         for name, value in _section_152c_person_inputs(
             person,
             head=head,
+            spouse=spouse,
             is_dependent=is_dependent,
         ).items():
             records.append(
@@ -4008,6 +4011,7 @@ def _section_152c_person_inputs(
     person: Entity,
     *,
     head: Entity,
+    spouse: Entity | None,
     is_dependent: bool,
 ) -> dict[str, Any]:
     age = _age(person)
@@ -4018,10 +4022,13 @@ def _section_152c_person_inputs(
             is_child_or_descendant
         ),
         "individual_is_sibling_stepsibling_or_descendant_of_such_relative": False,
-        "individual_is_permanently_and_totally_disabled": False,
-        "individual_is_younger_than_taxpayer": age < _age(head),
+        "individual_is_permanently_and_totally_disabled": bool(
+            person.fact(Concepts.PERMANENTLY_AND_TOTALLY_DISABLED)
+        ),
+        "individual_is_younger_than_taxpayer": age < _age(head)
+        or (spouse is not None and age < _age(spouse)),
         "individual_age_at_close_of_calendar_year": age,
-        "individual_is_student": False,
+        "individual_is_student": bool(person.fact(Concepts.FULL_TIME_COLLEGE_STUDENT)),
         "individual_principal_place_of_abode_with_taxpayer_fraction": (
             1 if is_dependent else 0
         ),
@@ -4056,18 +4063,20 @@ def _section_7703_person_inputs(
     }
 
 
-def _section_152_c_qualifying_child(dependent: Entity, *, head: Entity) -> bool:
-    """Whether the pinned us:statutes/26/152/c qualifying_child holds for a
-    dependent on the facts _section_152c_person_inputs projects: a child
-    relation, age under 19 (child_age_limit) and younger than the taxpayer.
-    The remaining projected facts (shared abode all year, no self-support,
-    no joint return, no competing claimant, no student or disability status)
-    never change the result. The same person facts drive the pinned
-    us:statutes/26/32 eitc_qualifying_child."""
-
-    age = _age(dependent)
-    return (
-        _relation(dependent) in _DEPENDENT_RELATIONS and age < 19 and age < _age(head)
+def _section_152_c_qualifying_child(
+    dependent: Entity, *, head: Entity, spouse: Entity | None
+) -> bool:
+    """Apply the pinned 152(c) age test to the same facts the module receives."""
+    facts = _section_152c_person_inputs(
+        dependent, head=head, spouse=spouse, is_dependent=True
+    )
+    age_limit = 24 if facts["individual_is_student"] else 19
+    return facts["individual_is_child_of_taxpayer_or_descendant_of_such_child"] and (
+        facts["individual_is_permanently_and_totally_disabled"]
+        or (
+            facts["individual_is_younger_than_taxpayer"]
+            and facts["individual_age_at_close_of_calendar_year"] < age_limit
+        )
     )
 
 
@@ -4369,7 +4378,7 @@ def _separate_return_tax_unit_inputs(filing: _TaxUnitFiling) -> dict[str, Any]:
         # months.
         "satisfies_eitc_separated_spouse_rules": absent
         and any(
-            _section_152_c_qualifying_child(dependent, head=filing.head)
+            _section_152_c_qualifying_child(dependent, head=filing.head, spouse=filing.spouse)
             for dependent in filing.dependents
         ),
         # 26 USC 7703(b)(2)-(3), read by the pinned 7703

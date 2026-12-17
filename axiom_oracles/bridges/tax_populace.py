@@ -980,6 +980,9 @@ def load_policyengine_tax_data(
     for key, table in (("person_id", raw_persons), ("tax_unit_id", raw_tax_units)):
         if not np.array_equal(calculate(sim, key, year), table[key]):
             raise ValueError(f"PolicyEngine {key} order differs from the source table")
+    membership = array(sim.calculate("tax_unit_id", period=year, map_to="person"))
+    if not np.array_equal(membership, raw_persons["person_tax_unit_id"]):
+        raise ValueError("PolicyEngine membership differs from source person_tax_unit_id")
     tax_unit_outputs = raw_tax_units[["tax_unit_id"]].copy()
     for variable in tax_unit_variables:
         tax_unit_outputs[variable] = calculate(sim, variable, year)
@@ -2743,9 +2746,11 @@ def project_tax_unit_person_contexts(
     persons: list[Any],
 ) -> list[PersonProjectionContext]:
     head_index, spouse_index = tax_unit_head_spouse_indices(persons)
-    # The pinned 152(c) module takes one comparison, against the taxpayer
-    # (the Case projection's head), including on a joint return.
-    head_age = money(persons[head_index]["age"]) if head_index is not None else None
+    # The module takes one Boolean. On a joint return either filer can
+    # satisfy the comparison, regardless of which one is named first.
+    filer_ages = [
+        money(persons[i]["age"]) for i in (head_index, spouse_index) if i is not None
+    ]
     filer_has_valid_child_ctc_ssn = any(
         index in {head_index, spouse_index}
         and valid_child_ssn_type(str(person.get("ssn_card_type", "")))
@@ -2757,7 +2762,7 @@ def project_tax_unit_person_contexts(
         is_head = index == head_index
         is_spouse = index == spouse_index
         is_tax_unit_dependent = not is_head and not is_spouse
-        younger = head_age is not None and age < head_age
+        younger = any(age < filer_age for filer_age in filer_ages)
         # 152(c)(3)(B) waives the whole of (A), including "younger than".
         student = bool_value(person.get("is_full_time_college_student", False))
         qualifying_child_under_section_152_c = is_tax_unit_dependent and (
