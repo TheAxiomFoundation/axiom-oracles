@@ -238,8 +238,13 @@ def test_cli_prepares_axiom_tax_inputs_for_state_income_tax() -> None:
         entities=co_case.entities,
     )
 
+    with pytest.raises(RuntimeError, match="Colorado.*1 of 2"):
+        _prepare_cases_for_engines(
+            [co_case, ny_case], {"policyengine", "axiom"}, (Concepts.STATE_INCOME_TAX,)
+        )
+
     [projected] = _prepare_cases_for_engines(
-        [co_case, ny_case],
+        [co_case],
         {"policyengine", "axiom"},
         (Concepts.STATE_INCOME_TAX,),
         axiom_program=None,
@@ -248,9 +253,10 @@ def test_cli_prepares_axiom_tax_inputs_for_state_income_tax() -> None:
     assert projected.case_id == "state-tax"
     assert projected.metadata["axiom_input_records"]
     assert projected.metadata["axiom_input_record_overlays"]
+    # The state-only lane keeps the federal election (#624).
     assert projected.metadata["axiom_result_selection"] == {
         "strategy": "min",
-        "output": "us:tax/oracle-bridge#state_income_tax",
+        "output": "us:statutes/26/6401#income_tax",
     }
 
 
@@ -278,14 +284,13 @@ def test_cli_filters_state_tax_dependent_federal_tax_to_encoded_state() -> None:
         entities=co_case.entities,
     )
 
-    prepared = _prepare_cases_for_engines(
-        [co_case, ca_case],
-        {"policyengine", "axiom"},
-        (Concepts.FEDERAL_INCOME_TAX,),
-        axiom_program=None,
-    )
-
-    assert [case.case_id for case in prepared] == ["co-federal-tax"]
+    with pytest.raises(RuntimeError, match="Colorado.*1 of 2"):
+        _prepare_cases_for_engines(
+            [co_case, ca_case],
+            {"policyengine", "axiom"},
+            (Concepts.FEDERAL_INCOME_TAX,),
+            axiom_program=None,
+        )
 
 
 def test_cli_keeps_scope_free_federal_components_national() -> None:

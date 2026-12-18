@@ -5,6 +5,8 @@ from dataclasses import replace
 from typing import Any
 
 from ...core.case import Case, Concepts, Entity
+from ...core.filing import person_dividends
+from ...core.us_tax_parameters import QUALIFYING_RELATIVE_GROSS_INCOME_LIMIT_2026
 
 
 _SPOUSE_RELATIONS = {
@@ -27,7 +29,29 @@ _HEAD_RELATIONS = {
 }
 
 _HOH_YOUNG_ADULT_DEPENDENT_AGE_LIMIT = 24
-_HOH_YOUNG_ADULT_DEPENDENT_GROSS_INCOME_LIMIT = 5_200
+# 26 USC 152(d)(1)(B) gross income "less than the exemption amount"; the
+# Axiom projection reads the same constant.
+_HOH_YOUNG_ADULT_DEPENDENT_GROSS_INCOME_LIMIT = (
+    QUALIFYING_RELATIVE_GROSS_INCOME_LIMIT_2026
+)
+# Annual §152(d)(1)(B) amounts, including years with suspended deductions.
+_QUALIFYING_RELATIVE_LIMITS = {
+    2013: 3_900,  # Rev. Proc. 2013-15
+    2014: 3_950,  # Rev. Proc. 2013-35
+    2015: 4_000,  # Rev. Proc. 2014-61
+    2016: 4_050,  # Rev. Proc. 2015-53
+    2017: 4_050,  # Rev. Proc. 2016-55
+    2018: 4_150,  # Notice 2018-70
+    2019: 4_200,  # Rev. Proc. 2018-57
+    2020: 4_300,  # Rev. Proc. 2019-44
+    2021: 4_300,  # Rev. Proc. 2020-45
+    2022: 4_400,  # Rev. Proc. 2021-45
+    2023: 4_700,  # Rev. Proc. 2022-38
+    2024: 5_050,  # Rev. Proc. 2023-34
+    2025: 5_200,  # Rev. Proc. 2024-40
+    2026: _HOH_YOUNG_ADULT_DEPENDENT_GROSS_INCOME_LIMIT,
+    2027: 5_500,  # Rev. Proc. 2026-35
+}
 
 
 def attach_taxcalc_inputs(cases: list[Case]) -> list[Case]:
@@ -80,7 +104,7 @@ def taxcalc_input_for_case(
         if spouse is not None
         else 0
     )
-    dividend_income = _sum_fact(earners, Concepts.DIVIDEND_INCOME)
+    dividend_income = sum(person_dividends(person) for person in earners)
     qualified_dividend_income = min(
         dividend_income,
         _sum_fact(
@@ -91,10 +115,11 @@ def taxcalc_input_for_case(
     pension_income = _sum_fact(earners, Concepts.PENSION_INCOME)
     rental_income = _sum_fact(earners, Concepts.RENTAL_INCOME)
 
+    year = _year(case.period)
     row: dict[str, Any] = {
         "RECID": record_id if record_id is not None else case.case_id,
-        "FLPDYR": _year(case.period),
-        "MARS": _mars(spouse=spouse, dependents=dependents),
+        "FLPDYR": year,
+        "MARS": _mars(spouse=spouse, dependents=dependents, year=year),
         "XTOT": len(people),
         "EIC": min(3, sum(_is_eic_qualifying_child(dep) for dep in dependents)),
         "n24": sum(age < 17 for age in dependent_ages),
@@ -181,30 +206,32 @@ def _is_eic_qualifying_child(entity: Entity) -> bool:
     return age < 19 or bool(entity.fact(Concepts.DISABLED, False))
 
 
-def _mars(*, spouse: Entity | None, dependents: list[Entity]) -> int:
+def _mars(*, spouse: Entity | None, dependents: list[Entity], year: int) -> int:
     if spouse is not None:
         return 2
-    if any(_hoh_qualifying_dependent(dependent) for dependent in dependents):
+    if any(_hoh_qualifying_dependent(dependent, year) for dependent in dependents):
         return 4
     return 1
 
 
-def _hoh_qualifying_dependent(dependent: Entity) -> bool:
+def _hoh_qualifying_dependent(dependent: Entity, year: int) -> bool:
     age = _age(dependent)
-    if age < 19:
+    # A disabled dependent qualifies at any age and income (26 USC
+    # 152(c)(3)(B)), as the Axiom projection of the same Case has it.
+    if age < 19 or bool(dependent.fact(Concepts.DISABLED, False)):
         return True
-    return (
-        age < _HOH_YOUNG_ADULT_DEPENDENT_AGE_LIMIT
-        and _dependent_gross_income(dependent)
-        < _HOH_YOUNG_ADULT_DEPENDENT_GROSS_INCOME_LIMIT
-    )
+    if age >= _HOH_YOUNG_ADULT_DEPENDENT_AGE_LIMIT:
+        return False
+    if year not in _QUALIFYING_RELATIVE_LIMITS:
+        raise RuntimeError(f"No qualifying-relative gross income limit for {year}.")
+    return _dependent_gross_income(dependent) < _QUALIFYING_RELATIVE_LIMITS[year]
 
 
 def _dependent_gross_income(dependent: Entity) -> float:
     return (
         _number(dependent.fact(Concepts.YEARLY_EARNED_INCOME, 0))
         + max(0, _number(dependent.fact(Concepts.SELF_EMPLOYMENT_INCOME, 0)))
-        + _number(dependent.fact(Concepts.DIVIDEND_INCOME, 0))
+        + person_dividends(dependent)
         + _number(dependent.fact(Concepts.INTEREST_INCOME, 0))
         + _number(dependent.fact(Concepts.SHORT_TERM_CAPITAL_GAINS, 0))
         + _number(dependent.fact(Concepts.LONG_TERM_CAPITAL_GAINS, 0))

@@ -168,6 +168,15 @@ def engine_pair_records(metadata: dict) -> list[dict]:
 
 def compact_case(case: dict, explained: dict) -> dict:
     metadata = case.get("metadata") or {}
+    # Versioned chunks can be built directly from full tax evidence.
+    # Neither their input panel nor their execution receipt may carry filers.
+    if (
+        "axiom_result_aggregation" in metadata
+        or "axiom_result_aggregation_applied" in metadata
+    ):
+        from axiom_oracles.comparison.report import compact_case_metadata
+
+        metadata = compact_case_metadata(metadata)
     hs = metadata.get("household_summary") or {}
     ages = hs.get("ages") or []
     mismatches = []
@@ -218,7 +227,7 @@ def compact_case(case: dict, explained: dict) -> dict:
             "n": hs.get("household_size") or len(ages) or None,
             # None (not 0) when the harness never captured earnings — the
             # UI renders "$0 / year" for 0, which asserts a fact we lack.
-            "e": round(sum(earned)) if earned else None,
+            "e": round(sum(earned)) if earned else hs.get("yearly_earned_income_total"),
             "a": ages,
         },
         "m": mismatches,
@@ -279,9 +288,8 @@ def compact_case(case: dict, explained: dict) -> dict:
             row["i"] = synth
     # A report-bound chunk can also be the durable input source for a
     # hermetic executable receipt. Preserve the exact post-bridge Axiom
-    # inputs when the producer exposes them, plus the small bridge/aggregation
-    # facts needed to reconstruct record-oriented runs. This is deliberately
-    # narrower than copying all case metadata (notably EUROMOD input tables).
+    # inputs when the producer exposes them. Per-person execution plans
+    # stay in full evidence.
     execution = {
         "schema_version": "axiom_oracles.case_execution.v1",
     }
@@ -292,7 +300,6 @@ def compact_case(case: dict, explained: dict) -> dict:
         "axiom_entity",
         "axiom_entity_id",
         "axiom_input_records_count",
-        "axiom_result_aggregation",
         "euromod_to_axiom_input_bridge_applied",
     ):
         if metadata.get(key) is not None:

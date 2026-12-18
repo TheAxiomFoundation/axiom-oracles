@@ -762,6 +762,111 @@ def test_trace_entry_cannot_shadow_an_alias_in_aggregation_components(tmp_path):
     ] == [200.0, 200.0]
 
 
+@settings(max_examples=20, deadline=None)
+@given(
+    amounts=st.lists(st.integers(0, 2_000), min_size=2, max_size=2),
+    full_evidence=st.booleans(),
+)
+def test_per_output_aggregation_keeps_entity_scope_and_evidence(
+    tmp_path_factory, amounts, full_evidence
+):
+    case = _case("joint", False, False, 0, entity_id="return")
+    filers = ["first", "second"]
+    for filer, amount in zip(filers, amounts, strict=True):
+        member = _case(filer, True, True, amount, entity_id=filer)
+        case.metadata["axiom_input_records"].extend(
+            member.metadata["axiom_input_records"]
+        )
+    expenses = "us:example#creditable_expenses"
+    case.metadata["axiom_result_aggregation"] = {
+        "strategy": "sum",
+        "entity_ids_by_output": {expenses: filers, OUTPUT: ["first"]},
+    }
+    engine = _GuardedEngine()
+    runner = _runner(
+        _artifact(tmp_path_factory.mktemp("mixed")), engine, full_evidence=full_evidence
+    )
+    [result] = runner.run_cases([case], [expenses, OUTPUT, "claim_allowed"])
+    assert result.errors == ()
+    assert result.values["claim_allowed"] is False
+    assert result.values[expenses] == sum(amounts)
+    assert result.values[OUTPUT] == pytest.approx(amounts[0] * 0.2)
+    queries = engine.requests[0]["queries"]
+    assert {q["entity_id"]: q["outputs"] for q in queries} == {
+        "return": ["claim_allowed"],
+        "first": ["creditable_expenses", OUTPUT],
+        "second": ["creditable_expenses"],
+    }
+    components = {
+        item["entity_id"]: item["values"]
+        for item in result.raw["aggregation"]["components"]
+    }
+    assert [components[filer][expenses] for filer in filers] == amounts
+    assert ("claim_allowed" in components["first"]) is full_evidence
+
+
+@settings(max_examples=30, deadline=None)
+@given(
+    taxes=st.lists(st.integers(0, 100), min_size=2, max_size=5),
+    strategy=st.sampled_from(["min", "max"]),
+)
+def test_attached_components_belong_to_the_selected_candidate(taxes, strategy):
+    from axiom_oracles.adapters.axiom.runner import _select_candidate_result
+    from axiom_oracles.cli import _attach_axiom_outputs
+    from axiom_oracles.core.results import EngineResult
+
+    case = _case("joint", True, True, 500)
+    case.metadata["axiom_result_selection"] = {"strategy": strategy, "output": OUTPUT}
+    candidates = [
+        EngineResult("axiom", case.case_id, {OUTPUT: tax}, raw={
+            "aggregation": {"strategy": "sum", "components": [
+                {"entity_id": "filer", "values": {"amount": i}}
+            ]}
+        })
+        for i, tax in enumerate(taxes)
+    ]
+    result = _select_candidate_result("axiom", case, candidates)
+    [attached] = _attach_axiom_outputs([case], [result], ())
+    chosen = taxes.index((min if strategy == "min" else max)(taxes))
+    assert attached.metadata["axiom_result_aggregation_applied"] == (
+        candidates[chosen].raw["aggregation"]
+    )
+
+
+def test_per_output_aggregation_preserves_selection_and_component_aliases(tmp_path):
+    case = _case("joint", True, True, 500)
+    member = _case("first", True, True, 100, entity_id="first")
+    case.metadata["axiom_input_records"].extend(member.metadata["axiom_input_records"])
+    expenses = "us:example#creditable_expenses"
+    case.metadata["axiom_result_aggregation"] = {
+        "strategy": "sum",
+        "entity_ids_by_output": {expenses: ["first"]},
+    }
+    case.metadata["axiom_input_record_overlays"] = [
+        [],
+        [
+            {
+                "name": "expenses_paid",
+                "entity": "TaxUnit",
+                "entity_id": "tax_unit",
+                "value": 200,
+            }
+        ],
+    ]
+    case.metadata["axiom_result_selection"] = {"strategy": "min", "output": OUTPUT}
+    runner = _runner(_artifact(tmp_path), _GuardedEngine(), full_evidence=True)
+    [result] = runner.run_cases([case], [expenses])
+    assert result.errors == ()
+    assert result.raw["selected_candidate"] == 1
+    assert result.values[OUTPUT] == 40
+    assert result.values[expenses] == 100  # the tax unit's trace contains 200
+    for candidate in result.raw["candidates"]:
+        components = candidate["raw"]["aggregation"]["components"]
+        [first] = components
+        assert first["entity_id"] == "first"
+        assert first["values"][expenses] == 100
+
+
 @pytest.mark.parametrize(
     ("full_evidence", "expected_mode"), [(True, "explain"), (False, "fast")]
 )
@@ -833,3 +938,31 @@ def test_real_engine_matches_the_fake(tmp_path):
             assert set(real_result.values) == set(fake_result.values)
             for name, value in fake_result.values.items():
                 assert real_result.values[name] == pytest.approx(value)
+
+
+def test_per_output_aggregation_isolates_inputs_on_the_same_entity(tmp_path):
+    case = _case("return", False, False, 0)
+    filer = _case("filer", True, True, 1_000, entity_id="filer")
+    case.metadata["axiom_input_records"].extend(filer.metadata["axiom_input_records"])
+    expenses = "us:example#creditable_expenses"
+    case.metadata["axiom_result_aggregation"] = {
+        "strategy": "sum",
+        "entity_ids_by_output": {expenses: ["filer"], OUTPUT: ["filer"]},
+        "input_records_by_output": {
+            expenses: [{
+                "name": "expenses_paid",
+                "entity": "TaxUnit",
+                "entity_id": "filer",
+                "value": 500,
+            }],
+        },
+    }
+    runner = _runner(_artifact(tmp_path), _GuardedEngine(), full_evidence=True)
+    [result] = runner.run_cases([case], [expenses, OUTPUT])
+    assert not result.errors
+    assert result.values[expenses] == 500
+    assert result.values[OUTPUT] == 200
+    [component] = result.raw["aggregation"]["components"]
+    assert component["entity_id"] == "filer"
+    assert component["values"][expenses] == 500
+    assert component["values"][OUTPUT] == 200

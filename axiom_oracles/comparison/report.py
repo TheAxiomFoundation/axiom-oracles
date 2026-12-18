@@ -700,6 +700,38 @@ def _case_mismatch_row(
     return row
 
 
+_COUNTED_EVIDENCE = (
+    "axiom_input_records",
+    "axiom_input_record_overlays",
+    "axiom_relations",
+    "axiom_all_outputs",
+)
+
+
+def compact_case_metadata(metadata: dict) -> dict:
+    """Keep household aggregates without per-person inputs or results."""
+    compact = dict(metadata)
+    for key in _COUNTED_EVIDENCE:
+        value = compact.pop(key, None)
+        if isinstance(value, (list, tuple, dict)):
+            compact.setdefault(f"{key}_count", len(value))
+    # Even the number of plan keys reveals whether wages needed capping.
+    compact.pop("axiom_result_aggregation", None)
+    compact.pop("axiom_result_aggregation_applied", None)
+    # The peer projections and supplied tax-unit overrides also contain
+    # separate filer ages, wages or earnings limits.
+    compact.pop("taxsim_input", None)
+    compact.pop("taxcalc_input", None)
+    compact.pop("axiom_tax_unit_inputs", None)
+    summary = compact.get("household_summary")
+    if isinstance(summary, dict):
+        compact["household_summary"] = {
+            key: value for key, value in summary.items()
+            if key not in ("ages", "yearly_earned_income_per_person")
+        }
+    return compact
+
+
 def _case_report_metadata(
     case: Case | None,
     *,
@@ -707,18 +739,12 @@ def _case_report_metadata(
 ) -> dict:
     if case is None:
         return {}
-    metadata = dict(case.metadata)
-    stripped = {
-        "axiom_input_records",
-        "axiom_input_record_overlays",
-        "axiom_relations",
-        "axiom_all_outputs",
-    }
-    compact = {
-        key: value
-        for key, value in metadata.items()
-        if include_inputs or key not in stripped
-    }
+    compact = dict(case.metadata)
+    summary = _household_summary(case)
+    if summary:
+        compact["household_summary"] = summary
+    if not include_inputs:
+        return compact_case_metadata(compact)
     relations = compact.get("axiom_relations")
     if isinstance(relations, (list, tuple)):
         # Roles guide tuple construction; public evidence keeps the tuple
@@ -728,13 +754,10 @@ def _case_report_metadata(
             if isinstance(record, dict) else record
             for record in relations
         ]
-    for key in stripped:
-        value = metadata.get(key)
+    for key in _COUNTED_EVIDENCE:
+        value = compact.get(key)
         if isinstance(value, (list, tuple, dict)):
             compact[f"{key}_count"] = len(value)
-    summary = _household_summary(case)
-    if summary:
-        compact["household_summary"] = summary
     return compact
 
 
@@ -1099,25 +1122,14 @@ def strip_heavy_case_metadata(report: dict) -> dict:
     scripts/emit_case_artifacts.py.
     """
 
-    heavy = (
-        "axiom_input_records",
-        "axiom_input_record_overlays",
-        "axiom_relations",
-        "axiom_all_outputs",
-    )
     cases = report.get("cases")
     if not cases:
         return report
     slim_cases = []
     for case in cases:
         metadata = case.get("metadata")
-        if metadata and any(key in metadata for key in heavy):
-            metadata = dict(metadata)
-            for key in heavy:
-                value = metadata.pop(key, None)
-                if isinstance(value, (list, tuple, dict)):
-                    metadata.setdefault(f"{key}_count", len(value))
-            case = {**case, "metadata": metadata}
+        if metadata:
+            case = {**case, "metadata": compact_case_metadata(metadata)}
         slim_cases.append(case)
     return {**report, "cases": slim_cases}
 
