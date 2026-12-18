@@ -72,14 +72,15 @@ A successful canonical report has `errored_count: 0`. Dataset, compilation, or
 engine failures abort the command without publishing a canonical report; they
 are operational failures, not case exclusions or parity results.
 
-The campaign's shared PolicyEngine simulation takes the constructor's tax-unit
-roles (`tax_unit_role_input`) before anything is calculated
-(`axiom_oracles/bridges/tax_unit_roles.py`, axiom-oracles#633). A
-PolicyEngine-US with PolicyEngine/policyengine-us#9617 reads them itself; an
-older one gets them as `is_tax_unit_head` / `is_tax_unit_spouse` inputs. The
-filers the TAXSIM leg and the DC filer predicate read, and PolicyEngine's own
-filing status, are therefore the constructor's. A simulation whose role flags
-differ from those roles stops the campaign.
+The campaign's [role bridge](../axiom_oracles/bridges/tax_unit_roles.py)
+takes the constructor's `tax_unit_role_input` before calculating state taxes.
+PolicyEngine-US 2.34.0 and later reads it directly in the data year.
+The bridge sets `is_tax_unit_head` and `is_tax_unit_spouse` in every other
+year, and in the data year on older versions. It verifies all three flags,
+including dependent status, from two years before the earlier of the data
+and comparison years through one year after the later year. This covers
+2022 through 2027 for 2024 data compared in 2026, including the lookback
+for Indiana's over-65 property credit. A mismatch stops the campaign.
 
 Current household state is not proof of full-year residency. This campaign
 therefore discloses one uniform modeling assumption:

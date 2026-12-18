@@ -410,12 +410,13 @@ def _build_derived_mapper(scope: str, source: dict) -> Callable[..., Any]:
             return any(bool(facts.get(key, False) or False) for key in flag_keys)
 
         if transform == "fpl_ratio":
-            # Household annual income (sum of from_facts over people) as a
-            # fraction of the federal poverty guideline for the household
-            # size: base + per_person * (size - 1). Guideline values come
-            # from the mapping entry so the projector mirrors the oracle's
-            # published FPG table.
+            # Medicaid evaluates each member before the household rollup.
+            # Use that person's return for both income and guideline size.
+            # Older Cases without tax-unit IDs still use the whole household.
             people = (case_facts or {}).get("__people__") or []
+            unit_id = (person_facts or {}).get(Concepts.TAX_UNIT_ID)
+            if scope == "person" and unit_id is not None:
+                people = [p for p in people if p.get(Concepts.TAX_UNIT_ID) == unit_id]
             total = 0.0
             roles = source.get("include_tax_unit_roles")
             for index, person in enumerate(people):

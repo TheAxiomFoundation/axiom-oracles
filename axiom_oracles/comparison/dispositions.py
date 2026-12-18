@@ -205,6 +205,7 @@ from axiom_oracles.conformance.unexplained import (
     require_count,
 )
 
+from ..core.case import canonical_concept_id, pinned_concept_id
 from .pe_axiom_standard import validate_axiom_side_fields
 from .selectors import (
     ArithmeticEvaluationError,
@@ -1196,7 +1197,7 @@ def _row_identity(row: Mapping[str, Any]) -> list[str]:
     only in their output. The output joins the identity only when the row
     names it, which keeps every digest over output-less rows unchanged.
     """
-    identity = [str(row.get("case_id")), str(row.get("concept"))]
+    identity = [str(row.get("case_id")), pinned_concept_id(str(row.get("concept")))]
     if row.get("output") is not None:
         identity.append(str(row["output"]))
     return identity
@@ -1446,7 +1447,7 @@ class _CompiledSelector:
 
     def __init__(self, entry: Mapping[str, Any]) -> None:
         self.entry_id = str(entry.get("id"))
-        self.concept = entry.get("concept")
+        self.concept = canonical_concept_id(entry.get("concept"))
         self.kind = entry.get("kind")
         case_id = entry.get("case_id")
         self.case_id = str(case_id) if case_id is not None else None
@@ -1477,7 +1478,7 @@ class _CompiledSelector:
         self.match = entry.get("match")
 
     def selects(self, row: Mapping[str, Any], signature: str | None = None) -> bool:
-        if self.concept != row.get("concept"):
+        if self.concept != canonical_concept_id(row.get("concept")):
             return False
         if self.kind is not None and row.get("kind") != self.kind:
             return False

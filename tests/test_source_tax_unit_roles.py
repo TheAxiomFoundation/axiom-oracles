@@ -117,8 +117,8 @@ ISSUE_UNITS = {
 class AgeRankedSimulation:
     """PolicyEngine-US 1.764.6's role formulas over a small person table.
 
-    ``native=True`` adds #9617's ``tax_unit_role_input``: roles supplied for
-    every member of a unit decide its flags. ``subsample`` drops every input,
+    With ``native=True``, #9617 reads the constructor's roles in the data
+    year only. Other years rank members by age. ``subsample`` drops every input,
     as the real one rebuilds the simulation from its dataset.
     """
 
@@ -173,7 +173,7 @@ class AgeRankedSimulation:
         for unit in sorted(set(self.tax_unit_ids)):
             members = [i for i, t in enumerate(self.tax_unit_ids) if t == unit]
             roles = [self.roles[i] for i in members]
-            if self.native and not self.ignore_roles and all(roles):
+            if self.native and period == DATA_YEAR and not self.ignore_roles and all(roles):
                 for i, role in zip(members, roles):
                     head[i] = role == "HEAD"
                     spouse[i] = role == "SPOUSE"
@@ -348,17 +348,27 @@ def test_older_policyengine_gets_the_roles_as_inputs_for_every_role_year():
     }
 
 
-def test_policyengine_with_9617_reads_the_roles_itself_and_is_only_verified():
+def test_policyengine_with_9617_reads_roles_only_in_the_data_year():
     table = person_table(ISSUE_UNITS)
     sim = AgeRankedSimulation(table, native=True)
+    assert not np.array_equal(role_flags(sim, 2022)[0], expected_flags(table)[0])
     assert apply_source_tax_unit_roles(sim, table, data_year=DATA_YEAR, year=YEAR) == (
         ROLES_NATIVE
     )
-    assert sim.set_input_calls == []
-    head, spouse = role_flags(sim, YEAR)
-    assert (head.tolist(), spouse.tolist()) == tuple(
-        flags.tolist() for flags in expected_flags(table)
-    )
+    years = role_years(data_year=DATA_YEAR, year=YEAR)
+    assert set(sim.set_input_calls) == {
+        (flag, year)
+        for flag in ("is_tax_unit_head", "is_tax_unit_spouse")
+        for year in years if year != DATA_YEAR
+    }
+    for year in years:
+        head, spouse = role_flags(sim, year)
+        assert (head.tolist(), spouse.tolist()) == tuple(
+            flags.tolist() for flags in expected_flags(table)
+        )
+        assert sim.calculate("is_tax_unit_dependent", year).tolist() == (
+            table["tax_unit_role_input"] == "DEPENDENT"
+        ).tolist()
 
 
 def test_a_simulation_that_does_not_follow_the_roles_raises():
@@ -370,7 +380,8 @@ def test_a_simulation_that_does_not_follow_the_roles_raises():
         apply_source_tax_unit_roles(sim, table, data_year=DATA_YEAR, year=YEAR)
 
 
-def test_units_without_roles_keep_policyengines_own_flags():
+@pytest.mark.parametrize("native", [False, True])
+def test_units_without_roles_keep_policyengines_own_flags(native):
     table = pd.DataFrame(
         {
             "person_id": [1, 2, 3, 4],
@@ -379,9 +390,9 @@ def test_units_without_roles_keep_policyengines_own_flags():
             "tax_unit_role_input": ["HEAD", "DEPENDENT", "", ""],
         }
     )
-    sim = AgeRankedSimulation(table)
+    sim = AgeRankedSimulation(table, native=native)
     assert apply_source_tax_unit_roles(sim, table, data_year=DATA_YEAR, year=YEAR) == (
-        ROLES_INPUTS
+        ROLES_NATIVE if native else ROLES_INPUTS
     )
     head, spouse = role_flags(sim, YEAR)
     # Unit 1 follows its roles; unit 9 keeps the age ranking (70 head, 50 spouse).
@@ -808,11 +819,12 @@ def _filers_by_role(units):
     }
 
 
+@pytest.mark.parametrize("native", [False, True])
 @PROPERTY_SETTINGS
 @given(units=constructor_units())
-def test_property_flags_equal_the_constructors_roles(units):
+def test_property_flags_equal_the_constructors_roles(units, native):
     table = person_table(units)
-    sim = AgeRankedSimulation(table)
+    sim = AgeRankedSimulation(table, native=native)
     apply_source_tax_unit_roles(sim, table, data_year=DATA_YEAR, year=YEAR)
     for year in role_years(data_year=DATA_YEAR, year=YEAR):
         head, spouse = role_flags(sim, year)
@@ -1023,13 +1035,90 @@ def test_household_partition_matches_recorded_returns(units, data):
     assert {frozenset(unit["members"]) for unit in situation["tax_units"].values()} == expected
 
 
+def _two_return_household(**kwargs):
+    rows = _case_rows(ISSUE_UNITS, _applied_sim(ISSUE_UNITS))
+    return Case(
+        case_id="two-returns", period=str(YEAR),
+        entities=tuple(
+            _person_entity(row, i, case_unit="household")
+            for i, row in enumerate(rows[1] + rows[2])
+        ),
+        **kwargs,
+    )
+
+
+@pytest.mark.parametrize("missing", [None, ""])
+def test_mixed_tax_unit_membership_is_refused(missing):
+    case = _two_return_household()
+    first, *rest = case.entities
+    first = replace(first, facts={**first.facts, Concepts.TAX_UNIT_ID: missing})
+    case = replace(case, entities=(first, *rest))
+    runner = PolicyEngineRunner()
+    with pytest.raises(RuntimeError, match="incomplete tax-unit membership"):
+        runner._policyengine_dataset_rows([case], ["snap"])
+    [result] = runner.run_cases([case], ["snap"])
+    assert result.errors == ("Case 'two-returns' has incomplete tax-unit membership",)
+
+
+def test_snap_program_preserves_returns_in_batch_preflight(monkeypatch):
+    from axiom_oracles.core.results import EngineResult
+
+    case = _two_return_household(
+        facts={Concepts.RENT_PAID: 12_000, Concepts.CHILDCARE_EXPENSES: 400},
+        outputs=("us:programs/snap#benefit",),
+    )
+    runner = PolicyEngineRunner()
+
+    def batch(cases, outputs):
+        assert outputs == ["snap_normal_allotment"]
+        _, _, _, _, [spm], returns, _ = runner._policyengine_dataset_rows(cases, outputs)
+        assert len(returns) == 2
+        assert spm["housing_cost"] == 12_000
+        assert spm["childcare_expenses"] == 400
+        return [EngineResult(runner.name, case.case_id, {outputs[0]: 100.0})]
+
+    monkeypatch.setattr(runner, "_run_case_batch_once", batch)
+    [result] = runner.run_cases([case])
+    assert not result.errors
+    assert result.values == {"snap_normal_allotment": 100.0}
+
+
+@pytest.mark.parametrize(
+    "output",
+    ["snap", "snap_normal_allotment", "is_snap_eligible", "al_tanf", "is_adult_for_medicaid", "eitc"],
+)
+def test_household_expenses_stay_on_the_spm_unit(output):
+    _check_spm_expenses(output, 12_000, 2_500)
+
+
+@settings(max_examples=20, deadline=None, derandomize=True)
+@given(rent=st.integers(0, 80_000), childcare=st.integers(0, 25_000))
+def test_property_household_expenses_are_counted_once(rent, childcare):
+    _check_spm_expenses("snap", rent, childcare)
+
+
+def _check_spm_expenses(output, rent, childcare):
+    case = _two_return_household(
+        facts={Concepts.RENT_PAID: rent, Concepts.CHILDCARE_EXPENSES: childcare}
+    )
+    runner = PolicyEngineRunner()
+    persons, _, _, _, [spm], returns, _ = runner._policyengine_dataset_rows([case], [output])
+    assert spm["housing_cost"] == rent
+    assert spm["childcare_expenses"] == childcare
+    assert len(returns) == 2
+    assert not any(row.get("pre_subsidy_rent") for row in persons)
+    assert not any(row.get("tax_unit_childcare_expenses") for row in returns)
+    situation = runner._build_situation_from_case(case, [output])
+    unit = situation["spm_units"]["spm_unit"]
+    assert unit["housing_cost"] == {YEAR: rent}
+    assert unit["childcare_expenses"] == {YEAR: childcare}
+    assert all("pre_subsidy_rent" not in p for p in situation["people"].values())
+    assert all("tax_unit_childcare_expenses" not in t for t in situation["tax_units"].values())
+
+
 @pytest.mark.parametrize("problem", ["membership", "childcare"])
 def test_ambiguous_returns_produce_one_case_error(problem):
-    rows = _case_rows(ISSUE_UNITS, _applied_sim(ISSUE_UNITS))
-    people = tuple(
-        _person_entity(row, i, case_unit="household")
-        for i, row in enumerate(rows[1] + rows[2])
-    )
+    people = _two_return_household().entities
     if problem == "membership":
         people = tuple(
             replace(p, facts={k: v for k, v in p.facts.items() if k != Concepts.TAX_UNIT_ID})
@@ -1040,9 +1129,12 @@ def test_ambiguous_returns_produce_one_case_error(problem):
         facts={Concepts.CHILDCARE_EXPENSES: 1000 if problem == "childcare" else 0},
     )
     runner = PolicyEngineRunner()
-    with pytest.raises(RuntimeError, match=case.case_id):
-        runner._policyengine_dataset_rows([case], [])
-    [result] = runner.run_cases([case], ["eitc"])
+    outputs = ["snap", "cdcc"] if problem == "childcare" else ["eitc"]
+    for request in ([], outputs):
+        with pytest.raises(RuntimeError, match=case.case_id):
+            runner._policyengine_dataset_rows([case], request)
+    [result] = runner.run_cases([case], outputs)
+    assert runner.run_case(case, outputs).errors == result.errors
     assert result.values == {}
     assert len(result.errors) == 1
     assert case.case_id in result.errors[0]
@@ -1217,3 +1309,32 @@ def test_verify_every_year_used_by_role_calculations(native, year, stale):
     sim = Sim(table, native=native)
     with pytest.raises(SourceTaxUnitRoleError, match=f"{stale}.*{year}"):
         apply_source_tax_unit_roles(sim, table, data_year=DATA_YEAR, year=YEAR)
+
+
+@pytest.mark.parametrize("concept,output", [
+    (Concepts.CHILDCARE_EXPENSES, "tax_unit_childcare_expenses"),
+    (Concepts.CHILDCARE_EXPENSES, "income_tax"),
+    (Concepts.RENT_PAID, "state_income_tax"),
+    (Concepts.RENT_PAID, "pre_subsidy_rent"),
+])
+def test_household_expenses_cannot_be_assigned_to_one_return(concept, output):
+    case = _two_return_household(facts={concept: 12_000})
+    runner = PolicyEngineRunner()
+    [result] = runner.run_cases([case], [output])
+    assert result.errors == (f"Case 'two-returns' cannot assign {concept} to a tax unit",)
+    assert runner.run_case(case, [output]).errors == result.errors
+
+
+@pytest.mark.parametrize("permanent,expected", [(False, 1), (True, 4)])
+def test_specific_disability_fact_decides_head_of_household(permanent, expected):
+    case = _household_case(HEAD_80_DEPENDENT_55)
+    head, dependent = case.entities
+    dependent = replace(dependent, facts={
+        **dependent.facts,
+        Concepts.DISABLED: True,
+        Concepts.PERMANENTLY_AND_TOTALLY_DISABLED: permanent,
+    })
+    case = replace(case, entities=(head, dependent))
+    assert taxcalc_input_for_case(case)["MARS"] == expected
+    status = _tax_unit_filing(case, list(case.entities)).filing_status
+    assert status == (3 if permanent else 0)

@@ -20,10 +20,10 @@ use it when every member of the unit has a role.
 :func:`apply_source_tax_unit_roles` gives a simulation that rule whatever
 PolicyEngine-US is installed:
 
-- a PolicyEngine-US with a ``tax_unit_role_input`` variable reads the column
-  itself (:data:`ROLES_NATIVE`);
-- an older one gets the same roles as ``is_tax_unit_head`` /
-  ``is_tax_unit_spouse`` inputs (:data:`ROLES_INPUTS`).
+- PolicyEngine-US with ``tax_unit_role_input`` reads the column in the data
+  year and gets explicit filer flags in the other years (:data:`ROLES_NATIVE`).
+- Older releases get ``is_tax_unit_head`` and ``is_tax_unit_spouse`` inputs
+  in every year (:data:`ROLES_INPUTS`).
 
 It then checks the simulation's role flags against the constructor's roles,
 and raises :class:`SourceTaxUnitRoleError` if any differ. Everything that reads
@@ -140,7 +140,7 @@ def source_tax_unit_roles(person_table: Any) -> dict[int, str] | None:
 
 
 def role_years(*, data_year: int, year: int) -> tuple[int, ...]:
-    """The years whose role flags are set as inputs: the data year through the
+    """The years whose role flags are verified: the data year through the
     comparison year, two prior years and one following year. Indiana's
     over-65 property credit uses filing status and AGI two years earlier."""
     first, last = sorted((int(data_year), int(year)))
@@ -167,7 +167,7 @@ def apply_source_tax_unit_roles(
     year being compared. Returns:
 
     - :data:`ROLES_ABSENT` when ``person_table`` carries no supplied roles;
-    - :data:`ROLES_NATIVE` when PolicyEngine-US reads them itself;
+    - :data:`ROLES_NATIVE` when PolicyEngine-US reads the data year itself;
     - :data:`ROLES_INPUTS` when they were set as ``is_tax_unit_head`` /
       ``is_tax_unit_spouse`` inputs for each of :func:`role_years`.
 
@@ -205,23 +205,26 @@ def apply_source_tax_unit_roles(
     }
     native = policyengine_reads_role_input(sim)
     years = role_years(data_year=data_year, year=year)
-    if not native:
-        for input_year in years:
-            if supplied.all():
-                values = source
-            else:
-                # Read both filer flags before setting either:
-                # its spouse formula reads the head flag.
-                computed = {
-                    flag: _bool_array(sim.calculate(flag, input_year))
-                    for flag in FILER_FLAGS
-                }
-                values = {
-                    flag: np.where(supplied, source[flag], computed[flag])
-                    for flag in FILER_FLAGS
-                }
-            for flag in FILER_FLAGS:
-                sim.set_input(flag, input_year, values[flag])
+    for input_year in years:
+        # Native role inputs need not carry over to other periods. Preserve
+        # the dataset year so verification catches a bad native load.
+        if native and input_year == data_year:
+            continue
+        if supplied.all():
+            values = source
+        else:
+            # Read both filer flags before setting either:
+            # its spouse formula reads the head flag.
+            computed = {
+                flag: _bool_array(sim.calculate(flag, input_year))
+                for flag in FILER_FLAGS
+            }
+            values = {
+                flag: np.where(supplied, source[flag], computed[flag])
+                for flag in FILER_FLAGS
+            }
+        for flag in FILER_FLAGS:
+            sim.set_input(flag, input_year, values[flag])
     verify_source_tax_unit_roles(
         sim,
         person_ids=person_ids,

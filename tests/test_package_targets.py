@@ -1,3 +1,5 @@
+import pytest
+
 from axiom_oracles.adapters.prd import PrdPackageRunner
 from axiom_oracles.adapters.axiom import AxiomRulesRunner
 from axiom_oracles.adapters.axiom.runner import _input_record_names
@@ -17,6 +19,7 @@ from axiom_oracles.cli import (
 from axiom_oracles.comparison.mappings import (
     comparable_mappings,
     comparison_scope_for_targets,
+    engine_targets_for_concepts,
     mappings_by_concept,
 )
 from axiom_oracles.core.case import Case, Concepts, Entity
@@ -30,7 +33,7 @@ def test_unknown_engines_do_not_get_implicit_concept_targets() -> None:
         mapping.concept_id for mapping in comparable_mappings("taxsim", "policyengine")
     }
 
-    assert "us:statutes/7/2014/o#snap_eligible" not in concept_ids
+    assert "us:programs/snap#eligible" not in concept_ids
     assert "us:tax/federal-income-tax#liability" in concept_ids
     assert "us:tax/state-income-tax#liability" in concept_ids
 
@@ -55,7 +58,38 @@ def test_prd_defaults_to_mapped_policyengine_intersection() -> None:
         mapping.concept_id for mapping in comparable_mappings("prd", "policyengine")
     }
 
-    assert concept_ids == {"us:statutes/7/2014/u#snap_benefit"}
+    assert concept_ids == {"us:programs/snap#benefit"}
+
+
+@pytest.mark.parametrize(
+    "legacy, current, axiom, policyengine",
+    [
+        (
+            "us:statutes/7/2014/u#snap_benefit",
+            "us:programs/snap#benefit",
+            "snap_benefit",
+            "snap_normal_allotment",
+        ),
+        (
+            "us:statutes/7/2014/o#snap_eligible",
+            "us:programs/snap#eligible",
+            "snap_eligible",
+            "is_snap_eligible",
+        ),
+    ],
+)
+def test_snap_program_ids_keep_engine_targets(legacy, current, axiom, policyengine):
+    from axiom_oracles.conformance.attestation import default_resolver
+
+    by_id = mappings_by_concept()
+    assert by_id[current].concept_id == current
+    assert by_id[legacy] is by_id[current]
+    assert engine_targets_for_concepts([legacy, current], "axiom") == [axiom]
+    for concept in (current, legacy):
+        [mapping] = comparable_mappings("axiom", "policyengine", concepts={concept})
+        assert mapping.concept_id == current
+        assert engine_targets_for_concepts([concept], "axiom") == [axiom]
+        assert default_resolver().resolve(concept, "policyengine") == {policyengine}
 
 
 def test_cli_builds_package_target_runners() -> None:
@@ -204,8 +238,13 @@ def test_cli_prepares_axiom_tax_inputs_for_state_income_tax() -> None:
         entities=co_case.entities,
     )
 
+    with pytest.raises(RuntimeError, match="Colorado.*1 of 2"):
+        _prepare_cases_for_engines(
+            [co_case, ny_case], {"policyengine", "axiom"}, (Concepts.STATE_INCOME_TAX,)
+        )
+
     [projected] = _prepare_cases_for_engines(
-        [co_case, ny_case],
+        [co_case],
         {"policyengine", "axiom"},
         (Concepts.STATE_INCOME_TAX,),
         axiom_program=None,
@@ -214,9 +253,10 @@ def test_cli_prepares_axiom_tax_inputs_for_state_income_tax() -> None:
     assert projected.case_id == "state-tax"
     assert projected.metadata["axiom_input_records"]
     assert projected.metadata["axiom_input_record_overlays"]
+    # The state-only lane keeps the federal election (#624).
     assert projected.metadata["axiom_result_selection"] == {
         "strategy": "min",
-        "output": "us:tax/oracle-bridge#state_income_tax",
+        "output": "us:statutes/26/6401#income_tax",
     }
 
 
@@ -244,14 +284,13 @@ def test_cli_filters_state_tax_dependent_federal_tax_to_encoded_state() -> None:
         entities=co_case.entities,
     )
 
-    prepared = _prepare_cases_for_engines(
-        [co_case, ca_case],
-        {"policyengine", "axiom"},
-        (Concepts.FEDERAL_INCOME_TAX,),
-        axiom_program=None,
-    )
-
-    assert [case.case_id for case in prepared] == ["co-federal-tax"]
+    with pytest.raises(RuntimeError, match="Colorado.*1 of 2"):
+        _prepare_cases_for_engines(
+            [co_case, ca_case],
+            {"policyengine", "axiom"},
+            (Concepts.FEDERAL_INCOME_TAX,),
+            axiom_program=None,
+        )
 
 
 def test_cli_keeps_scope_free_federal_components_national() -> None:

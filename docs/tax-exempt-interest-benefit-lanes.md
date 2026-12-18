@@ -112,9 +112,9 @@ Colorado's rule lists "Interest (includes tax exempt interest)" among MAGI incom
 
 [42 CFR 435.603(d)(2)(i)](https://www.law.cornell.edu/cfr/text/42/435.603) excludes the MAGI of a child living with a parent when the child has no filing requirement. Paragraph (d)(2)(ii) also excludes the income of other tax dependents covered by (f)(2)(i) who have no filing requirement. Voluntary filing does not change either exclusion.
 
-The population supplies tax roles but lacks parent links and filing requirements. We sum all modeled sources for tax-unit heads and spouses only, keeping everyone in household size. Omitting every dependent's income covers both exclusions but misses dependents who must file. With a $28,000 parent and an eight-year-old dependent, $3,000 of exempt interest belonging to the child leaves the ratio at $28,000 / $21,640.
+The population supplies tax roles but lacks parent links and filing requirements. For each person we sum all modeled sources for the head and spouse on that person's return and count everyone on that return for the poverty guideline. People on another return in the same household affect neither amount. Cases without tax-unit IDs use the whole household. Omitting every dependent's income covers both exclusions but misses dependents who must file. With a $28,000 parent and an eight-year-old dependent, $3,000 of exempt interest belonging to the child leaves the ratio at $28,000 / $21,640.
 
-Under (f)(2)(i), a dependent's own Medicaid household can differ from the taxpayer's. One household size and one income sum for everyone cannot represent both eligibility determinations.
+Under (f)(2)(i), a dependent's own Medicaid household can differ from the taxpayer's. Using one size and one income sum per return misses those differences.
 
 ## Dashboards and dispositions
 

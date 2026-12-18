@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Literal
 
 from axiom_oracles.conformance.observations import valid_case_id
+from axiom_oracles.core.case import canonical_concept_id
 
 CLASSIFIED_DISPOSITION_KINDS = (
     "explained_residual",
@@ -81,7 +82,7 @@ def _case_concept(row: object) -> tuple[str, str] | None:
     case_id, concept = row.get("case_id"), row.get("concept")
     if not valid_case_id(case_id) or not isinstance(concept, str):
         return None
-    return str(case_id), concept
+    return str(case_id), canonical_concept_id(concept)
 
 
 def published_unexplained(
@@ -210,7 +211,7 @@ def cause_for(known_causes, report: dict, concept: str, kind: str, suite: str):
     candidates = [
         cause for cause in known_causes
         if cause.get("suite") == suite
-        and cause.get("concept") == concept
+        and canonical_concept_id(cause.get("concept")) == canonical_concept_id(concept)
         and cause.get("kind") == kind
     ]
     for cause in candidates:

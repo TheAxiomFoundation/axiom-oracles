@@ -424,19 +424,6 @@ class PopulaceUsCaseLoader:
             default=None,
             size=size,
         )
-        tax_unit_ids = _values(sim.calculate("tax_unit_id", period=period, map_to="person"))
-        if len(tax_unit_ids) != size or any(
-            tid in (None, "") or tid != tid for tid in tax_unit_ids
-        ):
-            raise RuntimeError(f"PolicyEngine returned incomplete tax_unit_id membership for {period}")
-        if persons is not None and "person_tax_unit_id" in persons.columns:
-            # The simulation may have been sampled since the table was read.
-            source = dict(zip(persons["person_id"], persons["person_tax_unit_id"], strict=True))
-            if any(
-                source.get(pid) != tid
-                for pid, tid in zip(person_ids, tax_unit_ids, strict=True)
-            ):
-                raise ValueError("PolicyEngine membership differs from source person_tax_unit_id")
         is_tax_unit_head = _calculate_values(
             sim,
             "is_tax_unit_head",
@@ -453,6 +440,36 @@ class PopulaceUsCaseLoader:
             default=None,
             size=size,
         )
+        has_filer_flags = any(v is not None for v in is_tax_unit_head) or any(
+            v is not None for v in is_tax_unit_spouse
+        )
+        has_membership = persons is not None and "person_tax_unit_id" in persons.columns
+        requires_membership = has_membership or has_filer_flags
+        tax_unit_ids = _calculate_values(
+            sim,
+            "tax_unit_id",
+            period,
+            map_to="person",
+            default=None,
+            size=size,
+            strict=requires_membership,
+        )
+        # A population with no tax units uses its households as before.
+        # Never fill gaps in supplied or partially calculated membership.
+        if not requires_membership and tax_unit_ids == [None] * size:
+            tax_unit_ids = household_ids
+        if len(tax_unit_ids) != size or any(
+            tid in (None, "") or tid != tid for tid in tax_unit_ids
+        ):
+            raise RuntimeError(f"PolicyEngine returned incomplete tax_unit_id membership for {period}")
+        if has_membership:
+            # The simulation may have been sampled since the table was read.
+            source = dict(zip(persons["person_id"], persons["person_tax_unit_id"], strict=True))
+            if any(
+                source.get(pid) != tid
+                for pid, tid in zip(person_ids, tax_unit_ids, strict=True)
+            ):
+                raise ValueError("PolicyEngine membership differs from source person_tax_unit_id")
         is_tax_unit_dependent = _calculate_values(
             sim,
             "is_tax_unit_dependent",
@@ -460,8 +477,7 @@ class PopulaceUsCaseLoader:
             map_to="person",
             # A source without any roles can still use household relations.
             # Once a filer is known, losing a dependent would change filing.
-            strict=any(v is not None for v in is_tax_unit_head)
-            or any(v is not None for v in is_tax_unit_spouse),
+            strict=has_filer_flags,
             default=None,
             size=size,
         )
@@ -674,8 +690,11 @@ def _person_entity(
     }
     if person.full_time_college_student:
         facts[Concepts.FULL_TIME_COLLEGE_STUDENT] = True
-    if person.permanently_and_totally_disabled:
-        facts[Concepts.PERMANENTLY_AND_TOTALLY_DISABLED] = True
+    if person.disabled or person.permanently_and_totally_disabled:
+        # Without an explicit False the Case projection falls back to DISABLED.
+        facts[Concepts.PERMANENTLY_AND_TOTALLY_DISABLED] = (
+            person.permanently_and_totally_disabled
+        )
     if person.is_tax_unit_head or person.is_tax_unit_spouse or person.is_tax_unit_dependent:
         # The household's first person need not be the tax-unit head.
         # Medicaid uses tax roles independently of household relationships.

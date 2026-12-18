@@ -1,4 +1,4 @@
-"""Tax-unit roles and separate-filing facts shared by Case projections.
+"""Tax-unit roles, income and separate-filing facts shared by Case projections.
 
 The TAXSIM, Axiom and PolicyEngine projections each need to know whether a
 Case is one spouse's separate return and, if so, whether the spouses lived
@@ -73,6 +73,23 @@ def recorded_tax_filers(
             f"for a single return, got {len(heads)} heads and {len(spouses)} spouses."
         )
     return heads[0], spouses[0] if spouses else None
+
+
+def permanently_disabled(person: Entity) -> bool:
+    """Use the specific disability fact when available on the Case."""
+    return bool(
+        person.fact(
+            Concepts.PERMANENTLY_AND_TOTALLY_DISABLED, person.fact(Concepts.DISABLED, False)
+        )
+    )
+
+
+def person_dividends(person: Entity) -> float:
+    """Qualified dividends are part of the total, sometimes its only recorded part."""
+    return max(
+        float(person.fact(Concepts.DIVIDEND_INCOME) or 0),
+        float(person.fact(Concepts.QUALIFIED_DIVIDEND_INCOME) or 0),
+    )
 
 
 @dataclass(frozen=True)

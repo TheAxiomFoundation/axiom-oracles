@@ -24,7 +24,8 @@ These tests run under whatever PolicyEngine-US is installed:
 - one without ``tax_unit_role_input`` (before PolicyEngine/policyengine-us#9617,
   first in 2.34.0) takes the roles as ``is_tax_unit_head`` /
   ``is_tax_unit_spouse`` inputs;
-- one with it reads them natively.
+- one with it reads them natively in the data year and gets explicit
+  filer flags in the other years.
 
 CI's policyengine-live and policyengine-roles-native jobs run this file under
 one of each, so the two paths are checked against the same expectations. Without policyengine-us the tests
@@ -36,6 +37,7 @@ from __future__ import annotations
 
 import importlib.metadata
 import os
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pandas as pd
@@ -361,13 +363,13 @@ def test_live_stale_dependent_flag_is_rejected_before_filing(pe):
         populace_us_microsimulation(dataset, data_year=DATA_YEAR, year=YEAR)
 
 
-def test_household_tax_amounts_match_explicitly_separated_returns(pe):
+def two_return_case():
     members = [
         ("parent", 40, 28_000, "HeadOfHousehold", 10),
         ("child", 8, 0, "Child", 10),
         ("other", 30, 18_000, "HeadOfHousehold", 20),
     ]
-    case = Case(
+    return Case(
         case_id="two-returns",
         period=str(YEAR),
         facts={Concepts.STATE_CODE: "CO"},
@@ -381,6 +383,10 @@ def test_household_tax_amounts_match_explicitly_separated_returns(pe):
             for name, age, wages, role, unit in members
         ),
     )
+
+
+def test_household_tax_amounts_match_explicitly_separated_returns(pe):
+    case = two_return_case()
     runner = PolicyEngineRunner()
     situation = runner._build_situation_from_case(case)
     separate = {
@@ -398,3 +404,62 @@ def test_household_tax_amounts_match_explicitly_separated_returns(pe):
     result = runner.run_case(case, outputs)
     assert not result.errors
     assert result.values == pytest.approx(expected)
+
+
+def test_two_returns_with_rent_keep_the_single_return_snap_amount(pe):
+    case = two_return_case()
+    people = tuple(
+        replace(p, facts={**p.facts, Concepts.YEARLY_EARNED_INCOME: wages})
+        for p, wages in zip(case.entities, [9_000, 0, 6_000], strict=True)
+    )
+    case = replace(
+        case, period="2026-01", entities=people,
+        facts={**case.facts, Concepts.RENT_PAID: 12_000, Concepts.CHILDCARE_EXPENSES: 0},
+    )
+    runner = PolicyEngineRunner()
+    # The same people and rent on a single return, as on the old household path.
+    parent, child, other = people
+    spouse = replace(other, facts={
+        **other.facts, Concepts.TAX_UNIT_ID: 10, Concepts.TAX_UNIT_RELATION: "Spouse",
+    })
+    single = replace(case, entities=(parent, child, spouse))
+    reference = pe.module.Simulation(
+        situation=runner._build_situation_from_case(single, ["snap"])
+    )
+    expected = sum(values(reference, "snap", case.period))
+    assert expected > 0
+    result = runner.run_case(case, ["snap"])
+    assert not result.errors, result.errors
+    assert result.values["snap"] == pytest.approx(expected)
+
+
+def test_batch_dataset_matches_two_explicit_returns(pe):
+    """Run the batch rows in both US-only CI environments, without a default population."""
+    case = two_return_case()
+    outputs = ["eitc", "income_tax"]
+    runner = PolicyEngineRunner()
+    expected = runner.run_case(case, outputs)
+    assert not expected.errors, expected.errors
+    assert expected.values["eitc"] > 0
+
+    *rows, [ids] = runner._policyengine_dataset_rows([case], outputs)
+    # policyengine.py uses namespaced IDs. USSingleYearDataset takes numeric
+    # IDs and prefixes each person's membership column with "person_".
+    tables = {
+        entity: pd.DataFrame(records)
+        for entity, records in zip(
+            ("person", "household", "marital_unit", "family", "spm_unit", "tax_unit"),
+            rows, strict=True,
+        )
+    }
+    for entity, table in tables.items():
+        key = f"{entity}_id"
+        numbers = {name: i for i, name in enumerate(ids[entity], 1)}
+        table[key] = table[key].map(numbers)
+        if entity != "person":
+            people = tables["person"]
+            people[f"person_{key}"] = people.pop(key).map(numbers)
+    simulation = pe.module.Microsimulation(dataset=pe.Dataset(**tables, time_period=YEAR))
+    assert len(values(simulation, "tax_unit_id", YEAR)) == 2
+    actual = {key: sum(values(simulation, key, YEAR)) for key in outputs}
+    assert actual == pytest.approx(expected.values, abs=0.01)

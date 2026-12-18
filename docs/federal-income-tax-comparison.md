@@ -50,22 +50,21 @@ member's role in the person column `tax_unit_role_input` (`HEAD` / `SPOUSE` /
 head together with an adult the constructor marks a dependent as a joint return
 (axiom-oracles#633).
 
-Every PolicyEngine-US simulation this repo builds over Microcosm therefore goes
-through `axiom_oracles/bridges/tax_unit_roles.py`:
+The [role bridge](../axiom_oracles/bridges/tax_unit_roles.py) uses the
+constructor's roles in every PolicyEngine-US simulation over Microcosm.
+PolicyEngine-US 2.34.0 and later reads `tax_unit_role_input` in the data
+year. Other years can revert to age ranking, so the bridge supplies
+`is_tax_unit_head` and `is_tax_unit_spouse` for each of those years. Older
+versions receive these flags in the data year too. Units with no recorded
+roles retain PolicyEngine's own flags.
 
-- a PolicyEngine-US with PolicyEngine/policyengine-us#9617 (2.34.0 and later)
-  reads `tax_unit_role_input` itself;
-- an older one, such as the locked 1.764.6 or a comparison's own pin, gets the
-  same roles as `is_tax_unit_head` / `is_tax_unit_spouse` inputs.
-
-The bridge checks head, spouse and dependent flags for the data and comparison
-years, all years between them, two years before and one after. For 2024 data
-compared in 2026 this covers 2022 through 2027. It also checks person and
-tax-unit order and each person's return membership before attaching outputs.
-Any difference stops the run. PolicyEngine's filing status, dependents and
-credits, the bridge's filers and person contexts, and the Case loader's
-relations all read those flags, so they describe one unit. Filing status is
-never supplied: PolicyEngine computes it from the roles, and the artifact's `filing_status_input` column is not read.
+The bridge verifies head, spouse and dependent flags from two years before
+the earlier of the data and comparison years through one year after the
+later year. For 2024 data compared in 2026 this covers 2022 through 2027.
+The federal tax loader also checks person and tax-unit order and each
+person's return membership before attaching outputs. A mismatch stops the
+run. PolicyEngine computes filing status from the roles. The bridge never
+supplies `filing_status_input`.
 
 `scripts/run_comparison.py` puts this checkout first on `PYTHONPATH` for
 `fiit-ecps`. The next run from this checkout uses the updated bridge even

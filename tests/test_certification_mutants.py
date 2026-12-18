@@ -24,6 +24,7 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
+from axiom_oracles.core.case import canonical_concept_id
 from axiom_oracles.evidence import (
     build_chunk_index,
     report_identity,
@@ -1379,12 +1380,13 @@ def test_permuted_matched_case_values_must_reconcile_with_case_identity(
     chunk = json.loads(chunk_path.read_text())
     first = next(row for row in chunk if row["id"] == "ecps-spm-50666")
     second = next(row for row in chunk if row["id"] == "ecps-spm-50669")
-    for concept in (
-        "us:statutes/7/2014/u#snap_benefit",
-        "us:statutes/7/2014/o#snap_eligible",
-    ):
-        first_verdict = next(row for row in first["v"] if row["c"] == concept)
-        second_verdict = next(row for row in second["v"] if row["c"] == concept)
+    for concept in ("us:programs/snap#benefit", "us:programs/snap#eligible"):
+        first_verdict = next(
+            row for row in first["v"] if canonical_concept_id(row["c"]) == concept
+        )
+        second_verdict = next(
+            row for row in second["v"] if canonical_concept_id(row["c"]) == concept
+        )
         first_verdict["l"], second_verdict["l"] = (
             second_verdict["l"],
             first_verdict["l"],

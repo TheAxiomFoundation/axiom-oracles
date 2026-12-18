@@ -8,6 +8,7 @@ from typing import Any
 
 from .mappings import ProgramMapping
 from ..bridges.relation_binding import merge_relation_binding_diagnostics
+from ..core.case import canonical_concept_id
 from ..core.results import EngineResult, Value
 
 
@@ -27,6 +28,10 @@ class VariableComparison:
     # Raw per-target values survive summed/partial comparisons for attestation.
     left_output_values: tuple[tuple[str, Value], ...] = ()
     right_output_values: tuple[tuple[str, Value], ...] = ()
+
+    def __post_init__(self) -> None:
+        # This is the comparison ID. The engine variable names above stay exact.
+        object.__setattr__(self, "variable", canonical_concept_id(self.variable))
 
 
 @dataclass(frozen=True)
@@ -111,7 +116,7 @@ class Comparator:
                 and self._has_engine_target(mapping, right.engine)
             ]
             if outputs_by_case is not None:
-                requested = outputs_by_case[left.household_id]
+                requested = list(map(canonical_concept_id, outputs_by_case[left.household_id]))
                 require_unique_ids(requested, "requested output concepts")
                 unsupported = set(requested) - {
                     mapping.concept_id for mapping in mappings

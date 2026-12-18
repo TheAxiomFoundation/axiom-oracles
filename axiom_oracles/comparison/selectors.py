@@ -43,6 +43,8 @@ from collections.abc import Iterable, Mapping
 from functools import lru_cache
 from typing import Any
 
+from ..core.case import pinned_concept_id
+
 #: Fields a ``match`` selector may bound.
 MATCH_FIELDS = frozenset(
     {
@@ -367,7 +369,7 @@ def mismatch_signature(row: Mapping[str, Any]) -> str:
             key=_canonical,
         )
     identity = {
-        "concept": row.get("concept"),
+        "concept": pinned_concept_id(row.get("concept")),
         "kind": row.get("kind"),
         "delta": row.get("difference"),
         "facts": dict(row.get("facts") or {}),

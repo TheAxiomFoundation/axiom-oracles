@@ -1,4 +1,4 @@
-import { comparedMismatchCount, uncomparedCount } from "./caseMismatches.mjs";
+import { canonicalConceptId, comparedMismatchCount, uncomparedCount } from "./caseMismatches.mjs";
 
 /**
  * Central suite metadata.
@@ -1292,8 +1292,8 @@ export function reportProgramCount(report) {
  */
 export function topLevelAggregates(aggregates) {
   const rows = aggregates || [];
-  const concepts = new Set(rows.map((agg) => agg.concept));
-  return rows.filter((agg) => !(agg.parent && concepts.has(agg.parent)));
+  const concepts = new Set(rows.map((agg) => canonicalConceptId(agg.concept)));
+  return rows.filter((agg) => !(agg.parent && concepts.has(canonicalConceptId(agg.parent))));
 }
 
 /**

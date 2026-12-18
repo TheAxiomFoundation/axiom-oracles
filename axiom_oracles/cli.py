@@ -40,6 +40,7 @@ from .comparison.mappings import (
     comparison_scope_for_targets,
     engine_targets_for_concepts,
     load_program_mappings,
+    mappings_by_concept,
 )
 from .comparison.report import (
     FULL_CASE_INPUT_LIMIT,
@@ -51,7 +52,7 @@ from .conformance.compositions import (
     load_composition,
     rulespec_imports_for_concepts,
 )
-from .core.case import Case, Concepts
+from .core.case import Case, Concepts, canonical_concept_id
 from .core.engine import EngineAdapter
 from .core.geography import GeographyScope, scope_contains, scope_intersection
 from .populations import load_populace_us_cases
@@ -94,18 +95,22 @@ MAX_CONSOLE_MISMATCHES = 50
 EUROMOD_TO_AXIOM_INPUT_BRIDGE_METADATA_KEY = "euromod_to_axiom_input_bridge"
 
 _SNAP_CONCEPTS = frozenset({Concepts.SNAP_BENEFIT, Concepts.SNAP_ELIGIBLE})
+# Checked against the compiled election dependencies in test_axiom_itemization_selection.
 _STATE_TAX_DEPENDENT_FEDERAL_TAX_CONCEPTS = frozenset(
     {
         Concepts.FEDERAL_INCOME_TAX,
         Concepts.TAXABLE_INCOME,
         Concepts.TAX_BEFORE_CREDITS,
+        Concepts.CTC,
+        Concepts.CDCC,
+        Concepts.NONREFUNDABLE_CREDITS,
         Concepts.AMT,
     }
 )
 
 
 def _wants_snap(concept_ids: tuple[str, ...]) -> bool:
-    return any(c in _SNAP_CONCEPTS for c in concept_ids)
+    return any(canonical_concept_id(c) in _SNAP_CONCEPTS for c in concept_ids)
 
 
 def _wants_tax(concept_ids: tuple[str, ...]) -> bool:
@@ -194,7 +199,7 @@ def _attach_axiom_outputs(
     """
 
     compared = set(engine_targets_for_concepts(list(concept_ids), "axiom"))
-    compared.update(concept_ids)
+    compared.update(map(canonical_concept_id, concept_ids))
     by_id = {result.household_id: result for result in axiom_results}
     out = []
     for case in cases:
@@ -203,7 +208,7 @@ def _attach_axiom_outputs(
         aggregation_applied = None
         if result is not None:
             for name, value in (result.values or {}).items():
-                if name in compared:
+                if canonical_concept_id(name) in compared:
                     continue
                 if isinstance(value, (int, float, bool)):
                     extras[name] = value
@@ -360,6 +365,7 @@ def sanity_check(
     left_results = left_runner.run_cases(prepared, list(concept_ids))
     right_results = right_runner.run_cases(prepared, list(concept_ids))
 
+    mapping = mappings_by_concept().get(concept)
     summary = SanitySummary(concept=concept, period=period)
     by_left = {r.household_id: r for r in left_results}
     by_right = {r.household_id: r for r in right_results}
@@ -391,19 +397,23 @@ def sanity_check(
                     )
                 )
                 continue
-            # Engines key their output dicts differently — axiom uses bare
-            # derived names (`snap_eligible`), PolicyEngine uses its
-            # variable names (`is_snap_eligible`), and some emit the full
-            # concept ID. Look up by the concept ID first, then by the
-            # fragment after `#`, then by any non-None value.
+            # A configured output remains authoritative even when its
+            # judgment is unknown. A trace entry cannot stand in for it.
             values = engine_result.values
-            fragment = concept.rsplit("#", 1)[-1]
-            actual = values.get(concept)
-            if actual is None:
-                actual = values.get(fragment)
-            if actual is None:
-                non_none = [v for v in values.values() if v is not None]
-                actual = non_none[0] if len(non_none) == 1 else None
+            target = mapping.target_for_engine(engine_name) if mapping else None
+            if isinstance(target, str) and target in values:
+                actual = values[target]
+            else:
+                actual = next(
+                    (value for key, value in values.items()
+                     if canonical_concept_id(key) == concept and value is not None),
+                    None,
+                )
+                if actual is None:
+                    actual = values.get(concept.rsplit("#", 1)[-1])
+                if actual is None:
+                    non_none = [v for v in values.values() if v is not None]
+                    actual = non_none[0] if len(non_none) == 1 else None
             err = "; ".join(engine_result.errors or ()) or None
             # An engine that returns None (couldn't compute) is a hard
             # failure for a sanity check — it means the engine pipeline
@@ -631,9 +641,9 @@ def sanity_check(
     "--jurisdiction-fips",
     default=None,
     help=(
-        "Two-digit FIPS prefix used to filter ECPS households for this "
-        "comparison (e.g. `06` for California, `08` for Colorado). When "
-        "unset, the harness applies its legacy Colorado-only SNAP filter. "
+        "Two-digit state FIPS code. For Axiom itemization concepts, select "
+        "Colorado (08) when loading enhanced-cps or synthetic cases. SNAP "
+        "filters households after sampling and defaults to Colorado. "
         "With --population taxsim-csv it narrows the load to that state's "
         "rows (state-0 rows drop out)."
     ),
@@ -644,9 +654,7 @@ def sanity_check(
     default=None,
     help=(
         "Persist every case's raw input records and matched values in the "
-        "report. Defaults by loaded-case count, which overcounts for suites "
-        "whose jurisdiction filter runs inside the bridge (state tax) — pass "
-        "the flag explicitly for those."
+        "report. Defaults by selected case count."
     ),
 )
 @click.option(
@@ -707,6 +715,8 @@ def compare(
 ) -> None:
     """Compare two executable program systems over a validation population."""
 
+    concepts = tuple(map(canonical_concept_id, concepts))
+
     if left == right:
         raise click.ClickException("Choose two different systems to compare.")
     if "taxsim" in (left, right):
@@ -738,6 +748,13 @@ def compare(
         ):
             _require_taxsim_law_year(period, taxsim_pin_profile)
         comparison_scope = comparison_scope_for_targets(left, right)
+        if (
+            population in ("enhanced-cps", "synthetic")
+            and "axiom" in (left, right)
+            and axiom_program is None
+            and _needs_axiom_tax_itemization_choice(concepts)
+        ):
+            comparison_scope = _jurisdiction_load_scope(comparison_scope, jurisdiction_fips)
         suite_name = _resolve_suite_name(suite, left, right)
         _echo_resolved_axiom_composition(
             report_suite or suite_name, {left, right}, axiom_program
@@ -851,7 +868,9 @@ def compare(
                 replace(
                     case,
                     outputs=tuple(
-                        output for output in case.outputs if output in selected
+                        output
+                        for output in map(canonical_concept_id, case.outputs)
+                        if output in selected
                     ),
                 )
                 for case in cases
@@ -879,6 +898,13 @@ def compare(
                 f"Shard {shard_index + 1}/{shard_total}: {len(cases)} cases",
                 err=True,
             )
+
+        # Check the complete selection before executing even the first batch.
+        if "axiom" in (left, right) and axiom_program is None:
+            try:
+                _require_itemization_scope(cases, concept_ids)
+            except RuntimeError as exc:
+                raise click.ClickException(str(exc)) from exc
 
         # Resolved once: small suites (or an explicit flag) persist full
         # evidence — raw input records AND the axiom engine's complete
@@ -932,11 +958,6 @@ def compare(
                 case_rows_path=Path(report_dir) / "cases.jsonl"
                 if stream_case_rows
                 else None,
-                # Small suites persist full evidence: raw input records and
-                # matched values, so a report alone reproduces the run. The
-                # loaded-case count overstates suites whose jurisdiction
-                # filter runs inside the bridge (state tax slices), so an
-                # explicit --include-case-inputs wins over the heuristic.
                 include_inputs=full_evidence,
                 dataset_identity=dataset_identity,
             )
@@ -1132,7 +1153,7 @@ def _case_locales(cases: list[Case]) -> set[str]:
 
 def _case_output_concepts(cases: list[Case]) -> set[str]:
     return {
-        output
+        canonical_concept_id(output)
         for case in cases
         for output in case.outputs
         if isinstance(output, str) and output
@@ -1153,7 +1174,7 @@ def _filter_comparisons_for_case_outputs(
     behavior.
     """
 
-    outputs_by_id = {case.case_id: set(case.outputs) for case in cases}
+    outputs_by_id = {case.case_id: set(map(canonical_concept_id, case.outputs)) for case in cases}
     filtered: list[HouseholdComparison] = []
     for comparison in comparisons:
         declared = outputs_by_id.get(comparison.household_id)
@@ -1485,7 +1506,7 @@ def _load_taxsim_csv_population(
             f"${TAXSIM_CSV_ENV_VAR})."
         )
     try:
-        load_scope = _taxsim_csv_load_scope(scope, jurisdiction_fips)
+        load_scope = _jurisdiction_load_scope(scope, jurisdiction_fips)
         data = read_taxsim_csv(
             path,
             period=period,
@@ -1499,7 +1520,7 @@ def _load_taxsim_csv_population(
     return selection.cases, {**data.identity, "selection": selection.summary}
 
 
-def _taxsim_csv_load_scope(
+def _jurisdiction_load_scope(
     scope: GeographyScope | None,
     jurisdiction_fips: str | None,
 ) -> GeographyScope | None:
@@ -1509,13 +1530,12 @@ def _taxsim_csv_load_scope(
     try:
         state = GeographyScope(type="census_state", geoid=jurisdiction_fips)
     except ValueError as exc:
-        raise TaxsimCsvError(
-            f"--jurisdiction-fips must be a two-digit state FIPS code for "
-            f"--population taxsim-csv; got {jurisdiction_fips!r}."
+        raise click.ClickException(
+            f"--jurisdiction-fips must be a two-digit state FIPS code, got {jurisdiction_fips!r}."
         ) from exc
     narrowed = scope_intersection(scope, state)
     if narrowed is None:
-        raise TaxsimCsvError(
+        raise click.ClickException(
             f"--jurisdiction-fips {jurisdiction_fips} lies outside the "
             f"comparison scope {scope.as_dict() if scope else None}."
         )
@@ -1560,6 +1580,7 @@ def _microcosm_us_case_unit(
     mappings: list[ProgramMapping] | None = None,
 ) -> CaseUnit:
     if mappings is None:
+        concepts = tuple(map(canonical_concept_id, concepts))
         mappings = (
             [
                 mapping
@@ -1589,6 +1610,18 @@ def _filter_cases_for_scope(
     ]
 
 
+def _require_itemization_scope(cases: list[Case], concept_ids: tuple[str, ...]) -> None:
+    if not _needs_axiom_tax_itemization_choice(concept_ids):
+        return
+    unsupported = sum(not _is_co_household(case) for case in cases)
+    if unsupported:
+        raise RuntimeError(
+            "Axiom itemization requires Colorado state tax for the SALT deduction. "
+            f"{unsupported} of {len(cases)} cases lack Colorado scope. "
+            "Select only Colorado cases or omit itemization-dependent concepts."
+        )
+
+
 def _prepare_cases_for_engines(
     cases: list[Case],
     engines: set[str],
@@ -1604,20 +1637,14 @@ def _prepare_cases_for_engines(
     if "taxcalc" in engines:
         prepared = attach_taxcalc_inputs(prepared)
     if "axiom" in engines and axiom_program is None and _wants_tax(concept_ids):
-        if _needs_axiom_tax_itemization_choice(concept_ids):
-            # The generated state-income-tax bridge currently implements
-            # Colorado. Federal taxable-income and liability comparisons also
-            # need the encoded state tax for SALT/itemization resolution.
-            prepared = [case for case in prepared if _is_co_household(case)]
+        _require_itemization_scope(prepared, concept_ids)
         prepared = attach_axiom_tax_inputs(prepared)
-        if engines & {"policyengine", "taxsim"} and _needs_axiom_tax_itemization_choice(
-            concept_ids
-        ):
+        if _needs_axiom_tax_itemization_choice(concept_ids):
+            # One election per tax unit on every lane: the candidate with the
+            # lower federal income tax (26 USC 63(e)), whatever concepts the
+            # lane compares, so a state-only lane reports the state tax of
+            # the election the federal lanes select.
             prepared = attach_axiom_tax_itemization_choice(prepared)
-            if set(concept_ids) == {Concepts.STATE_INCOME_TAX}:
-                prepared = [
-                    _select_axiom_state_income_tax_candidate(case) for case in prepared
-                ]
     if "axiom" in engines and _wants_snap(concept_ids):
         # Two paths:
         # - Generic: a compiled program + jurisdiction FIPS were provided.
@@ -1676,15 +1703,6 @@ def _household_in_jurisdiction(case: Case, fips_prefix: str) -> bool:
 def _is_co_household(case: Case) -> bool:
     """Legacy Colorado-only filter; kept for the CO-specific SNAP path."""
     return _household_in_jurisdiction(case, "08")
-
-
-def _select_axiom_state_income_tax_candidate(case: Case) -> Case:
-    metadata = dict(case.metadata)
-    metadata["axiom_result_selection"] = {
-        "strategy": "min",
-        "output": "us:tax/oracle-bridge#state_income_tax",
-    }
-    return replace(case, metadata=metadata)
 
 
 def _require_taxsim_law_year(period: str, profile: str | None = None) -> None:

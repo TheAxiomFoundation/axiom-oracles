@@ -131,8 +131,8 @@ class Concepts:
     )
 
     # Program outputs
-    SNAP_BENEFIT = "us:statutes/7/2014/u#snap_benefit"
-    SNAP_ELIGIBLE = "us:statutes/7/2014/o#snap_eligible"
+    SNAP_BENEFIT = "us:programs/snap#benefit"
+    SNAP_ELIGIBLE = "us:programs/snap#eligible"
     FEDERAL_INCOME_TAX = "us:tax/federal-income-tax#liability"
     STATE_INCOME_TAX = "us:tax/state-income-tax#liability"
     MEDICAID_ELIGIBLE = "us:programs/medicaid#eligible"
@@ -987,3 +987,22 @@ class Concepts:
     EMPLOYER_MEDICARE = "us:tax/payroll#employer_medicare"
     # Employee-side FICA plus SECA — the scope of TAXSIM's `tfica` column.
     EMPLOYEE_FICA = "us:tax/payroll#employee_fica"
+
+
+# Published SNAP reports predate the program IDs. Only these two exact
+# comparison IDs are aliases. Qualified RuleSpec outputs keep their names.
+LEGACY_CONCEPT_IDS = {
+    "us:statutes/7/2014/u#snap_benefit": Concepts.SNAP_BENEFIT,
+    "us:statutes/7/2014/o#snap_eligible": Concepts.SNAP_ELIGIBLE,
+}
+_PINNED_CONCEPT_IDS = {current: old for old, current in LEGACY_CONCEPT_IDS.items()}
+
+
+def canonical_concept_id(concept: str) -> str:
+    """Resolve a historical comparison ID for lookup without editing evidence."""
+    return LEGACY_CONCEPT_IDS.get(concept, concept) if isinstance(concept, str) else concept
+
+
+def pinned_concept_id(concept: str) -> str:
+    """Keep the original spelling in identity hashes that predate the rename."""
+    return _PINNED_CONCEPT_IDS.get(concept, concept) if isinstance(concept, str) else concept

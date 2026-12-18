@@ -16,6 +16,10 @@ from pathlib import Path
 
 import pytest
 import yaml
+from hypothesis import given, strategies as st
+
+from axiom_oracles.conformance.unexplained import published_unexplained
+from axiom_oracles.core.case import LEGACY_CONCEPT_IDS, canonical_concept_id
 
 from axiom_oracles.comparison.dispositions import (
     DISPOSITIONS_SCHEMA_VERSION,
@@ -78,7 +82,8 @@ def test_committed_ratchet_passes_against_committed_data() -> None:
     tightened = derive_ratchet(records, committed)
     assert tightened["open_max"] <= committed.open_max
     assert {
-        (row["source"], row["id"], row["concept"]) for row in tightened["grandfathered"]
+        (row["source"], row["id"], canonical_concept_id(row["concept"]))
+        for row in tightened["grandfathered"]
     } <= set(committed.grandfathered)
 
 
@@ -297,6 +302,32 @@ def test_rows_with_policyengine_counterpart_attribute_to_pe() -> None:
     assert basis == "rows"
     assert cases == ("disputed-case",)
     assert values == {"disputed-case": (10.0,)}
+
+
+def test_snap_legacy_evidence_keeps_its_attribution_and_history() -> None:
+    old = "us:statutes/7/2014/u#snap_benefit"
+    current = "us:programs/snap#benefit"
+    entry = _gap(concept=current)
+    report = _report([{**_row(), "concept": old}])
+    assert attribute_disposition(entry, [report]) == (
+        "rows", ("disputed-case",), {"disputed-case": (10.0,)}
+    )
+
+    record = Record(
+        source="dispositions/example.yaml",
+        id="gap",
+        suite="example",
+        concept=current,
+        basis="rows",
+        pe_issue=None,
+        entry=entry,
+    )
+    document = derive_ratchet([record], None)
+    document["grandfathered"][0]["concept"] = old
+    pinned = Ratchet.from_document(document)
+    assert derive_ratchet([record], pinned)["grandfathered"][0]["concept"] == old
+    assert record.key in pinned.grandfathered
+    assert check_records([record], pinned) == []
 
 
 def test_axiom_side_follows_the_report_orientation() -> None:
@@ -548,6 +579,43 @@ def _cause(**overrides) -> dict:
     cause = {"suite": "example-grid", "concept": CONCEPT, "kind": "amount_difference", "fix_owner": "policyengine-data", "label": "l", "description": "d"}
     cause.update(overrides)
     return cause
+
+
+def test_snap_mixed_cause_is_gated(tmp_path: Path) -> None:
+    old = "us:statutes/7/2014/u#snap_benefit"
+    current = "us:programs/snap#benefit"
+    rows = [{**_row(), "concept": current}]
+    _write_repo(tmp_path, [], rows=rows)
+    assert _run(tmp_path, "--init") == 0
+    cause = _cause(concept=old)
+    _write_repo(tmp_path, [], rows=rows, known_causes=[cause])
+    assert _run(tmp_path, "--check") == 1
+    records, errors = collect_records(tmp_path)
+    assert errors == []
+    [record] = records
+    assert record.id == f"example-grid|{old}|amount_difference"
+    assert record.axiom_values == {"disputed-case": (10.0,)}
+    assert derive_ratchet(records, None)["grandfathered"][0]["concept"] == old
+
+
+@given(st.sampled_from(list(LEGACY_CONCEPT_IDS.items())), st.booleans(),
+       st.sampled_from(["concept", "value"]))
+def test_snap_cause_and_error_joins(pair, reverse, bucket_field):
+    cause_id, row_id = reversed(pair) if reverse else pair
+    row = {**_row(), "concept": row_id}
+    report = _report([row])
+    specific = _cause(concept=cause_id, engines=report["engines"])
+    causes = [_cause(concept=row_id), specific]
+    assert published_unexplained(report, known_causes=[specific]) == 0
+    assert standard._known_cause_live(specific, causes, [report])
+    assert not standard._known_cause_live(causes[0], causes, [report])
+    assert list(standard._known_cause_rows(specific, causes, [report])) == [(report, row)]
+    report["errors"] = [{"case_id": row["case_id"], "concept": cause_id}]
+    row["uncompared"] = True
+    assert published_unexplained(report) == 0
+    report["mismatches"] = []
+    report["summary"]["mismatches_by_concept"] = [{bucket_field: row_id, "count": 1}]
+    assert standard._known_cause_live(specific, causes, [report])
 
 
 def test_known_cause_owned_by_policyengine_is_gated(tmp_path: Path, capsys) -> None:

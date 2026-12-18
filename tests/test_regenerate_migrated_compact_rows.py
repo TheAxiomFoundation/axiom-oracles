@@ -2,6 +2,10 @@ import copy
 import json
 
 import pytest
+from hypothesis import given, strategies as st
+
+from axiom_oracles import evidence
+from axiom_oracles.core.case import LEGACY_CONCEPT_IDS
 
 from scripts.regenerate_migrated_compact_rows import (
     _validate_projection,
@@ -222,3 +226,58 @@ def test_qc_like_cardinality_rows_use_the_same_projection_path(tmp_path):
         )
         == "cardinality"
     )
+
+
+@given(st.sampled_from(list(LEGACY_CONCEPT_IDS.items())), st.integers())
+def test_snap_verdict_identity(pair, value):
+    old, current = pair
+
+    def digest(concept, amount):
+        row = evidence._Verdict("case", concept, amount, amount, "match", None, "fixture")
+        return evidence._case_verdicts_sha256((row,))
+
+    historical = {
+        "us:statutes/7/2014/u#snap_benefit": (
+            "0f4066829fcc8407aa0165cfbc61730f4be6c6926a4d8f6cbf99ad9d260d02ff"
+        ),
+        "us:statutes/7/2014/o#snap_eligible": (
+            "bab37c2529f183c917a43109efd4ecdb6e75f6405be0e42d58521e15693171b3"
+        ),
+    }
+    assert digest(old, 10) == historical[old]
+    assert digest(old, value) == digest(current, value)
+    assert digest(old, value) != digest(current, value + 1)
+
+
+def test_snap_chunk_replay_keeps_semantics_and_rebinds_bytes(tmp_path):
+    old = "us:statutes/7/2014/u#snap_benefit"
+    current = "us:programs/snap#benefit"
+    report = _full_report(None)
+    chunks = _full_chunks(None)
+    path = tmp_path / "report.json"
+    directory = tmp_path / "cases" / report["suite"]
+    directory.mkdir(parents=True)
+    chunk = directory / "chunk-0.json"
+    index = directory / "index.json"
+
+    def replay(report_id, chunk_id):
+        report["concepts"][0]["id"] = report_id
+        report["aggregates"][0]["concept"] = report_id
+        report["mismatches"][0]["concept"] = report_id
+        path.write_text(json.dumps(report))
+        chunks[0][1][0]["m"][0]["c"] = chunk_id
+        chunk.write_text(json.dumps(chunks[0][1]))
+        return evidence.build_chunk_index(path)
+
+    before = replay(old, old)
+    mixed = replay(current, old)
+    after = replay(current, current)
+    historical = before["case_verdicts_sha256"]
+    assert historical == "2ebec81fb900e3d56a07088d396547d19dab4d1009f4fd963a70c6ed8ba411f4"
+    assert historical == mixed["case_verdicts_sha256"] == after["case_verdicts_sha256"]
+    assert before["report_sha256"] != after["report_sha256"]
+    assert before["chunks"][0]["sha256"] != after["chunks"][0]["sha256"]
+    index.write_text(json.dumps(before))
+    assert not evidence.validate_suite_evidence(path).valid
+    index.write_text(json.dumps(after))
+    assert evidence.validate_suite_evidence(path).valid

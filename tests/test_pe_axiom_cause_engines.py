@@ -66,6 +66,8 @@ const source = fs.readFileSync("dashboard/src/utils/programs.js", "utf8");
 const begin = source.indexOf("export function causeFor(");
 const end = source.indexOf("\n/**", begin);
 if (begin < 0 || end < 0) throw new Error("causeFor source not found");
+eval(fs.readFileSync("dashboard/src/utils/caseMismatches.mjs", "utf8")
+  .replaceAll("export function", "function"));
 eval(source.slice(begin, end).replace("export ", ""));
 const [causes, report, concept, kind] = JSON.parse(fs.readFileSync(0, "utf8"));
 const picked = causeFor(causes, report, concept, kind);
