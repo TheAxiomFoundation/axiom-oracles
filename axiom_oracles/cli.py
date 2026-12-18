@@ -635,9 +635,9 @@ def sanity_check(
     "--jurisdiction-fips",
     default=None,
     help=(
-        "Two-digit FIPS prefix used to filter ECPS households for this "
-        "comparison (e.g. `06` for California, `08` for Colorado). When "
-        "unset, the harness applies its legacy Colorado-only SNAP filter. "
+        "Two-digit state FIPS code. For Axiom itemization concepts, select "
+        "Colorado (08) when loading enhanced-cps or synthetic cases. SNAP "
+        "filters households after sampling and defaults to Colorado. "
         "With --population taxsim-csv it narrows the load to that state's "
         "rows (state-0 rows drop out)."
     ),
@@ -648,9 +648,7 @@ def sanity_check(
     default=None,
     help=(
         "Persist every case's raw input records and matched values in the "
-        "report. Defaults by loaded-case count, which overcounts for suites "
-        "whose jurisdiction filter runs inside the bridge (state tax) — pass "
-        "the flag explicitly for those."
+        "report. Defaults by selected case count."
     ),
 )
 @click.option(
@@ -742,6 +740,13 @@ def compare(
         ):
             _require_taxsim_law_year(period, taxsim_pin_profile)
         comparison_scope = comparison_scope_for_targets(left, right)
+        if (
+            population in ("enhanced-cps", "synthetic")
+            and "axiom" in (left, right)
+            and axiom_program is None
+            and _needs_axiom_tax_itemization_choice(concepts)
+        ):
+            comparison_scope = _jurisdiction_load_scope(comparison_scope, jurisdiction_fips)
         suite_name = _resolve_suite_name(suite, left, right)
         _echo_resolved_axiom_composition(
             report_suite or suite_name, {left, right}, axiom_program
@@ -943,11 +948,6 @@ def compare(
                 case_rows_path=Path(report_dir) / "cases.jsonl"
                 if stream_case_rows
                 else None,
-                # Small suites persist full evidence: raw input records and
-                # matched values, so a report alone reproduces the run. The
-                # loaded-case count overstates suites whose jurisdiction
-                # filter runs inside the bridge (state tax slices), so an
-                # explicit --include-case-inputs wins over the heuristic.
                 include_inputs=full_evidence,
                 dataset_identity=dataset_identity,
             )
@@ -1496,7 +1496,7 @@ def _load_taxsim_csv_population(
             f"${TAXSIM_CSV_ENV_VAR})."
         )
     try:
-        load_scope = _taxsim_csv_load_scope(scope, jurisdiction_fips)
+        load_scope = _jurisdiction_load_scope(scope, jurisdiction_fips)
         data = read_taxsim_csv(
             path,
             period=period,
@@ -1510,7 +1510,7 @@ def _load_taxsim_csv_population(
     return selection.cases, {**data.identity, "selection": selection.summary}
 
 
-def _taxsim_csv_load_scope(
+def _jurisdiction_load_scope(
     scope: GeographyScope | None,
     jurisdiction_fips: str | None,
 ) -> GeographyScope | None:
@@ -1520,13 +1520,12 @@ def _taxsim_csv_load_scope(
     try:
         state = GeographyScope(type="census_state", geoid=jurisdiction_fips)
     except ValueError as exc:
-        raise TaxsimCsvError(
-            f"--jurisdiction-fips must be a two-digit state FIPS code for "
-            f"--population taxsim-csv; got {jurisdiction_fips!r}."
+        raise click.ClickException(
+            f"--jurisdiction-fips must be a two-digit state FIPS code, got {jurisdiction_fips!r}."
         ) from exc
     narrowed = scope_intersection(scope, state)
     if narrowed is None:
-        raise TaxsimCsvError(
+        raise click.ClickException(
             f"--jurisdiction-fips {jurisdiction_fips} lies outside the "
             f"comparison scope {scope.as_dict() if scope else None}."
         )

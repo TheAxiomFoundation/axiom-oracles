@@ -1,6 +1,7 @@
 import hashlib
 import importlib
 import types
+from unittest.mock import Mock
 
 import pytest
 from click.testing import CliRunner
@@ -510,6 +511,10 @@ def _capture_cli_population(
 
     monkeypatch.setattr(cli_module, "load_populace_us_cases", fake_source_loader)
     monkeypatch.setattr(cli_module, "_build_runner", capture_runner)
+    # These New York fixtures reach the itemization guard after the CLI
+    # resolves grain and concepts, but before it can construct a runner.
+    check_scope = Mock(wraps=cli_module._require_itemization_scope)
+    monkeypatch.setattr(cli_module, "_require_itemization_scope", check_scope)
     # The CLI is stopped before any engine runs, so the host's TAXSIM binary
     # is never consulted. Skip the law-year check: the pinned Linux build
     # refuses the default 2026 period, and CI is Linux.
@@ -518,6 +523,14 @@ def _capture_cli_population(
         cli_module, "_echo_resolved_axiom_composition", lambda *args: None
     )
     result = CliRunner().invoke(cli_module.cli, ["compare", *arguments])
+    if check_scope.called:
+        cases, concepts = check_scope.call_args.args
+        if cli_module._needs_axiom_tax_itemization_choice(concepts):
+            assert not build_runners
+            assert result.exit_code == 1
+            assert f"{len(cases)} of {len(cases)} cases lack Colorado scope" in result.output
+            captured["concepts"] = concepts
+            return captured
     if allow_empty_surface and "No comparable concepts found" in result.output:
         captured["concepts"] = ()
         return captured

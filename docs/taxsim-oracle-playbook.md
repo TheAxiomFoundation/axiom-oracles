@@ -166,8 +166,10 @@ federal liability, taxable income, tax before credits, AMT, the child tax
 credit, the child and dependent care credit (CDCC) and total nonrefundable
 credits. If any selected case is outside Colorado or lacks a Colorado
 scope, the comparison stops before the first batch and reports how many
-cases are unsupported. Select Colorado cases for those outputs. The national
-lane can still compare the standard deduction, EITC and employee FICA.
+cases are unsupported. The three Colorado tax comparisons set
+`jurisdiction_fips: "08"` (`--jurisdiction-fips 08`) to select Colorado
+cases at load time. The national lane can still compare the standard
+deduction, EITC and employee FICA.
 
 The child tax credit uses the tax left after earlier allowed credits.
 The savings credit is tested only as a supplied amount in the ordering
