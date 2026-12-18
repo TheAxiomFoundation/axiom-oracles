@@ -40,8 +40,11 @@ a real PolicyEngine-US.
 from __future__ import annotations
 
 import ast
+import importlib.util
+import subprocess
 import sys
 from dataclasses import replace
+from itertools import product
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -79,7 +82,7 @@ from axiom_oracles.bridges.tax_unit_roles import (
     role_years,
     source_tax_unit_roles,
 )
-from axiom_oracles.core.case import Case, Concepts
+from axiom_oracles.core.case import Case, Concepts, Entity
 from axiom_oracles.populations.populace_us import (
     PopulaceUsCaseLoader,
     _person_entity,
@@ -944,10 +947,15 @@ def _household_case(members):
 @pytest.mark.parametrize("members", [HEAD_80_DEPENDENT_55, DEPENDENT_65_HEAD_30])
 def test_policyengine_household_rows_keep_adult_dependents(members):
     case = _household_case(members)
+    case = replace(case, facts={**case.facts, Concepts.RENT_PAID: 12_000})
     runner = PolicyEngineRunner()
     rows = runner._policyengine_dataset_rows([case], [])[0]
     calculator = runner._build_household_calculator_input_from_case(case)["people"]
     situation = runner._build_situation_from_case(case)["people"]
+    # In both examples main places rent on the older person, even if dependent.
+    assert [row["pre_subsidy_rent"] for row in rows] == [12_000, 0]
+    assert [p.get("pre_subsidy_rent") for p in calculator] == [12_000, None]
+    assert [p.get("pre_subsidy_rent") for p in situation.values()] == [{YEAR: 12_000}, None]
     for role in ("head", "spouse"):
         flag = f"is_tax_unit_{role}"
         expected = [source == role.upper() for _, source in members]
@@ -1060,6 +1068,55 @@ def test_mixed_tax_unit_membership_is_refused(missing):
     assert result.errors == ("Case 'two-returns' has incomplete tax-unit membership",)
 
 
+@pytest.fixture(scope="module")
+def main_runner(tmp_path_factory):
+    # Pin origin/main at the replacement's base so the oracle survives the merge.
+    path = "4ea61cc3d730d39f5d2fccf292f2d8b23bbd1d29:axiom_oracles/adapters/policyengine/runner.py"
+    module = tmp_path_factory.mktemp("main") / "runner.py"
+    module.write_bytes(subprocess.check_output(["git", "show", path], cwd=Path(__file__).parents[1]))
+    spec = importlib.util.spec_from_file_location("axiom_oracles.adapters.policyengine.main", module)
+    main = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(main)
+    return main.PolicyEngineRunner()
+
+
+@pytest.mark.parametrize("rent,care", product([0, 12_000], [0, 6_000]))
+@pytest.mark.parametrize("count,joint", product([1, 2, 3], [False, True]))
+def test_situation_preserves_main_inputs(main_runner, count, joint, rent, care):
+    runner = PolicyEngineRunner()
+    facts = {Concepts.STATE_CODE: "CO", Concepts.RENT_PAID: rent, Concepts.CHILDCARE_EXPENSES: care}
+    if joint:
+        facts.update({Concepts.PROPERTY_TAX_PAID: 800, Concepts.MORTGAGE_INTEREST_PAID: 1_000,
+                      Concepts.ITEMIZED_DEDUCTIONS_OTHER: 200})
+    for child_unit in range(count):
+        # The oldest head is on the last return, so heads[0] would misplace rent.
+        members = [(i, 40 + 10 * i, "HeadOfHousehold") for i in range(count)]
+        if joint:
+            members.append((0, 35, "Spouse"))
+        members.append((child_unit, 8, "Child"))
+        sources = product([False, True], repeat=2) if count == 1 else [(True, True)]
+        for roles, ids in sources:
+            people = tuple(
+                Entity(f"p{i}", "person", {
+                    Concepts.PERSON_AGE: age, Concepts.YEARLY_EARNED_INCOME: age * 100,
+                    **({Concepts.TAX_UNIT_RELATION: role} if roles else {}),
+                    **({Concepts.TAX_UNIT_ID: unit} if ids else {}),
+                }) for i, (unit, age, role) in enumerate(members)
+            )
+            case = Case("expenses", "2026-01", facts, people)
+            expected = main_runner._build_situation_from_case(case, ["snap"])
+            if count > 1:
+                expected["tax_units"] = {}
+                for person, (unit, _, role) in zip(people, members, strict=True):
+                    name = f"tax_unit_{unit}" if unit else "tax_unit"
+                    group = expected["tax_units"].setdefault(name, {"members": []})
+                    group["members"].append(person.entity_id)
+                    inputs = expected["people"][person.entity_id]
+                    inputs["is_tax_unit_head"] = {YEAR: role == "HeadOfHousehold"}
+                    inputs["is_tax_unit_spouse"] = {YEAR: role == "Spouse"}
+            assert runner._build_situation_from_case(case, ["snap"]) == expected
+
+
 def test_snap_program_preserves_returns_in_batch_preflight(monkeypatch):
     from axiom_oracles.core.results import EngineResult
 
@@ -1074,7 +1131,8 @@ def test_snap_program_preserves_returns_in_batch_preflight(monkeypatch):
         _, _, _, _, [spm], returns, _ = runner._policyengine_dataset_rows(cases, outputs)
         assert len(returns) == 2
         assert spm["housing_cost"] == 12_000
-        assert spm["childcare_expenses"] == 400
+        assert "childcare_expenses" not in spm
+        assert all(row["tax_unit_childcare_expenses"] == 0 for row in returns)
         return [EngineResult(runner.name, case.case_id, {outputs[0]: 100.0})]
 
     monkeypatch.setattr(runner, "_run_case_batch_once", batch)
@@ -1087,7 +1145,7 @@ def test_snap_program_preserves_returns_in_batch_preflight(monkeypatch):
     "output",
     ["snap", "snap_normal_allotment", "is_snap_eligible", "al_tanf", "is_adult_for_medicaid", "eitc"],
 )
-def test_household_expenses_stay_on_the_spm_unit(output):
+def test_household_expenses_keep_their_original_placement(output):
     _check_spm_expenses(output, 12_000, 2_500)
 
 
@@ -1104,20 +1162,22 @@ def _check_spm_expenses(output, rent, childcare):
     runner = PolicyEngineRunner()
     persons, _, _, _, [spm], returns, _ = runner._policyengine_dataset_rows([case], [output])
     assert spm["housing_cost"] == rent
-    assert spm["childcare_expenses"] == childcare
+    assert "childcare_expenses" not in spm
     assert len(returns) == 2
-    assert not any(row.get("pre_subsidy_rent") for row in persons)
+    assert [row["pre_subsidy_rent"] for row in persons] == [rent, 0, 0, 0]
     assert not any(row.get("tax_unit_childcare_expenses") for row in returns)
     situation = runner._build_situation_from_case(case, [output])
     unit = situation["spm_units"]["spm_unit"]
     assert unit["housing_cost"] == {YEAR: rent}
-    assert unit["childcare_expenses"] == {YEAR: childcare}
-    assert all("pre_subsidy_rent" not in p for p in situation["people"].values())
+    assert "childcare_expenses" not in unit
+    assert [p.get("pre_subsidy_rent") for p in situation["people"].values()] == [
+        {YEAR: rent}, None, None, None
+    ]
     assert all("tax_unit_childcare_expenses" not in t for t in situation["tax_units"].values())
 
 
-@pytest.mark.parametrize("problem", ["membership", "childcare"])
-def test_ambiguous_returns_produce_one_case_error(problem):
+@pytest.mark.parametrize("problem", ["membership", "childcare", "mixed"])
+def test_ambiguous_returns_produce_one_case_error(problem, monkeypatch):
     people = _two_return_household().entities
     if problem == "membership":
         people = tuple(
@@ -1126,16 +1186,20 @@ def test_ambiguous_returns_produce_one_case_error(problem):
         )
     case = Case(
         case_id="ambiguous", period=str(YEAR), entities=people,
-        facts={Concepts.CHILDCARE_EXPENSES: 1000 if problem == "childcare" else 0},
+        facts={Concepts.CHILDCARE_EXPENSES: 0 if problem == "membership" else 1000},
     )
     runner = PolicyEngineRunner()
-    outputs = ["snap", "cdcc"] if problem == "childcare" else ["eitc"]
+    outputs = {"membership": ["eitc"], "childcare": ["cdcc"], "mixed": ["snap", "cdcc"]}[problem]
+    monkeypatch.setattr(
+        "axiom_oracles.adapters.policyengine.runner._policyengine_us_simulation",
+        lambda _: SimpleNamespace(calculate=lambda key, period: {"snap": [123]}[key]),
+    )
     for request in ([], outputs):
         with pytest.raises(RuntimeError, match=case.case_id):
             runner._policyengine_dataset_rows([case], request)
     [result] = runner.run_cases([case], outputs)
-    assert runner.run_case(case, outputs).errors == result.errors
-    assert result.values == {}
+    assert runner.run_case(case, outputs) == result
+    assert result.values == ({"snap": 123} if problem == "mixed" else {})
     assert len(result.errors) == 1
     assert case.case_id in result.errors[0]
 
@@ -1316,6 +1380,13 @@ def test_verify_every_year_used_by_role_calculations(native, year, stale):
     (Concepts.CHILDCARE_EXPENSES, "income_tax"),
     (Concepts.RENT_PAID, "state_income_tax"),
     (Concepts.RENT_PAID, "pre_subsidy_rent"),
+    (Concepts.RENT_PAID, "in_agi_tax"),
+    (Concepts.RENT_PAID, "ca_renter_credit"),
+    (Concepts.CHILDCARE_EXPENSES, "az_income_tax"),
+    (Concepts.CHILDCARE_EXPENSES, "cdcc_relevant_expenses"),
+    (Concepts.PROPERTY_TAX_PAID, "income_tax"),
+    (Concepts.MORTGAGE_INTEREST_PAID, "taxable_income"),
+    (Concepts.ITEMIZED_DEDUCTIONS_OTHER, "itemized_taxable_income_deductions"),
 ])
 def test_household_expenses_cannot_be_assigned_to_one_return(concept, output):
     case = _two_return_household(facts={concept: 12_000})

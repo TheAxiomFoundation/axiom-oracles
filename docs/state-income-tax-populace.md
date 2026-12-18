@@ -82,6 +82,14 @@ and comparison years through one year after the later year. This covers
 2022 through 2027 for 2024 data compared in 2026, including the lookback
 for Indiana's over-65 property credit. A mismatch stops the campaign.
 
+The [PolicyEngine Case runner](../axiom_oracles/adapters/policyengine/runner.py)
+also keeps recorded returns separate within a household. The counts above
+bound such households at 12,407 (87,519 − 75,112). Each additional return
+uses up one of those 12,407, so the actual count can be lower. Household
+rent stays on the same person and SPM unit. A state tax request that needs
+rent or care costs assigned to a particular return gets a counted error
+when only a positive household total is available across several returns.
+
 Current household state is not proof of full-year residency. This campaign
 therefore discloses one uniform modeling assumption:
 `household_state_as_full_year_residence`. It includes every positive-weight

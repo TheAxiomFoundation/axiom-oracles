@@ -17,6 +17,13 @@ Household Cases carry `Concepts.TAX_EXEMPT_INTEREST_INCOME` (Form 1040 line 2a, 
 
 PolicyEngine counts taxable and tax-exempt interest in all four programs (`interest_income` adds the two; Medicaid MAGI adds tax-exempt interest to adjusted gross income). Where the law does not, we filed a PolicyEngine issue: SSI (PolicyEngine/policyengine-us#10079), Florida SNAP and TCA (#10080) and Georgia TANF (#10081).
 
+Household Cases keep one SPM unit across recorded returns. The PolicyEngine
+runner supplies rent as SPM `housing_cost` and as `pre_subsidy_rent` on the
+same member selected before splitting returns. New York and Arizona TANF
+sum that person input. The runner supplies no SPM `childcare_expenses`
+input, even on a single return. Household benefits can still be calculated
+when an expense cannot be assigned to a return.
+
 ## Sources
 
 The original #567 research recorded the quotations on 2026-10-10, using official sources where available and Cornell LII otherwise. The review corrections below link to the relevant provisions, including the complete California qualification. Each edition or revision date comes from the source.

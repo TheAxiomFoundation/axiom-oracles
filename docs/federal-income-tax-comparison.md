@@ -66,6 +66,14 @@ person's return membership before attaching outputs. A mismatch stops the
 run. PolicyEngine computes filing status from the roles. The bridge never
 supplies `filing_status_input`.
 
+For household Cases, the PolicyEngine runner keeps person expenses on the
+member selected by the household's original filer lookup, even when the
+recorded tax head differs. On one return, childcare goes to
+`tax_unit_childcare_expenses` and other itemized deductions to `misc_deduction`.
+With several returns the runner leaves both unallocated. Requests that
+need the missing allocation, including the child and dependent care credit
+with positive household childcare expenses, produce a counted Case error.
+
 `scripts/run_comparison.py` puts this checkout first on `PYTHONPATH` for
 `fiit-ecps`. The next run from this checkout uses the updated bridge even
 if axiom-encode still pins an older version of axiom-oracles.

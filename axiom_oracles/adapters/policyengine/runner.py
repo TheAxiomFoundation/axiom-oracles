@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import gc
 from collections.abc import Collection, Mapping, Sequence
+from dataclasses import replace
 from functools import lru_cache
 from typing import Any
 
@@ -65,19 +66,59 @@ _TAX_UNIT_CONCEPT_TO_PE = {
 
 _SPM_UNIT_CASE_CONCEPT_TO_PE = {
     Concepts.RENT_PAID: "housing_cost",
-    Concepts.CHILDCARE_EXPENSES: "childcare_expenses",
 }
 
-# Household expenses can be projected once per SPM unit. These requests
-# also need the expense attributed to a specific filer or return.
+# The runner maps outputs to variable names but has no formula dependency
+# graph. These requests need an expense attributed to a person or return.
+_ITEMIZED_OUTPUTS = {
+    "itemized_taxable_income_deductions", "tax_unit_itemizes",  # deduction and election
+    "taxable_income", "income_tax_main_rates", "capital_gains_tax",  # tax base and rates
+    "income_tax_before_credits", "alternative_minimum_tax",  # liability before credits
+    "income_tax_capped_non_refundable_credits", "cdcc",  # limited by liability
+    "income_tax", "state_income_tax",  # final liability including itemization
+}
 _RETURN_EXPENSE_OUTPUTS = {
-    Concepts.RENT_PAID: {"pre_subsidy_rent", "rent", "state_income_tax"},
+    Concepts.PROPERTY_TAX_PAID: _ITEMIZED_OUTPUTS | {"real_estate_taxes"},  # SALT
+    Concepts.MORTGAGE_INTEREST_PAID: _ITEMIZED_OUTPUTS | {"deductible_mortgage_interest"},  # home interest
+    Concepts.ITEMIZED_DEDUCTIONS_OTHER: _ITEMIZED_OUTPUTS | {"misc_deduction"},  # other deductions
+    Concepts.RENT_PAID: {
+        "pre_subsidy_rent", "rent",  # person amounts
+        "ca_renter_credit", "ca_income_tax_before_refundable_credits",  # renter credit
+        "in_renters_deduction", "in_agi_tax",  # renter deduction
+        # Massachusetts deducts rent and uses it in the senior circuit breaker.
+        "ma_part_b_taxable_income_deductions", "ma_senior_circuit_breaker", "ma_income_tax",
+        "nj_potential_property_tax_deduction", "nj_main_income_tax",  # rent in lieu of property tax
+        "az_property_tax_credit", "az_income_tax", "state_income_tax",  # renter relief
+        # Rental contributions to state property tax credits and rebates.
+        "az_property_tax_credit_eligible", "dc_ptc", "me_property_tax_fairness_credit_countable_rent",
+        "mi_homestead_property_tax_credit_countable_property_tax", "mn_rent_constituting_property_taxes",
+        "mo_property_tax_credit", "nm_property_tax_rebate", "ny_real_property_tax_credit",
+        "ri_property_tax_credit", "wi_homestead_property_tax", "wi_property_tax_credit_potential",
+        # Eligibility or amount of the return's renter credit.
+        "hi_tax_credit_for_low_income_household_renters_eligible", "vt_renter_credit",
+        "mt_elderly_homeowner_or_renter_credit", "mi_homestead_property_tax_credit_alternate_senior_amount",
+    },
     Concepts.CHILDCARE_EXPENSES: {
-        "tax_unit_childcare_expenses",
-        "cdcc",
-        "income_tax_capped_non_refundable_credits",
-        "income_tax",
-        "state_income_tax",
+        "tax_unit_childcare_expenses", "cdcc_relevant_expenses",  # actual and eligible cost
+        "cdcc_potential", "cdcc", "capped_cdcc",  # credit before and after limits
+        # Credit totals and final liabilities include dependent care credits.
+        "income_tax_non_refundable_credits", "income_tax_capped_non_refundable_credits",
+        "income_tax", "state_income_tax",
+        "ca_cdcc", "ca_income_tax_before_refundable_credits",  # California care credit
+        "me_income_tax_before_refundable_credits", "ma_income_tax",  # care credits
+        "az_income_tax", "md_income_tax_before_credits",  # dependent care subtractions
+        # State credits use actual expenses or the federal credit calculated from them.
+        "ca_cdcc_relevant_expenses", "co_low_income_cdcc", "dc_cdcc_potential", "dc_kccatc",
+        "hi_dependent_care_benefits", "ia_cdcc", "la_refundable_cdcc", "ma_dependent_care_credit",
+        "mn_cdcc", "ne_cdcc_refundable", "ne_refundable_ctc_eligible_child", "nm_cdcc", "nm_cdcc_max_amount",
+        "ny_cdcc", "ny_cdcc_max", "oh_cdcc_potential", "ok_child_care_child_tax_credit",
+        "or_cdcc_relevant_expenses", "pa_cdcc", "sc_cdcc_potential", "wi_childcare_expense_credit_potential",
+        # These states deduct care expenses from taxable income in some years.
+        "az_dependent_care_expense_subtraction", "md_dependent_care_subtraction",
+        "id_household_and_dependent_care_expense_deduction", "va_child_dependent_care_expense_deduction",
+        "mt_child_dependent_care_expense_deduction", "wi_childcare_expense_subtraction",
+        "id_income_tax_before_refundable_credits", "va_income_tax_before_non_refundable_credits",
+        "mt_income_tax_before_non_refundable_credits_joint", "wi_income_tax_before_credits",
     },
 }
 
@@ -210,16 +251,18 @@ class PolicyEngineRunner(EngineAdapter):
             for index, case in enumerate(batch):
                 try:
                     _case_tax_units(case, list(case.entities_of_kind("person")), pe_variables)
-                except RuntimeError as exc:
-                    refused[index] = EngineResult(
-                        engine=self.name, household_id=case.case_id, values={}, errors=(str(exc),)
-                    )
+                except RuntimeError:
+                    refused[index] = self.run_case(case, pe_variables)
                 else:
                     valid.append(case)
             projected = iter(self._run_case_batch(valid, pe_variables) if valid else ())
-            results.extend(
-                refused[i] if i in refused else next(projected) for i in range(len(batch))
-            )
+            if refused:
+                results.extend(
+                    refused[i] if i in refused else next(projected)
+                    for i in range(len(batch))
+                )
+            else:
+                results.extend(projected)
             # Each batch builds a PolicyEngine-US Microsimulation whose
             # populations, holders and tax-benefit system refer back to it, so
             # it is freed only by a full collection. `compare` disables
@@ -234,6 +277,10 @@ class PolicyEngineRunner(EngineAdapter):
         try:
             units, _, _ = _case_tax_units(case, list(case.entities_of_kind("person")), variables)
         except RuntimeError as exc:
+            if isinstance(exc, _UnassignedExpense) and exc.remaining:
+                # Keep household benefits even in a mixed request such as SNAP + CDCC.
+                result = self.run_case(case, exc.remaining)
+                return replace(result, errors=(str(exc), *result.errors))
             return EngineResult(
                 engine=self.name, household_id=case.case_id, values={}, errors=(str(exc),)
             )
@@ -433,8 +480,10 @@ class PolicyEngineRunner(EngineAdapter):
         people = {}
         person_names = []
         person_entities = list(case.entities_of_kind("person"))
+        # Keep household expenses on their original member, independently of
+        # the recorded filers. The household calculator and dataset do likewise.
+        head, _ = _tax_filers(person_entities)
         units, heads, spouses = _case_tax_units(case, person_entities, variables)
-        single_return = len(set(units)) <= 1
         head_separate_inputs, tax_unit_separate_inputs = _separate_filing_inputs(
             _separate_filing(case, heads, spouses)
         )
@@ -456,11 +505,12 @@ class PolicyEngineRunner(EngineAdapter):
                 entity, variables
             ).items():
                 person_inputs[pe_variable] = {year: value}
-            if single_return and heads and entity is heads[0]:
+            if entity is head:
                 for concept, pe_variable in _PERSON_CASE_CONCEPT_TO_PE.items():
                     value = case.fact(concept)
                     if value is not None:
                         person_inputs[pe_variable] = {year: float(value)}
+            if entity in heads:
                 for pe_variable, value in head_separate_inputs.items():
                     person_inputs[pe_variable] = {year: value}
             people[person_name] = person_inputs
@@ -474,18 +524,19 @@ class PolicyEngineRunner(EngineAdapter):
             for variable, value in scope_inputs.items():
                 household_inputs[variable] = {year: value}
 
-        tax_unit_inputs: dict[str, Any] = {}
-        if single_return:
-            for concept, pe_variable in _TAX_UNIT_CONCEPT_TO_PE.items():
-                value = case.fact(concept)
-                if value is not None:
-                    tax_unit_inputs[pe_variable] = {year: float(value)}
+        tax_unit_inputs: dict[str, Any] = {"members": person_names}
+        for concept, pe_variable in _TAX_UNIT_CONCEPT_TO_PE.items():
+            value = case.fact(concept)
+            if value is not None:
+                tax_unit_inputs[pe_variable] = {year: float(value)}
         for pe_variable, value in tax_unit_separate_inputs.items():
             tax_unit_inputs[pe_variable] = {year: value}
 
-        tax_units = {}
-        for name, unit in zip(person_names, units, strict=True):
-            tax_units.setdefault(unit, {**tax_unit_inputs, "members": []})["members"].append(name)
+        tax_units = {"tax_unit": tax_unit_inputs}
+        if len(set(units)) > 1:
+            tax_units = {}
+            for name, unit in zip(person_names, units, strict=True):
+                tax_units.setdefault(unit, {"members": []})["members"].append(name)
 
         spm_unit_inputs: dict[str, Any] = {"members": person_names}
         for concept, pe_variable in _SPM_UNIT_CASE_CONCEPT_TO_PE.items():
@@ -509,6 +560,7 @@ class PolicyEngineRunner(EngineAdapter):
     ) -> dict[str, Any]:
         year = int(str(case.period).split("-", 1)[0])
         person_entities = list(case.entities_of_kind("person"))
+        head, _ = _tax_filers(person_entities)
         units, heads, spouses = _case_tax_units(case, person_entities, variables)
         head_separate_inputs, tax_unit_separate_inputs = _separate_filing_inputs(
             _separate_filing(case, heads, spouses)
@@ -529,11 +581,12 @@ class PolicyEngineRunner(EngineAdapter):
                 "is_tax_unit_spouse": entity in spouses,
             }
             person_inputs.update(self._case_person_income_inputs(entity, variables))
-            if heads and entity is heads[0]:
+            if entity is head:
                 for concept, pe_variable in _PERSON_CASE_CONCEPT_TO_PE.items():
                     value = case.fact(concept)
                     if value is not None:
                         person_inputs[pe_variable] = float(value)
+            if entity in heads:
                 person_inputs.update(head_separate_inputs)
             people.append(person_inputs)
 
@@ -919,12 +972,13 @@ class PolicyEngineRunner(EngineAdapter):
                     spm_unit_row[pe_variable] = float(value)
             spm_unit_rows.append(spm_unit_row)
             person_entities = list(case.entities_of_kind("person"))
+            head, _ = _tax_filers(person_entities)
             units, heads, spouses = _case_tax_units(case, person_entities, variables)
             head_separate_inputs, tax_unit_separate_inputs = _separate_filing_inputs(
                 _separate_filing(case, heads, spouses)
             )
             tax_unit_ids = {
-                unit: _namespaced_entity_id(prefix, unit) for unit in dict.fromkeys(units)
+                unit: _namespaced_entity_id(prefix, unit) for unit in dict.fromkeys(units or ["tax_unit"])
             }
             tax_unit_row: dict[str, Any] = {"tax_unit_weight": weight}
             for pe_variable in _TAX_UNIT_CONCEPT_TO_PE.values():
@@ -978,11 +1032,12 @@ class PolicyEngineRunner(EngineAdapter):
                 person_row.update(self._case_person_income_inputs(entity, variables))
                 for pe_variable in _PERSON_CASE_CONCEPT_TO_PE.values():
                     person_row[pe_variable] = 0
-                if len(tax_unit_ids) == 1 and heads and entity is heads[0]:
+                if entity is head:
                     for concept, pe_variable in _PERSON_CASE_CONCEPT_TO_PE.items():
                         value = case.fact(concept)
                         if value is not None:
                             person_row[pe_variable] = float(value)
+                if entity in heads:
                     person_row.update(head_separate_inputs)
                 person_rows.append(person_row)
 
@@ -1384,6 +1439,12 @@ def _scope_inputs_for_variables(
     return {}
 
 
+class _UnassignedExpense(RuntimeError):
+    def __init__(self, case: Case, concept: str, variables: Sequence[str]):
+        super().__init__(f"Case {case.case_id!r} cannot assign {concept} to a tax unit")
+        self.remaining = [v for v in variables if v not in _RETURN_EXPENSE_OUTPUTS[concept]]
+
+
 def _case_tax_units(
     case: Case, people: list[Entity], variables: Sequence[str] | None
 ) -> tuple[list[str], list[Entity], list[Entity]]:
@@ -1396,22 +1457,14 @@ def _case_tax_units(
             raise RuntimeError(f"Case {case.case_id!r} has incomplete tax-unit membership")
         # These amounts are recorded once for the household. There is no
         # information assigning them to a particular filer or return.
-        for concept in (
-            *_PERSON_CASE_CONCEPT_TO_PE,
-            *_TAX_UNIT_CONCEPT_TO_PE,
-            Concepts.MARRIED_FILING_SEPARATELY,
-        ):
-            if not case.fact(concept):
-                continue
-            if (
-                concept in _RETURN_EXPENSE_OUTPUTS
-                and variables
-                and _RETURN_EXPENSE_OUTPUTS[concept].isdisjoint(variables)
-            ):
-                continue
+        if case.fact(Concepts.MARRIED_FILING_SEPARATELY):
             raise RuntimeError(
-                f"Case {case.case_id!r} cannot assign {concept} to a tax unit"
+                f"Case {case.case_id!r} cannot assign {Concepts.MARRIED_FILING_SEPARATELY} to a tax unit"
             )
+        if variables is not None:
+            for concept, readers in _RETURN_EXPENSE_OUTPUTS.items():
+                if case.fact(concept) and (not variables or not readers.isdisjoint(variables)):
+                    raise _UnassignedExpense(case, concept, variables)
 
     names = {}
     heads, spouses = [], []

@@ -364,15 +364,18 @@ def test_live_stale_dependent_flag_is_rejected_before_filing(pe):
 
 
 def two_return_case():
-    members = [
+    return household_case([
         ("parent", 40, 28_000, "HeadOfHousehold", 10),
         ("child", 8, 0, "Child", 10),
         ("other", 30, 18_000, "HeadOfHousehold", 20),
-    ]
+    ])
+
+
+def household_case(members, state="CO", period=str(YEAR)):
     return Case(
-        case_id="two-returns",
-        period=str(YEAR),
-        facts={Concepts.STATE_CODE: "CO"},
+        case_id="household",
+        period=period,
+        facts={Concepts.STATE_CODE: state},
         entities=tuple(
             Entity(name, "person", {
                 Concepts.PERSON_AGE: age,
@@ -383,6 +386,37 @@ def two_return_case():
             for name, age, wages, role, unit in members
         ),
     )
+
+
+@pytest.mark.parametrize("state,output,amount", [
+    ("NY", "ny_tanf", 789.00), ("AZ", "az_tanf", 235.10), ("CO", "snap", 531.90),
+])
+def test_household_benefits_keep_main_expenses(pe, state, output, amount):
+    snap = output == "snap"
+    members = [
+        ("parent", 30, 15_000 if snap else 3_000, "HeadOfHousehold", 10),
+        ("child", 4, 0, "Child", 10),
+    ]
+    if not snap:
+        members.append(("other", 62, 0, "HeadOfHousehold", 20))
+    rent, care = (9_000, 6_000) if snap else (12_000, 0)
+    base = household_case(members, state, "2026-01")
+    case = replace(base, facts={
+        **base.facts, Concepts.RENT_PAID: rent, Concepts.CHILDCARE_EXPENSES: care,
+    })
+    runner = PolicyEngineRunner()
+    # Supply the reference expenses explicitly so it also works on other PE versions.
+    reference = runner._build_situation_from_case(base, [output])
+    reference["spm_units"]["spm_unit"]["housing_cost"] = {YEAR: rent}
+    reference["people"]["parent" if snap else "other"]["pre_subsidy_rent"] = {YEAR: rent}
+    if snap:
+        reference["tax_units"]["tax_unit"]["tax_unit_childcare_expenses"] = {YEAR: care}
+    expected = sum(values(pe.module.Simulation(situation=reference), output, case.period))
+    if pe.version == "1.752.2":
+        assert expected == pytest.approx(amount, abs=0.005)
+    situation = runner._build_situation_from_case(case, [output])
+    actual = sum(values(pe.module.Simulation(situation=situation), output, case.period))
+    assert actual == pytest.approx(expected)
 
 
 def test_household_tax_amounts_match_explicitly_separated_returns(pe):
