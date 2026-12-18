@@ -472,6 +472,7 @@ jobs:
 
       - name: Dashboard tests
         run: |
+          node scripts/test-snap-concept-ids.mjs
           bun scripts/test-case-agreement.mjs
           bun scripts/test-oracle-attribution.mjs
           bun scripts/test-disposition-display.mjs

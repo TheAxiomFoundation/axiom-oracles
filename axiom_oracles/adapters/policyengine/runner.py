@@ -6,7 +6,7 @@ from functools import lru_cache
 from typing import Any
 
 from ...core.engine import EngineAdapter
-from ...core.case import Case, Concepts, Entity
+from ...core.case import Case, Concepts, Entity, canonical_concept_id
 from ...core.filing import SeparateFiling, separate_filing
 from ...core.geography import pe_inputs_for_scope
 from ...core.household import Household
@@ -172,7 +172,7 @@ class PolicyEngineRunner(EngineAdapter):
             ]
 
         if variables is None:
-            case_outputs = {tuple(case.outputs) for case in cases}
+            case_outputs = {tuple(map(canonical_concept_id, case.outputs)) for case in cases}
             if len(case_outputs) != 1:
                 return [
                     self.run_case(

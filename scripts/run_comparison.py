@@ -52,6 +52,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from axiom_oracles import pinned_artifacts  # noqa: E402
+from axiom_oracles.core.case import Concepts, canonical_concept_id  # noqa: E402
 from axiom_oracles.provenance import (  # noqa: E402
     _git_env,
     _git_sha,
@@ -1963,6 +1964,7 @@ def _print_coverage_warnings(config: dict) -> None:
     if not compiled_program.exists():
         return
     try:
+        from axiom_oracles.comparison.mappings import mappings_by_concept
         from axiom_oracles.coverage import (
             find_uncovered_eligibility_rules,
             format_coverage_warning,
@@ -1975,8 +1977,11 @@ def _print_coverage_warnings(config: dict) -> None:
     # orphaned eligibility rules are intentionally on a different chain;
     # surfacing them as alarms would be noise. Users can still opt in
     # via `axiom-oracles coverage` directly with any target.
-    for concept in concepts:
-        target = str(concept).rsplit("#", 1)[-1]
+    registry = mappings_by_concept()
+    for concept in dict.fromkeys(map(canonical_concept_id, concepts)):
+        mapping = registry.get(concept)
+        output = mapping.target_for_engine("axiom") if mapping else None
+        target = (output if isinstance(output, str) else concept).rsplit("#", 1)[-1]
         if not any(m in target for m in ("eligible", "ineligible")):
             continue
         uncovered = find_uncovered_eligibility_rules(compiled_program, target=target)
@@ -2762,7 +2767,7 @@ def _concept_args(params: dict) -> list[str]:
     if isinstance(raw_list, list):
         concepts.extend(str(item) for item in raw_list if item)
     single = params.get("concept")
-    if isinstance(single, str) and single and single not in concepts:
+    if isinstance(single, str) and single:
         concepts.append(single)
     if not concepts:
         raise SystemExit(
@@ -2770,7 +2775,7 @@ def _concept_args(params: dict) -> list[str]:
             "or `concepts:` (list) under runner.parameters"
         )
     args: list[str] = []
-    for concept in concepts:
+    for concept in dict.fromkeys(map(canonical_concept_id, concepts)):
         args.extend(["--concept", concept])
     return args
 
@@ -2895,7 +2900,8 @@ def _run_axiom_oracles_compare(runner: dict, output: Path) -> None:
     if params.get("comparison_batch_size"):
         comparison_batch_size = params["comparison_batch_size"]
     elif any(
-        concept.endswith("#snap_eligible") or concept.endswith("#snap_benefit")
+        canonical_concept_id(concept) in (Concepts.SNAP_ELIGIBLE, Concepts.SNAP_BENEFIT)
+        or concept.endswith(("#snap_eligible", "#snap_benefit"))
         for concept in params.get("concepts", [])
     ):
         comparison_batch_size = 100
@@ -5719,14 +5725,14 @@ def _print_summary(output: Path) -> None:
         print(f"Mismatch entries:  {mm}")
         agg = data.get("aggregates") or []
         summary = data.get("summary") or {}
-        concepts = {a.get("concept") for a in agg}
+        concepts = {canonical_concept_id(a.get("concept")) for a in agg}
         # Hierarchical reports repeat their parents' pairs in component rows.
         uncompared = summary.get(
             "uncompared_mismatches",
             sum(
                 a.get("uncompared_mismatches", 0) or 0
                 for a in agg
-                if not (a.get("parent") and a["parent"] in concepts)
+                if not (a.get("parent") and canonical_concept_id(a["parent"]) in concepts)
             ),
         )
         if uncompared:
@@ -6520,8 +6526,8 @@ def _adapt_snap_ecps_csv_to_v2(rows: list[dict], runner: dict) -> dict:
     jurisdiction = str(params.get("jurisdiction", "us-co"))
     state_code = str(params.get("state") or jurisdiction.rsplit("-", 1)[-1]).upper()
     tolerance = float(params.get("tolerance", 1.5))
-    amount_concept_id = "us:statutes/7/2014/u#snap_benefit"
-    eligibility_concept_id = "us:statutes/7/2014/o#snap_eligible"
+    amount_concept_id = Concepts.SNAP_BENEFIT
+    eligibility_concept_id = Concepts.SNAP_ELIGIBLE
 
     errors: list[dict] = []
     cases: list[dict] = []
@@ -7023,6 +7029,7 @@ def _refresh_versioned_case_chunks(report: dict) -> dict | None:
         compact_case,
         explained_lookup,
         finalize_slot_dictionaries,
+        mismatch_concepts,
     )
 
     if len(raw_cases) > MAX_CASES:
@@ -7045,19 +7052,11 @@ def _refresh_versioned_case_chunks(report: dict) -> dict | None:
         if stale.name not in expected_names:
             stale.unlink()
 
-    mismatch_concepts = sorted(
-        {
-            mismatch["c"]
-            for row in rows
-            for mismatch in row["m"]
-            if mismatch.get("c")
-        }
-    )
     return {
         "chunk_size": CHUNK_SIZE,
         "engines": report.get("engines"),
         "input_slots": input_slots,
-        "mismatch_concepts": mismatch_concepts,
+        "mismatch_concepts": mismatch_concepts(rows),
         "output_slots": output_slots,
         "source": "run_comparison.py full case corpus",
         "total_cases": len(rows),

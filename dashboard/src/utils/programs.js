@@ -1,3 +1,5 @@
+import { canonicalConceptId } from "./caseMismatches.mjs";
+
 /**
  * Program-level rollups shared by the status strip (census chips) and the
  * program table. One row per program (family × jurisdiction), aggregating
@@ -89,7 +91,7 @@ export function rowVerdict(row) {
 /** Match a (suite, concept, kind) mismatch bucket to its known-cause entry. */
 export function causeFor(knownCauses, report, concept, kind) {
   const candidates = (knownCauses || []).filter(
-    (c) => c.suite === report.suite && c.concept === concept && c.kind === kind,
+    (c) => c.suite === report.suite && canonicalConceptId(c.concept) === canonicalConceptId(concept) && c.kind === kind,
   );
   return (
     candidates.find(

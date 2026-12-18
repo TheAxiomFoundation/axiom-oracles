@@ -74,6 +74,7 @@ OUTPUT_PATH = REPO_ROOT / "conformance" / "exercise-census.json"
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from axiom_oracles.core.case import canonical_concept_id  # noqa: E402
 from axiom_oracles.evidence import (  # noqa: E402
     EvidenceChunk,
     is_safe_suite_name,
@@ -454,6 +455,7 @@ def _census_suite(
         }
     field_values: dict[str, set[str]] = defaultdict(set)
     concept_values: dict[str, set[str]] = defaultdict(set)
+    concept_labels: dict[str, str] = {}
     scanned = 0
 
     def eat_case(case: dict) -> None:
@@ -465,9 +467,10 @@ def _census_suite(
                 field_values[str(record["n"])].add(_canonical_value(record.get("v")))
         for verdict in case.get("v") or []:
             if isinstance(verdict, dict) and verdict.get("c"):
-                concept_values[str(verdict["c"])].add(
-                    _canonical_value(verdict.get("l"))
-                )
+                label = str(verdict["c"])
+                concept = canonical_concept_id(label)
+                concept_labels.setdefault(concept, label)
+                concept_values[concept].add(_canonical_value(verdict.get("l")))
         # Reference-oracle chunks may carry the exact runner inputs used for
         # executable reproduction outside the dashboard-oriented ``i`` rows.
         # Count those inputs as case evidence too: they are report-bound chunk
@@ -518,7 +521,7 @@ def _census_suite(
         for name, values in sorted(field_values.items())
     }
     concepts = {
-        name: {"distinct_left_values": len(values)}
+        concept_labels[name]: {"distinct_left_values": len(values)}
         for name, values in sorted(concept_values.items())
     }
     varied = sum(1 for f in fields.values() if f["state"] == "varied")

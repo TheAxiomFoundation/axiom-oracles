@@ -25,7 +25,7 @@ from typing import Any
 
 import yaml
 
-from .core.case import Case, Concepts, Entity
+from .core.case import Case, Concepts, Entity, canonical_concept_id
 
 
 @dataclass
@@ -75,7 +75,7 @@ class SanitySummary:
 def load_fixtures(path: Path) -> tuple[str, str, list[SanityFixture]]:
     """Parse a fixtures YAML into (concept, period, fixtures)."""
     config = yaml.safe_load(Path(path).read_text())
-    concept = config["concept"]
+    concept = canonical_concept_id(config["concept"])
     period = str(config["period"])
     fixtures = [
         SanityFixture(

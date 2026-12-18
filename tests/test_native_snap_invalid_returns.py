@@ -43,8 +43,8 @@ INVALID = [
     pytest.param(math.inf, id="infinity"),
     pytest.param(-math.inf, id="negative-infinity"),
 ]
-AMOUNT = "us:statutes/7/2014/u#snap_benefit"
-ELIGIBILITY = "us:statutes/7/2014/o#snap_eligible"
+AMOUNT = "us:programs/snap#benefit"
+ELIGIBILITY = "us:programs/snap#eligible"
 
 
 def _load(name: str, path: str):
