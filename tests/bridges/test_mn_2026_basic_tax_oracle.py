@@ -90,11 +90,9 @@ def test_minnesota_schedule_has_one_exact_direct_oracle_mapping() -> None:
         mapping.comparison,
     ) == ("tax_unit", "year", "USD", "money")
 
-    assert fallback is not None
-    assert fallback.legal_id == "us-mn:"
-    assert fallback.match_type == "prefix"
-    assert fallback.mapping_type == "not_comparable"
-    assert fallback.candidate_priority == "P4"
+    # The jurisdiction-wide "us-xx:" fallback was split by program (2026-12):
+    # this output is now unmapped, so rulespec-us declares it pending.
+    assert fallback is None
 
 
 def test_minnesota_official_schedule_matches_pinned_policyengine_formula_grid() -> None:
