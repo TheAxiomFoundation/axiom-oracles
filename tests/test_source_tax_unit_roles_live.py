@@ -497,3 +497,134 @@ def test_batch_dataset_matches_two_explicit_returns(pe):
     assert len(values(simulation, "tax_unit_id", YEAR)) == 2
     actual = {key: sum(values(simulation, key, YEAR)) for key in outputs}
     assert actual == pytest.approx(expected.values, abs=0.01)
+
+
+def test_multi_return_run_case_matches_annual_snap_eligibility(pe):
+    """Multi-return run_case returns the annual boolean period for is_snap_eligible (P2-A)."""
+    members = (
+        Entity("dad", "person", {
+            Concepts.PERSON_AGE: 45,
+            Concepts.YEARLY_EARNED_INCOME: 40_000,
+            Concepts.TAX_UNIT_RELATION: "HeadOfHousehold",
+            Concepts.TAX_UNIT_ID: 1,
+            Concepts.HOUSEHOLD_RELATION: "HeadOfHousehold",
+        }),
+        Entity("mom", "person", {
+            Concepts.PERSON_AGE: 44,
+            Concepts.YEARLY_EARNED_INCOME: 10_000,
+            Concepts.TAX_UNIT_RELATION: "Spouse",
+            Concepts.TAX_UNIT_ID: 1,
+            Concepts.HOUSEHOLD_RELATION: "Other",
+            Concepts.PREGNANT: True,
+        }),
+        Entity("kid", "person", {
+            Concepts.PERSON_AGE: 10,
+            Concepts.YEARLY_EARNED_INCOME: 0,
+            Concepts.TAX_UNIT_RELATION: "Child",
+            Concepts.TAX_UNIT_ID: 1,
+            Concepts.HOUSEHOLD_RELATION: "Child",
+        }),
+        Entity("adultkid", "person", {
+            Concepts.PERSON_AGE: 22,
+            Concepts.YEARLY_EARNED_INCOME: 14_000,
+            Concepts.UNEMPLOYMENT_INSURANCE: 2_000,
+            Concepts.TAX_UNIT_RELATION: "HeadOfHousehold",
+            Concepts.TAX_UNIT_ID: 2,
+            Concepts.HOUSEHOLD_RELATION: "Other",
+        }),
+    )
+    case = Case("co-joint-adultkid", "2026-01", {Concepts.STATE_CODE: "CO"}, members)
+    runner = PolicyEngineRunner()
+    outputs = ["is_snap_eligible", "snap_normal_allotment"]
+    sim = pe.module.Simulation(situation=runner._build_situation_from_case(case, outputs))
+    expected_annual_eligible = bool(any(values(sim, "is_snap_eligible", YEAR)))
+    expected_jan_allotment = sum(values(sim, "snap_normal_allotment", case.period))
+    result = runner.run_case(case, outputs)
+    assert not result.errors, result.errors
+    assert bool(result.values["is_snap_eligible"]) is expected_annual_eligible
+    assert result.values["snap_normal_allotment"] == pytest.approx(expected_jan_allotment)
+    if pe.version == "1.752.2":
+        assert not any(values(sim, "is_snap_eligible", case.period))
+        assert result.values["is_snap_eligible"] is True
+
+
+def test_split_household_snap_matches_explicitly_separated_returns(pe):
+    """Pin CO split-household SNAP change via Medicare Part B medical deduction (P2-B)."""
+    members = (
+        Entity("a", "person", {
+            Concepts.PERSON_AGE: 70,
+            Concepts.YEARLY_EARNED_INCOME: 0,
+            Concepts.SOCIAL_SECURITY_BENEFITS: 14_000,
+            Concepts.DISABLED: True,
+            Concepts.PERMANENTLY_AND_TOTALLY_DISABLED: False,
+            Concepts.TAX_UNIT_RELATION: "HeadOfHousehold",
+            Concepts.TAX_UNIT_ID: 1,
+            Concepts.HOUSEHOLD_RELATION: "HeadOfHousehold",
+        }),
+        Entity("b", "person", {
+            Concepts.PERSON_AGE: 41,
+            Concepts.YEARLY_EARNED_INCOME: 22_000,
+            Concepts.SELF_EMPLOYMENT_INCOME: 3_000,
+            Concepts.TAX_UNIT_RELATION: "HeadOfHousehold",
+            Concepts.TAX_UNIT_ID: 2,
+            Concepts.HOUSEHOLD_RELATION: "Other",
+        }),
+        Entity("c", "person", {
+            Concepts.PERSON_AGE: 25,
+            Concepts.YEARLY_EARNED_INCOME: 9_000,
+            Concepts.TAX_UNIT_RELATION: "HeadOfHousehold",
+            Concepts.TAX_UNIT_ID: 3,
+            Concepts.HOUSEHOLD_RELATION: "Other",
+        }),
+        Entity("d", "person", {
+            Concepts.PERSON_AGE: 2,
+            Concepts.YEARLY_EARNED_INCOME: 0,
+            Concepts.TAX_UNIT_RELATION: "Child",
+            Concepts.TAX_UNIT_ID: 3,
+            Concepts.HOUSEHOLD_RELATION: "Child",
+        }),
+    )
+    case = Case("co-three-returns-snap", "2026-01", {Concepts.STATE_CODE: "CO"}, members)
+    runner = PolicyEngineRunner()
+    situation = runner._build_situation_from_case(case, ["snap_normal_allotment"])
+    explicit_separate = {
+        **situation,
+        "tax_units": {
+            "ret_a": {"members": ["a"]},
+            "ret_b": {"members": ["b"]},
+            "ret_cd": {"members": ["c", "d"]},
+        },
+    }
+    expected = sum(
+        values(
+            pe.module.Simulation(situation=explicit_separate),
+            "snap_normal_allotment",
+            case.period,
+        )
+    )
+    result = runner.run_case(case, ["snap_normal_allotment"])
+    assert not result.errors, result.errors
+    assert result.values["snap_normal_allotment"] == pytest.approx(expected)
+    if pe.version == "1.752.2":
+        assert result.values["snap_normal_allotment"] == pytest.approx(81.40, abs=0.005)
+        merged_people = {
+            name: {
+                k: v
+                for k, v in data.items()
+                if k not in ("is_tax_unit_head", "is_tax_unit_spouse")
+            }
+            for name, data in situation["people"].items()
+        }
+        merged_situation = {
+            **situation,
+            "people": merged_people,
+            "tax_units": {"tax_unit": {"members": ["a", "b", "c", "d"]}},
+        }
+        merged = sum(
+            values(
+                pe.module.Simulation(situation=merged_situation),
+                "snap_normal_allotment",
+                case.period,
+            )
+        )
+        assert merged == pytest.approx(31.00, abs=0.005)
