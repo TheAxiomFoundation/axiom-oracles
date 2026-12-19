@@ -203,7 +203,14 @@ def test_co_snap_producer_orders_explicit_roles(
     current_slot = current_slot if typed else 1
     path = tmp_path / "snap.compiled.json"
     path.write_text(json.dumps(artifact))
+    from axiom_oracles.engine_identity import artifact_sha256
+
     monkeypatch.setattr(snap_co_projection, "US_SNAP_CO_COMPILED_ARTIFACT_PATH", path)
+    monkeypatch.setattr(
+        snap_co_projection,
+        "US_SNAP_CO_COMPILED_ARTIFACT_SHA256",
+        artifact_sha256(path),
+    )
     monkeypatch.setattr(
         snap_co_projection, "_supported_input_records", lambda records: records
     )

@@ -126,27 +126,13 @@ class AxiomRulesRunner(EngineAdapter):
             return
         if self.compiled_artifact_sha256 is not None:
             verify_artifact_sha256(artifact_path, self.compiled_artifact_sha256)
-        elif self.require_verified_receipt:
+        elif self.require_verified_receipt or has_binding_receipt(self.binary_path):
             raise EngineIdentityError(
                 "Supplied compiled_artifact_path requires compiled_artifact_sha256 "
                 "(pass --axiom-compiled-program-sha256 or "
                 "AXIOM_COMPILED_PROGRAM_SHA256) — refusing to execute an "
                 f"unverified compiled artifact: {artifact_path}"
             )
-
-    def _invocation_supplied_artifact(self, args: list[str]) -> Path | None:
-        if self.compiled_artifact_path is None:
-            return None
-        try:
-            idx = args.index("--artifact")
-        except ValueError:
-            return None
-        if idx + 1 >= len(args):
-            return None
-        candidate = Path(args[idx + 1]).expanduser()
-        if candidate == self.compiled_artifact_path:
-            return candidate
-        return None
 
     def _execute_engine(self, args: list[str], **kwargs: Any) -> Any:
         """Receipt and verify the executable (and supplied artifact) at each invocation."""
@@ -162,7 +148,11 @@ class AxiomRulesRunner(EngineAdapter):
             or previous.get("commit") != receipt.get("commit")
         ):
             raise EngineIdentityError("Engine identity changed during this oracle run")
-        supplied_artifact = self._invocation_supplied_artifact(args)
+        supplied_artifact = (
+            Path(self.compiled_artifact_path).expanduser()
+            if self.compiled_artifact_path is not None
+            else None
+        )
         if supplied_artifact is not None:
             self._verify_supplied_artifact(supplied_artifact)
         invocation = list(args)
@@ -171,9 +161,13 @@ class AxiomRulesRunner(EngineAdapter):
         self.engine_receipt = receipt
         process = self._subprocess_run(invocation, **kwargs)
         after = engine_receipt(invocation[0])
-        if after["binary_sha256"] != receipt["binary_sha256"] or (
-            (must_verify_receipt or has_binding_receipt(invocation[0]))
-            and after["source_status"] != VERIFIED_RECEIPT
+        if (
+            after["binary_sha256"] != receipt["binary_sha256"]
+            or after.get("commit") != receipt.get("commit")
+            or (
+                (must_verify_receipt or has_binding_receipt(invocation[0]))
+                and after["source_status"] != VERIFIED_RECEIPT
+            )
         ):
             raise EngineIdentityError("Engine executable changed during execution")
         if supplied_artifact is not None:

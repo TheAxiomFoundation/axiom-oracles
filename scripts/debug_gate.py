@@ -94,7 +94,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--compiled", required=True, type=Path)
     parser.add_argument(
         "--compiled-sha256",
-        default=None,
+        default=os.environ.get("AXIOM_COMPILED_PROGRAM_SHA256"),
         help="Expected 64-hex SHA-256 of --compiled (or AXIOM_COMPILED_PROGRAM_SHA256).",
     )
     parser.add_argument("--fips", required=True, help="State FIPS (e.g. 36 for NY)")

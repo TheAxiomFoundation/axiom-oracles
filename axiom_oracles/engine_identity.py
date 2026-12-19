@@ -95,8 +95,8 @@ def engine_binding_receipt_path(binary_path: str | Path) -> Path:
 
 
 def has_binding_receipt(binary_path: str | Path) -> bool:
-    """Return True when a build-receipt sidecar file is present for ``binary_path``."""
-    return engine_binding_receipt_path(_resolved_executable(binary_path)).exists()
+    """Return True when a build-receipt sidecar path (including a symlink) exists."""
+    return os.path.lexists(engine_binding_receipt_path(_resolved_executable(binary_path)))
 
 
 def require_verified_engine_receipt(

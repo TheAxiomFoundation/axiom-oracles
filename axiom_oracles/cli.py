@@ -1839,11 +1839,7 @@ def _build_runner(
             compiled_artifact_sha = axiom_compiled_program_sha256
         elif wants_snap:
             compiled_artifact = US_SNAP_CO_COMPILED_ARTIFACT_PATH
-            compiled_artifact_sha = (
-                axiom_compiled_program_sha256
-                if axiom_compiled_program_sha256 is not None
-                else US_SNAP_CO_COMPILED_ARTIFACT_SHA256
-            )
+            compiled_artifact_sha = US_SNAP_CO_COMPILED_ARTIFACT_SHA256
         else:
             compiled_artifact = None
             compiled_artifact_sha = None

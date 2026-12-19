@@ -2825,9 +2825,10 @@ def _run_axiom_oracles_compare(runner: dict, output: Path) -> None:
         _require_taxsim_law_year(
             params["period"], params.get("suite") or "compare", params
         )
+    compiled_program_sha: str | None = None
     if uses_axiom:
         runner["_engine_receipt"] = _ensure_engine_binary(axiom_rules_repo, kind="release")
-        _ensure_composed_axiom_program(params, axiom_rules_repo)
+        compiled_program_sha = _ensure_composed_axiom_program(params, axiom_rules_repo)
     # Tax-Calculator is an optional extra; install its pin into the isolated
     # `uv run` when either side is the taxcalc adapter. Without an explicit
     # numba floor the resolver satisfies taxcalc's numba requirement with the
@@ -2922,11 +2923,7 @@ def _run_axiom_oracles_compare(runner: dict, output: Path) -> None:
             "--axiom-compiled-program",
             str(compiled_program),
         ])
-        compiled_sha = params.get("axiom_compiled_program_sha256")
-        if not compiled_sha and params.get("axiom_program") and compiled_program.is_file():
-            from axiom_oracles.engine_identity import artifact_sha256
-
-            compiled_sha = artifact_sha256(compiled_program)
+        compiled_sha = params.get("axiom_compiled_program_sha256") or compiled_program_sha
         if compiled_sha:
             cmd.extend(["--axiom-compiled-program-sha256", str(compiled_sha)])
     if params.get("jurisdiction_fips"):
@@ -3009,7 +3006,7 @@ def _taxsim_csv_cli_args(params: dict, population: str) -> list[str]:
     return args
 
 
-def _ensure_composed_axiom_program(params: dict, axiom_rules_repo: Path) -> None:
+def _ensure_composed_axiom_program(params: dict, axiom_rules_repo: Path) -> str | None:
     """Compose/compile a program artifact when the comparison config declares one.
 
     Dashboard comparisons consume compiled artifacts, but `/tmp` artifacts are
@@ -3019,7 +3016,7 @@ def _ensure_composed_axiom_program(params: dict, axiom_rules_repo: Path) -> None
     """
     program_ref = params.get("axiom_program")
     if not program_ref:
-        return
+        return None
     compiled_ref = params.get("axiom_compiled_program")
     if not compiled_ref:
         raise SystemExit(
@@ -3095,14 +3092,28 @@ def _ensure_composed_axiom_program(params: dict, axiom_rules_repo: Path) -> None
         staged_roots = [
             stage_pure_root(root, jurisdictions, stage_dir) for root in engine_roots
         ]
+    engine_binary = axiom_rules_repo / "target" / "release" / "axiom-rules-engine"
+    from axiom_oracles.engine_identity import (
+        artifact_sha256,
+        has_binding_receipt,
+        require_verified_engine_receipt,
+    )
+
+    if engine_binary.exists() or has_binding_receipt(engine_binary):
+        require_verified_engine_receipt(engine_binary)
     compile_with_engine(
-        axiom_rules_repo / "target" / "release" / "axiom-rules-engine",
+        engine_binary,
         composed_path,
         compiled_path,
         roots=staged_roots or engine_roots,
         composed=(composed_doc.get("module") or {}).get("kind") == "composition",
         env=compile_env,
     )
+    if compiled_path.is_file():
+        if engine_binary.exists() or has_binding_receipt(engine_binary):
+            require_verified_engine_receipt(engine_binary)
+        return artifact_sha256(compiled_path)
+    return None
 
 
 def _run_euromod_synthetic_compare(runner: dict, output: Path) -> None:
@@ -5412,10 +5423,6 @@ def _run_sanity(name: str) -> int:
             str(compiled_program),
         ])
         compiled_sha = params.get("axiom_compiled_program_sha256")
-        if not compiled_sha and params.get("axiom_program") and compiled_program.is_file():
-            from axiom_oracles.engine_identity import artifact_sha256
-
-            compiled_sha = artifact_sha256(compiled_program)
         if compiled_sha:
             cmd.extend(["--axiom-compiled-program-sha256", str(compiled_sha)])
     if params.get("jurisdiction_fips"):

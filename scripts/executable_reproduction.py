@@ -575,7 +575,9 @@ def _compile_program(
     work_dir: Path,
 ) -> Path:
     """Compile through the adapter's canonical ``compile-composed`` path."""
+    from axiom_oracles.engine_identity import require_verified_engine_receipt
 
+    require_verified_engine_receipt(engine_binary)
     runner = AxiomRulesRunner(
         binary_path=engine_binary,
         program_imports=(spec["program"],),

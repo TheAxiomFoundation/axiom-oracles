@@ -78,6 +78,8 @@ def _receipted_run(
     *,
     expected: Mapping[str, Any],
     run: SubprocessRun,
+    artifact_path: Path | None = None,
+    artifact_sha256_pin: str | None = None,
     **kwargs: Any,
 ) -> subprocess.CompletedProcess[str]:
     """Run the engine only when its bytes still match a verified receipt."""
@@ -89,6 +91,14 @@ def _receipted_run(
         if before.get(field) != expected.get(field):
             raise EngineIdentityError(
                 f"Axiom engine {field} changed before fixture evaluation"
+            )
+    if artifact_path is not None:
+        if artifact_sha256_pin is not None:
+            verify_artifact_sha256(artifact_path, artifact_sha256_pin)
+        elif must_verify:
+            raise EngineIdentityError(
+                "CompiledModule requires artifact_sha256 before fixture evaluation: "
+                f"{artifact_path}"
             )
     invocation = list(command)
     if before.get("binary_sha256") is not None:
@@ -106,6 +116,8 @@ def _receipted_run(
         raise EngineIdentityError(
             "Axiom engine receipt became unverified during fixture evaluation"
         )
+    if artifact_path is not None and artifact_sha256_pin is not None:
+        verify_artifact_sha256(artifact_path, artifact_sha256_pin)
     record_engine_receipt(before)
     return result
 
@@ -143,9 +155,10 @@ def compile_module(
         parent for parent in program.parents if parent.name.startswith("rulespec-")
     )
     root = require_canonical_rulespec_root(root)
+    must_verify = run is subprocess.run or has_binding_receipt(binary)
     receipt = (
         require_verified_engine_receipt(binary)
-        if run is subprocess.run or has_binding_receipt(binary)
+        if must_verify
         else engine_receipt(binary)
     )
     document = yaml.safe_load(program.read_text()) or {}
@@ -168,7 +181,11 @@ def compile_module(
         composed=False,
         run=execute,
     )
-    compiled_digest = artifact_sha256(artifact) if artifact.is_file() else None
+    compiled_digest = (
+        artifact_sha256(artifact)
+        if must_verify or artifact.is_file()
+        else None
+    )
     return CompiledModule(module_ref, artifact, Path(binary), receipt, compiled_digest)
 
 
@@ -419,20 +436,26 @@ def evaluate_case(
 ) -> dict[str, Any]:
     """Run one fixture case and return ``{output id: engine value}``."""
     outputs = list(dict.fromkeys(outputs))
+    must_verify = run is subprocess.run or has_binding_receipt(compiled.binary)
     if compiled.artifact_sha256 is not None:
         verify_artifact_sha256(compiled.artifact, compiled.artifact_sha256)
+    elif must_verify:
+        raise EngineIdentityError(
+            "CompiledModule requires artifact_sha256 before fixture evaluation: "
+            f"{compiled.artifact}"
+        )
     request = build_request(record, compiled.artifact, outputs)
     result = _receipted_run(
         [str(compiled.binary), "run-compiled", "--artifact", str(compiled.artifact)],
         expected=compiled.receipt,
         run=run,
+        artifact_path=compiled.artifact,
+        artifact_sha256_pin=compiled.artifact_sha256,
         input=json.dumps(request),
         text=True,
         capture_output=True,
         check=False,
     )
-    if compiled.artifact_sha256 is not None:
-        verify_artifact_sha256(compiled.artifact, compiled.artifact_sha256)
     where = f"fixture case {record.get('name')!r}"
     if result.returncode != 0:
         detail = (result.stderr or "").strip() or (result.stdout or "").strip()
