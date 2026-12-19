@@ -822,6 +822,15 @@ def configure_parser(parser: argparse.ArgumentParser) -> argparse.ArgumentParser
         ),
     )
     parser.add_argument(
+        "--snapscreener-api-js-sha256",
+        type=str,
+        default=os.environ.get(snapscreener.SNAPSCREENER_API_JS_SHA256_ENV),
+        help=(
+            "Expected 64-hex SHA-256 of SnapScreener api.js "
+            f"(or set {snapscreener.SNAPSCREENER_API_JS_SHA256_ENV})."
+        ),
+    )
+    parser.add_argument(
         "--snapscreener-cache-dir",
         type=Path,
         default=None,
@@ -2488,6 +2497,7 @@ def main(args: argparse.Namespace | None = None) -> int:
         bundle = snapscreener.ensure_api_js(
             api_js=args.snapscreener_api_js,
             cache_dir=args.snapscreener_cache_dir,
+            expected_sha256=args.snapscreener_api_js_sha256,
         )
         print(
             "Running SnapScreener diagnostic oracle "
@@ -2497,6 +2507,7 @@ def main(args: argparse.Namespace | None = None) -> int:
         snapscreener_results = snapscreener.run_payloads(
             snapscreener_payloads,
             api_js=bundle.path,
+            expected_sha256=bundle.sha256,
         )
         add_snapscreener_results(
             rows,

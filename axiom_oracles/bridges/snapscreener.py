@@ -10,6 +10,8 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
+import re
 import shutil
 import subprocess
 import urllib.request
@@ -18,6 +20,32 @@ from pathlib import Path
 from typing import Any, Iterable
 
 SNAPSCREENER_API_JS_URL = "https://tools.snapscreener.com/api.js"
+SNAPSCREENER_API_JS_SHA256_ENV = "AXIOM_SNAPSCREENER_API_JS_SHA256"
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _normalize_sha256(expected_sha256: str | None) -> str:
+    if expected_sha256 is None:
+        raise ValueError(
+            "SnapScreener api.js requires an expected SHA-256 pin "
+            f"(pass expected_sha256 or set {SNAPSCREENER_API_JS_SHA256_ENV})"
+        )
+    normalized = expected_sha256.strip().lower() if isinstance(expected_sha256, str) else ""
+    if not _SHA256_RE.fullmatch(normalized):
+        raise ValueError(
+            f"invalid SnapScreener api.js SHA-256 pin: expected 64-hex digest, got {expected_sha256!r}"
+        )
+    return normalized
+
+
+def _verify_bytes(data: bytes, expected: str, label: str) -> str:
+    actual = hashlib.sha256(data).hexdigest()
+    if actual != expected:
+        raise ValueError(
+            f"SnapScreener api.js sha256 mismatch for {label}: "
+            f"expected {expected}, got {actual}"
+        )
+    return actual
 
 
 @dataclass(frozen=True)
@@ -31,17 +59,25 @@ def ensure_api_js(
     *,
     api_js: Path | None = None,
     cache_dir: Path | None = None,
+    expected_sha256: str | None = None,
 ) -> SnapScreenerBundle:
-    """Resolve or fetch the public SnapScreener calculator bundle."""
+    """Resolve or fetch the public SnapScreener calculator bundle, verified by SHA-256."""
+    pin = (
+        expected_sha256
+        if expected_sha256 is not None
+        else os.environ.get(SNAPSCREENER_API_JS_SHA256_ENV)
+    )
+    expected = _normalize_sha256(pin)
 
     if api_js is not None:
         path = api_js.resolve()
         if not path.exists():
             raise FileNotFoundError(f"SnapScreener API bundle not found: {path}")
+        actual = _verify_bytes(path.read_bytes(), expected, str(path))
         return SnapScreenerBundle(
             path=path,
             url=SNAPSCREENER_API_JS_URL,
-            sha256=file_sha256(path),
+            sha256=actual,
         )
 
     if cache_dir is None:
@@ -53,11 +89,19 @@ def ensure_api_js(
         headers={"User-Agent": "axiom-encode SnapScreener diagnostic oracle"},
     )
     with urllib.request.urlopen(request, timeout=30) as response:
-        path.write_bytes(response.read())
+        payload = response.read()
+    actual = _verify_bytes(payload, expected, SNAPSCREENER_API_JS_URL)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_bytes(payload)
+        tmp.replace(path)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
     return SnapScreenerBundle(
         path=path.resolve(),
         url=SNAPSCREENER_API_JS_URL,
-        sha256=file_sha256(path),
+        sha256=actual,
     )
 
 
@@ -177,14 +221,21 @@ def run_payloads(
     payloads: list[dict[str, Any]],
     *,
     api_js: Path,
+    expected_sha256: str | None = None,
 ) -> list[dict[str, Any]]:
     if not payloads:
         return []
+    expected = _normalize_sha256(expected_sha256) if expected_sha256 is not None else ""
+    if expected:
+        _verify_bytes(Path(api_js).read_bytes(), expected, str(api_js))
     node = shutil.which("node")
     if node is None:
         raise RuntimeError("Node.js is required to run the SnapScreener oracle")
+    cmd = [node, "-e", NODE_RUNNER, str(api_js)]
+    if expected:
+        cmd.append(expected)
     result = subprocess.run(
-        [node, "-e", NODE_RUNNER, str(api_js)],
+        cmd,
         input=json.dumps(payloads),
         text=True,
         capture_output=True,
@@ -196,8 +247,19 @@ def run_payloads(
 
 
 NODE_RUNNER = r"""
+const crypto = require("crypto");
 const fs = require("fs");
 const apiPath = process.argv[1];
+const expectedSha256 = process.argv[2] || "";
+
+const apiBytes = fs.readFileSync(apiPath);
+if (expectedSha256) {
+  const actualSha256 = crypto.createHash("sha256").update(apiBytes).digest("hex");
+  if (actualSha256 !== expectedSha256) {
+    process.stderr.write(`SnapScreener api.js sha256 mismatch: expected ${expectedSha256}, got ${actualSha256}\n`);
+    process.exit(1);
+  }
+}
 
 globalThis.STATE_HAS_BBCE = false;
 globalThis.ELIGIBILITY_TEST_METHOD_DISPLAYED = "";
@@ -223,7 +285,7 @@ var inFrame = globalThis.inFrame;
 var snapscreenercom = globalThis.snapscreenercom;
 var smoothScroll = globalThis.smoothScroll;
 
-eval(fs.readFileSync(apiPath, "utf8"));
+eval(apiBytes.toString("utf8"));
 
 let input = "";
 process.stdin.setEncoding("utf8");
