@@ -19,11 +19,14 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import warnings
 from dataclasses import dataclass
 from importlib import import_module
 from pathlib import Path
 from typing import Any
+
+_SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 
 DEFAULT_US_POPULACE_YEAR = 2024
 DEFAULT_UK_POPULACE_YEAR = 2023
@@ -204,6 +207,15 @@ def load_populace_dataset(
     raise SystemExit(unpinned_disallowed_message(country, command))
 
 
+def _validate_sha256(value: str, *, context: str) -> str:
+    normalized = value.strip().lower()
+    if not _SHA256_HEX_RE.match(normalized):
+        raise SystemExit(
+            f"Invalid sha256 pin for {context}: expected 64 hex characters, got {value!r}."
+        )
+    return normalized
+
+
 def resolve_populace_pin(country: str) -> PopulacePin | None:
     """Return the effective pin for ``country``, applying env re-pin overrides.
 
@@ -221,15 +233,20 @@ def resolve_populace_pin(country: str) -> PopulacePin | None:
     # collapse the pinned revision/sha to "" (which would resolve to HF-latest
     # or fail verification). Empty string -> fall back to the baseline field.
     revision = (os.environ.get(f"AXIOM_POPULACE_{token}_REVISION") or "").strip()
-    sha256 = (os.environ.get(f"AXIOM_POPULACE_{token}_SHA256") or "").strip().lower()
-    if not revision and not sha256:
+    sha256_raw = (os.environ.get(f"AXIOM_POPULACE_{token}_SHA256") or "").strip()
+    if not revision and not sha256_raw:
         return base
+    sha256 = (
+        _validate_sha256(sha256_raw, context=f"AXIOM_POPULACE_{token}_SHA256")
+        if sha256_raw
+        else base.sha256
+    )
     return PopulacePin(
         country=base.country,
         repo_id=base.repo_id,
         filename=base.filename,
         revision=revision or base.revision,
-        sha256=sha256 or base.sha256,
+        sha256=sha256,
         built_with=base.built_with,
         repo_type=base.repo_type,
     )
@@ -258,12 +275,15 @@ def pinned_populace_download(pin: PopulacePin, *, command: str) -> Path:
             f"Failed to download pinned Microcosm {pin.country.upper()} artifact "
             f"{pin.repo_id}/{pin.filename}@{pin.revision}: {exc}"
         ) from exc
+    expected = _validate_sha256(
+        pin.sha256, context=f"POPULACE_PINS[{pin.country}]"
+    )
     path = Path(downloaded)
     actual = file_sha256(path)
-    if actual.lower() != pin.sha256.lower():
+    if actual.lower() != expected:
         raise SystemExit(
             f"Pinned Microcosm {pin.country.upper()} artifact sha256 mismatch for "
-            f"{pin.repo_id}/{pin.filename}@{pin.revision}: expected {pin.sha256}, "
+            f"{pin.repo_id}/{pin.filename}@{pin.revision}: expected {expected}, "
             f"got {actual}. Refusing to load an artifact that does not match the "
             f"pin. If you intentionally re-pinned, set AXIOM_POPULACE_"
             f"{pin.country.upper()}_SHA256 to the new digest."
@@ -309,22 +329,42 @@ def _instantiate_dataset(country: str, path: Path, command: str) -> Any:
 
 
 def _verify_local_override_against_pin(country: str, path: Path) -> str:
-    """Warn loudly when a local-override artifact's sha256 differs from the pin.
+    """Refuse a local-override artifact whose sha256 differs from the pin unless
+    unpinned fallback is explicitly opted in via ``AXIOM_POPULACE_ALLOW_UNPINNED``.
 
-    Local overrides are for experiments, so a mismatch is a warning, not a
-    failure. A *matching* digest is silent (the override just re-supplies the
-    pinned artifact). Returns the computed digest so the caller can reuse it for
+    A matching digest succeeds silently (the override re-supplies the pinned
+    artifact). Returns the computed digest so the caller can reuse it for
     provenance without re-reading a potentially multi-GB file.
     """
     actual = file_sha256(path)
     pin = resolve_populace_pin(country)
-    if pin is None or actual.lower() == pin.sha256.lower():
+    if pin is None:
+        if unpinned_fallback_allowed():
+            return actual
+        raise SystemExit(
+            f"Local Microcosm {country.upper()} override {path} has no certified pin. "
+            f"Set {ALLOW_UNPINNED_ENV}=1 to allow loading an unpinned local artifact."
+        )
+    expected = _validate_sha256(
+        pin.sha256, context=f"POPULACE_PINS[{country}]"
+    )
+    if actual.lower() == expected:
         return actual
+    if not unpinned_fallback_allowed():
+        token = country.upper().replace("-", "_")
+        raise SystemExit(
+            f"Local Microcosm {country.upper()} override {path} sha256 {actual} "
+            f"does not match the certified pin {expected} "
+            f"(revision {pin.revision}). Refusing to load an unverified local "
+            f"override; set AXIOM_POPULACE_{token}_SHA256 to pin this artifact "
+            f"or set {ALLOW_UNPINNED_ENV}=1 for unpinned experiments."
+        )
     warnings.warn(
         f"Local Microcosm {country.upper()} override {path} sha256 {actual[:12]} "
-        f"does not match the certified pin {pin.sha256[:12]} "
-        f"(revision {pin.revision}). Loading the override anyway; oracle results "
-        f"will reflect this unpinned artifact, not the certified dataset.",
+        f"does not match the certified pin {expected[:12]} "
+        f"(revision {pin.revision}). Loading the override anyway because "
+        f"{ALLOW_UNPINNED_ENV}=1; oracle results will reflect this unpinned "
+        f"artifact, not the certified dataset.",
         stacklevel=3,
     )
     return actual
