@@ -1378,14 +1378,20 @@ def test_verify_every_year_used_by_role_calculations(native, year, stale):
 @pytest.mark.parametrize("concept,output", [
     (Concepts.CHILDCARE_EXPENSES, "tax_unit_childcare_expenses"),
     (Concepts.CHILDCARE_EXPENSES, "income_tax"),
+    (Concepts.CHILDCARE_EXPENSES, "nyc_cdcc_age_restricted_expenses"),
     (Concepts.RENT_PAID, "state_income_tax"),
     (Concepts.RENT_PAID, "pre_subsidy_rent"),
     (Concepts.RENT_PAID, "in_agi_tax"),
     (Concepts.RENT_PAID, "ca_renter_credit"),
+    (Concepts.RENT_PAID, "nd_renters_refund"),
+    (Concepts.RENT_PAID, "ut_homeowner_renter_relief"),
+    (Concepts.RENT_PAID, "pa_property_tax_or_rent_rebate"),
     (Concepts.CHILDCARE_EXPENSES, "az_income_tax"),
     (Concepts.CHILDCARE_EXPENSES, "cdcc_relevant_expenses"),
     (Concepts.PROPERTY_TAX_PAID, "income_tax"),
+    (Concepts.PROPERTY_TAX_PAID, "ny_main_income_tax"),
     (Concepts.MORTGAGE_INTEREST_PAID, "taxable_income"),
+    (Concepts.MORTGAGE_INTEREST_PAID, "nc_income_tax_before_credits"),
     (Concepts.ITEMIZED_DEDUCTIONS_OTHER, "itemized_taxable_income_deductions"),
 ])
 def test_household_expenses_cannot_be_assigned_to_one_return(concept, output):
@@ -1394,6 +1400,52 @@ def test_household_expenses_cannot_be_assigned_to_one_return(concept, output):
     [result] = runner.run_cases([case], [output])
     assert result.errors == (f"Case 'two-returns' cannot assign {concept} to a tax unit",)
     assert runner.run_case(case, [output]).errors == result.errors
+
+
+def test_multi_return_run_case_keeps_annual_boolean_period(monkeypatch):
+    """Multi-return run_case shares the batch period rule: annual booleans, requested-month numerics."""
+    case = replace(_two_return_household(), period="2026-01")
+    runner = PolicyEngineRunner()
+
+    var_defs = {
+        "is_snap_eligible": SimpleNamespace(
+            definition_period="month", value_type=bool, entity=SimpleNamespace(key="spm_unit")
+        ),
+        "snap": SimpleNamespace(
+            definition_period="month", value_type=float, entity=SimpleNamespace(key="spm_unit")
+        ),
+    }
+
+    class StubSimulation:
+        def __init__(self, situation):
+            self.tax_benefit_system = SimpleNamespace(variables=var_defs)
+            self.populations = {
+                "spm_unit": SimpleNamespace(ids=list(situation["spm_units"].keys()))
+            }
+
+        def calculate(self, variable, period):
+            if variable == "is_snap_eligible":
+                return [period == "2026"]
+            if variable == "snap":
+                return [150.0 if period == "2026-01" else 1800.0]
+            raise KeyError(variable)
+
+    stub_pe = SimpleNamespace(
+        us=SimpleNamespace(
+            model=SimpleNamespace(get_variable=lambda name: var_defs[name])
+        )
+    )
+    monkeypatch.setattr(
+        "axiom_oracles.adapters.policyengine.runner._policyengine_us_simulation",
+        StubSimulation,
+    )
+    monkeypatch.setattr(
+        "axiom_oracles.adapters.policyengine.runner._policyengine",
+        lambda: stub_pe,
+    )
+    result = runner.run_case(case, ["is_snap_eligible", "snap"])
+    assert not result.errors, result.errors
+    assert result.values == {"is_snap_eligible": True, "snap": 150.0}
 
 
 @pytest.mark.parametrize("permanent,expected", [(False, 1), (True, 4)])

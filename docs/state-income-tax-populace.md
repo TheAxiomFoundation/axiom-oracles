@@ -86,9 +86,10 @@ The [PolicyEngine Case runner](../axiom_oracles/adapters/policyengine/runner.py)
 also keeps recorded returns separate within a household. The counts above
 bound such households at 12,407 (87,519 − 75,112). Each additional return
 uses up one of those 12,407, so the actual count can be lower. Household
-rent stays on the same person and SPM unit. A state tax request that needs
-rent or care costs assigned to a particular return gets a counted error
-when only a positive household total is available across several returns.
+rent stays on the same person and SPM unit. A listed state tax request
+that needs rent, care, or itemized-deduction costs assigned to a
+particular return gets a counted error when only a positive household
+total is available across several returns.
 
 Current household state is not proof of full-year residency. This campaign
 therefore discloses one uniform modeling assumption:

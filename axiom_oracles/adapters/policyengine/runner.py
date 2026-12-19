@@ -4,6 +4,7 @@ import gc
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import replace
 from functools import lru_cache
+from types import SimpleNamespace
 from typing import Any
 
 from ...core.engine import EngineAdapter
@@ -77,6 +78,11 @@ _ITEMIZED_OUTPUTS = {
     "income_tax_capped_non_refundable_credits", "cdcc",  # limited by liability
     "income_tax", "state_income_tax",  # final liability including itemization
 }
+_ITEMIZED_EXPENSE_CONCEPTS = frozenset({
+    Concepts.PROPERTY_TAX_PAID,
+    Concepts.MORTGAGE_INTEREST_PAID,
+    Concepts.ITEMIZED_DEDUCTIONS_OTHER,
+})
 _RETURN_EXPENSE_OUTPUTS = {
     Concepts.PROPERTY_TAX_PAID: _ITEMIZED_OUTPUTS | {"real_estate_taxes"},  # SALT
     Concepts.MORTGAGE_INTEREST_PAID: _ITEMIZED_OUTPUTS | {"deductible_mortgage_interest"},  # home interest
@@ -92,8 +98,12 @@ _RETURN_EXPENSE_OUTPUTS = {
         # Rental contributions to state property tax credits and rebates.
         "az_property_tax_credit_eligible", "dc_ptc", "me_property_tax_fairness_credit_countable_rent",
         "mi_homestead_property_tax_credit_countable_property_tax", "mn_rent_constituting_property_taxes",
-        "mo_property_tax_credit", "nm_property_tax_rebate", "ny_real_property_tax_credit",
-        "ri_property_tax_credit", "wi_homestead_property_tax", "wi_property_tax_credit_potential",
+        "mo_property_tax_credit", "nd_renters_refund", "nd_renters_refund_eligible",
+        "nm_property_tax_rebate", "ny_real_property_tax_credit",
+        "pa_property_tax_or_rent_rebate", "pa_property_tax_or_rent_rebate_eligible",
+        "ri_property_tax_credit", "ut_homeowner_renter_relief",
+        "ut_homeowner_renter_relief_pre_one_claimant_eligible",
+        "wi_homestead_property_tax", "wi_property_tax_credit_potential",
         # Eligibility or amount of the return's renter credit.
         "hi_tax_credit_for_low_income_household_renters_eligible", "vt_renter_credit",
         "mt_elderly_homeowner_or_renter_credit", "mi_homestead_property_tax_credit_alternate_senior_amount",
@@ -111,8 +121,10 @@ _RETURN_EXPENSE_OUTPUTS = {
         "ca_cdcc_relevant_expenses", "co_low_income_cdcc", "dc_cdcc_potential", "dc_kccatc",
         "hi_dependent_care_benefits", "ia_cdcc", "la_refundable_cdcc", "ma_dependent_care_credit",
         "mn_cdcc", "ne_cdcc_refundable", "ne_refundable_ctc_eligible_child", "nm_cdcc", "nm_cdcc_max_amount",
-        "ny_cdcc", "ny_cdcc_max", "oh_cdcc_potential", "ok_child_care_child_tax_credit",
-        "or_cdcc_relevant_expenses", "pa_cdcc", "sc_cdcc_potential", "wi_childcare_expense_credit_potential",
+        "ny_cdcc", "ny_cdcc_max", "nyc_cdcc_age_restricted_expenses",
+        "nyc_cdcc_share_qualifying_childcare_expenses", "oh_cdcc_potential",
+        "ok_child_care_child_tax_credit", "or_cdcc_relevant_expenses", "pa_cdcc",
+        "sc_cdcc_potential", "wi_childcare_expense_credit_potential",
         # These states deduct care expenses from taxable income in some years.
         "az_dependent_care_expense_subtraction", "md_dependent_care_subtraction",
         "id_household_and_dependent_care_expense_deduction", "va_child_dependent_care_expense_deduction",
@@ -171,6 +183,13 @@ def _policyengine():
             "Install the US PolicyEngine extra: uv sync --locked --extra policyengine"
         )
     return pe
+
+
+def _optional_policyengine():
+    try:
+        return _policyengine()
+    except RuntimeError:
+        return SimpleNamespace(us=SimpleNamespace(model=None))
 
 
 class PolicyEngineRunner(EngineAdapter):
@@ -286,7 +305,8 @@ class PolicyEngineRunner(EngineAdapter):
             )
         if len(set(units)) > 1:
             # calculate_household accepts a single return. A batch retry or a
-            # mixed-period request must retain the same partition as the batch.
+            # mixed-period request must retain the same partition and period
+            # rule as the batch path (annual booleans, requested-month numerics).
             try:
                 simulation = _policyengine_us_simulation(
                     self._build_situation_from_case(case, variables)
@@ -295,12 +315,52 @@ class PolicyEngineRunner(EngineAdapter):
                 return EngineResult(
                     engine=self.name, household_id=case.case_id, values={}, errors=(str(exc),)
                 )
-            values = {}
+            requested_period = str(case.period)
+            year = requested_period.split("-", maxsplit=1)[0]
+            annual_values = {}
             errors = []
             for variable in variables:
                 try:
-                    period = self._calculation_period(simulation, variable, str(case.period))
-                    values[variable] = self._coerce_value(simulation.calculate(variable, period))
+                    annual_values[variable] = self._coerce_value(
+                        simulation.calculate(variable, year)
+                    )
+                except Exception as exc:
+                    errors.append(f"{variable}: {exc}")
+            if "-" not in requested_period or not annual_values:
+                return EngineResult(
+                    engine=self.name,
+                    household_id=case.case_id,
+                    values=annual_values,
+                    errors=tuple(errors),
+                )
+            pe = _optional_policyengine()
+            try:
+                requested_values = self._requested_period_values(
+                    pe,
+                    [case],
+                    [annual_values],
+                    requested_variables=variables,
+                )[0]
+            except Exception as exc:
+                return EngineResult(
+                    engine=self.name,
+                    household_id=case.case_id,
+                    values={},
+                    errors=(*errors, str(exc)),
+                )
+            values = {}
+            for variable, annual_value in annual_values.items():
+                try:
+                    values[variable] = _normalize_value_for_requested_period(
+                        pe,
+                        variable,
+                        requested_period,
+                        annual_value,
+                        requested_value=requested_values.get(
+                            variable,
+                            _MISSING_REQUESTED_PERIOD_VALUE,
+                        ),
+                    )
                 except Exception as exc:
                     errors.append(f"{variable}: {exc}")
             return EngineResult(
@@ -1439,10 +1499,20 @@ def _scope_inputs_for_variables(
     return {}
 
 
+def _variable_uses_return_expense(concept: str, variable: str) -> bool:
+    if variable in _RETURN_EXPENSE_OUTPUTS[concept]:
+        return True
+    return concept in _ITEMIZED_EXPENSE_CONCEPTS and (
+        "income_tax" in variable or "itemized_deductions" in variable
+    )
+
+
 class _UnassignedExpense(RuntimeError):
     def __init__(self, case: Case, concept: str, variables: Sequence[str]):
         super().__init__(f"Case {case.case_id!r} cannot assign {concept} to a tax unit")
-        self.remaining = [v for v in variables if v not in _RETURN_EXPENSE_OUTPUTS[concept]]
+        self.remaining = [
+            v for v in variables if not _variable_uses_return_expense(concept, v)
+        ]
 
 
 def _case_tax_units(
@@ -1462,8 +1532,11 @@ def _case_tax_units(
                 f"Case {case.case_id!r} cannot assign {Concepts.MARRIED_FILING_SEPARATELY} to a tax unit"
             )
         if variables is not None:
-            for concept, readers in _RETURN_EXPENSE_OUTPUTS.items():
-                if case.fact(concept) and (not variables or not readers.isdisjoint(variables)):
+            for concept in _RETURN_EXPENSE_OUTPUTS:
+                if case.fact(concept) and (
+                    not variables
+                    or any(_variable_uses_return_expense(concept, v) for v in variables)
+                ):
                     raise _UnassignedExpense(case, concept, variables)
 
     names = {}
