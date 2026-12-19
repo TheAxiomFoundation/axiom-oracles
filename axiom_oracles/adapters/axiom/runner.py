@@ -120,13 +120,19 @@ class AxiomRulesRunner(EngineAdapter):
         self._staged_roots: StagedRootCache | None = None
         self.engine_receipt: dict[str, Any] | None = None
 
-    def _verify_supplied_artifact(self, artifact_path: Path) -> None:
+    def _verify_supplied_artifact(
+        self, artifact_path: Path, *, must_verify: bool = False
+    ) -> None:
         """Verify a caller-supplied compiled artifact against its SHA-256 pin."""
         if self.compiled_artifact_path is None:
             return
         if self.compiled_artifact_sha256 is not None:
             verify_artifact_sha256(artifact_path, self.compiled_artifact_sha256)
-        elif self.require_verified_receipt or has_binding_receipt(self.binary_path):
+        elif (
+            must_verify
+            or self.require_verified_receipt
+            or has_binding_receipt(self.binary_path)
+        ):
             raise EngineIdentityError(
                 "Supplied compiled_artifact_path requires compiled_artifact_sha256 "
                 "(pass --axiom-compiled-program-sha256 or "
@@ -154,11 +160,12 @@ class AxiomRulesRunner(EngineAdapter):
             else None
         )
         if supplied_artifact is not None:
-            self._verify_supplied_artifact(supplied_artifact)
+            self._verify_supplied_artifact(
+                supplied_artifact, must_verify=must_verify_receipt
+            )
         invocation = list(args)
         if receipt["binary_sha256"] is not None:
             invocation[0] = receipt["binary_path"]
-        self.engine_receipt = receipt
         process = self._subprocess_run(invocation, **kwargs)
         after = engine_receipt(invocation[0])
         if (
@@ -171,7 +178,10 @@ class AxiomRulesRunner(EngineAdapter):
         ):
             raise EngineIdentityError("Engine executable changed during execution")
         if supplied_artifact is not None:
-            self._verify_supplied_artifact(supplied_artifact)
+            self._verify_supplied_artifact(
+                supplied_artifact, must_verify=must_verify_receipt
+            )
+        self.engine_receipt = receipt
         record_engine_receipt(receipt)
         return process
 
