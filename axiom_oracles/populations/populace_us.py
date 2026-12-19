@@ -22,6 +22,11 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from ..bridges.population import POPULACE_PINS as _CERTIFIED_MICROCOSM_PINS
+from ..bridges.tax_unit_roles import (
+    apply_source_tax_unit_roles,
+    dataset_person_table,
+    dataset_year,
+)
 from ..core.case import Case, Concepts, Entity
 from ..core.geography import GeographyScope, normalize_scope, scope_contains
 
@@ -200,11 +205,28 @@ class PopulaceUsCaseLoader:
             raise ValueError("case_unit must be 'household' or 'tax_unit'.")
         normalized_scope = normalize_scope(scope)
         dataset = self.dataset or dataset_for_scope(normalized_scope)
-        sim = self._build_microsimulation(dataset)
+        sim, engine_dataset = self._build_microsimulation_and_dataset(dataset)
+        calculation_period = _year(period)
+        data_year = dataset_year(engine_dataset, calculation_period)
+        # Local HDF5 paths can be expanded into USMultiYearDataset. Keep the
+        # original person table before subsampling replaces sim.dataset.
+        if hasattr(engine_dataset, "get_year"):
+            engine_dataset = engine_dataset.get_year(data_year)
+        persons = dataset_person_table(engine_dataset)
         if sample_size:
             sim.subsample(sample_size)
 
-        calculation_period = _year(period)
+        if persons is not None:
+            # The tax-unit relations below read PolicyEngine's role flags, so
+            # they follow the Microcosm constructor's roles, as the tax bridge's
+            # filers do (axiom-oracles#633). After subsample, which rebuilds
+            # the simulation.
+            apply_source_tax_unit_roles(
+                sim,
+                persons,
+                data_year=data_year,
+                year=calculation_period,
+            )
         households = self._households(sim, calculation_period)
         household_ids = _values(
             sim.calculate("household_id", period=calculation_period, map_to="person")
@@ -234,6 +256,7 @@ class PopulaceUsCaseLoader:
             sim,
             calculation_period,
             household_ids=household_ids,
+            persons=persons,
         )
         del household_ids
         cases = []
@@ -298,9 +321,11 @@ class PopulaceUsCaseLoader:
                 )
         return cases
 
-    def _build_microsimulation(self, dataset: str):
+    def _build_microsimulation_and_dataset(self, dataset: str) -> tuple[Any, Any]:
+        """Return the simulation and its source dataset, when available."""
         if self.microsimulation_factory is not None:
-            return self.microsimulation_factory(dataset)
+            sim = self.microsimulation_factory(dataset)
+            return sim, getattr(sim, "dataset", None)
         try:
             import policyengine as pe
         except ImportError as exc:
@@ -320,11 +345,13 @@ class PopulaceUsCaseLoader:
             from policyengine_us.data import USSingleYearDataset
 
             local_path = _resolve_microcosm_dataset(dataset)
-            return Microsimulation(dataset=USSingleYearDataset(file_path=local_path))
-        return pe.us.managed_microsimulation(
+            engine_dataset = USSingleYearDataset(file_path=local_path)
+            return Microsimulation(dataset=engine_dataset), engine_dataset
+        sim = pe.us.managed_microsimulation(
             dataset=dataset,
             allow_unmanaged=dataset != ENHANCED_CPS_DATASET,
         )
+        return sim, getattr(sim, "dataset", None)
 
     def _households(self, sim, period: int) -> list["_HouseholdRow"]:
         household_ids = _values(sim.calculate("household_id", period=period))
@@ -382,6 +409,7 @@ class PopulaceUsCaseLoader:
         period: int,
         *,
         household_ids: list[Any] | None = None,
+        persons: Any = None,
     ) -> dict[int | str, list["_PersonRow"]]:
         if household_ids is None:
             household_ids = _values(
@@ -396,20 +424,12 @@ class PopulaceUsCaseLoader:
             default=None,
             size=size,
         )
-        tax_unit_ids = _calculate_values(
-            sim,
-            "tax_unit_id",
-            period,
-            map_to="person",
-            default=None,
-            size=size,
-        )
         is_tax_unit_head = _calculate_values(
             sim,
             "is_tax_unit_head",
             period,
             map_to="person",
-            default=False,
+            default=None,
             size=size,
         )
         is_tax_unit_spouse = _calculate_values(
@@ -417,17 +437,53 @@ class PopulaceUsCaseLoader:
             "is_tax_unit_spouse",
             period,
             map_to="person",
-            default=False,
+            default=None,
             size=size,
         )
+        has_filer_flags = any(v is not None for v in is_tax_unit_head) or any(
+            v is not None for v in is_tax_unit_spouse
+        )
+        has_membership = persons is not None and "person_tax_unit_id" in persons.columns
+        requires_membership = has_membership or has_filer_flags
+        tax_unit_ids = _calculate_values(
+            sim,
+            "tax_unit_id",
+            period,
+            map_to="person",
+            default=None,
+            size=size,
+            strict=requires_membership,
+        )
+        # A population with no tax units uses its households as before.
+        # Never fill gaps in supplied or partially calculated membership.
+        if not requires_membership and tax_unit_ids == [None] * size:
+            tax_unit_ids = household_ids
+        if len(tax_unit_ids) != size or any(
+            tid in (None, "") or tid != tid for tid in tax_unit_ids
+        ):
+            raise RuntimeError(f"PolicyEngine returned incomplete tax_unit_id membership for {period}")
+        if has_membership:
+            # The simulation may have been sampled since the table was read.
+            source = dict(zip(persons["person_id"], persons["person_tax_unit_id"], strict=True))
+            if any(
+                source.get(pid) != tid
+                for pid, tid in zip(person_ids, tax_unit_ids, strict=True)
+            ):
+                raise ValueError("PolicyEngine membership differs from source person_tax_unit_id")
         is_tax_unit_dependent = _calculate_values(
             sim,
             "is_tax_unit_dependent",
             period,
             map_to="person",
-            default=False,
+            # A source without any roles can still use household relations.
+            # Once a filer is known, losing a dependent would change filing.
+            strict=has_filer_flags,
+            default=None,
             size=size,
         )
+        for flags in zip(is_tax_unit_head, is_tax_unit_spouse, is_tax_unit_dependent, strict=True):
+            if flags != (None, None, None) and (None in flags or sum(map(bool, flags)) != 1):
+                raise RuntimeError(f"PolicyEngine returned inconsistent tax-unit roles for {period}")
         ages = _calculate_values(sim, "age", period, map_to="person", default=0, size=size)
         employment_income = _calculate_values(
             sim,
@@ -506,6 +562,15 @@ class PopulaceUsCaseLoader:
             }
         )
 
+        # Read the same recorded facts as the federal bridge. General
+        # disability alone does not establish permanent and total disability.
+        def flagged_ids(column: str) -> set[int | str]:
+            if persons is None or column not in persons.columns:
+                return set()
+            return set(persons.loc[persons[column].fillna(False).astype(bool), "person_id"])
+
+        students = flagged_ids("is_full_time_college_student")
+        permanently_disabled = flagged_ids("is_permanently_and_totally_disabled")
         people_by_household: dict[int | str, list[_PersonRow]] = defaultdict(list)
         for index, household_id in enumerate(household_ids):
             key = _clean_id(household_id)
@@ -517,11 +582,7 @@ class PopulaceUsCaseLoader:
                         if person_id is not None
                         else f"{key}-{len(people_by_household[key])}"
                     ),
-                    tax_unit_id=(
-                        _clean_id(tax_unit_ids[index])
-                        if tax_unit_ids[index] is not None
-                        else key
-                    ),
+                    tax_unit_id=_clean_id(tax_unit_ids[index]),
                     is_tax_unit_head=bool(is_tax_unit_head[index]),
                     is_tax_unit_spouse=bool(is_tax_unit_spouse[index]),
                     is_tax_unit_dependent=bool(is_tax_unit_dependent[index]),
@@ -529,6 +590,8 @@ class PopulaceUsCaseLoader:
                     yearly_earned_income=float(_clean_number(employment_income[index])),
                     pregnant=bool(pregnant[index]),
                     disabled=bool(disabled[index]),
+                    full_time_college_student=person_id in students,
+                    permanently_and_totally_disabled=person_id in permanently_disabled,
                     blind=bool(blind[index]),
                     veteran=bool(veteran[index]),
                     benefits_medicaid=bool(medicaid[index]),
@@ -600,6 +663,8 @@ class _PersonRow:
     veteran: bool
     benefits_medicaid: bool
     non_wage_income: dict[str, float]
+    full_time_college_student: bool = False
+    permanently_and_totally_disabled: bool = False
 
 
 def _person_entity(
@@ -610,6 +675,7 @@ def _person_entity(
 ) -> Entity:
     facts: dict[str, Any] = {
         Concepts.PERSON_AGE: person.age,
+        Concepts.TAX_UNIT_ID: person.tax_unit_id,
         Concepts.HOUSEHOLD_RELATION: _relation_for_person(
             person,
             index,
@@ -622,9 +688,14 @@ def _person_entity(
         Concepts.VETERAN: person.veteran,
         Concepts.BENEFITS_MEDICAID: person.benefits_medicaid,
     }
-    if case_unit == "household" and (
-        person.is_tax_unit_head or person.is_tax_unit_spouse or person.is_tax_unit_dependent
-    ):
+    if person.full_time_college_student:
+        facts[Concepts.FULL_TIME_COLLEGE_STUDENT] = True
+    if person.disabled or person.permanently_and_totally_disabled:
+        # Without an explicit False the Case projection falls back to DISABLED.
+        facts[Concepts.PERMANENTLY_AND_TOTALLY_DISABLED] = (
+            person.permanently_and_totally_disabled
+        )
+    if person.is_tax_unit_head or person.is_tax_unit_spouse or person.is_tax_unit_dependent:
         # The household's first person need not be the tax-unit head.
         # Medicaid uses tax roles independently of household relationships.
         # Leave the fact absent when the dataset supplies no role.
@@ -647,6 +718,9 @@ def _relation_for_person(
     *,
     case_unit: CaseUnit,
 ) -> str:
+    """A tax-unit Case's relations come from PolicyEngine's role flags, which
+    ``load_cases`` sets from the Microcosm constructor's ``tax_unit_role_input``
+    (``apply_source_tax_unit_roles``)."""
     if case_unit == "tax_unit":
         if person.is_tax_unit_head:
             return "HeadOfHousehold"

@@ -286,6 +286,80 @@ def test_medicaid_excludes_nonfiling_child_income_but_keeps_household_size(incom
     assert ratio({"__people__": [parent, child]}, None) == round(28_000 / 21_640, 6)
 
 
+def _medicaid_ratio_program():
+    return {
+        "derived": [
+            {
+                "entity": "Person",
+                "dtype": "decimal",
+                "expr": {"kind": "input", "name": "household_income_as_fraction_of_fpl"},
+            }
+        ]
+    }
+
+
+def test_medicaid_fpl_uses_each_persons_tax_unit():
+    program = _medicaid_ratio_program()
+    people = [
+        {
+            Concepts.TAX_UNIT_ID: unit,
+            Concepts.TAX_UNIT_RELATION: role,
+            Concepts.YEARLY_EARNED_INCOME: income,
+        }
+        for unit, role, income in [
+            (0, "Dependent", 5_000),
+            (1, "HeadOfHousehold", 50_000),
+            (0, "HeadOfHousehold", 18_000),
+            (0, "Spouse", 2_000),
+        ]
+    ]
+    records = project_case_inputs(
+        compiled_program=program,
+        ecps_mapping=load_populace_mapping_for_program(program),
+        household_id="household",
+        person_ids=["dependent", "other", "head", "spouse"],
+        case_facts={"__people__": people},
+        person_facts=people,
+    )
+    family = round(20_000 / 27_320, 6)
+    assert {record.entity_id: record.value for record in records} == {
+        "dependent": family,
+        "other": round(50_000 / 15_960, 6),
+        "head": family,
+        "spouse": family,
+    }
+
+
+def test_medicaid_fpl_is_invariant_to_other_tax_units():
+    hypothesis = pytest.importorskip("hypothesis")
+    from hypothesis import strategies as st
+
+    ratio = load_populace_mapping_for_program(_medicaid_ratio_program())[
+        "household_income_as_fraction_of_fpl"
+    ]
+
+    @hypothesis.given(st.lists(st.integers(0, 250_000), min_size=1, max_size=5))
+    def check(incomes):
+        person = {
+            Concepts.TAX_UNIT_ID: 0,
+            Concepts.TAX_UNIT_RELATION: "HeadOfHousehold",
+            Concepts.YEARLY_EARNED_INCOME: 12_000,
+        }
+        others = [
+            {
+                Concepts.TAX_UNIT_ID: i,
+                Concepts.TAX_UNIT_RELATION: "HeadOfHousehold",
+                Concepts.YEARLY_EARNED_INCOME: income,
+            }
+            for i, income in enumerate(incomes, 1)
+        ]
+        assert ratio({"__people__": [*others, person]}, person) == ratio(
+            {"__people__": [person]}, person
+        )
+
+    check()
+
+
 @pytest.mark.parametrize(
     ("taxable", "exempt", "monthly"),
     [(1_200, 0, 350), (0, 1_200, 350), (1_200, 600, 400)],

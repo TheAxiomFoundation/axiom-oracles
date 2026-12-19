@@ -46,6 +46,7 @@ from .population import (
     populace_data_requirement,
     population_table,
 )
+from .tax_unit_roles import apply_source_tax_unit_roles, dataset_year, normalize_role
 
 try:
     import numpy as np
@@ -628,6 +629,7 @@ class PersonProjectionContext:
     is_head: bool
     is_spouse: bool
     is_tax_unit_dependent: bool
+    individual_is_younger_than_taxpayer: bool
     qualifying_child_under_section_152_c: bool
     qualifying_child_described_in_subsection_c: bool
     has_valid_child_ssn: bool
@@ -957,11 +959,30 @@ def load_policyengine_tax_data(
         provenance=dataset_identity,
     )
     sim = Microsimulation(dataset=dataset)
-    log("Running PolicyEngine tax outputs...")
 
     raw_tax_units = population_table(dataset, "tax_unit")
     raw_persons = population_table(dataset, "person")
     raw_households = population_table(dataset, "household")
+    # PolicyEngine's role flags decide its filing status and every credit, and
+    # this bridge's filers and person contexts read the same flags, so the
+    # constructor's roles go in before anything is calculated
+    # (axiom-oracles#633).
+    tax_unit_roles = apply_source_tax_unit_roles(
+        sim,
+        raw_persons,
+        data_year=dataset_year(dataset, populace_year),
+        year=year,
+    )
+    log(f"Microcosm tax-unit roles: {tax_unit_roles}")
+    log("Running PolicyEngine tax outputs...")
+    # Outputs and the positive-CTC selection mask below are positional.
+    # Checking the roles by ID alone does not establish this ordering.
+    for key, table in (("person_id", raw_persons), ("tax_unit_id", raw_tax_units)):
+        if not np.array_equal(calculate(sim, key, year), table[key]):
+            raise ValueError(f"PolicyEngine {key} order differs from the source table")
+    membership = array(sim.calculate("tax_unit_id", period=year, map_to="person"))
+    if not np.array_equal(membership, raw_persons["person_tax_unit_id"]):
+        raise ValueError("PolicyEngine membership differs from source person_tax_unit_id")
     tax_unit_outputs = raw_tax_units[["tax_unit_id"]].copy()
     for variable in tax_unit_variables:
         tax_unit_outputs[variable] = calculate(sim, variable, year)
@@ -1022,6 +1043,7 @@ def load_policyengine_tax_data(
         "tax_unit_ids": [int(value) for value in selected["tax_unit_id"]],
         "person_ids": [int(value) for value in selected_persons["person_id"]],
         "dataset_identity": dataset_identity,
+        "tax_unit_roles": tax_unit_roles,
     }
 
 
@@ -2637,7 +2659,7 @@ def project_section_152_c_person_inputs(
         "individual_is_permanently_and_totally_disabled": bool_value(
             person.get("is_permanently_and_totally_disabled", False)
         ),
-        "individual_is_younger_than_taxpayer": context.is_tax_unit_dependent,
+        "individual_is_younger_than_taxpayer": context.individual_is_younger_than_taxpayer,
         "individual_age_at_close_of_calendar_year": money(person["age"]),
         "individual_is_student": bool_value(
             person.get("is_full_time_college_student", False)
@@ -2724,6 +2746,11 @@ def project_tax_unit_person_contexts(
     persons: list[Any],
 ) -> list[PersonProjectionContext]:
     head_index, spouse_index = tax_unit_head_spouse_indices(persons)
+    # The module takes one Boolean. On a joint return either filer can
+    # satisfy the comparison, regardless of which one is named first.
+    filer_ages = [
+        money(persons[i]["age"]) for i in (head_index, spouse_index) if i is not None
+    ]
     filer_has_valid_child_ctc_ssn = any(
         index in {head_index, spouse_index}
         and valid_child_ssn_type(str(person.get("ssn_card_type", "")))
@@ -2735,13 +2762,12 @@ def project_tax_unit_person_contexts(
         is_head = index == head_index
         is_spouse = index == spouse_index
         is_tax_unit_dependent = not is_head and not is_spouse
+        younger = any(age < filer_age for filer_age in filer_ages)
+        # 152(c)(3)(B) waives the whole of (A), including "younger than".
+        student = bool_value(person.get("is_full_time_college_student", False))
         qualifying_child_under_section_152_c = is_tax_unit_dependent and (
-            age < 19
-            or (
-                bool_value(person.get("is_full_time_college_student", False))
-                and age < 24
-            )
-            or bool_value(person.get("is_permanently_and_totally_disabled", False))
+            bool_value(person.get("is_permanently_and_totally_disabled", False))
+            or (younger and (age < 19 or (student and age < 24)))
         )
         ctc_qualifying_child = (
             qualifying_child_under_section_152_c
@@ -2755,6 +2781,7 @@ def project_tax_unit_person_contexts(
                 is_head=is_head,
                 is_spouse=is_spouse,
                 is_tax_unit_dependent=is_tax_unit_dependent,
+                individual_is_younger_than_taxpayer=younger,
                 qualifying_child_under_section_152_c=(
                     qualifying_child_under_section_152_c
                 ),
@@ -2768,7 +2795,24 @@ def project_tax_unit_person_contexts(
     return contexts
 
 
+def source_tax_unit_role(person: Any) -> str:
+    """The Microcosm constructor's ``tax_unit_role_input``; unsupplied is ``""``."""
+    return normalize_role(row_value(person, "tax_unit_role_input", ""))
+
+
 def tax_unit_head_spouse_indices(persons: list[Any]) -> tuple[int | None, int | None]:
+    """The head's and spouse's positions in ``persons``, by one rule.
+
+    1. PolicyEngine's role flags (``is_tax_unit_head`` / ``is_tax_unit_spouse``),
+       when the rows carry them. ``load_policyengine_tax_data`` sets those flags
+       from the Microcosm constructor's roles (``apply_source_tax_unit_roles``),
+       so on Microcosm rows they are the constructor's HEAD and SPOUSE, and the
+       PolicyEngine filing status the bridge passes through is computed for
+       that same unit (axiom-oracles#633).
+    2. Otherwise the constructor's ``tax_unit_role_input`` HEAD and SPOUSE.
+    3. Otherwise the oldest adult heads the unit, and the next-oldest adult is
+       the spouse unless a member is separated.
+    """
     has_explicit_tax_unit_roles = any(
         "is_tax_unit_head" in person or "is_tax_unit_spouse" in person
         for person in persons
@@ -2787,6 +2831,13 @@ def tax_unit_head_spouse_indices(persons: list[Any]) -> tuple[int | None, int | 
         return (
             head_indices[0] if head_indices else None,
             spouse_indices[0] if spouse_indices else None,
+        )
+
+    roles = [source_tax_unit_role(person) for person in persons]
+    if "HEAD" in roles:
+        return (
+            roles.index("HEAD"),
+            roles.index("SPOUSE") if "SPOUSE" in roles else None,
         )
 
     adult_indices = [
@@ -2813,37 +2864,17 @@ def tax_unit_head_spouse_indices(persons: list[Any]) -> tuple[int | None, int | 
 def tax_unit_filers(persons: list[Any]) -> list[Any]:
     """The tax unit's head and spouse, in that order; dependents are dropped.
 
-    These are the filers of the unit the bridge projects. Rows that carry
-    PolicyEngine role flags (``is_tax_unit_head`` / ``is_tax_unit_spouse``)
-    use them, because the bridge also passes through PolicyEngine's filing
-    status for that same unit. PolicyEngine-US before 2.34.0 derives those
-    flags by age, so it can file a head with an adult the Microcosm
-    constructor marks a dependent; axiom-oracles#633 tracks moving the whole
-    unit (filers and filing status) to the constructor's roles together.
-    Rows with no role flags at all take the constructor's
-    ``tax_unit_role_input`` HEAD and SPOUSE rows when present.
+    These are the filers of the unit the bridge projects, taken by
+    ``tax_unit_head_spouse_indices``, the rule the person contexts use too.
 
-    Every tax unit files a return, so when neither the role flags nor the
-    adult-age fallback name a head (a 17-year-old filing alone, whose
-    PolicyEngine role flags are all false), the head is the source
+    Every tax unit files a return, so when that rule names no head (rows
+    whose role flags are all false, such as a 17-year-old filing alone under a
+    PolicyEngine-US that ranks by age), the head is the source
     ``tax_unit_role_input`` HEAD row, and failing that the oldest member not
-    already known to be the spouse or a source DEPENDENT. A spouse the flags
-    already identify is kept; otherwise a source SPOUSE row is the spouse.
+    already known to be the spouse or a source DEPENDENT. A spouse the rule
+    already identifies is kept; otherwise a source SPOUSE row is the spouse.
     """
-    roles = [
-        str(row_value(person, "tax_unit_role_input", "") or "").strip().upper()
-        for person in persons
-    ]
-    has_role_flags = any(
-        "is_tax_unit_head" in person or "is_tax_unit_spouse" in person
-        for person in persons
-    )
-    if not has_role_flags and "HEAD" in roles:
-        head_index = roles.index("HEAD")
-        spouse_index = roles.index("SPOUSE") if "SPOUSE" in roles else None
-        return [
-            persons[index] for index in (head_index, spouse_index) if index is not None
-        ]
+    roles = [source_tax_unit_role(person) for person in persons]
     head_index, spouse_index = tax_unit_head_spouse_indices(persons)
     if head_index is None:
         candidates = [

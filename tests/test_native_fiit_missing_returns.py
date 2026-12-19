@@ -310,7 +310,10 @@ def load_stub(monkeypatch, value, *, entity):
               "person": pd.DataFrame([{"person_id": 9, "person_tax_unit_id": 7}]),
               "household": pd.DataFrame([{}])}
     variable = "adjusted_gross_income" if entity == "tax_unit" else "employment_income"
-    sim = SimpleNamespace(calculate=lambda name, period: [value])
+    def calculate(name, period, map_to=None):
+        return [{"tax_unit_id": 7, "person_id": 9}.get(name, value)]
+
+    sim = SimpleNamespace(calculate=calculate)
     monkeypatch.setitem(sys.modules, "policyengine_us", SimpleNamespace(Microsimulation=lambda **_kwargs: sim))
     monkeypatch.setattr(tax_microcosm, "load_populace_dataset", lambda *_args, **_kwargs: object())
     monkeypatch.setattr(tax_microcosm, "population_table", lambda _dataset, kind: tables[kind])

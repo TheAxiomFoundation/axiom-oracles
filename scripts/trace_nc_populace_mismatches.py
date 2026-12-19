@@ -52,6 +52,11 @@ MORTGAGE_AND_PROPERTY_TAX_CAP = 20000.0
 
 
 def main() -> int:
+    from axiom_oracles.bridges.tax_unit_roles import (
+        dataset_year,
+        populace_us_microsimulation,
+    )
+
     campaign_path = Path(sys.argv[1])
     out_path = Path(sys.argv[2])
     campaign = json.loads(campaign_path.read_text())
@@ -71,9 +76,9 @@ def main() -> int:
     )
     if identity.get("revision") != campaign["dataset_identity"]["revision"]:
         raise SystemExit("Microcosm revision differs from the campaign report")
-    from policyengine_us import Microsimulation
-
-    sim = Microsimulation(dataset=dataset)
+    sim = populace_us_microsimulation(
+        dataset, data_year=dataset_year(dataset, 2024), year=YEAR
+    )
 
     def tax_unit(variable: str) -> np.ndarray:
         return np.asarray(sim.calculate(variable, period=YEAR).values, dtype=float)

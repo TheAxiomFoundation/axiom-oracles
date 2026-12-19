@@ -1987,6 +1987,56 @@ def _projected(case: Case) -> dict[tuple[str, str], object]:
     return by_key
 
 
+@pytest.mark.parametrize("age", [5, 16, 17])
+@pytest.mark.parametrize(
+    "relation",
+    ["Child", "Brother", "Sister", "Stepbrother", "Stepsister", "Niece", "Nephew", "Cousin"],
+)
+def test_ctc_requires_section_152_c_child_under_17(relation: str, age: int) -> None:
+    _check_ctc_child_inputs(relation, age)
+
+
+def test_ctc_child_inputs_follow_relationship_and_age() -> None:
+    hypothesis = pytest.importorskip("hypothesis")
+    from hypothesis import strategies as st
+
+    @hypothesis.given(
+        relation=st.sampled_from(["Child", "Half Sister", "Stepbrother", "Niece", "Cousin"]),
+        age=st.integers(0, 80),
+    )
+    @hypothesis.settings(deadline=None, derandomize=True)
+    def check(relation, age):
+        _check_ctc_child_inputs(relation, age)
+
+    check()
+
+
+def _check_ctc_child_inputs(relation: str, age: int) -> None:
+    by_key = _projected(
+        Case(
+            case_id="ctc-relationship",
+            period="2026",
+            entities=(
+                _person("head", "HeadOfHousehold", 40),
+                _person("spouse", "Spouse", 42),
+                _person("dependent", relation, age),
+            ),
+        )
+    )
+    ctc = "us:statutes/26/24/h#input."
+    section_152 = "us:statutes/26/152/c#input."
+    assert by_key["dependent", ctc + "ctc_person_satisfies_dependency_rules"] is True
+    expected = relation != "Cousin" and age < 17
+    assert by_key["dependent", ctc + "ctc_child_satisfies_subsection_c"] is expected
+    assert by_key["dependent", ctc + "qualifying_child_described_in_subsection_c"] is expected
+    assert by_key[
+        "dependent", section_152 + "individual_is_child_of_taxpayer_or_descendant_of_such_child"
+    ] is (relation == "Child")
+    assert by_key[
+        "dependent", section_152 + "individual_is_sibling_stepsibling_or_descendant_of_such_relative"
+    ] is (relation not in {"Child", "Cousin"})
+
+
 def _mfs_case(
     case_id: str,
     *,
@@ -2483,25 +2533,27 @@ def test_axiom_tax_projection_keeps_cohabiting_separate_filer_married() -> None:
     )
 
 
-def test_axiom_tax_projection_requires_a_child_for_the_living_apart_rule() -> None:
-    """7703(b)(1) needs a child (152(f)(1)); a sibling dependent is not one.
-
-    The projected 152(c) relationship test also excludes siblings, so the
-    32(d)(2)(B) separated-spouse rule has no qualifying child either.
-    """
+@pytest.mark.parametrize("relative,qualifies", [("Sibling", True), ("Cousin", False)])
+def test_axiom_tax_projection_requires_a_child_for_the_living_apart_rule(
+    relative: str, qualifies: bool
+) -> None:
+    """A sibling qualifies under §152(c)(2)(B) for EITC. §7703(b) needs a §152(f)(1) child."""
 
     by_key = _projected(
         _mfs_case(
-            "mfs-sibling-lived-apart",
+            "mfs-relative-lived-apart",
             filer_age=35,
             wages=30_000,
-            dependents=(_person("sibling", "Sibling", 10),),
+            dependents=(_person("relative", relative, 10),),
             **{Concepts.LIVED_APART_FROM_SPOUSE_ALL_YEAR: True},
         )
     )
 
     assert set(_filing_status_records(by_key, "filer").values()) == {2}
-    assert by_key[("tax_unit", f"{_FIS}satisfies_eitc_separated_spouse_rules")] is False
+    assert by_key[("tax_unit", f"{_FIS}satisfies_eitc_separated_spouse_rules")] is qualifies
+    assert by_key[
+        "relative", "us:statutes/26/7703#input.person_is_child_within_federal_tax_child_definition"
+    ] is False
     # The sibling is still a 21(b)(1)(A) qualifying individual, so 21(e)(4)
     # can treat the filer as unmarried for the credit at code 2.
     assert (
@@ -2512,7 +2564,7 @@ def test_axiom_tax_projection_requires_a_child_for_the_living_apart_rule() -> No
                 "individual_more_than_half_year",
             )
         ]
-        is True
+        is qualifies
     )
 
 

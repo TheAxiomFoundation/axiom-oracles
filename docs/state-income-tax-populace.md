@@ -72,6 +72,25 @@ A successful canonical report has `errored_count: 0`. Dataset, compilation, or
 engine failures abort the command without publishing a canonical report; they
 are operational failures, not case exclusions or parity results.
 
+The campaign's [role bridge](../axiom_oracles/bridges/tax_unit_roles.py)
+takes the constructor's `tax_unit_role_input` before calculating state taxes.
+PolicyEngine-US 2.34.0 and later reads it directly in the data year.
+The bridge sets `is_tax_unit_head` and `is_tax_unit_spouse` in every other
+year, and in the data year on older versions. It verifies all three flags,
+including dependent status, from two years before the earlier of the data
+and comparison years through one year after the later year. This covers
+2022 through 2027 for 2024 data compared in 2026, including the lookback
+for Indiana's over-65 property credit. A mismatch stops the campaign.
+
+The [PolicyEngine Case runner](../axiom_oracles/adapters/policyengine/runner.py)
+also keeps recorded returns separate within a household. The counts above
+bound such households at 12,407 (87,519 − 75,112). Each additional return
+uses up one of those 12,407, so the actual count can be lower. Household
+rent stays on the same person and SPM unit. A listed state tax request
+that needs rent, care, or itemized-deduction costs assigned to a
+particular return gets a counted error when only a positive household
+total is available across several returns.
+
 Current household state is not proof of full-year residency. This campaign
 therefore discloses one uniform modeling assumption:
 `household_state_as_full_year_residence`. It includes every positive-weight
