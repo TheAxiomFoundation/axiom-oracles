@@ -45,9 +45,13 @@ class MismatchKind:
 
 
 #: ``row["error"]["signature"]`` for an engine error whose messages carry no
-#: ``<engine>-crash:<signature>`` prefix.
+#: ``<engine>-crash:<signature>`` or ``<engine>-not-comparable:<reason>``
+#: prefix. A not-comparable message types an output the engine has no value
+#: for at the case's period (axiom-oracles#441), not a failure.
 UNCLASSIFIED_ERROR_SIGNATURE = "unclassified"
-_CRASH_MESSAGE = re.compile(r"^[A-Za-z0-9_.-]+-crash:(?P<signature>.+)$")
+_CRASH_MESSAGE = re.compile(
+    r"^[A-Za-z0-9_.]+(?:-[A-Za-z0-9_.]+)*?-(?:crash|not-comparable):(?P<signature>.+)$"
+)
 
 
 # Below this case count a suite is small enough to carry full evidence —
