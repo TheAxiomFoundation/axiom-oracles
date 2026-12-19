@@ -2922,6 +2922,13 @@ def _run_axiom_oracles_compare(runner: dict, output: Path) -> None:
             "--axiom-compiled-program",
             str(compiled_program),
         ])
+        compiled_sha = params.get("axiom_compiled_program_sha256")
+        if not compiled_sha and params.get("axiom_program") and compiled_program.is_file():
+            from axiom_oracles.engine_identity import artifact_sha256
+
+            compiled_sha = artifact_sha256(compiled_program)
+        if compiled_sha:
+            cmd.extend(["--axiom-compiled-program-sha256", str(compiled_sha)])
     if params.get("jurisdiction_fips"):
         cmd.extend(["--jurisdiction-fips", str(params["jurisdiction_fips"])])
     if params.get("ecps_dataset"):
@@ -5397,10 +5404,20 @@ def _run_sanity(name: str) -> int:
         str(axiom_rules_repo / "target" / "release" / "axiom-rules-engine"),
     ]
     if params.get("axiom_compiled_program"):
+        compiled_program = _resolve_path(
+            params["axiom_compiled_program"], "axiom_compiled_program"
+        )
         cmd.extend([
             "--axiom-compiled-program",
-            str(_resolve_path(params["axiom_compiled_program"], "axiom_compiled_program")),
+            str(compiled_program),
         ])
+        compiled_sha = params.get("axiom_compiled_program_sha256")
+        if not compiled_sha and params.get("axiom_program") and compiled_program.is_file():
+            from axiom_oracles.engine_identity import artifact_sha256
+
+            compiled_sha = artifact_sha256(compiled_program)
+        if compiled_sha:
+            cmd.extend(["--axiom-compiled-program-sha256", str(compiled_sha)])
     if params.get("jurisdiction_fips"):
         cmd.extend(["--jurisdiction-fips", str(params["jurisdiction_fips"])])
     result = subprocess.run(cmd, cwd=REPO_ROOT)

@@ -657,12 +657,13 @@ def build_reproduction(
                 work_dir=work_dir,
             )
             source_path = exact_root / program_spec["source_path"]
+            compiled_sha = _sha256(compiled)
             compiled_artifacts.append(
                 {
                     "program": program,
                     "source_path": program_spec["source_path"],
                     "source_sha256": _sha256(source_path),
-                    "sha256": _sha256(compiled),
+                    "sha256": compiled_sha,
                     "byte_count": compiled.stat().st_size,
                     "compile_contract": "compile-composed",
                 }
@@ -670,6 +671,7 @@ def build_reproduction(
             program_cases = [row for row in expected if row["program"] == program]
             runner = AxiomRulesRunner(
                 compiled_artifact_path=compiled,
+                compiled_artifact_sha256=compiled_sha,
                 binary_path=engine_binary,
                 default_entity="Person",
                 default_entity_id="recipient",

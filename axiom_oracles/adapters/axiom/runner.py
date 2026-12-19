@@ -34,7 +34,15 @@ from ...engine_compat import (
     explicit_engine_roots,
     import_prefixes,
 )
-from ...engine_identity import EngineIdentityError, engine_receipt, record_engine_receipt
+from ...engine_identity import (
+    VERIFIED_RECEIPT,
+    EngineIdentityError,
+    engine_receipt,
+    has_binding_receipt,
+    record_engine_receipt,
+    require_verified_engine_receipt,
+    verify_artifact_sha256,
+)
 
 
 SubprocessRun = Callable[..., subprocess.CompletedProcess[str]]
@@ -63,6 +71,7 @@ class AxiomRulesRunner(EngineAdapter):
         *,
         program_path: str | Path | None = None,
         compiled_artifact_path: str | Path | None = None,
+        compiled_artifact_sha256: str | None = None,
         binary_path: str | Path | None = None,
         default_entity_id: str = "tax_unit",
         default_entity: str = "TaxUnit",
@@ -75,12 +84,19 @@ class AxiomRulesRunner(EngineAdapter):
         record_all_outputs: bool = False,
         batch_size: int = 5_000,
         subprocess_run: SubprocessRun = subprocess.run,
+        require_verified_receipt: bool | None = None,
     ) -> None:
         self.program_path = Path(program_path).expanduser() if program_path else None
         self.compiled_artifact_path = (
             Path(compiled_artifact_path).expanduser()
             if compiled_artifact_path
             else None
+        )
+        self.compiled_artifact_sha256 = (
+            compiled_artifact_sha256.strip().lower()
+            if isinstance(compiled_artifact_sha256, str)
+            and compiled_artifact_sha256.strip()
+            else ("" if compiled_artifact_sha256 is not None else None)
         )
         self.binary_path = _resolve_binary_path(binary_path, self.program_path)
         self.default_entity_id = default_entity_id
@@ -96,26 +112,72 @@ class AxiomRulesRunner(EngineAdapter):
         self.record_all_outputs = record_all_outputs
         self.batch_size = batch_size
         self._subprocess_run = subprocess_run
+        self.require_verified_receipt = (
+            subprocess_run is subprocess.run
+            if require_verified_receipt is None
+            else bool(require_verified_receipt)
+        )
         self._staged_roots: StagedRootCache | None = None
         self.engine_receipt: dict[str, Any] | None = None
 
+    def _verify_supplied_artifact(self, artifact_path: Path) -> None:
+        """Verify a caller-supplied compiled artifact against its SHA-256 pin."""
+        if self.compiled_artifact_path is None:
+            return
+        if self.compiled_artifact_sha256 is not None:
+            verify_artifact_sha256(artifact_path, self.compiled_artifact_sha256)
+        elif self.require_verified_receipt:
+            raise EngineIdentityError(
+                "Supplied compiled_artifact_path requires compiled_artifact_sha256 "
+                "(pass --axiom-compiled-program-sha256 or "
+                "AXIOM_COMPILED_PROGRAM_SHA256) — refusing to execute an "
+                f"unverified compiled artifact: {artifact_path}"
+            )
+
+    def _invocation_supplied_artifact(self, args: list[str]) -> Path | None:
+        if self.compiled_artifact_path is None:
+            return None
+        try:
+            idx = args.index("--artifact")
+        except ValueError:
+            return None
+        if idx + 1 >= len(args):
+            return None
+        candidate = Path(args[idx + 1]).expanduser()
+        if candidate == self.compiled_artifact_path:
+            return candidate
+        return None
+
     def _execute_engine(self, args: list[str], **kwargs: Any) -> Any:
-        """Receipt the executable at each invocation, including cached binaries."""
+        """Receipt and verify the executable (and supplied artifact) at each invocation."""
         receipt = engine_receipt(args[0])
+        must_verify_receipt = self.require_verified_receipt or has_binding_receipt(
+            receipt["binary_path"]
+        )
+        if must_verify_receipt:
+            require_verified_engine_receipt(receipt["binary_path"], receipt=receipt)
         previous = self.engine_receipt
         if previous is not None and (
             previous.get("binary_sha256") != receipt.get("binary_sha256")
             or previous.get("commit") != receipt.get("commit")
         ):
             raise EngineIdentityError("Engine identity changed during this oracle run")
+        supplied_artifact = self._invocation_supplied_artifact(args)
+        if supplied_artifact is not None:
+            self._verify_supplied_artifact(supplied_artifact)
         invocation = list(args)
         if receipt["binary_sha256"] is not None:
             invocation[0] = receipt["binary_path"]
         self.engine_receipt = receipt
         process = self._subprocess_run(invocation, **kwargs)
         after = engine_receipt(invocation[0])
-        if after["binary_sha256"] != receipt["binary_sha256"]:
+        if after["binary_sha256"] != receipt["binary_sha256"] or (
+            (must_verify_receipt or has_binding_receipt(invocation[0]))
+            and after["source_status"] != VERIFIED_RECEIPT
+        ):
             raise EngineIdentityError("Engine executable changed during execution")
+        if supplied_artifact is not None:
+            self._verify_supplied_artifact(supplied_artifact)
         record_engine_receipt(receipt)
         return process
 
@@ -214,6 +276,7 @@ class AxiomRulesRunner(EngineAdapter):
 
     def _artifact_path(self, temp_dir: Path, program_path: Path | None) -> Path:
         if self.compiled_artifact_path is not None:
+            self._verify_supplied_artifact(self.compiled_artifact_path)
             return self.compiled_artifact_path
         if program_path is None:
             raise RuntimeError(

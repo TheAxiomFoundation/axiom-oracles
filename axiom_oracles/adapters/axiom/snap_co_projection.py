@@ -94,6 +94,9 @@ US_SNAP_CO_PROGRAM_PATH = "policies/cdhs/snap/fy-2026-benefit-calculation.yaml"
 US_SNAP_CO_COMPILED_ARTIFACT_PATH = (
     Path(__file__).parent / "artifacts" / "co-snap.compiled.json"
 )
+US_SNAP_CO_COMPILED_ARTIFACT_SHA256 = (
+    "1c3e6d885ee123e1d4ea6d2f759d96aaca70c2dd68407c28bb7e18b9c75e5675"
+)
 
 
 @cache

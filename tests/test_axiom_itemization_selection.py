@@ -235,7 +235,10 @@ def tax_program(tmp_path_factory):
             axiom_engine_binary=binary,
         )
         tmp = tmp_path_factory.mktemp("federal")
+        from axiom_oracles.engine_identity import artifact_sha256
+
         runner.compiled_artifact_path = runner._artifact_path(tmp, runner._program_path(tmp))
+        runner.compiled_artifact_sha256 = artifact_sha256(runner.compiled_artifact_path)
         return runner, mappings
 
 

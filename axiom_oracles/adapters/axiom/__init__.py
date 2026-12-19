@@ -3,6 +3,7 @@
 from .runner import AxiomRulesRunner
 from .snap_co_projection import (
     US_SNAP_CO_COMPILED_ARTIFACT_PATH,
+    US_SNAP_CO_COMPILED_ARTIFACT_SHA256,
     US_SNAP_CO_PROGRAM_PATH,
     attach_axiom_snap_co_inputs,
 )
@@ -20,6 +21,7 @@ __all__ = [
     "US_TAX_ORACLE_IMPORTS",
     "US_TAX_ORACLE_PROGRAM_RULES",
     "US_SNAP_CO_COMPILED_ARTIFACT_PATH",
+    "US_SNAP_CO_COMPILED_ARTIFACT_SHA256",
     "US_SNAP_CO_PROGRAM_PATH",
     "attach_axiom_snap_co_inputs",
     "attach_axiom_tax_inputs",
