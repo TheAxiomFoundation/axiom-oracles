@@ -240,6 +240,24 @@ def test_local_override_sha_mismatch_fails_closed_by_default_and_warns_when_opte
 
     assert dataset.file_path == str(artifact)
 
+    # Unpinned country local override also fails closed by default and warns when opted in.
+    monkeypatch.delenv(population.ALLOW_UNPINNED_ENV, raising=False)
+    monkeypatch.setenv("AXIOM_POPULACE_H5", str(artifact))
+    with pytest.raises(SystemExit, match="has no certified pin"):
+        population.load_populace_dataset(
+            "fr",
+            year=2024,
+            command="tax-populace-compare",
+        )
+    monkeypatch.setenv(population.ALLOW_UNPINNED_ENV, "1")
+    with pytest.warns(UserWarning, match="has no certified pin"):
+        dataset_fr = population.load_populace_dataset(
+            "fr",
+            year=2024,
+            command="tax-populace-compare",
+        )
+    assert dataset_fr.file_path == str(artifact)
+
 
 # ---------------------------------------------------------------------------
 # sha256 verification of the pinned download is fatal on mismatch

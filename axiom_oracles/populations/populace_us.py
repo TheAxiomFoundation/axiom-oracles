@@ -181,6 +181,25 @@ def _resolve_microcosm_dataset(dataset: str) -> str:
             "POPULACE_PINS entry (revision + sha256). Refusing to resolve an "
             "unpinned population artifact."
         )
+    # Honor documented AXIOM_POPULACE_{CC}_{REVISION,SHA256} re-pin overrides
+    # when set, falling back to the POPULACE_PINS entry otherwise.
+    for country, base in _CERTIFIED_MICROCOSM_PINS.items():
+        if (base.repo_id, base.filename) == (repo_id, filename):
+            token = country.upper().replace("-", "_")
+            env_rev = (os.environ.get(f"AXIOM_POPULACE_{token}_REVISION") or "").strip()
+            env_sha = (os.environ.get(f"AXIOM_POPULACE_{token}_SHA256") or "").strip()
+            if env_rev or env_sha:
+                pin = PopulacePin(
+                    revision=env_rev or pin.revision,
+                    sha256=(
+                        _normalize_sha256(
+                            env_sha, context=f"AXIOM_POPULACE_{token}_SHA256"
+                        )
+                        if env_sha
+                        else pin.sha256
+                    ),
+                )
+            break
     expected_sha256 = _normalize_sha256(
         pin.sha256, context=f"POPULACE_PINS[{repo_id}/{filename}]"
     )
@@ -252,12 +271,11 @@ def _verify_sha256(path: str, *, expected: str, source: str) -> None:
     actual = digest.hexdigest()
     if actual != normalized_expected:
         raise RuntimeError(
-            f"Microcosm artifact {source} at {path} failed its sha256 check: "
-            f"expected {normalized_expected}, got {actual}. The pinned Hugging Face "
-            "revision was moved or the download is corrupt — refusing to run a "
-            "comparison against an unverified population. Clear the Hugging "
-            "Face cache and retry, or update POPULACE_PINS if this is an "
-            "intended, certified re-pin."
+            f"Population artifact {source} at {path} failed its sha256 check: "
+            f"expected {normalized_expected}, got {actual}. Refusing to run a "
+            "comparison against an unverified population. Verify the file or "
+            "clear the cache and retry, or update the certified pin if this is "
+            "an intended re-pin."
         )
 
 
@@ -447,12 +465,12 @@ class PopulaceUsCaseLoader:
             engine_dataset = USSingleYearDataset(file_path=local_path)
             return Microsimulation(dataset=engine_dataset), engine_dataset
         if dataset.startswith("hf://"):
-            from policyengine_us import Microsimulation
-            from policyengine_us.data import USSingleYearDataset
-
             local_path = _resolve_hf_dataset(dataset)
-            engine_dataset = USSingleYearDataset(file_path=local_path)
-            return Microsimulation(dataset=engine_dataset), engine_dataset
+            sim = pe.us.managed_microsimulation(
+                dataset=local_path,
+                allow_unmanaged=True,
+            )
+            return sim, getattr(sim, "dataset", None)
         if dataset == ENHANCED_CPS_DATASET:
             sim = pe.us.managed_microsimulation(
                 dataset=dataset,

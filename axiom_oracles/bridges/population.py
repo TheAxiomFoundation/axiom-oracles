@@ -127,9 +127,10 @@ def load_populace_dataset(
 
     1. **Explicit local override** — an ``AXIOM_POPULACE_*`` env var pointing at
        a local ``.h5``. Kept for development/experiments. The file's sha256 is
-       compared against the country pin; a mismatch logs a *loud warning* but
-       does not fail (local overrides are expected to differ from the pin).
-       Recorded as ``source="local-override"``.
+       verified against the country pin; a mismatch fails closed with
+       ``SystemExit`` unless ``AXIOM_POPULACE_ALLOW_UNPINNED`` is explicitly set
+       truthy (in which case it emits a loud warning). Recorded as
+       ``source="local-override"``.
     2. **Unpinned escape hatch** — only when ``AXIOM_POPULACE_ALLOW_UNPINNED`` is
        set truthy: ``populace.data.load()`` (and, via the cache scan, HF-latest —
        the sparse #278 artifact for the US dataset). Checked *before* the pin so
@@ -149,7 +150,7 @@ def load_populace_dataset(
     country = country.lower()
     sink = provenance if provenance is not None else None
 
-    # (1) Explicit local override — verify against the pin, warn (don't fail).
+    # (1) Explicit local override — verify against the pin, fail closed unless opted in.
     try:
         local_artifact = local_populace_artifact_path(country, year=year)
     except FileNotFoundError as exc:
@@ -340,6 +341,12 @@ def _verify_local_override_against_pin(country: str, path: Path) -> str:
     pin = resolve_populace_pin(country)
     if pin is None:
         if unpinned_fallback_allowed():
+            warnings.warn(
+                f"Local Microcosm {country.upper()} override {path} has no "
+                f"certified pin (sha256 {actual[:12]}). Loading anyway because "
+                f"{ALLOW_UNPINNED_ENV}=1.",
+                stacklevel=3,
+            )
             return actual
         raise SystemExit(
             f"Local Microcosm {country.upper()} override {path} has no certified pin. "
