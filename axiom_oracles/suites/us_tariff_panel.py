@@ -185,14 +185,16 @@ def load_bridge(reference_dir: Path) -> dict[str, str]:
         "bridge_sha256",
     )
     bridge: dict[str, str] = {}
-    for row in csv.DictReader(io.StringIO(text)):
+    for row in csv.DictReader(io.StringIO(text, newline="")):
         if row["iso2"]:
             bridge[row["census_code"]] = row["iso2"]
     return bridge
 
 
 def load_provenance(reference_dir: Path) -> dict:
-    return json.loads((reference_dir / "yale_panel_provenance.json").read_text())
+    return json.loads(
+        (reference_dir / "yale_panel_provenance.json").read_text(encoding="utf-8")
+    )
 
 
 def load_reference(reference_dir: Path) -> tuple[list[PanelInterval], list[str]]:
@@ -210,7 +212,7 @@ def load_reference(reference_dir: Path) -> tuple[list[PanelInterval], list[str]]
     )
     intervals: list[PanelInterval] = []
     unbridged: set[str] = set()
-    for row in csv.DictReader(io.StringIO(text)):
+    for row in csv.DictReader(io.StringIO(text, newline="")):
         census = row["country"]
         iso2 = bridge.get(census)
         if iso2 is None:

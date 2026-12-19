@@ -26,6 +26,7 @@ from axiom_oracles.bridges.snap_populace import (
     set_input_value,
 )
 from axiom_oracles.bridges.snapscreener import (
+    file_sha256,
     project_payload,
     run_payloads,
     snapscreener_state_key,
@@ -651,6 +652,7 @@ var SnapAPI = {
             }
         ],
         api_js=api_js,
+        expected_sha256=file_sha256(api_js),
     )
 
     assert results == [

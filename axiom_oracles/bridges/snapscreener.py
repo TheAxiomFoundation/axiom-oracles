@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -91,12 +92,21 @@ def ensure_api_js(
     with urllib.request.urlopen(request, timeout=30) as response:
         payload = response.read()
     actual = _verify_bytes(payload, expected, SNAPSCREENER_API_JS_URL)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp_path: Path | None = None
     try:
-        tmp.write_bytes(payload)
-        tmp.replace(path)
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            dir=cache_dir,
+            prefix=".api.js.",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            tmp_path = Path(handle.name)
+            handle.write(payload)
+        os.replace(tmp_path, path)
     except Exception:
-        tmp.unlink(missing_ok=True)
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
         raise
     return SnapScreenerBundle(
         path=path.resolve(),
@@ -223,17 +233,20 @@ def run_payloads(
     api_js: Path,
     expected_sha256: str | None = None,
 ) -> list[dict[str, Any]]:
+    pin = (
+        expected_sha256
+        if expected_sha256 is not None
+        else os.environ.get(SNAPSCREENER_API_JS_SHA256_ENV)
+    )
+    expected = _normalize_sha256(pin)
+    resolved_api_js = Path(api_js).resolve()
+    _verify_bytes(resolved_api_js.read_bytes(), expected, str(resolved_api_js))
     if not payloads:
         return []
-    expected = _normalize_sha256(expected_sha256) if expected_sha256 is not None else ""
-    if expected:
-        _verify_bytes(Path(api_js).read_bytes(), expected, str(api_js))
     node = shutil.which("node")
     if node is None:
         raise RuntimeError("Node.js is required to run the SnapScreener oracle")
-    cmd = [node, "-e", NODE_RUNNER, str(api_js)]
-    if expected:
-        cmd.append(expected)
+    cmd = [node, "-e", NODE_RUNNER, "--", str(resolved_api_js), expected]
     result = subprocess.run(
         cmd,
         input=json.dumps(payloads),
@@ -242,7 +255,10 @@ def run_payloads(
         check=False,
     )
     if result.returncode != 0:
-        raise RuntimeError(result.stderr.strip() or result.stdout.strip())
+        err = result.stderr.strip() or result.stdout.strip()
+        if "sha256 mismatch" in err or "expected SHA-256 pin" in err:
+            raise ValueError(err)
+        raise RuntimeError(err)
     return json.loads(result.stdout)
 
 
@@ -250,15 +266,17 @@ NODE_RUNNER = r"""
 const crypto = require("crypto");
 const fs = require("fs");
 const apiPath = process.argv[1];
-const expectedSha256 = process.argv[2] || "";
+const expectedSha256 = (process.argv[2] || "").trim().toLowerCase();
 
+if (!/^[0-9a-f]{64}$/.test(expectedSha256)) {
+  process.stderr.write(`SnapScreener api.js requires a valid 64-hex expected SHA-256 pin, got ${JSON.stringify(expectedSha256)}\n`);
+  process.exit(1);
+}
 const apiBytes = fs.readFileSync(apiPath);
-if (expectedSha256) {
-  const actualSha256 = crypto.createHash("sha256").update(apiBytes).digest("hex");
-  if (actualSha256 !== expectedSha256) {
-    process.stderr.write(`SnapScreener api.js sha256 mismatch: expected ${expectedSha256}, got ${actualSha256}\n`);
-    process.exit(1);
-  }
+const actualSha256 = crypto.createHash("sha256").update(apiBytes).digest("hex");
+if (actualSha256 !== expectedSha256) {
+  process.stderr.write(`SnapScreener api.js sha256 mismatch: expected ${expectedSha256}, got ${actualSha256}\n`);
+  process.exit(1);
 }
 
 globalThis.STATE_HAS_BBCE = false;
