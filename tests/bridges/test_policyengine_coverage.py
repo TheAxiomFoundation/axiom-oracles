@@ -9251,6 +9251,141 @@ rules:
     )
 
 
+_AZ_SNAP_PROGRAM = "us-az:programs/snap/fy-2026"
+_AZ_SNAP_COMPOSITION = (
+    "us-az:policies/des/faa5/na-eligibility-and-benefit-determination/"
+    "fy-2026-benefit-calculation"
+)
+_FEDERAL_SNAP_COMPOSITION = "us:policies/usda/snap/state-plan-composition"
+
+
+def test_policyengine_registry_maps_arizona_snap_program_outputs():
+    registry = load_policyengine_registry()
+
+    benefit = registry.mapping_for_legal_id(
+        f"{_AZ_SNAP_PROGRAM}#snap_benefit", country="us"
+    )
+    eligible = registry.mapping_for_legal_id(
+        f"{_AZ_SNAP_PROGRAM}#snap_eligible", country="us"
+    )
+
+    assert benefit is not None and benefit.match_type == "exact"
+    assert benefit.mapping_type == "direct_variable" and benefit.comparable
+    # snap applies PolicyEngine's take-up draw; the legal allotment is
+    # snap_normal_allotment, the variable az-snap-ecps compares.
+    assert benefit.policyengine_variable == "snap_normal_allotment"
+    assert (benefit.entity, benefit.period, benefit.comparison) == (
+        "spm_unit",
+        "month",
+        "money",
+    )
+    assert benefit.tested_by_legal_ids == (f"{_FEDERAL_SNAP_COMPOSITION}#snap_benefit",)
+    assert eligible is not None and eligible.match_type == "exact"
+    assert eligible.mapping_type == "direct_variable" and eligible.comparable
+    assert eligible.policyengine_variable == "is_snap_eligible"
+    assert (eligible.entity, eligible.period, eligible.comparison) == (
+        "spm_unit",
+        "month",
+        "boolean",
+    )
+    assert eligible.tested_by_legal_ids == (f"{_AZ_SNAP_COMPOSITION}#snap_eligible",)
+    # Other Arizona program outputs keep the jurisdiction-wide classification.
+    other = registry.mapping_for_legal_id(
+        f"{_AZ_SNAP_PROGRAM}#snap_net_income", country="us"
+    )
+    assert other is not None and other.match_type == "prefix"
+    assert other.comparable is False
+
+
+def _write_az_snap_program_tree(root: Path, *, with_tests: bool) -> None:
+    federal = root / "us/policies/usda/snap/state-plan-composition.yaml"
+    composition = (
+        root
+        / "us-az/policies/des/faa5/na-eligibility-and-benefit-determination"
+        / "fy-2026-benefit-calculation.yaml"
+    )
+    _write_rulespec_file(
+        federal,
+        """format: rulespec/v1
+rules:
+  - name: snap_benefit
+    kind: derived
+    versions:
+      - effective_from: '2025-10-01'
+        formula: max(0, snap_maximum_allotment - expected_contribution)
+""",
+    )
+    _write_rulespec_file(
+        composition,
+        """format: rulespec/v1
+rules:
+  - name: snap_eligible
+    kind: derived
+    versions:
+      - effective_from: '2025-10-01'
+        formula: na_budgetary_unit_is_eligible
+""",
+    )
+    _write_rulespec_file(
+        root / "programs/us-az/snap/fy-2026.yaml",
+        "program: us-az/snap\noutputs:\n  - snap_eligible\n  - snap_benefit\n",
+    )
+    if not with_tests:
+        return
+    _write_rulespec_file(
+        federal.with_name("state-plan-composition.test.yaml"),
+        f"""- name: benefit
+  period: 2026-01
+  input: {{}}
+  output:
+    {_FEDERAL_SNAP_COMPOSITION}#snap_benefit: 291
+""",
+    )
+    _write_rulespec_file(
+        composition.with_name("fy-2026-benefit-calculation.test.yaml"),
+        f"""- name: eligible
+  period: 2026-01
+  input: {{}}
+  output:
+    {_AZ_SNAP_COMPOSITION}#snap_eligible: holds
+""",
+    )
+
+
+@pytest.mark.parametrize("with_tests", (True, False))
+def test_arizona_snap_program_outputs_are_comparable_with_test_evidence(
+    tmp_path, with_tests
+):
+    _write_az_snap_program_tree(tmp_path / "rulespec-us", with_tests=with_tests)
+
+    report = build_policyengine_coverage_report(tmp_path, program="snap")
+
+    items = {
+        item["legal_id"]: item
+        for item in report["items"]
+        if item["legal_id"].startswith(f"{_AZ_SNAP_PROGRAM}#")
+    }
+    assert set(items) == {
+        f"{_AZ_SNAP_PROGRAM}#snap_benefit",
+        f"{_AZ_SNAP_PROGRAM}#snap_eligible",
+    }
+    benefit = items[f"{_AZ_SNAP_PROGRAM}#snap_benefit"]
+    eligible = items[f"{_AZ_SNAP_PROGRAM}#snap_eligible"]
+    assert benefit["kind"] == eligible["kind"] == "program_output"
+    assert benefit["status"] == eligible["status"] == "comparable"
+    assert benefit["policyengine_variable"] == "snap_normal_allotment"
+    assert eligible["policyengine_variable"] == "is_snap_eligible"
+    # The program outputs have no companion tests of their own; they are
+    # tested only through the composition rules their mappings name, and stay
+    # untested (so --fail-on-untested-comparable fails) when those rules have
+    # no tests.
+    assert benefit["tested"] is with_tests
+    assert eligible["tested"] is with_tests
+    assert benefit["test_output_count"] == (1 if with_tests else 0)
+    assert eligible["test_output_count"] == (1 if with_tests else 0)
+    assert report["untested_comparable"] == (0 if with_tests else 2)
+
+
 def test_policyengine_registry_classifies_snap_fy2024_cola_outputs():
     registry = load_policyengine_registry()
 
