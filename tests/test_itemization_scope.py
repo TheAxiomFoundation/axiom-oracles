@@ -97,7 +97,7 @@ def mixed_population(monkeypatch):
     sim = FakeMicrosimulation("synthetic")
     sim.household_data["state_fips"] = [8, 25]
     monkeypatch.setattr(
-        PopulaceUsCaseLoader, "_build_microsimulation", lambda *args: sim
+        PopulaceUsCaseLoader, "_build_microsimulation_and_dataset", lambda *args: (sim, None)
     )
     monkeypatch.setattr(cli, "_build_runner", _fake_runner)
     return sim

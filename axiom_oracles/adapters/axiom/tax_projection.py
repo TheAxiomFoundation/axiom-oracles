@@ -5,7 +5,13 @@ from typing import Any
 
 from ...bridges.relation_binding import relation_tuple
 from ...core.case import Case, Concepts, Entity
-from ...core.filing import SeparateFiling, person_dividends, separate_filing
+from ...core.filing import (
+    SeparateFiling,
+    permanently_disabled,
+    person_dividends,
+    recorded_tax_filers,
+    separate_filing,
+)
 from ...core.us_tax_parameters import (
     EXCESS_BUSINESS_LOSS_THRESHOLD_2026,
     EXCESS_BUSINESS_LOSS_THRESHOLD_JOINT_2026,
@@ -2915,7 +2921,14 @@ _SECTION_152_F_CHILD_RELATIONS = {
     "child", "daughter", "son", "stepchild", "stepson", "stepdaughter",
     "adopted_child", "foster_child", "eligible_foster_child",
 }
-_DEPENDENT_RELATIONS = _SECTION_152_F_CHILD_RELATIONS | {"dependent", "grandchild"}
+_SECTION_152_C_CHILD_RELATIONS = _SECTION_152_F_CHILD_RELATIONS | {"dependent", "grandchild"}
+_SECTION_152_C_SIBLING_RELATIONS = {
+    "sibling", "brother", "sister", "stepsibling", "stepbrother", "stepsister",
+    "step_sibling", "step_brother", "step_sister", "half_brother", "half_sister",
+    "niece", "nephew", "stepniece", "stepnephew", "step_niece", "step_nephew",
+    "grandniece", "grandnephew", "great_niece", "great_nephew",
+}
+_DEPENDENT_RELATIONS = _SECTION_152_C_CHILD_RELATIONS | _SECTION_152_C_SIBLING_RELATIONS
 
 _BOOLEAN_DEFAULTS_FALSE = (
     "abode_relationship_violates_local_law",
@@ -4038,7 +4051,9 @@ def _person_input_records(
     for person in people:
         age = _age(person)
         is_dependent = _is_tax_dependent(person, head, spouse)
-        qualifying_child = is_dependent and (age < 19 or _permanently_disabled(person))
+        qualifying_child = is_dependent and _section_152_c_qualifying_child(
+            person, head=head, spouse=spouse
+        )
         inputs: dict[str, Any] = {
             "age": age,
             "age_at_close_of_taxable_year": age,
@@ -4081,9 +4096,9 @@ def _person_input_records(
             "person_unemployment_compensation": _number(
                 person.fact(Concepts.UNEMPLOYMENT_INSURANCE_INCOME, 0)
             ),
-            "ctc_child_satisfies_subsection_c": is_dependent and age < 17,
+            "ctc_child_satisfies_subsection_c": qualifying_child and age < 17,
             "ctc_person_satisfies_dependency_rules": is_dependent,
-            "qualifying_child_described_in_subsection_c": is_dependent and age < 17,
+            "qualifying_child_described_in_subsection_c": qualifying_child and age < 17,
             "qualifying_child_is_married_at_close_of_taxable_year": False,
             "qualifying_child_marital_status_requires_section_151_entitlement": False,
             "qualifying_child_name_age_and_tin_included_on_return": is_dependent,
@@ -4133,6 +4148,7 @@ def _person_input_records(
         for name, value in _section_152c_person_inputs(
             person,
             head=head,
+            spouse=spouse,
             is_dependent=is_dependent,
         ).items():
             records.append(
@@ -4183,20 +4199,24 @@ def _section_152c_person_inputs(
     person: Entity,
     *,
     head: Entity,
+    spouse: Entity | None,
     is_dependent: bool,
 ) -> dict[str, Any]:
     age = _age(person)
     relationship = _relation(person)
-    is_child_or_descendant = is_dependent and relationship in _DEPENDENT_RELATIONS
+    is_child_or_descendant = is_dependent and relationship in _SECTION_152_C_CHILD_RELATIONS
     return {
         "individual_is_child_of_taxpayer_or_descendant_of_such_child": (
             is_child_or_descendant
         ),
-        "individual_is_sibling_stepsibling_or_descendant_of_such_relative": False,
-        "individual_is_permanently_and_totally_disabled": _permanently_disabled(person),
-        "individual_is_younger_than_taxpayer": age < _age(head),
+        "individual_is_sibling_stepsibling_or_descendant_of_such_relative": (
+            is_dependent and relationship in _SECTION_152_C_SIBLING_RELATIONS
+        ),
+        "individual_is_permanently_and_totally_disabled": permanently_disabled(person),
+        "individual_is_younger_than_taxpayer": age < _age(head)
+        or (spouse is not None and age < _age(spouse)),
         "individual_age_at_close_of_calendar_year": age,
-        "individual_is_student": False,
+        "individual_is_student": bool(person.fact(Concepts.FULL_TIME_COLLEGE_STUDENT)),
         "individual_principal_place_of_abode_with_taxpayer_fraction": (
             1 if is_dependent else 0
         ),
@@ -4249,17 +4269,14 @@ def _cdcc_tax_unit_claim_facts(inputs: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-_CDCC_CHILD_RELATIONS = (_DEPENDENT_RELATIONS - {"dependent"}) | {
-    "sibling", "brother", "sister", "stepsibling", "stepbrother", "stepsister",
-    "half_brother", "half_sister", "niece", "nephew",
-}
+_CDCC_CHILD_RELATIONS = _DEPENDENT_RELATIONS - {"dependent"}
 
 
 def _cdcc_child_dependent(person: Entity, head: Entity) -> bool:
     # §152(c)(2) includes descendants and siblings. Section 21 separately
     # limits this route to children under 13.
     return _relation(person) in _CDCC_CHILD_RELATIONS and (
-        _age(person) < _age(head) or _permanently_disabled(person)
+        _age(person) < _age(head) or permanently_disabled(person)
     )
 
 
@@ -4301,16 +4318,24 @@ def _section_7703_person_inputs(
     }
 
 
-def _permanently_disabled(person: Entity) -> bool:
-    """The Case's disability flag represents permanent and total disability."""
-    return bool(person.fact(Concepts.DISABLED, False))
-
-
-def _section_152_c_qualifying_child(dependent: Entity, *, head: Entity) -> bool:
-    """Mirror the pinned 152(c) relationship and age tests for separated filers."""
-    age = _age(dependent)
-    return _relation(dependent) in _DEPENDENT_RELATIONS and (
-        _permanently_disabled(dependent) or (age < 19 and age < _age(head))
+def _section_152_c_qualifying_child(
+    dependent: Entity, *, head: Entity, spouse: Entity | None
+) -> bool:
+    """Apply the pinned 152(c) relationship and age tests to the projected facts."""
+    facts = _section_152c_person_inputs(
+        dependent, head=head, spouse=spouse, is_dependent=True
+    )
+    age_limit = 24 if facts["individual_is_student"] else 19
+    related = (
+        facts["individual_is_child_of_taxpayer_or_descendant_of_such_child"]
+        or facts["individual_is_sibling_stepsibling_or_descendant_of_such_relative"]
+    )
+    return related and (
+        facts["individual_is_permanently_and_totally_disabled"]
+        or (
+            facts["individual_is_younger_than_taxpayer"]
+            and facts["individual_age_at_close_of_calendar_year"] < age_limit
+        )
     )
 
 
@@ -4496,7 +4521,7 @@ class _TaxUnitFiling:
 
 
 def _tax_unit_filing(case: Case, people: list[Entity]) -> _TaxUnitFiling:
-    head, spouse = _tax_filers(people)
+    head, spouse = _tax_filers(people, case_id=case.case_id)
     separate = separate_filing(case)
     if separate.married_filing_separately and spouse is not None:
         # _tax_filers takes an explicit spouse relation, or else promotes the
@@ -4610,7 +4635,7 @@ def _separate_return_tax_unit_inputs(filing: _TaxUnitFiling) -> dict[str, Any]:
         # months.
         "satisfies_eitc_separated_spouse_rules": absent
         and any(
-            _section_152_c_qualifying_child(dependent, head=filing.head)
+            _section_152_c_qualifying_child(dependent, head=filing.head, spouse=filing.spouse)
             for dependent in filing.dependents
         ),
         # 26 USC 7703(b)(2)-(3), read by the pinned 7703
@@ -4646,7 +4671,7 @@ def _hoh_qualifying_dependent(dependent: Entity) -> bool:
     # gross-income test, so 2(b)(1)(A)(i) applies. The Case's disabled fact
     # stands for "permanently and totally disabled"; relationship, abode and
     # support are unrecorded and assumed met, as for dependents under 19.
-    if _permanently_disabled(dependent):
+    if permanently_disabled(dependent):
         return True
     age = _age(dependent)
     if age < 19:
@@ -4759,7 +4784,12 @@ def _head(people: list[Entity]) -> Entity:
     return people[0]
 
 
-def _tax_filers(people: list[Entity]) -> tuple[Entity, Entity | None]:
+def _tax_filers(
+    people: list[Entity], *, case_id: int | str = "unknown"
+) -> tuple[Entity, Entity | None]:
+    recorded = recorded_tax_filers(people, case_id=case_id)
+    if recorded is not None:
+        return recorded
     explicit_head = _head(people)
     explicit_spouse = _spouse(people, explicit_head)
     if explicit_spouse is not None:
@@ -4812,7 +4842,10 @@ def _spouse(people: list[Entity], head: Entity) -> Entity | None:
 
 def _relation(entity: Entity) -> str:
     return (
-        str(entity.fact(Concepts.HOUSEHOLD_RELATION, ""))
+        str(
+            entity.fact(Concepts.TAX_UNIT_RELATION)
+            or entity.fact(Concepts.HOUSEHOLD_RELATION, "")
+        )
         .strip()
         .lower()
         .replace(" ", "_")

@@ -5,7 +5,7 @@ from dataclasses import replace
 from typing import Any
 
 from ...core.case import Case, Concepts, Entity
-from ...core.filing import person_dividends
+from ...core.filing import permanently_disabled, person_dividends, recorded_tax_filers
 from ...core.us_tax_parameters import QUALIFYING_RELATIVE_GROSS_INCOME_LIMIT_2026
 
 
@@ -84,8 +84,9 @@ def taxcalc_input_for_case(
             "Tax-Calculator projection requires at least one person entity."
         )
 
-    head = _head(people)
-    spouse = _spouse(people, head)
+    head, spouse = recorded_tax_filers(
+        people, case_id=case.case_id
+    ) or _household_filers(people)
     dependents = [
         person for person in people if person is not head and person is not spouse
     ]
@@ -171,6 +172,11 @@ def _people(case: Case) -> list[Entity]:
     ]
 
 
+def _household_filers(people: list[Entity]) -> tuple[Entity, Entity | None]:
+    head = _head(people)
+    return head, _spouse(people, head)
+
+
 def _head(people: list[Entity]) -> Entity:
     for person in people:
         if _relation(person) in _HEAD_RELATIONS:
@@ -203,7 +209,7 @@ def _age(entity: Entity | None) -> int:
 
 def _is_eic_qualifying_child(entity: Entity) -> bool:
     age = _age(entity)
-    return age < 19 or bool(entity.fact(Concepts.DISABLED, False))
+    return age < 19 or permanently_disabled(entity)
 
 
 def _mars(*, spouse: Entity | None, dependents: list[Entity], year: int) -> int:
@@ -218,7 +224,7 @@ def _hoh_qualifying_dependent(dependent: Entity, year: int) -> bool:
     age = _age(dependent)
     # A disabled dependent qualifies at any age and income (26 USC
     # 152(c)(3)(B)), as the Axiom projection of the same Case has it.
-    if age < 19 or bool(dependent.fact(Concepts.DISABLED, False)):
+    if age < 19 or permanently_disabled(dependent):
         return True
     if age >= _HOH_YOUNG_ADULT_DEPENDENT_AGE_LIMIT:
         return False

@@ -933,11 +933,11 @@ mappings:
   # dependents with no filing requirement. We lack parent links and filing
   # requirements. Counting only tax-unit heads and spouses (household roles
   # as fallback) omits all dependent income, even for those who must file.
-  # We include everyone in household size. Under (f)(2)(i), a dependent's
-  # Medicaid household can differ from the taxpayer's. One size and one
-  # income sum cannot represent both determinations.
+  # Each person's guideline counts everyone on that person's return.
+  # This approximation misses cases under (f)(2)(i) where the dependent's
+  # Medicaid household differs from the taxpayer's.
   - match: { kind: exact, value: household_income_as_fraction_of_fpl }
-    scope: household
+    scope: person
     source:
       kind: derived
       transform: fpl_ratio

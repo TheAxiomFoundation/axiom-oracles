@@ -8,6 +8,8 @@ from __future__ import annotations
 import json
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from axiom_oracles.adapters.axiom.generic_inputs import (
     GenericInputRecord,
@@ -444,6 +446,44 @@ def test_attach_generic_inputs_passes_household_facts_to_mapping(tmp_path) -> No
         if item["name"].endswith("#input.household_shelter_costs_incurred")
     )
     assert record["value"] == {"kind": "decimal", "value": "1000"}
+
+
+def test_medicaid_income_invariant_to_recorded_role_spelling(tmp_path):
+    from axiom_oracles.adapters.axiom.populace_mapping_loader import (
+        load_populace_mapping_for_program,
+    )
+
+    slot = "household_income_as_fraction_of_fpl"
+    path = tmp_path / "medicaid.json"
+    path.write_text(json.dumps({"derived": [{
+        "name": "ratio", "entity": "Household",
+        "expr": {"kind": "add", "items": [_input(slot)]},
+    }]}))
+
+    mapping = load_populace_mapping_for_program(json.loads(path.read_text()))
+
+    @settings(deadline=None, derandomize=True)
+    @given(
+        head=st.sampled_from(["HEAD", "Head", "headofhousehold", " HeadOfHousehold "]),
+        dependent=st.sampled_from(["Child", "DEPENDENT", " child "]),
+    )
+    def check(head, dependent):
+        case = Case("family", "2026", entities=(
+            Entity("parent", "person", {
+                Concepts.TAX_UNIT_RELATION: head, Concepts.YEARLY_EARNED_INCOME: 28_000,
+            }),
+            Entity("child", "person", {
+                Concepts.TAX_UNIT_RELATION: dependent, Concepts.YEARLY_EARNED_INCOME: 3_000,
+            }),
+        ))
+        [projected] = attach_generic_inputs(
+            [case], compiled_program_path=path, ecps_mapping=mapping
+        )
+        [record] = projected.metadata["axiom_input_records"]
+        assert float(record["value"]["value"]) == round(28_000 / 21_640, 6)
+        assert case.entities[0].fact(Concepts.TAX_UNIT_RELATION) == head
+
+    check()
 
 
 def test_generic_input_record_to_dict_emits_scalar_value_spec() -> None:

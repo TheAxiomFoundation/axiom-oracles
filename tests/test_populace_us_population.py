@@ -239,6 +239,105 @@ def test_missing_tax_roles_leave_household_relation_available_as_fallback() -> N
     assert head.fact(Concepts.HOUSEHOLD_RELATION) == "HeadOfHousehold"
 
 
+def _synthetic_population(**columns):
+    import pandas as pd
+
+    class SyntheticSimulation(FakeMicrosimulation):
+        def calculate(self, variable, period, map_to=None):
+            if variable == "person_id" and map_to is None:
+                return self.person_data[variable]
+            return super().calculate(variable, period, map_to)
+
+    people = pd.DataFrame({"person_id": [1, 2, 3], **columns})
+    return SyntheticSimulation(types.SimpleNamespace(person=people, time_period=2024))
+
+
+@pytest.mark.parametrize("membership", [True, False])
+def test_roleless_population_keeps_household_fallback(membership) -> None:
+    """A custom population may supply neither constructor roles nor tax units."""
+    sim = _synthetic_population()
+    for role in ("head", "spouse", "dependent"):
+        del sim.person_data[f"is_tax_unit_{role}"]
+    if membership:
+        sim.dataset.person["person_tax_unit_id"] = sim.person_data["tax_unit_id"]
+    else:
+        del sim.person_data["tax_unit_id"]
+
+    cases = load_populace_us_cases(
+        dataset="synthetic", period="2026", microsimulation_factory=lambda _: sim
+    )
+    assert [case.case_id for case in cases] == ["ecps-101", "ecps-202"]
+    members = [p for case in cases for p in case.entities]
+    assert [p.fact(Concepts.HOUSEHOLD_RELATION) for p in members] == [
+        "HeadOfHousehold",
+        "Child",
+        "HeadOfHousehold",
+    ]
+    assert all(Concepts.TAX_UNIT_RELATION not in p.facts for p in members)
+    assert [p.fact(Concepts.TAX_UNIT_ID) for p in members] == (
+        [1001, 1001, 2002] if membership else [101, 101, 202]
+    )
+
+
+def test_population_distinguishes_general_and_permanent_disability() -> None:
+    sim = _synthetic_population(is_permanently_and_totally_disabled=[False, True, False])
+    sim.person_data["is_disabled"] = [True, True, False]
+    cases = load_populace_us_cases(
+        dataset="synthetic", period="2026", microsimulation_factory=lambda _: sim
+    )
+    first, second = cases[0].entities
+    assert first.fact(Concepts.DISABLED) is True
+    assert second.fact(Concepts.DISABLED) is True
+    assert first.fact(Concepts.PERMANENTLY_AND_TOTALLY_DISABLED) is False
+    assert second.fact(Concepts.PERMANENTLY_AND_TOTALLY_DISABLED) is True
+
+
+@pytest.mark.parametrize(
+    "flags", [(True, True, False), (False, False, False), (None, False, True)]
+)
+def test_inconsistent_tax_unit_roles_are_rejected(flags) -> None:
+    sim = FakeMicrosimulation("synthetic")
+    for role, flag in zip(("head", "spouse", "dependent"), flags, strict=True):
+        sim.person_data[f"is_tax_unit_{role}"][0] = flag
+
+    with pytest.raises(RuntimeError, match="inconsistent tax-unit roles"):
+        load_populace_us_cases(period="2026", microsimulation_factory=lambda _: sim)
+
+
+@pytest.mark.parametrize("membership", [[None, None, None], [1001, None, 2002]])
+def test_simulated_roles_require_complete_membership(membership):
+    sim = _synthetic_population()
+    cases = load_populace_us_cases(dataset="synthetic", microsimulation_factory=lambda _: sim)
+    assert [p.fact(Concepts.TAX_UNIT_RELATION) for p in cases[0].entities] == [
+        "HeadOfHousehold",
+        "Child",
+    ]
+    sim.person_data["tax_unit_id"] = membership
+    with pytest.raises(RuntimeError, match="incomplete tax_unit_id membership"):
+        load_populace_us_cases(dataset="synthetic", microsimulation_factory=lambda _: sim)
+
+
+@settings(max_examples=20, deadline=None, derandomize=True)
+@given(household_id=st.integers(min_value=203, max_value=1_000_000))
+def test_roleless_population_groups_by_household_without_tax_units(household_id):
+    sim = _synthetic_population()
+    sim.household_data["household_id"][0] = household_id
+    sim.person_data["household_id"][:2] = [household_id, household_id]
+    del sim.person_data["tax_unit_id"]
+    for role in ("head", "spouse", "dependent"):
+        del sim.person_data[f"is_tax_unit_{role}"]
+    cases = load_populace_us_cases(
+        dataset="synthetic",
+        period="2026",
+        case_unit="tax_unit",
+        microsimulation_factory=lambda _: sim,
+    )
+    assert [(case.metadata["tax_unit_id"], len(case.entities)) for case in cases] == [
+        (household_id, 2),
+        (202, 1),
+    ]
+
+
 def test_loader_can_project_sampled_ecps_tax_units_to_cases() -> None:
     cases = load_populace_us_cases(
         period="2026",
