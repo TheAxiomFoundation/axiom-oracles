@@ -11,7 +11,11 @@ from hypothesis import strategies as st
 from axiom_oracles.core.case import Concepts
 from axiom_oracles.core.geography import GeographyScope
 from axiom_oracles.populations.populace_us import (
+    HF_DATASET_PINS,
+    NYC_ECPS_REVISION_ENV,
+    NYC_ECPS_SHA256_ENV,
     NYC_ENHANCED_CPS_DATASET,
+    NYC_ENHANCED_CPS_PIN,
     POPULACE_PINS,
     POPULACE_US_DATASET,
     PopulacePin,
@@ -19,10 +23,12 @@ from axiom_oracles.populations.populace_us import (
     _PERSON_NON_WAGE_VARIABLES,
     _STRICT_PERSON_NON_WAGE_VARIABLES,
     _clean_number,
+    _resolve_hf_dataset,
     _resolve_microcosm_dataset,
     _scope_from_geography,
     dataset_for_scope,
     load_populace_us_cases,
+    resolve_nyc_enhanced_cps_path,
 )
 
 
@@ -124,22 +130,19 @@ def test_microcosm_resolution_fails_loudly_on_sha256_mismatch(
         _resolve_microcosm_dataset(POPULACE_US_DATASET)
 
 
-def test_inline_revision_override_is_passed_through(monkeypatch, tmp_path) -> None:
-    # An unregistered repo/file with an inline @revision resolves at that ref
-    # and skips hashing (no pin => no expected digest).
-    local, _ = _artifact_file(tmp_path, b"adhoc")
-    calls = {}
-
-    def fake_download(*, repo_id, filename, repo_type, revision):
-        calls.update(repo_id=repo_id, revision=revision)
-        return local
+def test_unregistered_populace_with_inline_revision_is_refused(
+    monkeypatch, tmp_path
+) -> None:
+    # An unregistered populace:// repo/file must fail closed even when an inline
+    # @revision is provided (revision alone without a certified sha256 pin is unsafe).
+    def fake_download(*, repo_id, filename, repo_type, revision):  # pragma: no cover
+        raise AssertionError("must not download unregistered populace:// artifact")
 
     _install_fake_hf(monkeypatch, on_download=fake_download)
-    path = _resolve_microcosm_dataset(
-        "populace://policyengine/populace-us-experiments/probe.h5@abc123"
-    )
-    assert path == local
-    assert calls == {"repo_id": "policyengine/populace-us-experiments", "revision": "abc123"}
+    with pytest.raises(ValueError, match="Unregistered populace://"):
+        _resolve_microcosm_dataset(
+            "populace://policyengine/populace-us-experiments/probe.h5@abc123"
+        )
 
 
 def test_inline_revision_conflicting_with_pin_raises(monkeypatch, tmp_path) -> None:
@@ -153,22 +156,164 @@ def test_inline_revision_conflicting_with_pin_raises(monkeypatch, tmp_path) -> N
         _resolve_microcosm_dataset(POPULACE_US_DATASET + "@some-other-revision")
 
 
-def test_unpinned_reference_resolves_latest_without_hashing(
+def test_unregistered_populace_without_revision_is_refused(
     monkeypatch, tmp_path
 ) -> None:
-    # A populace:// reference with no registered pin and no inline revision
-    # still works (revision=None => HF-latest), for ad-hoc/experimental repos.
-    local, _ = _artifact_file(tmp_path, b"latest")
-    calls = {}
+    def fake_download(*, repo_id, filename, repo_type, revision):  # pragma: no cover
+        raise AssertionError("must not download unregistered populace:// artifact")
+
+    _install_fake_hf(monkeypatch, on_download=fake_download)
+    with pytest.raises(ValueError, match="Unregistered populace://"):
+        _resolve_microcosm_dataset("populace://some/other-dataset/file.h5")
+
+
+def test_nyc_enhanced_cps_pin_and_same_name_swap_rejection(
+    monkeypatch, tmp_path
+) -> None:
+    import os
+    import sys
+
+    monkeypatch.delenv(NYC_ECPS_REVISION_ENV, raising=False)
+    monkeypatch.delenv(NYC_ECPS_SHA256_ENV, raising=False)
+    orig = b"nyc-ecps-v1-bytes"
+    swap = b"nyc-ecps-v9-bytes"
+    assert len(swap) == len(orig)
+    nyc_file = tmp_path / "NYC.h5"
+    nyc_file.write_bytes(orig)
+    orig_sha = hashlib.sha256(orig).hexdigest()
+
+    monkeypatch.setitem(
+        HF_DATASET_PINS,
+        ("policyengine/policyengine-us-data", "cities/NYC.h5"),
+        PopulacePin(revision=NYC_ENHANCED_CPS_PIN.revision, sha256=orig_sha),
+    )
+    calls: dict[str, object] = {}
 
     def fake_download(*, repo_id, filename, repo_type, revision):
-        calls.update(revision=revision)
+        calls.update(
+            repo_id=repo_id,
+            filename=filename,
+            repo_type=repo_type,
+            revision=revision,
+        )
+        return str(nyc_file)
+
+    _install_fake_hf(monkeypatch, on_download=fake_download)
+    assert resolve_nyc_enhanced_cps_path() == str(nyc_file)
+    assert calls == {
+        "repo_id": "policyengine/policyengine-us-data",
+        "filename": "cities/NYC.h5",
+        "repo_type": "model",
+        "revision": NYC_ENHANCED_CPS_PIN.revision,
+    }
+
+    # PopulaceUsCaseLoader delegates verified hf:// paths through managed_microsimulation
+    # (not USSingleYearDataset, since cities/NYC.h5 is variable-centric h5py).
+    managed_calls: list[tuple[str, bool]] = []
+
+    def fake_managed(*, dataset, allow_unmanaged):
+        managed_calls.append((dataset, allow_unmanaged))
+        return types.SimpleNamespace(dataset=dataset)
+
+    monkeypatch.setitem(
+        sys.modules,
+        "policyengine",
+        types.SimpleNamespace(us=types.SimpleNamespace(managed_microsimulation=fake_managed)),
+    )
+    sim, _ = PopulaceUsCaseLoader(
+        dataset=NYC_ENHANCED_CPS_DATASET
+    )._build_microsimulation_and_dataset(NYC_ENHANCED_CPS_DATASET)
+    assert sim.dataset == str(nyc_file)
+    assert managed_calls == [(str(nyc_file), True)]
+
+    # Env overrides re-pin revision/sha256, and malformed env sha fails closed.
+    swap_sha = hashlib.sha256(swap).hexdigest()
+    monkeypatch.setenv(NYC_ECPS_REVISION_ENV, "custom-nyc-rev")
+    monkeypatch.setenv(NYC_ECPS_SHA256_ENV, orig_sha.upper())
+    assert resolve_nyc_enhanced_cps_path() == str(nyc_file)
+    assert calls["revision"] == "custom-nyc-rev"
+
+    with pytest.raises(ValueError, match="ambiguous pin"):
+        _resolve_hf_dataset(NYC_ENHANCED_CPS_DATASET + "@other-rev")
+
+    monkeypatch.setenv(NYC_ECPS_SHA256_ENV, "not-a-sha")
+    with pytest.raises(ValueError, match="Invalid sha256 pin"):
+        resolve_nyc_enhanced_cps_path()
+
+    monkeypatch.delenv(NYC_ECPS_REVISION_ENV, raising=False)
+    monkeypatch.delenv(NYC_ECPS_SHA256_ENV, raising=False)
+
+    # Equal-length same-name swap with preserved mtime fails closed.
+    st = nyc_file.stat()
+    nyc_file.write_bytes(swap)
+    os.utime(nyc_file, ns=(st.st_atime_ns, st.st_mtime_ns))
+    with pytest.raises(RuntimeError, match="failed its sha256 check"):
+        resolve_nyc_enhanced_cps_path()
+
+    # Re-pinning env to swap_sha succeeds cleanly.
+    monkeypatch.setenv(NYC_ECPS_SHA256_ENV, swap_sha)
+    assert resolve_nyc_enhanced_cps_path() == str(nyc_file)
+    monkeypatch.delenv(NYC_ECPS_SHA256_ENV, raising=False)
+
+    # Unregistered hf:// reference also fails closed.
+    with pytest.raises(ValueError, match="Unregistered hf://"):
+        _resolve_hf_dataset("hf://policyengine/policyengine-us-data/cities/OTHER.h5")
+
+
+def test_populace_us_honors_env_repin_overrides(monkeypatch, tmp_path) -> None:
+    local, digest = _artifact_file(tmp_path, b"repinned-us-bytes")
+    calls: dict[str, object] = {}
+
+    def fake_download(*, repo_id, filename, repo_type, revision):
+        calls.update(repo_id=repo_id, filename=filename, revision=revision)
         return local
 
     _install_fake_hf(monkeypatch, on_download=fake_download)
-    path = _resolve_microcosm_dataset("populace://some/other-dataset/file.h5")
-    assert path == local
-    assert calls == {"revision": None}
+    monkeypatch.setenv("AXIOM_POPULACE_US_REVISION", "custom-us-rev")
+    monkeypatch.setenv("AXIOM_POPULACE_US_SHA256", digest)
+    assert _resolve_microcosm_dataset(POPULACE_US_DATASET) == local
+    assert calls["revision"] == "custom-us-rev"
+
+
+def test_direct_local_dataset_requires_matching_sha256_pin(
+    monkeypatch, tmp_path
+) -> None:
+    import os
+    import sys
+
+    local_file = tmp_path / "custom.h5"
+    orig = b"local-dataset-v1"
+    swap = b"local-dataset-v9"
+    assert len(swap) == len(orig)
+    local_file.write_bytes(orig)
+    orig_sha = hashlib.sha256(orig).hexdigest()
+
+    fake_pe = types.SimpleNamespace(
+        us=types.SimpleNamespace(
+            managed_microsimulation=lambda *, dataset, allow_unmanaged: types.SimpleNamespace(
+                dataset=dataset
+            )
+        )
+    )
+    monkeypatch.setitem(sys.modules, "policyengine", fake_pe)
+
+    with pytest.raises(ValueError, match="requires an explicit dataset_sha256 pin"):
+        PopulaceUsCaseLoader(dataset=str(local_file))._build_microsimulation_and_dataset(
+            str(local_file)
+        )
+
+    sim, _ = PopulaceUsCaseLoader(
+        dataset=str(local_file), dataset_sha256=orig_sha
+    )._build_microsimulation_and_dataset(str(local_file))
+    assert sim.dataset == str(local_file)
+
+    st = local_file.stat()
+    local_file.write_bytes(swap)
+    os.utime(local_file, ns=(st.st_atime_ns, st.st_mtime_ns))
+    with pytest.raises(RuntimeError, match="failed its sha256 check"):
+        PopulaceUsCaseLoader(
+            dataset=str(local_file), dataset_sha256=orig_sha
+        )._build_microsimulation_and_dataset(str(local_file))
 
 
 def test_loader_projects_sampled_ecps_households_to_cases() -> None:

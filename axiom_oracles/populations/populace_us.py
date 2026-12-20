@@ -19,6 +19,9 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
+import hashlib
+import os
+import re
 from typing import Any, Literal
 
 from ..bridges.population import POPULACE_PINS as _CERTIFIED_MICROCOSM_PINS
@@ -52,10 +55,14 @@ ENHANCED_CPS_DATASET = "enhanced_cps_2024"
 #: TheAxiomFoundation/axiom-oracles#74.
 NYC_ENHANCED_CPS_DATASET = "hf://policyengine/policyengine-us-data/cities/NYC.h5"
 
+_SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+NYC_ECPS_REVISION_ENV = "AXIOM_NYC_ECPS_REVISION"
+NYC_ECPS_SHA256_ENV = "AXIOM_NYC_ECPS_SHA256"
+
 
 @dataclass(frozen=True)
 class PopulacePin:
-    """A content-addressed pin for a ``populace://`` artifact.
+    """A content-addressed pin for a ``populace://`` or ``hf://`` artifact.
 
     ``revision`` names a Hugging Face git ref (tag or commit) so the download
     is reproducible instead of following ``main`` (HF-latest); ``sha256`` is
@@ -66,6 +73,18 @@ class PopulacePin:
 
     revision: str
     sha256: str
+
+
+# Content-addressed pin for the sole remaining Enhanced-CPS file in this repo
+# (policyengine/policyengine-us-data cities/NYC.h5, promoted 2026-05-20).
+NYC_ENHANCED_CPS_PIN = PopulacePin(
+    revision="dfe7c90b50511d653be9e85c61e956aa21f8745c",
+    sha256="5340074d51c2a6a27aa21404115aa3886178602a064ebc660cf1527d65932b4a",
+)
+
+HF_DATASET_PINS: dict[tuple[str, str], PopulacePin] = {
+    ("policyengine/policyengine-us-data", "cities/NYC.h5"): NYC_ENHANCED_CPS_PIN,
+}
 
 
 # Content pins for the ``populace://`` artifacts this repo resolves, keyed by
@@ -103,30 +122,88 @@ def dataset_for_scope(scope: GeographyScope | dict[str, Any] | None) -> str:
     return POPULACE_US_DATASET
 
 
+def _normalize_sha256(value: str, *, context: str) -> str:
+    normalized = value.strip().lower()
+    if not _SHA256_HEX_RE.match(normalized):
+        raise ValueError(
+            f"Invalid sha256 pin for {context}: expected 64 hex characters, got {value!r}."
+        )
+    return normalized
+
+
+def resolve_nyc_enhanced_cps_pin() -> PopulacePin:
+    """Return the effective NYC Enhanced-CPS pin, honoring env re-pin overrides."""
+    base = HF_DATASET_PINS[("policyengine/policyengine-us-data", "cities/NYC.h5")]
+    revision = (os.environ.get(NYC_ECPS_REVISION_ENV) or "").strip()
+    sha256_raw = (os.environ.get(NYC_ECPS_SHA256_ENV) or "").strip()
+    if not revision and not sha256_raw:
+        return base
+    sha256 = (
+        _normalize_sha256(sha256_raw, context=NYC_ECPS_SHA256_ENV)
+        if sha256_raw
+        else base.sha256
+    )
+    return PopulacePin(revision=revision or base.revision, sha256=sha256)
+
+
+def _parse_hf_reference(dataset: str, *, scheme: str) -> tuple[str, str, str]:
+    reference = dataset.removeprefix(scheme)
+    reference, _, inline_revision = reference.partition("@")
+    parts = [part for part in reference.split("/") if part]
+    if len(parts) < 3:
+        raise ValueError(
+            f"Malformed {scheme} reference {dataset!r}: expected "
+            f"{scheme}<owner>/<repo>/<filename>."
+        )
+    repo_id = "/".join(parts[:2])
+    filename = "/".join(parts[2:])
+    return repo_id, filename, inline_revision.strip()
+
+
 def _resolve_microcosm_dataset(dataset: str) -> str:
-    """Download a ``populace://`` artifact and return its verified local path.
+    """Download a pinned ``populace://`` artifact and return its verified local path.
 
-    ``populace://<repo_id>/<filename>`` names a file in a Hugging Face
-    *dataset* repo (e.g. the certified ``policyengine/populace-us``
-    release). policyengine-us resolves its own ``hf://`` scheme against
-    model repos only, so the population loader fetches the artifact itself
-    and hands the engine a local path.
-
-    A trailing ``@revision`` on the reference, or a registered
-    :data:`POPULACE_PINS` entry, pins the download to a specific Hugging Face
-    ref instead of HF-latest. When a pin carries a ``sha256`` the downloaded
-    file is hashed and checked against it, so a moved tag or a corrupted
-    transfer raises rather than silently swapping the population.
+    ``populace://<repo_id>/<filename>`` must match a registered
+    :data:`POPULACE_PINS` entry with a valid 64-hex ``sha256`` digest. Unregistered
+    references (even with an inline ``@revision``) are refused so an unverified
+    population cannot silently enter a comparison.
     """
     from huggingface_hub import hf_hub_download
 
-    reference = dataset.removeprefix("populace://")
-    reference, _, inline_revision = reference.partition("@")
-    repo_id, _, filename = reference.rpartition("/")
+    repo_id, filename, inline_revision = _parse_hf_reference(
+        dataset, scheme="populace://"
+    )
 
     pin = POPULACE_PINS.get((repo_id, filename))
-    revision = inline_revision or (pin.revision if pin else None)
-    if pin is not None and inline_revision and inline_revision != pin.revision:
+    if pin is None or not pin.sha256:
+        raise ValueError(
+            f"Unregistered populace:// reference {dataset!r} has no certified "
+            "POPULACE_PINS entry (revision + sha256). Refusing to resolve an "
+            "unpinned population artifact."
+        )
+    # Honor documented AXIOM_POPULACE_{CC}_{REVISION,SHA256} re-pin overrides
+    # when set, falling back to the POPULACE_PINS entry otherwise.
+    for country, base in _CERTIFIED_MICROCOSM_PINS.items():
+        if (base.repo_id, base.filename) == (repo_id, filename):
+            token = country.upper().replace("-", "_")
+            env_rev = (os.environ.get(f"AXIOM_POPULACE_{token}_REVISION") or "").strip()
+            env_sha = (os.environ.get(f"AXIOM_POPULACE_{token}_SHA256") or "").strip()
+            if env_rev or env_sha:
+                pin = PopulacePin(
+                    revision=env_rev or pin.revision,
+                    sha256=(
+                        _normalize_sha256(
+                            env_sha, context=f"AXIOM_POPULACE_{token}_SHA256"
+                        )
+                        if env_sha
+                        else pin.sha256
+                    ),
+                )
+            break
+    expected_sha256 = _normalize_sha256(
+        pin.sha256, context=f"POPULACE_PINS[{repo_id}/{filename}]"
+    )
+    if inline_revision and inline_revision != pin.revision:
         raise ValueError(
             f"populace:// reference pins revision {inline_revision!r} for "
             f"{repo_id}/{filename}, but the registered POPULACE_PINS entry "
@@ -137,31 +214,68 @@ def _resolve_microcosm_dataset(dataset: str) -> str:
         repo_id=repo_id,
         filename=filename,
         repo_type="dataset",
-        revision=revision,
+        revision=pin.revision,
     )
 
-    if pin is not None and pin.sha256:
-        _verify_sha256(local_path, expected=pin.sha256, source=f"{repo_id}/{filename}")
+    _verify_sha256(local_path, expected=expected_sha256, source=f"{repo_id}/{filename}")
     return local_path
+
+
+def _resolve_hf_dataset(dataset: str) -> str:
+    """Download a pinned ``hf://`` model-repo artifact and verify its sha256."""
+    from huggingface_hub import hf_hub_download
+
+    repo_id, filename, inline_revision = _parse_hf_reference(dataset, scheme="hf://")
+    if (repo_id, filename) == ("policyengine/policyengine-us-data", "cities/NYC.h5"):
+        pin = resolve_nyc_enhanced_cps_pin()
+    else:
+        pin = HF_DATASET_PINS.get((repo_id, filename))
+    if pin is None or not pin.sha256:
+        raise ValueError(
+            f"Unregistered hf:// reference {dataset!r} has no certified "
+            "HF_DATASET_PINS entry (revision + sha256). Refusing to resolve an "
+            "unpinned population artifact."
+        )
+    expected_sha256 = _normalize_sha256(
+        pin.sha256, context=f"HF_DATASET_PINS[{repo_id}/{filename}]"
+    )
+    if inline_revision and inline_revision != pin.revision:
+        raise ValueError(
+            f"hf:// reference pins revision {inline_revision!r} for "
+            f"{repo_id}/{filename}, but the registered HF_DATASET_PINS entry "
+            f"expects {pin.revision!r}. Refusing to resolve an ambiguous pin."
+        )
+
+    local_path = hf_hub_download(
+        repo_id=repo_id,
+        filename=filename,
+        repo_type="model",
+        revision=pin.revision,
+    )
+    _verify_sha256(local_path, expected=expected_sha256, source=f"{repo_id}/{filename}")
+    return local_path
+
+
+def resolve_nyc_enhanced_cps_path() -> str:
+    """Download and SHA-256-verify the pinned NYC Enhanced-CPS artifact."""
+    return _resolve_hf_dataset(NYC_ENHANCED_CPS_DATASET)
 
 
 def _verify_sha256(path: str, *, expected: str, source: str) -> None:
     """Raise unless ``path`` hashes to ``expected`` (loud integrity gate)."""
-    import hashlib
-
+    normalized_expected = _normalize_sha256(expected, context=source)
     digest = hashlib.sha256()
     with open(path, "rb") as handle:
         for chunk in iter(lambda: handle.read(8 * 1024 * 1024), b""):
             digest.update(chunk)
     actual = digest.hexdigest()
-    if actual != expected:
+    if actual != normalized_expected:
         raise RuntimeError(
-            f"Microcosm artifact {source} at {path} failed its sha256 check: "
-            f"expected {expected}, got {actual}. The pinned Hugging Face "
-            "revision was moved or the download is corrupt — refusing to run a "
-            "comparison against an unverified population. Clear the Hugging "
-            "Face cache and retry, or update POPULACE_PINS if this is an "
-            "intended, certified re-pin."
+            f"Population artifact {source} at {path} failed its sha256 check: "
+            f"expected {normalized_expected}, got {actual}. Refusing to run a "
+            "comparison against an unverified population. Verify the file or "
+            "clear the cache and retry, or update the certified pin if this is "
+            "an intended re-pin."
         )
 
 
@@ -171,12 +285,14 @@ def load_populace_us_cases(
     period: str = "2026",
     sample_size: int | None = None,
     dataset: str | None = None,
+    dataset_sha256: str | None = None,
     case_unit: CaseUnit = "household",
     case_unit_selector: CaseUnitSelector | None = None,
     microsimulation_factory: MicrosimulationFactory | None = None,
 ) -> list[Case]:
     return PopulaceUsCaseLoader(
         dataset=dataset,
+        dataset_sha256=dataset_sha256,
         microsimulation_factory=microsimulation_factory,
     ).load_cases(
         scope=scope,
@@ -190,6 +306,7 @@ def load_populace_us_cases(
 @dataclass
 class PopulaceUsCaseLoader:
     dataset: str | None = None
+    dataset_sha256: str | None = None
     microsimulation_factory: MicrosimulationFactory | None = None
 
     def load_cases(
@@ -347,9 +464,28 @@ class PopulaceUsCaseLoader:
             local_path = _resolve_microcosm_dataset(dataset)
             engine_dataset = USSingleYearDataset(file_path=local_path)
             return Microsimulation(dataset=engine_dataset), engine_dataset
+        if dataset.startswith("hf://"):
+            local_path = _resolve_hf_dataset(dataset)
+            sim = pe.us.managed_microsimulation(
+                dataset=local_path,
+                allow_unmanaged=True,
+            )
+            return sim, getattr(sim, "dataset", None)
+        if dataset == ENHANCED_CPS_DATASET:
+            sim = pe.us.managed_microsimulation(
+                dataset=dataset,
+                allow_unmanaged=False,
+            )
+            return sim, getattr(sim, "dataset", None)
+        if self.dataset_sha256 is None:
+            raise ValueError(
+                f"Direct population dataset {dataset!r} requires an explicit "
+                "dataset_sha256 pin. Refusing to load an unverified dataset."
+            )
+        _verify_sha256(dataset, expected=self.dataset_sha256, source=dataset)
         sim = pe.us.managed_microsimulation(
             dataset=dataset,
-            allow_unmanaged=dataset != ENHANCED_CPS_DATASET,
+            allow_unmanaged=True,
         )
         return sim, getattr(sim, "dataset", None)
 

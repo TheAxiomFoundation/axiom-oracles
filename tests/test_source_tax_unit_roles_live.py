@@ -348,7 +348,11 @@ def test_local_file_preserves_roles_through_subsampling(pe, tmp_path, monkeypatc
     dataset = populace_dataset(pe, {1: [(80, "HEAD"), (55, "DEPENDENT")]})
     path = str(tmp_path / "local.h5")
     dataset.save(path)
-    [case] = PopulaceUsCaseLoader(dataset=path).load_cases(
+    import hashlib
+    from pathlib import Path
+
+    path_sha256 = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    [case] = PopulaceUsCaseLoader(dataset=path, dataset_sha256=path_sha256).load_cases(
         period=str(YEAR), sample_size=sample_size, case_unit="household"
     )
     assert [p.fact(Concepts.TAX_UNIT_RELATION) for p in case.entities] == [

@@ -525,7 +525,8 @@ def test_every_microcosm_us_simulation_goes_through_the_roles():
                     continue
                 if path.name == "run_nyc_income_tax_ecps_diagnostic.py" and any(
                     k.arg == "dataset" and isinstance(k.value, ast.Name)
-                    and k.value.id == "NYC_ECPS_DATASET" for k in call.keywords
+                    and k.value.id in {"NYC_ECPS_DATASET", "nyc_dataset_path"}
+                    for k in call.keywords
                 ):
                     continue  # This diagnostic uses the separate NYC eCPS file.
                 builders.append(str(path.relative_to(root)))

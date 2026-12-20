@@ -91,15 +91,23 @@ def test_resolve_pin_defaults_to_baseline(monkeypatch):
 def test_resolve_pin_applies_env_revision_and_sha_overrides(monkeypatch):
     _clear_microcosm_env(monkeypatch)
     monkeypatch.setenv("AXIOM_POPULACE_US_REVISION", "custom-rev")
-    monkeypatch.setenv("AXIOM_POPULACE_US_SHA256", "AABBCC")
+    override_sha = "AABBCC" + ("0" * 58)
+    monkeypatch.setenv("AXIOM_POPULACE_US_SHA256", override_sha)
 
     pin = population.resolve_populace_pin("us")
 
     assert pin.revision == "custom-rev"
-    assert pin.sha256 == "aabbcc"  # lower-cased
+    assert pin.sha256 == override_sha.lower()  # lower-cased
     # Unrelated fields keep their baseline values.
     assert pin.repo_id == "policyengine/populace-us"
     assert pin.filename == "populace_us_2024.h5"
+
+
+def test_resolve_pin_rejects_malformed_sha_override(monkeypatch):
+    _clear_microcosm_env(monkeypatch)
+    monkeypatch.setenv("AXIOM_POPULACE_US_SHA256", "not-a-64-hex-sha")
+    with pytest.raises(SystemExit, match="Invalid sha256 pin"):
+        population.resolve_populace_pin("us")
 
 
 def test_resolve_pin_partial_override_keeps_other_field(monkeypatch):
@@ -185,14 +193,44 @@ def test_local_override_takes_precedence_over_pin(monkeypatch, tmp_path):
     assert provenance["path"] == str(artifact)
 
 
-def test_local_override_sha_mismatch_warns_but_loads(monkeypatch, tmp_path):
+def test_local_override_sha_mismatch_fails_closed_by_default_and_warns_when_opted_in(
+    monkeypatch, tmp_path
+):
+    import hashlib
+    import os
+
     _clear_microcosm_env(monkeypatch)
     artifact = tmp_path / "populace_us_2024.h5"
-    artifact.write_bytes(b"experimental-bytes")
+    orig = b"certified-bytes-v1"
+    swap = b"tampered--bytes-v9"
+    assert len(swap) == len(orig)
+    artifact.write_bytes(orig)
+    orig_sha = hashlib.sha256(orig).hexdigest()
     monkeypatch.setenv("AXIOM_POPULACE_US_2024_H5", str(artifact))
+    monkeypatch.setenv("AXIOM_POPULACE_US_SHA256", orig_sha)
     _stub_instantiate(monkeypatch)
-    monkeypatch.setattr(population, "file_sha256", lambda path, **_: "0" * 64)
 
+    # Matching local override succeeds cleanly.
+    dataset = population.load_populace_dataset(
+        "us",
+        year=2024,
+        command="tax-populace-compare",
+    )
+    assert dataset.file_path == str(artifact)
+
+    # Equal-length same-name swap with preserved mtime fails closed by default.
+    st = artifact.stat()
+    artifact.write_bytes(swap)
+    os.utime(artifact, ns=(st.st_atime_ns, st.st_mtime_ns))
+    with pytest.raises(SystemExit, match="does not match the certified pin"):
+        population.load_populace_dataset(
+            "us",
+            year=2024,
+            command="tax-populace-compare",
+        )
+
+    # Explicit opt-in escape hatch loads with a loud warning.
+    monkeypatch.setenv(population.ALLOW_UNPINNED_ENV, "1")
     with pytest.warns(UserWarning, match="does not match the certified pin"):
         dataset = population.load_populace_dataset(
             "us",
@@ -201,6 +239,24 @@ def test_local_override_sha_mismatch_warns_but_loads(monkeypatch, tmp_path):
         )
 
     assert dataset.file_path == str(artifact)
+
+    # Unpinned country local override also fails closed by default and warns when opted in.
+    monkeypatch.delenv(population.ALLOW_UNPINNED_ENV, raising=False)
+    monkeypatch.setenv("AXIOM_POPULACE_H5", str(artifact))
+    with pytest.raises(SystemExit, match="has no certified pin"):
+        population.load_populace_dataset(
+            "fr",
+            year=2024,
+            command="tax-populace-compare",
+        )
+    monkeypatch.setenv(population.ALLOW_UNPINNED_ENV, "1")
+    with pytest.warns(UserWarning, match="has no certified pin"):
+        dataset_fr = population.load_populace_dataset(
+            "fr",
+            year=2024,
+            command="tax-populace-compare",
+        )
+    assert dataset_fr.file_path == str(artifact)
 
 
 # ---------------------------------------------------------------------------
