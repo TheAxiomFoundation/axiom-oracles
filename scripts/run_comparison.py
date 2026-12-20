@@ -4001,13 +4001,12 @@ def _run_federal_tax_liability_grid(runner: dict, output: Path) -> None:
         raise SystemExit(
             "federal-tax-liability-grid requires runner.parameters.rulespec_roots"
         )
+    upstream_sha, upstream_tree = _resolve_upstream_rulespec_pin(runner, params)
     roots = [
         expanded
         for raw_root in raw_roots
         if (expanded := _expand_path(str(raw_root))).exists()
     ]
-    upstream_sha = str(params.get("rulespec_upstream_sha") or "").strip()
-    upstream_tree = str(params.get("rulespec_upstream_tree") or "").strip()
     if upstream_sha and upstream_tree:
         # A pinned grid replays the reviewed snapshot, so an existing checkout
         # is usable only when it IS that snapshot (clean, HEAD^{tree} equal to
@@ -4047,16 +4046,15 @@ def _run_federal_tax_liability_grid(runner: dict, output: Path) -> None:
                 "rulespec_roots: no configured path exists "
                 f"({attempted}) and no rulespec_remote fallback is declared"
             )
-        fallback_revision, fallback_tree = _resolve_upstream_rulespec_pin(runner, params)
         checkout_kwargs: dict[str, object] = {
             "allow_unpinned": _parse_allow_unpinned_rulespec(runner, params),
         }
-        if fallback_tree is not None:
-            checkout_kwargs["expected_tree"] = fallback_tree
+        if upstream_tree is not None:
+            checkout_kwargs["expected_tree"] = upstream_tree
         roots = [
             _ensure_rulespec_us_checkout(
                 str(remote),
-                fallback_revision,
+                upstream_sha,
                 **checkout_kwargs,
             )
         ]
@@ -4201,6 +4199,7 @@ def _run_snap_abawd_boundary_grid(runner: dict, output: Path) -> None:
         raise SystemExit(
             "snap-abawd-boundary-grid requires runner.parameters.rulespec_roots"
         )
+    upstream_sha, upstream_tree = _resolve_upstream_rulespec_pin(runner, params)
     roots = []
     for raw_root in raw_roots:
         expanded = _expand_path(str(raw_root))
@@ -4219,16 +4218,15 @@ def _run_snap_abawd_boundary_grid(runner: dict, output: Path) -> None:
                 "rulespec_roots: no configured path is a clean checkout "
                 f"({attempted}) and no rulespec_remote fallback is declared"
             )
-        fallback_revision, fallback_tree = _resolve_upstream_rulespec_pin(runner, params)
         checkout_kwargs: dict[str, object] = {
             "allow_unpinned": _parse_allow_unpinned_rulespec(runner, params),
         }
-        if fallback_tree is not None:
-            checkout_kwargs["expected_tree"] = fallback_tree
+        if upstream_tree is not None:
+            checkout_kwargs["expected_tree"] = upstream_tree
         roots = [
             _ensure_rulespec_us_checkout(
                 str(remote),
-                fallback_revision,
+                upstream_sha,
                 **checkout_kwargs,
             )
         ]
@@ -5769,6 +5767,10 @@ def _verify_declared_pins(config: dict) -> None:
             expected_tree=expected_engine_tree,
         )
 
+    if "axiom_rulespec_repo_roots" in runner:
+        raise SystemExit(
+            "axiom_rulespec_repo_roots must be declared under runner.parameters, not runner"
+        )
     has_rs_rev, raw_rs_rev = _declared_field("axiom_rulespec_repo_roots_revision")
     has_rs_tree, raw_rs_tree = _declared_field("axiom_rulespec_repo_roots_tree")
     if has_rs_tree and not has_rs_rev:
@@ -5784,26 +5786,22 @@ def _verify_declared_pins(config: dict) -> None:
             if has_rs_tree
             else None
         )
-        has_raw_roots, raw_roots = _declared_field("axiom_rulespec_repo_roots")
-        if not has_raw_roots or not raw_roots:
+        if "axiom_rulespec_repo_roots" not in params or not params["axiom_rulespec_repo_roots"]:
             raise SystemExit(
                 "axiom_rulespec_repo_roots_revision declared without "
-                "axiom_rulespec_repo_roots"
+                "runner.parameters.axiom_rulespec_repo_roots"
             )
+        raw_roots = params["axiom_rulespec_repo_roots"]
         raw_parts = [part for part in str(raw_roots).split(os.pathsep) if part]
-        from axiom_oracles.engine_compat import ENGINE_ROOT_NAME
+        from axiom_oracles.engine_compat import explicit_engine_roots
 
-        search_roots: list[Path] = []
-        effective_roots: list[Path] = []
-        seen_resolved: set[Path] = set()
-
-        def _add_effective(candidate: Path) -> None:
-            resolved = candidate.resolve()
-            if resolved not in seen_resolved:
-                seen_resolved.add(resolved)
-                effective_roots.append(resolved)
-
+        base_roots = [
+            str(_resolve_path(part, "axiom_rulespec_repo_roots"))
+            for part in raw_parts
+        ]
+        exported_roots = _rulespec_repo_roots_env(base_roots)
         override = os.environ.get("AXIOM_RULESPEC_US_ROOT")
+        discovery_inputs: list[Path] = []
         if override:
             override_path = Path(os.path.expandvars(os.path.expanduser(override))).resolve()
             if not override_path.is_dir():
@@ -5811,21 +5809,20 @@ def _verify_declared_pins(config: dict) -> None:
                     f"AXIOM_RULESPEC_US_ROOT ({override_path}) is not an existing directory; "
                     f"cannot verify pinned revision {expected_rulespec}"
                 )
-            _add_effective(override_path)
-            search_roots.append(override_path.parent)
-        for part in raw_parts:
-            root = _resolve_path(part, "axiom_rulespec_repo_roots")
-            # Match adapters/axiom/runner.py and _declared_repo_root_checkouts:
-            # any rulespec-* path lifts to its parent, and canonical
-            # rulespec-<cc> children under each search root are the effective
-            # engine roots.
-            search_roots.append(root.parent if root.name.startswith("rulespec-") else root)
-        for sr in search_roots:
-            if not sr.is_dir():
+            discovery_inputs.append(override_path)
+        # Apply the exact same rulespec-* parent lifting that
+        # adapters/axiom/runner.py applies to every entry in
+        # AXIOM_RULESPEC_REPO_ROOTS (including AXIOM_RULESPEC_US_ROOT's parent).
+        for part in exported_roots.split(os.pathsep):
+            if not part:
                 continue
-            for child in sorted(sr.glob("rulespec-*")):
-                if ENGINE_ROOT_NAME.match(child.name) and child.is_dir():
-                    _add_effective(child)
+            candidate = Path(part).expanduser()
+            if candidate.name.startswith("rulespec-"):
+                candidate = candidate.parent
+            discovery_inputs.append(candidate)
+        effective_roots = explicit_engine_roots(discovery_inputs)
+        if override and override_path not in effective_roots:
+            effective_roots.insert(0, override_path)
         if not effective_roots:
             raise SystemExit(
                 f"axiom_rulespec_repo_roots: cannot verify pinned revision "

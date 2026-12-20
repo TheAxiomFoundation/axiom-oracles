@@ -21,6 +21,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -35,6 +36,34 @@ from axiom_oracles.populations.taxsim_csv import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+
+_REPOSITORY_ENV = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_CEILING_DIRECTORIES",
+    "GIT_NAMESPACE",
+    "GIT_PREFIX",
+)
+
+_GIT_IDENTITY = {
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_AUTHOR_NAME": "loader-checksum-test",
+    "GIT_AUTHOR_EMAIL": "test@example.invalid",
+    "GIT_COMMITTER_NAME": "loader-checksum-test",
+    "GIT_COMMITTER_EMAIL": "test@example.invalid",
+}
+
+
+@pytest.fixture(autouse=True)
+def _hermetic_git(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in _REPOSITORY_ENV:
+        monkeypatch.delenv(key, raising=False)
+    for key, value in _GIT_IDENTITY.items():
+        monkeypatch.setenv(key, value)
 
 
 def _load_run_comparison():
@@ -438,6 +467,58 @@ def test_verify_declared_pins_matches_canonical_engine_root_discovery(
             }
         )
 
+    # 4. A nested override under a rulespec-* parent (/work/rulespec-snapshot/rulespec-us)
+    # lifts to /work just like adapters/axiom/runner.py, catching a drifted /work/rulespec-us.
+    nested_work = tmp_path / "nested-work"
+    nested_override = nested_work / "rulespec-snapshot" / "rulespec-us"
+    nested_rev, _ = _init_repo(nested_override, "law.yaml", "rate: 1\n")
+    _init_repo(nested_work / "rulespec-us", "law.yaml", "rate: 2\n")
+    clean_base = tmp_path / "nested-base"
+    shutil.copytree(nested_override, clean_base / "rulespec-us")
+    monkeypatch.setenv("AXIOM_RULESPEC_US_ROOT", str(nested_override))
+    with pytest.raises(SystemExit, match="refusing to run a drifted checkout"):
+        rc._verify_declared_pins(
+            {
+                "runner": {
+                    "parameters": {
+                        "axiom_rulespec_repo_roots": str(clean_base),
+                        "axiom_rulespec_repo_roots_revision": nested_rev,
+                    }
+                }
+            }
+        )
+    monkeypatch.delenv("AXIOM_RULESPEC_US_ROOT", raising=False)
+
+    # 5. A symlink named rulespec-uk pointing to a non-canonical target (rulespec-uk-old)
+    # is excluded by canonical engine discovery and does not block a valid pinned run.
+    sym_root = tmp_path / "sym-root"
+    sym_us = sym_root / "rulespec-us"
+    sym_rev, _ = _init_repo(sym_us, "law.yaml", "rate: 1\n")
+    drifted_target = tmp_path / "rulespec-uk-old"
+    _init_repo(drifted_target, "law.yaml", "rate: 99\n")
+    (sym_root / "rulespec-uk").symlink_to(drifted_target)
+    rc._verify_declared_pins(
+        {
+            "runner": {
+                "parameters": {
+                    "axiom_rulespec_repo_roots": str(sym_root),
+                    "axiom_rulespec_repo_roots_revision": sym_rev,
+                }
+            }
+        }
+    )
+
+    # 6. Runner-level axiom_rulespec_repo_roots is rejected (execution reads only parameters).
+    with pytest.raises(SystemExit, match="under runner.parameters"):
+        rc._verify_declared_pins(
+            {
+                "runner": {
+                    "axiom_rulespec_repo_roots": str(valid),
+                    "axiom_rulespec_repo_roots_revision": pinned_rev,
+                }
+            }
+        )
+
 
 def test_upstream_rulespec_pin_resolution_rejects_incomplete_and_split_brain() -> None:
     rc = _load_run_comparison()
@@ -472,4 +553,40 @@ def test_upstream_rulespec_pin_resolution_rejects_incomplete_and_split_brain() -
             None,
             allow_unpinned=True,
             expected_tree="a" * 40,
+        )
+
+
+def test_federal_and_snap_grids_reject_malformed_upstream_pins_with_local_roots(
+    tmp_path: Path,
+) -> None:
+    rc = _load_run_comparison()
+    local_root = tmp_path / "rulespec-us"
+    _init_repo(local_root, "law.yaml", "rate: 1\n")
+    base_params = {
+        "policyengine_version": "4.18.9",
+        "policyengine_us_version": "1.767.3",
+        "policyengine_core_version": "3.30.3",
+        "rulespec_roots": [str(local_root)],
+        "policy": "us/test",
+    }
+
+    with pytest.raises(SystemExit, match="empty/invalid"):
+        rc._run_federal_tax_liability_grid(
+            {"parameters": {**base_params, "rulespec_upstream_sha": ""}},
+            tmp_path / "out.json",
+        )
+    with pytest.raises(SystemExit, match="under runner.parameters"):
+        rc._run_federal_tax_liability_grid(
+            {"rulespec_upstream_sha": "a" * 40, "parameters": dict(base_params)},
+            tmp_path / "out.json",
+        )
+    with pytest.raises(SystemExit, match="empty/invalid"):
+        rc._run_snap_abawd_boundary_grid(
+            {"parameters": {**base_params, "rulespec_upstream_sha": ""}},
+            tmp_path / "out.json",
+        )
+    with pytest.raises(SystemExit, match="under runner.parameters"):
+        rc._run_snap_abawd_boundary_grid(
+            {"rulespec_upstream_sha": "a" * 40, "parameters": dict(base_params)},
+            tmp_path / "out.json",
         )
