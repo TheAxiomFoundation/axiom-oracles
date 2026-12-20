@@ -171,7 +171,7 @@ def test_tax_clone_marker_ignores_inherited_git_dir(
     for name in ("axiom-encode", "axiom-rules-engine"):
         (tmp_path / name).mkdir()
     monkeypatch.setattr(run_comparison, "_ensure_engine_binary", lambda *_a, **_k: None)
-    monkeypatch.setattr(run_comparison, "_ensure_rulespec_us_checkout", lambda _r: clone)
+    monkeypatch.setattr(run_comparison, "_ensure_rulespec_us_checkout", lambda _r, *_a, **_k: clone)
     real_run = subprocess.run
     expected = {}
 
@@ -232,9 +232,10 @@ def test_clone_fetch_and_checkout_ignore_inherited_repository_env(
             observed.append((cmd, kwargs.get("env")))
         return real_run(cmd, *args, **kwargs)
 
-    def owned_tempdir(*args, **kwargs):
-        kwargs["dir"] = tmp_path
-        return real_mkdtemp(*args, **kwargs)
+    def owned_tempdir(suffix=None, prefix=None, dir=None):
+        return real_mkdtemp(
+            suffix=suffix, prefix=prefix, dir=tmp_path if dir is None else dir
+        )
 
     with monkeypatch.context() as patch:
         for variable, value in incoming.items():
@@ -245,12 +246,18 @@ def test_clone_fetch_and_checkout_ignore_inherited_repository_env(
 
     assert _head(clone) == pinned_sha
     assert (clone / "rule.yaml").read_text() == "rate: 0.18\n"
-    assert len(observed) == 3
+    assert len(observed) >= 3
     for cmd, env in observed:
         assert cmd[:2] == ["git", "-C"]
         assert Path(cmd[2]).resolve() == (clone.parent if cmd[3] == "clone" else clone)
         assert env is not None
-        assert all(variable not in env for variable in _REPOSITORY_ENV)
+        if cmd[3] in {"clone", "fetch", "checkout"}:
+            assert all(variable not in env for variable in _REPOSITORY_ENV)
+        else:
+            # Private-index attestation supplies its own computed GIT_* values;
+            # none may equal the inherited foreign-repository locator.
+            for variable in _REPOSITORY_ENV:
+                assert env.get(variable) != incoming[variable], (cmd, variable)
 
 
 @settings(
@@ -520,7 +527,7 @@ def test_runner_binds_clean_state_to_pre_run_content(
             "rulespec_remote": "unused", "parameters": {},
         }
         monkeypatch.setattr(run_comparison, "_ensure_engine_binary", lambda *_a, **_k: None)
-        monkeypatch.setattr(run_comparison, "_ensure_rulespec_us_checkout", lambda _r: root)
+        monkeypatch.setattr(run_comparison, "_ensure_rulespec_us_checkout", lambda _r, *_a, **_k: root)
         execute = run_comparison._run_axiom_encode_tax_ecps_compare
     else:
         runner = {

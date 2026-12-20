@@ -40,6 +40,7 @@ runner:
   # The runner refuses an axiom_rules_repo checkout at any other commit.
   axiom_rules_repo_revision: 98af0dcec5a09e1dca12d1458e08ccb02516c1ef
   rulespec_remote: https://github.com/TheAxiomFoundation/rulespec-us.git
+  allow_unpinned_rulespec: true
   parameters:
     # No `data_folder`: Microcosm loads from the sha256-pinned Hugging Face cache
     # (axiom-encode#952), so the harness needs no local data directory. The

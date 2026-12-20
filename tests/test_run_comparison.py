@@ -71,7 +71,7 @@ def test_tax_ecps_runner_uses_current_python_and_policyengine_us(monkeypatch, tm
         run_comparison, "_ensure_engine_binary", lambda *_args, **_kwargs: None
     )
     monkeypatch.setattr(
-        run_comparison, "_ensure_rulespec_us_checkout", lambda _remote: rulespec
+        run_comparison, "_ensure_rulespec_us_checkout", lambda _remote, *_a, **_k: rulespec
     )
 
     def fake_run(
@@ -154,7 +154,7 @@ def _tax_ecps_runner_fixture(monkeypatch, tmp_path, *, installed_version="1.729.
         run_comparison, "_ensure_engine_binary", lambda *_args, **_kwargs: None
     )
     monkeypatch.setattr(
-        run_comparison, "_ensure_rulespec_us_checkout", lambda _remote: rulespec
+        run_comparison, "_ensure_rulespec_us_checkout", lambda _remote, *_a, **_k: rulespec
     )
     calls: list[list[str]] = []
     envs: list[dict | None] = []
@@ -4521,7 +4521,7 @@ def test_federal_grid_materializes_pin_when_configured_root_mismatches(
     pinned_clone.mkdir(parents=True)
     calls = []
 
-    def fake_checkout(remote, revision=None):
+    def fake_checkout(remote, revision=None, **_kwargs):
         calls.append((remote, revision))
         return pinned_clone
 

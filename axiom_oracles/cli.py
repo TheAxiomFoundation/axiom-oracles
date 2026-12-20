@@ -1100,16 +1100,29 @@ def accessnyc() -> None:
     type=click.Path(exists=True, dir_okay=False, path_type=Path),
     help="Optional newline-delimited S2R code file, used instead of dataset-url.",
 )
+@click.option(
+    "--dataset-codes-sha256",
+    default=None,
+    help=(
+        "Required 64-character SHA-256 hex digest for --dataset-codes-file or "
+        "--dataset-url payload (verified before parsing)."
+    ),
+)
 @click.option("--json-output", "--json", is_flag=True, help="Emit JSON.")
 def audit(
     rules_dir: Path,
     dataset_url: str,
     dataset_codes_file: Path | None,
+    dataset_codes_sha256: str | None,
     json_output: bool,
 ) -> None:
     """Run static checks over ACCESS NYC Drools rules."""
 
-    dataset_codes = _load_dataset_codes(dataset_url, dataset_codes_file)
+    dataset_codes = _load_dataset_codes(
+        dataset_url,
+        dataset_codes_file,
+        expected_sha256=dataset_codes_sha256,
+    )
     findings = audit_accessnyc_rules(rules_dir, dataset_codes=dataset_codes)
 
     if json_output:
@@ -1135,26 +1148,95 @@ def audit(
             click.echo(f"  details: {json.dumps(finding.details, sort_keys=True)}")
 
 
+def _normalize_dataset_codes_sha256(expected_sha256: str | None) -> str:
+    if expected_sha256 is None:
+        raise click.ClickException(
+            "ACCESS NYC dataset codes require --dataset-codes-sha256 "
+            "(64 lowercase hex characters); refusing unpinned input."
+        )
+    normalized = expected_sha256.strip().lower()
+    if len(normalized) != 64 or any(ch not in "0123456789abcdef" for ch in normalized):
+        raise click.ClickException(
+            f"Invalid --dataset-codes-sha256 {expected_sha256!r}: "
+            "expected 64 hexadecimal characters."
+        )
+    return normalized
+
+
+def _read_regular_dataset_codes_bytes(path: Path) -> bytes:
+    import errno
+    import stat
+
+    o_nofollow = getattr(os, "O_NOFOLLOW", None)
+    if o_nofollow is None:
+        raise click.ClickException(
+            "Platform does not support os.O_NOFOLLOW; refusing to open "
+            f"dataset codes file {path} without symlink protection."
+        )
+    flags = os.O_RDONLY | o_nofollow | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise click.ClickException(
+                f"Refusing symlink for dataset codes file: {path}"
+            ) from exc
+        raise click.ClickException(f"Unable to open dataset codes file {path}: {exc}") from exc
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise click.ClickException(
+                f"Refusing non-regular dataset codes file: {path}"
+            )
+        with os.fdopen(fd, "rb") as handle:
+            fd = -1
+            return handle.read()
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
 def _load_dataset_codes(
     dataset_url: str,
     dataset_codes_file: Path | None,
+    *,
+    expected_sha256: str | None = None,
 ) -> set[str] | None:
+    if not dataset_codes_file and not dataset_url:
+        return None
+
+    import hashlib
+
+    expected = _normalize_dataset_codes_sha256(expected_sha256)
+
     if dataset_codes_file:
+        raw = _read_regular_dataset_codes_bytes(dataset_codes_file)
+        actual = hashlib.sha256(raw).hexdigest()
+        if actual != expected:
+            raise click.ClickException(
+                f"Dataset codes file {dataset_codes_file} failed sha256 check: "
+                f"expected {expected}, got {actual}."
+            )
         return {
             line.strip()
-            for line in dataset_codes_file.read_text().splitlines()
+            for line in raw.decode("utf-8").splitlines()
             if line.strip()
         }
-    if not dataset_url:
-        return None
 
     import requests
 
     response = requests.get(dataset_url, timeout=60)
     response.raise_for_status()
+    raw = response.content
+    actual = hashlib.sha256(raw).hexdigest()
+    if actual != expected:
+        raise click.ClickException(
+            f"Dataset codes payload from {dataset_url} failed sha256 check: "
+            f"expected {expected}, got {actual}."
+        )
     return {
         item["program_code"]
-        for item in response.json()
+        for item in json.loads(raw.decode("utf-8"))
         if item.get("program_code", "").startswith("S2R")
     }
 

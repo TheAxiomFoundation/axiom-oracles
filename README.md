@@ -308,8 +308,16 @@ rules and can compare active returned `S2R` codes to NYC's public benefits
 dataset.
 
 ```bash
+# Rules-only static audit (no external dataset fetch):
 axiom-oracles accessnyc audit \
-  --rules-dir /tmp/access-nyc-rules-review/accessnyc/rules
+  --rules-dir /tmp/access-nyc-rules-review/accessnyc/rules \
+  --dataset-url ""
+
+# Comparing against a SHA-256 pinned S2R dataset code list or URL:
+axiom-oracles accessnyc audit \
+  --rules-dir /tmp/access-nyc-rules-review/accessnyc/rules \
+  --dataset-codes-file /path/to/s2r-codes.txt \
+  --dataset-codes-sha256 <64-hex-sha256>
 ```
 
 JSON output:
@@ -317,6 +325,7 @@ JSON output:
 ```bash
 axiom-oracles accessnyc audit \
   --rules-dir /tmp/access-nyc-rules-review/accessnyc/rules \
+  --dataset-url "" \
   --json
 ```
 
