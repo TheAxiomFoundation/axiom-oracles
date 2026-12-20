@@ -171,7 +171,7 @@ def test_tax_clone_marker_ignores_inherited_git_dir(
     for name in ("axiom-encode", "axiom-rules-engine"):
         (tmp_path / name).mkdir()
     monkeypatch.setattr(run_comparison, "_ensure_engine_binary", lambda *_a, **_k: None)
-    monkeypatch.setattr(run_comparison, "_ensure_rulespec_us_checkout", lambda _r: clone)
+    monkeypatch.setattr(run_comparison, "_ensure_rulespec_us_checkout", lambda _r, *_a, **_k: clone)
     real_run = subprocess.run
     expected = {}
 
@@ -520,7 +520,7 @@ def test_runner_binds_clean_state_to_pre_run_content(
             "rulespec_remote": "unused", "parameters": {},
         }
         monkeypatch.setattr(run_comparison, "_ensure_engine_binary", lambda *_a, **_k: None)
-        monkeypatch.setattr(run_comparison, "_ensure_rulespec_us_checkout", lambda _r: root)
+        monkeypatch.setattr(run_comparison, "_ensure_rulespec_us_checkout", lambda _r, *_a, **_k: root)
         execute = run_comparison._run_axiom_encode_tax_ecps_compare
     else:
         runner = {

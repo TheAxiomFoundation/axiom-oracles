@@ -2006,14 +2006,28 @@ def _run_axiom_encode_tax_ecps_compare(runner: dict, output: Path) -> None:
     axiom_encode_repo = _resolve_path(runner["axiom_encode_repo"], "axiom_encode_repo")
     axiom_rules_repo = _resolve_path(runner["axiom_rules_repo"], "axiom_rules_repo")
     runner["_engine_receipt"] = _ensure_engine_binary(axiom_rules_repo, kind="release")
-    rulespec_root = _ensure_rulespec_us_checkout(runner["rulespec_remote"])
+    params = runner["parameters"]
+    rulespec_revision = (
+        runner.get("rulespec_revision")
+        or runner.get("rulespec_upstream_sha")
+        or params.get("rulespec_revision")
+        or params.get("rulespec_upstream_sha")
+        or params.get("axiom_rulespec_repo_roots_revision")
+    )
+    allow_unpinned_rulespec = bool(
+        runner.get("allow_unpinned_rulespec") or params.get("allow_unpinned_rulespec")
+    )
+    rulespec_root = _ensure_rulespec_us_checkout(
+        runner["rulespec_remote"],
+        str(rulespec_revision) if rulespec_revision else None,
+        allow_unpinned=allow_unpinned_rulespec,
+    )
     # The clone is deleted in the finally below, before provenance is stamped —
     # record its HEAD now so the report can say which rulespec-us SHA it ran
     # against (a `sha: null` entry reads as "cannot prove fresh" to
     # select_affected_suites.py and re-selects the suite every run).
     runner["_cloned_rulespec_us_sha"] = _git_head_sha(rulespec_root)
     runner["_cloned_rulespec_us_sha_toplevel"] = _git_toplevel(rulespec_root)
-    params = runner["parameters"]
     pinned = params.get("pinned", True)
     # PolicyEngine-US 1.729.0 is the model version the certified pinned Microcosm
     # artifact was built with (axiom-encode population.py::POPULACE_PINS, built_with
@@ -4028,7 +4042,21 @@ def _run_federal_tax_liability_grid(runner: dict, output: Path) -> None:
                 "rulespec_roots: no configured path exists "
                 f"({attempted}) and no rulespec_remote fallback is declared"
             )
-        roots = [_ensure_rulespec_us_checkout(str(remote))]
+        fallback_revision = (
+            params.get("rulespec_upstream_sha")
+            or params.get("rulespec_revision")
+            or runner.get("rulespec_revision")
+        )
+        roots = [
+            _ensure_rulespec_us_checkout(
+                str(remote),
+                str(fallback_revision) if fallback_revision else None,
+                allow_unpinned=bool(
+                    params.get("allow_unpinned_rulespec")
+                    or runner.get("allow_unpinned_rulespec")
+                ),
+            )
+        ]
         # The config object is shared with the outer provenance stamper. Record
         # the checkout that actually ran so it stamps the clone's exact SHA,
         # rather than the missing development-worktree path.
@@ -4188,7 +4216,21 @@ def _run_snap_abawd_boundary_grid(runner: dict, output: Path) -> None:
                 "rulespec_roots: no configured path is a clean checkout "
                 f"({attempted}) and no rulespec_remote fallback is declared"
             )
-        roots = [_ensure_rulespec_us_checkout(str(remote))]
+        fallback_revision = (
+            params.get("rulespec_upstream_sha")
+            or params.get("rulespec_revision")
+            or runner.get("rulespec_revision")
+        )
+        roots = [
+            _ensure_rulespec_us_checkout(
+                str(remote),
+                str(fallback_revision) if fallback_revision else None,
+                allow_unpinned=bool(
+                    params.get("allow_unpinned_rulespec")
+                    or runner.get("allow_unpinned_rulespec")
+                ),
+            )
+        ]
     # Record exactly the checkouts that ran — never a configured-but-rejected
     # path — so the provenance stamper identifies the tree the fixture bytes
     # actually came from.
@@ -5558,14 +5600,97 @@ def _git_toplevel_head(path: Path) -> str | None:
         return None
 
 
+def _is_git_hex_revision(value: str, *, min_len: int = 7) -> bool:
+    return (
+        min_len <= len(value) <= 40
+        and all(ch in "0123456789abcdefABCDEF" for ch in value)
+    )
+
+
+def _verify_clean_pinned_checkout(
+    path: Path,
+    expected_revision: str,
+    label: str,
+    expected_tree: str | None = None,
+) -> None:
+    """Verify a pinned checkout matches its commit, tree, and is clean (no tracked or untracked changes)."""
+    rev = expected_revision.strip().lower()
+    if not _is_git_hex_revision(rev):
+        raise SystemExit(
+            f"{label}: invalid pinned revision {expected_revision!r}; "
+            "expected a 7-40 character hexadecimal Git commit SHA"
+        )
+    head = _git_toplevel_head(path)
+    if head is None:
+        raise SystemExit(
+            f"{label}: cannot verify pinned revision {expected_revision}; "
+            f"{path} is not a git checkout"
+        )
+    head_norm = head.strip().lower()
+    matched = head_norm == rev if len(rev) == 40 else head_norm.startswith(rev)
+    if not matched:
+        raise SystemExit(
+            f"{label}: {path} is at {head_norm[:12]}, but the suite pins "
+            f"{expected_revision}; refusing to run a drifted checkout"
+        )
+    try:
+        status = subprocess.run(
+            ["git", "-C", str(path), "status", "--porcelain", "--untracked-files=all"],
+            capture_output=True,
+            text=True,
+            check=True,
+            env=_git_env(),
+        ).stdout
+        head_tree = subprocess.run(
+            ["git", "-C", str(path), "rev-parse", "--verify", "HEAD^{tree}"],
+            capture_output=True,
+            text=True,
+            check=True,
+            env=_git_env(),
+        ).stdout.strip().lower()
+        commit_tree = subprocess.run(
+            ["git", "-C", str(path), "rev-parse", "--verify", f"{rev}^{{tree}}"],
+            capture_output=True,
+            text=True,
+            check=True,
+            env=_git_env(),
+        ).stdout.strip().lower()
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise SystemExit(
+            f"{label}: cannot verify clean tree for {path} at {expected_revision}: {exc}"
+        ) from exc
+    if status.strip():
+        raise SystemExit(
+            f"{label}: {path} has working-tree changes (dirty or untracked files); "
+            f"refusing to run against pinned revision {expected_revision}"
+        )
+    if head_tree != commit_tree:
+        raise SystemExit(
+            f"{label}: {path} HEAD^{{tree}} ({head_tree[:12]}) does not match "
+            f"pinned commit tree ({commit_tree[:12]})"
+        )
+    if expected_tree is not None:
+        tree_pin = expected_tree.strip().lower()
+        if len(tree_pin) != 40 or not _is_git_hex_revision(tree_pin, min_len=40):
+            raise SystemExit(
+                f"{label}: invalid pinned tree {expected_tree!r}; "
+                "expected a 40-character hexadecimal Git tree SHA"
+            )
+        if head_tree != tree_pin:
+            raise SystemExit(
+                f"{label}: {path} HEAD^{{tree}} ({head_tree[:12]}) does not match "
+                f"pinned tree {expected_tree}; refusing to run a drifted checkout"
+            )
+
+
 def _verify_declared_pins(config: dict) -> None:
-    """Fail loudly when a pinned checkout does not hold its declared revision.
+    """Fail loudly when a pinned checkout does not hold its declared clean revision.
 
     Suites that point ``axiom_rules_repo`` / ``axiom_rulespec_repo_roots``
     at pre-materialized worktrees may declare the revision those
     directories must hold (``axiom_rules_repo_revision``,
     ``axiom_rulespec_repo_roots_revision``). Directory names are not
-    provenance: a drifted worktree would otherwise silently regenerate
+    provenance: a drifted or dirty worktree would otherwise silently regenerate
     wrong-vintage numbers while the suite claims the pin.
     """
     runner = config.get("runner") or {}
@@ -5583,17 +5708,12 @@ def _verify_declared_pins(config: dict) -> None:
                 "axiom_rules_repo_revision declared without axiom_rules_repo"
             )
         path = _resolve_path(raw, "axiom_rules_repo")
-        head = _git_toplevel_head(path)
-        if head is None:
-            raise SystemExit(
-                f"axiom_rules_repo: cannot verify pinned revision "
-                f"{expected_engine}; {path} is not a git checkout"
-            )
-        if not head.startswith(expected_engine):
-            raise SystemExit(
-                f"axiom_rules_repo: {path} is at {head[:12]}, but the suite "
-                f"pins {expected_engine}; refusing to run a drifted checkout"
-            )
+        _verify_clean_pinned_checkout(
+            path,
+            expected_engine,
+            "axiom_rules_repo",
+            expected_tree=_declared("axiom_rules_repo_tree"),
+        )
 
     expected_rulespec = _declared("axiom_rulespec_repo_roots_revision")
     if expected_rulespec:
@@ -5605,30 +5725,23 @@ def _verify_declared_pins(config: dict) -> None:
             )
         root = _resolve_path(raw, "axiom_rulespec_repo_roots")
         candidates = [root, *sorted(root.glob("rulespec-*"))]
-        heads = {
-            candidate: head
+        checkouts = [
+            candidate
             for candidate in candidates
-            if (head := _git_toplevel_head(candidate)) is not None
-        }
-        if not heads:
+            if _git_toplevel_head(candidate) is not None
+        ]
+        if not checkouts:
             raise SystemExit(
                 f"axiom_rulespec_repo_roots: cannot verify pinned revision "
                 f"{expected_rulespec}; no git checkout under {root}"
             )
-        drifted = {
-            candidate: head
-            for candidate, head in heads.items()
-            if not head.startswith(expected_rulespec)
-        }
-        if drifted:
-            detail = ", ".join(
-                f"{candidate.name}@{head[:12]}"
-                for candidate, head in drifted.items()
-            )
-            raise SystemExit(
-                f"axiom_rulespec_repo_roots: {detail} does not match the "
-                f"suite pin {expected_rulespec}; refusing to run a drifted "
-                "checkout"
+        expected_rulespec_tree = _declared("axiom_rulespec_repo_roots_tree")
+        for candidate in checkouts:
+            _verify_clean_pinned_checkout(
+                candidate,
+                expected_rulespec,
+                f"axiom_rulespec_repo_roots ({candidate.name})",
+                expected_tree=expected_rulespec_tree,
             )
 
 
@@ -5682,15 +5795,32 @@ def _ensure_engine_binary(repo: Path, *, kind: str) -> dict:
     )
 
 
-def _ensure_rulespec_us_checkout(remote: str, revision: str | None = None) -> Path:
-    """Fresh scratch clone of rulespec-us, optionally at a pinned revision.
+def _ensure_rulespec_us_checkout(
+    remote: str,
+    revision: str | None = None,
+    *,
+    allow_unpinned: bool = False,
+) -> Path:
+    """Fresh scratch clone of rulespec-us at a pinned commit revision.
 
-    Without ``revision`` this is a depth-1 clone of the default branch. With
-    one, the exact commit is fetched into the shallow clone and checked out
-    detached — GitHub serves any commit reachable from a branch, so a pinned
-    upstream-main snapshot stays materializable after main moves past it. An
-    unreachable revision (e.g. a rewritten history) fails the run loudly.
+    Refuses floating default-branch clones unless ``allow_unpinned=True`` is
+    explicitly set for suites that intentionally track ``rulespec-us`` main.
+    With ``revision``, the exact commit is fetched into the shallow clone,
+    checked out detached, and verified clean at that commit.
     """
+    rev = revision.strip().lower() if isinstance(revision, str) and revision.strip() else None
+    if rev is None:
+        if not allow_unpinned:
+            raise SystemExit(
+                "rulespec checkout requires a pinned commit revision "
+                "(rulespec_revision / rulespec_upstream_sha); refusing to clone "
+                "an unpinned default branch"
+            )
+    elif not _is_git_hex_revision(rev):
+        raise SystemExit(
+            f"rulespec checkout requires a 7-40 character hex commit SHA, got {revision!r}"
+        )
+
     workspace = Path(tempfile.mkdtemp(prefix="oracle-compare."))
     target = workspace / "rulespec-us"
     print(f"Cloning rulespec-us into {target}...")
@@ -5699,20 +5829,21 @@ def _ensure_rulespec_us_checkout(remote: str, revision: str | None = None) -> Pa
         check=True,
         env=_git_env(),
     )
-    if revision:
-        print(f"Materializing pinned rulespec-us revision {revision[:12]}...")
+    if rev is not None:
+        print(f"Materializing pinned rulespec-us revision {rev[:12]}...")
         subprocess.run(
             ["git", "-C", str(target), "fetch", "--depth", "1", "--quiet",
-             "origin", revision],
+             "origin", rev],
             check=True,
             env=_git_env(),
         )
         subprocess.run(
             ["git", "-C", str(target), "checkout", "--detach", "--quiet",
-             revision],
+             rev],
             check=True,
             env=_git_env(),
         )
+        _verify_clean_pinned_checkout(target, rev, "rulespec-us clone")
     return target
 
 

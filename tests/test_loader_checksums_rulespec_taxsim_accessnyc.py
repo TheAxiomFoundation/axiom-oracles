@@ -1,0 +1,249 @@
+"""Fail-closed checksum and clean-tree verification tests for SCOPE #2c.
+
+Covers:
+1. ``read_taxsim_csv``: required ``expected_sha256``, equal-length same-name
+   swap rejected before CSV parsing, and symlink refusal (``O_NOFOLLOW``).
+2. ``_load_dataset_codes`` (ACCESS NYC): required ``expected_sha256``,
+   equal-length same-name swap rejected before decoding/JSON parsing for both
+   local file and HTTP payload, and symlink refusal.
+3. ``scripts/run_comparison.py``:
+   - ``_verify_declared_pins`` rejects dirty tracked changes, untracked files,
+     invalid hex revisions, and mismatched tree pins at unchanged HEAD.
+   - ``_ensure_rulespec_us_checkout`` refuses unpinned default-branch clones
+     unless ``allow_unpinned=True``, rejects non-hex revisions (e.g. ``main``),
+     and verifies clean detached checkouts at the pinned SHA.
+"""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import importlib.util
+import json
+import subprocess
+from pathlib import Path
+
+import click
+import pytest
+
+from axiom_oracles import cli
+from axiom_oracles.populations.taxsim_csv import (
+    TaxsimCsvIntegrityError,
+    read_taxsim_csv,
+)
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _load_run_comparison():
+    spec = importlib.util.spec_from_file_location(
+        "run_comparison_2c_test",
+        REPO_ROOT / "scripts" / "run_comparison.py",
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _init_repo(path: Path, filename: str = "law.yaml", content: str = "rate: 1\n") -> tuple[str, str]:
+    path.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init", "--quiet", str(path)], check=True)
+    git = ["git", "-C", str(path), "-c", "user.name=t", "-c", "user.email=t@t"]
+    (path / filename).write_text(content)
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "--quiet", "-m", "init"], check=True)
+    head = subprocess.run(
+        ["git", "-C", str(path), "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    tree = subprocess.run(
+        ["git", "-C", str(path), "rev-parse", "HEAD^{tree}"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    return head, tree
+
+
+def test_read_taxsim_csv_rejects_unpinned_swap_and_symlink_before_parse(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = b"taxsimid,year,state,mstat,pwages\n101,2024,6,1,50000\n"
+    swapped = b"taxsimid,year,state,mstat,pwages\n101,2024,6,1,60000\n"
+    assert len(original) == len(swapped)
+
+    csv_path = tmp_path / "cases.csv"
+    csv_path.write_bytes(swapped)
+
+    def _boom(*_args, **_kwargs):
+        raise AssertionError("csv.reader must not run before SHA-256 verification")
+
+    monkeypatch.setattr(csv, "reader", _boom)
+
+    # 1. Missing expected_sha256 rejected before parsing.
+    with pytest.raises(TaxsimCsvIntegrityError, match="requires expected_sha256"):
+        read_taxsim_csv(csv_path)
+
+    # 2. Equal-length same-name swap rejected before csv.reader runs.
+    with pytest.raises(TaxsimCsvIntegrityError, match="failed its sha256 check"):
+        read_taxsim_csv(csv_path, expected_sha256=_sha256(original))
+
+    # 3. Symlink to valid matching file refused via O_NOFOLLOW.
+    real_path = tmp_path / "real.csv"
+    real_path.write_bytes(original)
+    link_path = tmp_path / "link.csv"
+    link_path.symlink_to(real_path)
+    with pytest.raises(TaxsimCsvIntegrityError, match="symlink"):
+        read_taxsim_csv(link_path, expected_sha256=_sha256(original))
+
+
+def test_load_dataset_codes_file_and_http_reject_unpinned_swap_and_symlink(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    orig_text = b"S2R001\nS2R002\n"
+    swap_text = b"S2R001\nS2R003\n"
+    assert len(orig_text) == len(swap_text)
+
+    codes_file = tmp_path / "codes.txt"
+    codes_file.write_bytes(swap_text)
+
+    # Missing pin rejected.
+    with pytest.raises(click.ClickException, match="--dataset-codes-sha256"):
+        cli._load_dataset_codes("", codes_file)
+
+    # Equal-length swap rejected.
+    with pytest.raises(click.ClickException, match="failed sha256 check"):
+        cli._load_dataset_codes("", codes_file, expected_sha256=_sha256(orig_text))
+
+    # Matching file succeeds.
+    codes_file.write_bytes(orig_text)
+    assert cli._load_dataset_codes("", codes_file, expected_sha256=_sha256(orig_text)) == {
+        "S2R001",
+        "S2R002",
+    }
+
+    # Symlink refused even when bytes match pin.
+    link_file = tmp_path / "codes-link.txt"
+    link_file.symlink_to(codes_file)
+    with pytest.raises(click.ClickException, match="symlink"):
+        cli._load_dataset_codes("", link_file, expected_sha256=_sha256(orig_text))
+
+    # HTTP payload: equal-length swap rejected BEFORE json.loads.
+    orig_json = json.dumps([{"program_code": "S2R001"}]).encode("utf-8")
+    swap_json = json.dumps([{"program_code": "S2R002"}]).encode("utf-8")
+    assert len(orig_json) == len(swap_json)
+
+    class _FakeResp:
+        def __init__(self, content: bytes) -> None:
+            self.content = content
+
+        def raise_for_status(self) -> None:
+            return None
+
+    import requests
+
+    monkeypatch.setattr(requests, "get", lambda *_a, **_k: _FakeResp(swap_json))
+    monkeypatch.setattr(
+        cli.json,
+        "loads",
+        lambda *_a, **_k: (_ for _ in ()).throw(
+            AssertionError("json.loads must not run before SHA-256 verification")
+        ),
+    )
+    with pytest.raises(click.ClickException, match="failed sha256 check"):
+        cli._load_dataset_codes(
+            "https://example.test/codes.json",
+            None,
+            expected_sha256=_sha256(orig_json),
+        )
+
+
+def test_verify_declared_pins_rejects_dirty_and_untracked_trees_at_unchanged_head(
+    tmp_path: Path,
+) -> None:
+    rc = _load_run_comparison()
+    engine = tmp_path / "axiom-rules-engine"
+    rulespec = tmp_path / "rulespec-us"
+    engine_head, engine_tree = _init_repo(engine, "Cargo.toml", "v = 1\n")
+    rs_head, rs_tree = _init_repo(rulespec, "law.yaml", "rate: 1\n")
+
+    cfg = {
+        "runner": {
+            "axiom_rules_repo": str(engine),
+            "axiom_rules_repo_revision": engine_head,
+            "axiom_rules_repo_tree": engine_tree,
+            "parameters": {
+                "axiom_rulespec_repo_roots": str(rulespec),
+                "axiom_rulespec_repo_roots_revision": rs_head,
+                "axiom_rulespec_repo_roots_tree": rs_tree,
+            },
+        }
+    }
+    # Clean pinned checkouts pass.
+    rc._verify_declared_pins(cfg)
+
+    # Tracked modification at unchanged HEAD fails closed.
+    (rulespec / "law.yaml").write_text("rate: 2\n")
+    with pytest.raises(SystemExit, match="working-tree changes"):
+        rc._verify_declared_pins(cfg)
+    (rulespec / "law.yaml").write_text("rate: 1\n")
+
+    # Untracked file at unchanged HEAD also fails closed.
+    stray = rulespec / "untracked.yaml"
+    stray.write_text("extra: true\n")
+    with pytest.raises(SystemExit, match="working-tree changes"):
+        rc._verify_declared_pins(cfg)
+    stray.unlink()
+
+    # Tracked dirty engine checkout fails closed.
+    (engine / "Cargo.toml").write_text("v = 2\n")
+    with pytest.raises(SystemExit, match="working-tree changes"):
+        rc._verify_declared_pins(cfg)
+    (engine / "Cargo.toml").write_text("v = 1\n")
+
+    # Wrong tree pin at matching HEAD fails closed.
+    bad_tree = "0" * 40 if rs_tree != "0" * 40 else "1" * 40
+    cfg_bad_tree = {
+        "runner": {
+            "parameters": {
+                "axiom_rulespec_repo_roots": str(rulespec),
+                "axiom_rulespec_repo_roots_revision": rs_head,
+                "axiom_rulespec_repo_roots_tree": bad_tree,
+            }
+        }
+    }
+    with pytest.raises(SystemExit, match="pinned tree"):
+        rc._verify_declared_pins(cfg_bad_tree)
+
+
+def test_ensure_rulespec_us_checkout_refuses_unpinned_by_default(tmp_path: Path) -> None:
+    rc = _load_run_comparison()
+    remote = tmp_path / "remote"
+    head, _ = _init_repo(remote, "law.yaml", "v1\n")
+
+    # Omitting revision without allow_unpinned=True fails closed before cloning.
+    with pytest.raises(SystemExit, match="pinned commit revision"):
+        rc._ensure_rulespec_us_checkout(remote.as_uri())
+
+    # Branch name instead of hex commit SHA fails closed.
+    with pytest.raises(SystemExit, match="hex commit SHA"):
+        rc._ensure_rulespec_us_checkout(remote.as_uri(), "main")
+
+    # Pinned commit SHA succeeds and yields a clean checkout at that exact SHA.
+    subprocess.run(
+        ["git", "-C", str(remote), "config", "uploadpack.allowAnySHA1InWant", "true"],
+        check=True,
+    )
+    cloned = rc._ensure_rulespec_us_checkout(remote.as_uri(), head)
+    assert rc._git_toplevel_head(cloned) == head
+
+    # Explicit opt-in allow_unpinned=True works for intentionally floating suites.
+    floating = rc._ensure_rulespec_us_checkout(remote.as_uri(), None, allow_unpinned=True)
+    assert rc._git_toplevel_head(floating) == head
