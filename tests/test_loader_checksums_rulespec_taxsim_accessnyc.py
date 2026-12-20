@@ -168,8 +168,9 @@ def test_load_dataset_codes_file_and_http_reject_unpinned_swap_and_symlink(
 
 
 def test_verify_declared_pins_rejects_dirty_and_untracked_trees_at_unchanged_head(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.delenv("AXIOM_RULESPEC_US_ROOT", raising=False)
     rc = _load_run_comparison()
     engine = tmp_path / "axiom-rules-engine"
     rulespec = tmp_path / "rulespec-us"
@@ -254,6 +255,7 @@ def test_ensure_rulespec_us_checkout_refuses_unpinned_by_default(tmp_path: Path)
 def test_verify_declared_pins_catches_skip_worktree_and_override_and_malformed_pins(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.delenv("AXIOM_RULESPEC_US_ROOT", raising=False)
     rc = _load_run_comparison()
     rulespec = tmp_path / "clean-root" / "rulespec-us"
     rs_head, rs_tree = _init_repo(rulespec, "law.yaml", "rate: 1\n")
@@ -375,3 +377,99 @@ def test_local_loaders_reject_fifo_without_blocking(tmp_path: Path) -> None:
 
     with pytest.raises(click.ClickException, match="non-regular"):
         cli._load_dataset_codes("", fifo_path, expected_sha256=digest)
+
+
+def test_verify_declared_pins_matches_canonical_engine_root_discovery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("AXIOM_RULESPEC_US_ROOT", raising=False)
+    rc = _load_run_comparison()
+
+    # 1. Lifting a non-canonical rulespec-* path to its parent catches a drifted
+    # canonical rulespec-us sibling that the engine actually selects.
+    shared = tmp_path / "shared"
+    old_checkout = shared / "rulespec-us-old"
+    live_checkout = shared / "rulespec-us"
+    rev_a, _ = _init_repo(old_checkout, "law.yaml", "rate: 1\n")
+    _init_repo(live_checkout, "law.yaml", "rate: 2\n")
+    with pytest.raises(SystemExit, match="refusing to run a drifted checkout"):
+        rc._verify_declared_pins(
+            {
+                "runner": {
+                    "parameters": {
+                        "axiom_rulespec_repo_roots": str(old_checkout),
+                        "axiom_rulespec_repo_roots_revision": rev_a,
+                    }
+                }
+            }
+        )
+
+    # 2. Conversely, an unrelated non-canonical rulespec-us-old sibling does not
+    # block a valid pinned comparison when canonical rulespec-us matches.
+    valid = tmp_path / "valid"
+    canonical_us = valid / "rulespec-us"
+    pinned_rev, _ = _init_repo(canonical_us, "law.yaml", "rate: 1\n")
+    _init_repo(valid / "rulespec-us-old", "law.yaml", "rate: 9\n")
+    rc._verify_declared_pins(
+        {
+            "runner": {
+                "parameters": {
+                    "axiom_rulespec_repo_roots": str(valid),
+                    "axiom_rulespec_repo_roots_revision": pinned_rev,
+                }
+            }
+        }
+    )
+
+    # 3. An effective canonical rulespec-us directory without .git metadata
+    # fails closed instead of being silently skipped.
+    nogit = tmp_path / "nogit"
+    (nogit / "rulespec-us").mkdir(parents=True)
+    (nogit / "rulespec-us" / "law.yaml").write_text("rate: 1\n")
+    with pytest.raises(SystemExit, match="is not a git checkout"):
+        rc._verify_declared_pins(
+            {
+                "runner": {
+                    "parameters": {
+                        "axiom_rulespec_repo_roots": str(nogit),
+                        "axiom_rulespec_repo_roots_revision": pinned_rev,
+                    }
+                }
+            }
+        )
+
+
+def test_upstream_rulespec_pin_resolution_rejects_incomplete_and_split_brain() -> None:
+    rc = _load_run_comparison()
+
+    # Empty rulespec_upstream_sha fails closed even when allow_unpinned_rulespec=True.
+    with pytest.raises(SystemExit, match="empty/invalid"):
+        rc._resolve_upstream_rulespec_pin(
+            {"allow_unpinned_rulespec": True},
+            {"rulespec_upstream_sha": ""},
+        )
+
+    # Tree-only declaration fails closed before floating opt-in is considered.
+    with pytest.raises(SystemExit, match="without rulespec_upstream_sha"):
+        rc._resolve_upstream_rulespec_pin(
+            {"allow_unpinned_rulespec": True},
+            {"rulespec_upstream_tree": "a" * 40},
+        )
+
+    # Runner-level rulespec_upstream_sha is rejected so execution matches affected_map.
+    with pytest.raises(SystemExit, match="under runner.parameters"):
+        rc._resolve_upstream_rulespec_pin(
+            {"rulespec_upstream_sha": "a" * 40},
+            {"rulespec_upstream_sha": "b" * 40},
+        )
+
+    # _ensure_rulespec_us_checkout itself also rejects empty revision / tree-only even when allow_unpinned=True.
+    with pytest.raises(SystemExit, match="empty/invalid"):
+        rc._ensure_rulespec_us_checkout("https://example.test/r.git", "", allow_unpinned=True)
+    with pytest.raises(SystemExit, match="expected_tree requires a pinned commit revision"):
+        rc._ensure_rulespec_us_checkout(
+            "https://example.test/r.git",
+            None,
+            allow_unpinned=True,
+            expected_tree="a" * 40,
+        )

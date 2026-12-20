@@ -232,9 +232,10 @@ def test_clone_fetch_and_checkout_ignore_inherited_repository_env(
             observed.append((cmd, kwargs.get("env")))
         return real_run(cmd, *args, **kwargs)
 
-    def owned_tempdir(*args, **kwargs):
-        kwargs["dir"] = tmp_path
-        return real_mkdtemp(*args, **kwargs)
+    def owned_tempdir(suffix=None, prefix=None, dir=None):
+        return real_mkdtemp(
+            suffix=suffix, prefix=prefix, dir=tmp_path if dir is None else dir
+        )
 
     with monkeypatch.context() as patch:
         for variable, value in incoming.items():
@@ -250,7 +251,13 @@ def test_clone_fetch_and_checkout_ignore_inherited_repository_env(
         assert cmd[:2] == ["git", "-C"]
         assert Path(cmd[2]).resolve() == (clone.parent if cmd[3] == "clone" else clone)
         assert env is not None
-        assert all(variable not in env for variable in _REPOSITORY_ENV)
+        if cmd[3] in {"clone", "fetch", "checkout"}:
+            assert all(variable not in env for variable in _REPOSITORY_ENV)
+        else:
+            # Private-index attestation supplies its own computed GIT_* values;
+            # none may equal the inherited foreign-repository locator.
+            for variable in _REPOSITORY_ENV:
+                assert env.get(variable) != incoming[variable], (cmd, variable)
 
 
 @settings(
