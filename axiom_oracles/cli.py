@@ -1167,7 +1167,13 @@ def _read_regular_dataset_codes_bytes(path: Path) -> bytes:
     import errno
     import stat
 
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    o_nofollow = getattr(os, "O_NOFOLLOW", None)
+    if o_nofollow is None:
+        raise click.ClickException(
+            "Platform does not support os.O_NOFOLLOW; refusing to open "
+            f"dataset codes file {path} without symlink protection."
+        )
+    flags = os.O_RDONLY | o_nofollow | getattr(os, "O_NONBLOCK", 0)
     try:
         fd = os.open(path, flags)
     except OSError as exc:

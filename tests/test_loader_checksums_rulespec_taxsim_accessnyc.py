@@ -20,11 +20,13 @@ import csv
 import hashlib
 import importlib.util
 import json
+import os
 import subprocess
 from pathlib import Path
 
 import click
 import pytest
+import yaml
 
 from axiom_oracles import cli
 from axiom_oracles.populations.taxsim_csv import (
@@ -247,3 +249,129 @@ def test_ensure_rulespec_us_checkout_refuses_unpinned_by_default(tmp_path: Path)
     # Explicit opt-in allow_unpinned=True works for intentionally floating suites.
     floating = rc._ensure_rulespec_us_checkout(remote.as_uri(), None, allow_unpinned=True)
     assert rc._git_toplevel_head(floating) == head
+
+
+def test_verify_declared_pins_catches_skip_worktree_and_override_and_malformed_pins(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rc = _load_run_comparison()
+    rulespec = tmp_path / "clean-root" / "rulespec-us"
+    rs_head, rs_tree = _init_repo(rulespec, "law.yaml", "rate: 1\n")
+
+    cfg = {
+        "runner": {
+            "parameters": {
+                "axiom_rulespec_repo_roots": str(rulespec.parent),
+                "axiom_rulespec_repo_roots_revision": rs_head,
+                "axiom_rulespec_repo_roots_tree": rs_tree,
+            }
+        }
+    }
+    rc._verify_declared_pins(cfg)
+
+    # 1. Tracked edit hidden by skip-worktree still fails via worktree_attestation.
+    subprocess.run(
+        ["git", "-C", str(rulespec), "update-index", "--skip-worktree", "law.yaml"],
+        check=True,
+    )
+    (rulespec / "law.yaml").write_text("rate: 999\n")
+    with pytest.raises(SystemExit, match="clean worktree attestation"):
+        rc._verify_declared_pins(cfg)
+    (rulespec / "law.yaml").write_text("rate: 1\n")
+    subprocess.run(
+        ["git", "-C", str(rulespec), "update-index", "--no-skip-worktree", "law.yaml"],
+        check=True,
+    )
+
+    # 2. AXIOM_RULESPEC_US_ROOT override is verified alongside configured roots.
+    override_dir = tmp_path / "override" / "rulespec-us"
+    _init_repo(override_dir, "law.yaml", "rate: 2\n")
+    monkeypatch.setenv("AXIOM_RULESPEC_US_ROOT", str(override_dir))
+    with pytest.raises(SystemExit, match="refusing to run a drifted checkout"):
+        rc._verify_declared_pins(cfg)
+    monkeypatch.delenv("AXIOM_RULESPEC_US_ROOT", raising=False)
+
+    # 3. Empty revision declaration fails closed instead of silently disabling checks.
+    with pytest.raises(SystemExit, match="empty/invalid"):
+        rc._verify_declared_pins(
+            {
+                "runner": {
+                    "parameters": {
+                        "axiom_rulespec_repo_roots": str(rulespec.parent),
+                        "axiom_rulespec_repo_roots_revision": "",
+                    }
+                }
+            }
+        )
+
+    # 4. Tree-only declaration without revision fails closed.
+    with pytest.raises(SystemExit, match="declared without axiom_rulespec_repo_roots_revision"):
+        rc._verify_declared_pins(
+            {
+                "runner": {
+                    "parameters": {
+                        "axiom_rulespec_repo_roots": str(rulespec.parent),
+                        "axiom_rulespec_repo_roots_tree": "0" * 40,
+                    }
+                }
+            }
+        )
+    with pytest.raises(SystemExit, match="declared without axiom_rules_repo_revision"):
+        rc._verify_declared_pins(
+            {
+                "runner": {
+                    "axiom_rules_repo": str(rulespec),
+                    "axiom_rules_repo_tree": "0" * 40,
+                }
+            }
+        )
+
+
+def test_parse_allow_unpinned_rulespec_requires_literal_bool() -> None:
+    rc = _load_run_comparison()
+    assert rc._parse_allow_unpinned_rulespec({}, {}) is False
+    assert rc._parse_allow_unpinned_rulespec({"allow_unpinned_rulespec": True}, {}) is True
+    assert rc._parse_allow_unpinned_rulespec({}, {"allow_unpinned_rulespec": False}) is False
+
+    for bad in ("false", "true", "yes", 1, 0):
+        with pytest.raises(SystemExit, match="boolean"):
+            rc._parse_allow_unpinned_rulespec({"allow_unpinned_rulespec": bad}, {})
+
+    # Both intentionally floating comparison suites declare a literal boolean opt-in.
+    for rel in ("comparisons/fiit-ecps.yaml", "comparisons/us-snap-abawd-grid.yaml"):
+        cfg = yaml.safe_load((REPO_ROOT / rel).read_text())
+        runner = cfg.get("runner") or {}
+        params = runner.get("parameters") or {}
+        assert rc._parse_allow_unpinned_rulespec(runner, params) is True
+
+
+def test_taxsim_csv_cli_args_preserves_symlink_for_nofollow(tmp_path: Path) -> None:
+    rc = _load_run_comparison()
+    real_csv = tmp_path / "real.csv"
+    content = b"taxsimid,year,state,mstat,pwages\n101,2024,6,1,50000\n"
+    real_csv.write_bytes(content)
+    link_csv = tmp_path / "link.csv"
+    link_csv.symlink_to(real_csv)
+
+    digest = _sha256(content)
+    args = rc._taxsim_csv_cli_args(
+        {"taxsim_csv": {"path": str(link_csv), "sha256": digest}},
+        "taxsim-csv",
+    )
+    passed_path = Path(args[args.index("--taxsim-csv") + 1])
+    assert passed_path.is_symlink()
+    with pytest.raises(TaxsimCsvIntegrityError, match="symlink"):
+        read_taxsim_csv(passed_path, expected_sha256=digest)
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="os.mkfifo unavailable")
+def test_local_loaders_reject_fifo_without_blocking(tmp_path: Path) -> None:
+    fifo_path = tmp_path / "named.fifo"
+    os.mkfifo(fifo_path)
+    digest = "0" * 64
+
+    with pytest.raises(TaxsimCsvIntegrityError, match="regular file"):
+        read_taxsim_csv(fifo_path, expected_sha256=digest)
+
+    with pytest.raises(click.ClickException, match="non-regular"):
+        cli._load_dataset_codes("", fifo_path, expected_sha256=digest)

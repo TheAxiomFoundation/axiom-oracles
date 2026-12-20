@@ -52,6 +52,9 @@ def recorded(monkeypatch):
 
 
 def _compare(cli, *extra, env=None):
+    import hashlib
+
+    sha = hashlib.sha256(FIXTURE.read_bytes()).hexdigest()
     return CliRunner().invoke(
         cli.cli,
         [
@@ -62,6 +65,8 @@ def _compare(cli, *extra, env=None):
             "taxsim-csv",
             "--taxsim-csv",
             str(FIXTURE),
+            "--taxsim-csv-sha256",
+            sha,
             "--concept",
             FEDERAL,
             "--period",

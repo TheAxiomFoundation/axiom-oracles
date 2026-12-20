@@ -2008,15 +2008,11 @@ def _run_axiom_encode_tax_ecps_compare(runner: dict, output: Path) -> None:
     runner["_engine_receipt"] = _ensure_engine_binary(axiom_rules_repo, kind="release")
     params = runner["parameters"]
     rulespec_revision = (
-        runner.get("rulespec_revision")
-        or runner.get("rulespec_upstream_sha")
-        or params.get("rulespec_revision")
+        runner.get("rulespec_upstream_sha")
         or params.get("rulespec_upstream_sha")
         or params.get("axiom_rulespec_repo_roots_revision")
     )
-    allow_unpinned_rulespec = bool(
-        runner.get("allow_unpinned_rulespec") or params.get("allow_unpinned_rulespec")
-    )
+    allow_unpinned_rulespec = _parse_allow_unpinned_rulespec(runner, params)
     rulespec_root = _ensure_rulespec_us_checkout(
         runner["rulespec_remote"],
         str(rulespec_revision) if rulespec_revision else None,
@@ -2996,9 +2992,19 @@ def _taxsim_csv_cli_args(params: dict, population: str) -> list[str]:
             "`taxsim_csv.sha256` is required: a registered suite must pin the "
             "exact TAXSIM input file it scores"
         )
+    raw_csv_path = Path(os.path.expandvars(os.path.expanduser(str(block["path"]))))
+    if not raw_csv_path.is_absolute():
+        raw_csv_path = Path.cwd() / raw_csv_path
+    # Preserve the final path component without resolving symlinks so
+    # read_taxsim_csv's O_NOFOLLOW check still catches a symlinked CSV.
+    csv_path_no_deref = (
+        raw_csv_path.parent.resolve() / raw_csv_path.name
+        if raw_csv_path.name
+        else raw_csv_path
+    )
     args = [
         "--taxsim-csv",
-        str(_expand_path(block["path"])),
+        str(csv_path_no_deref),
         "--taxsim-csv-sha256",
         str(block["sha256"]),
     ]
@@ -4042,19 +4048,12 @@ def _run_federal_tax_liability_grid(runner: dict, output: Path) -> None:
                 "rulespec_roots: no configured path exists "
                 f"({attempted}) and no rulespec_remote fallback is declared"
             )
-        fallback_revision = (
-            params.get("rulespec_upstream_sha")
-            or params.get("rulespec_revision")
-            or runner.get("rulespec_revision")
-        )
+        fallback_revision = params.get("rulespec_upstream_sha")
         roots = [
             _ensure_rulespec_us_checkout(
                 str(remote),
                 str(fallback_revision) if fallback_revision else None,
-                allow_unpinned=bool(
-                    params.get("allow_unpinned_rulespec")
-                    or runner.get("allow_unpinned_rulespec")
-                ),
+                allow_unpinned=_parse_allow_unpinned_rulespec(runner, params),
             )
         ]
         # The config object is shared with the outer provenance stamper. Record
@@ -4216,19 +4215,12 @@ def _run_snap_abawd_boundary_grid(runner: dict, output: Path) -> None:
                 "rulespec_roots: no configured path is a clean checkout "
                 f"({attempted}) and no rulespec_remote fallback is declared"
             )
-        fallback_revision = (
-            params.get("rulespec_upstream_sha")
-            or params.get("rulespec_revision")
-            or runner.get("rulespec_revision")
-        )
+        fallback_revision = params.get("rulespec_upstream_sha")
         roots = [
             _ensure_rulespec_us_checkout(
                 str(remote),
                 str(fallback_revision) if fallback_revision else None,
-                allow_unpinned=bool(
-                    params.get("allow_unpinned_rulespec")
-                    or runner.get("allow_unpinned_rulespec")
-                ),
+                allow_unpinned=_parse_allow_unpinned_rulespec(runner, params),
             )
         ]
     # Record exactly the checkouts that ran — never a configured-but-rejected
@@ -5600,6 +5592,20 @@ def _git_toplevel_head(path: Path) -> str | None:
         return None
 
 
+def _parse_allow_unpinned_rulespec(runner: dict, params: dict) -> bool:
+    """Strictly parse allow_unpinned_rulespec; only literal boolean True opts in."""
+    for container_name, container in (("parameters", params), ("runner", runner)):
+        if "allow_unpinned_rulespec" in container:
+            value = container["allow_unpinned_rulespec"]
+            if not isinstance(value, bool):
+                raise SystemExit(
+                    f"{container_name}.allow_unpinned_rulespec must be a literal "
+                    f"boolean (true or false), got {value!r}"
+                )
+            return value
+    return False
+
+
 def _is_git_hex_revision(value: str, *, min_len: int = 7) -> bool:
     return (
         min_len <= len(value) <= 40
@@ -5613,7 +5619,14 @@ def _verify_clean_pinned_checkout(
     label: str,
     expected_tree: str | None = None,
 ) -> None:
-    """Verify a pinned checkout matches its commit, tree, and is clean (no tracked or untracked changes)."""
+    """Verify a pinned checkout matches its commit, tree, and is clean.
+
+    Checks both ``git status --porcelain --untracked-files=all`` (untracked
+    files and ordinary edits) and ``worktree_attestation`` (which also catches
+    tracked modifications hidden by ``skip-worktree`` or ``assume-unchanged``).
+    """
+    from axiom_oracles.provenance import worktree_attestation
+
     rev = expected_revision.strip().lower()
     if not _is_git_hex_revision(rev):
         raise SystemExit(
@@ -5664,6 +5677,17 @@ def _verify_clean_pinned_checkout(
             f"{label}: {path} has working-tree changes (dirty or untracked files); "
             f"refusing to run against pinned revision {expected_revision}"
         )
+    attestation = worktree_attestation(path, reference=head_norm)
+    if attestation.get("dirty") is not False:
+        raise SystemExit(
+            f"{label}: {path} failed clean worktree attestation (dirty={attestation.get('dirty')!r}); "
+            f"refusing to run against pinned revision {expected_revision}"
+        )
+    head_after = _git_toplevel_head(path)
+    if head_after is None or head_after.strip().lower() != head_norm:
+        raise SystemExit(
+            f"{label}: {path} HEAD changed while verifying pinned revision {expected_revision}"
+        )
     if head_tree != commit_tree:
         raise SystemExit(
             f"{label}: {path} HEAD^{{tree}} ({head_tree[:12]}) does not match "
@@ -5696,46 +5720,96 @@ def _verify_declared_pins(config: dict) -> None:
     runner = config.get("runner") or {}
     params = runner.get("parameters") or {}
 
-    def _declared(field: str) -> str | None:
-        value = params.get(field) or runner.get(field)
-        return str(value) if value else None
+    def _declared_field(field: str) -> tuple[bool, object]:
+        if field in params:
+            return True, params[field]
+        if field in runner:
+            return True, runner[field]
+        return False, None
 
-    expected_engine = _declared("axiom_rules_repo_revision")
-    if expected_engine:
-        raw = _declared("axiom_rules_repo")
-        if not raw:
+    def _require_nonempty_str(field: str, raw_val: object) -> str:
+        if not isinstance(raw_val, str) or not raw_val.strip():
+            raise SystemExit(
+                f"{field} is declared but empty/invalid ({raw_val!r}); refusing to skip verification"
+            )
+        return raw_val.strip()
+
+    has_engine_rev, raw_engine_rev = _declared_field("axiom_rules_repo_revision")
+    has_engine_tree, raw_engine_tree = _declared_field("axiom_rules_repo_tree")
+    if has_engine_tree and not has_engine_rev:
+        raise SystemExit(
+            "axiom_rules_repo_tree declared without axiom_rules_repo_revision"
+        )
+    if has_engine_rev:
+        expected_engine = _require_nonempty_str("axiom_rules_repo_revision", raw_engine_rev)
+        expected_engine_tree = (
+            _require_nonempty_str("axiom_rules_repo_tree", raw_engine_tree)
+            if has_engine_tree
+            else None
+        )
+        has_raw_repo, raw_repo = _declared_field("axiom_rules_repo")
+        if not has_raw_repo or not raw_repo:
             raise SystemExit(
                 "axiom_rules_repo_revision declared without axiom_rules_repo"
             )
-        path = _resolve_path(raw, "axiom_rules_repo")
+        path = _resolve_path(str(raw_repo), "axiom_rules_repo")
         _verify_clean_pinned_checkout(
             path,
             expected_engine,
             "axiom_rules_repo",
-            expected_tree=_declared("axiom_rules_repo_tree"),
+            expected_tree=expected_engine_tree,
         )
 
-    expected_rulespec = _declared("axiom_rulespec_repo_roots_revision")
-    if expected_rulespec:
-        raw = _declared("axiom_rulespec_repo_roots")
-        if not raw:
+    has_rs_rev, raw_rs_rev = _declared_field("axiom_rulespec_repo_roots_revision")
+    has_rs_tree, raw_rs_tree = _declared_field("axiom_rulespec_repo_roots_tree")
+    if has_rs_tree and not has_rs_rev:
+        raise SystemExit(
+            "axiom_rulespec_repo_roots_tree declared without axiom_rulespec_repo_roots_revision"
+        )
+    if has_rs_rev:
+        expected_rulespec = _require_nonempty_str(
+            "axiom_rulespec_repo_roots_revision", raw_rs_rev
+        )
+        expected_rulespec_tree = (
+            _require_nonempty_str("axiom_rulespec_repo_roots_tree", raw_rs_tree)
+            if has_rs_tree
+            else None
+        )
+        has_raw_roots, raw_roots = _declared_field("axiom_rulespec_repo_roots")
+        if not has_raw_roots or not raw_roots:
             raise SystemExit(
                 "axiom_rulespec_repo_roots_revision declared without "
                 "axiom_rulespec_repo_roots"
             )
-        root = _resolve_path(raw, "axiom_rulespec_repo_roots")
-        candidates = [root, *sorted(root.glob("rulespec-*"))]
-        checkouts = [
-            candidate
-            for candidate in candidates
-            if _git_toplevel_head(candidate) is not None
-        ]
+        raw_parts = [part for part in str(raw_roots).split(os.pathsep) if part]
+        candidates: list[Path] = []
+        override = os.environ.get("AXIOM_RULESPEC_US_ROOT")
+        if override:
+            override_path = Path(os.path.expandvars(os.path.expanduser(override))).resolve()
+            if _git_toplevel_head(override_path) is None:
+                raise SystemExit(
+                    f"AXIOM_RULESPEC_US_ROOT ({override_path}) is not a git checkout; "
+                    f"cannot verify pinned revision {expected_rulespec}"
+                )
+            candidates.append(override_path)
+            candidates.extend(sorted(override_path.parent.glob("rulespec-*")))
+        for part in raw_parts:
+            root = _resolve_path(part, "axiom_rulespec_repo_roots")
+            candidates.append(root)
+            candidates.extend(sorted(root.glob("rulespec-*")))
+        checkouts: list[Path] = []
+        seen_resolved: set[Path] = set()
+        for candidate in candidates:
+            if _git_toplevel_head(candidate) is not None:
+                resolved = candidate.resolve()
+                if resolved not in seen_resolved:
+                    seen_resolved.add(resolved)
+                    checkouts.append(candidate)
         if not checkouts:
             raise SystemExit(
                 f"axiom_rulespec_repo_roots: cannot verify pinned revision "
-                f"{expected_rulespec}; no git checkout under {root}"
+                f"{expected_rulespec}; no git checkout under {raw_roots}"
             )
-        expected_rulespec_tree = _declared("axiom_rulespec_repo_roots_tree")
         for candidate in checkouts:
             _verify_clean_pinned_checkout(
                 candidate,
@@ -5808,13 +5882,17 @@ def _ensure_rulespec_us_checkout(
     With ``revision``, the exact commit is fetched into the shallow clone,
     checked out detached, and verified clean at that commit.
     """
+    if not isinstance(allow_unpinned, bool):
+        raise SystemExit(
+            f"allow_unpinned must be a literal boolean (true or false), got {allow_unpinned!r}"
+        )
     rev = revision.strip().lower() if isinstance(revision, str) and revision.strip() else None
     if rev is None:
         if not allow_unpinned:
             raise SystemExit(
                 "rulespec checkout requires a pinned commit revision "
-                "(rulespec_revision / rulespec_upstream_sha); refusing to clone "
-                "an unpinned default branch"
+                "(rulespec_upstream_sha / axiom_rulespec_repo_roots_revision); "
+                "refusing to clone an unpinned default branch"
             )
     elif not _is_git_hex_revision(rev):
         raise SystemExit(

@@ -2152,6 +2152,7 @@ def test_registry_runner_clones_declared_remote_when_dev_root_is_absent(
         "policy": "aca_ptc",
         "rulespec_roots": [str(tmp_path / "missing-wt-fed-ptc")],
         "rulespec_remote": "https://example.test/rulespec-us.git",
+        "allow_unpinned_rulespec": True,
         "policyengine_version": "4.18.9",
         "policyengine_us_version": "1.767.3",
         "policyengine_core_version": "3.30.3",
@@ -2159,10 +2160,14 @@ def test_registry_runner_clones_declared_remote_when_dev_root_is_absent(
     monkeypatch.setattr(
         runner,
         "_ensure_rulespec_us_checkout",
-        lambda remote: (
+        lambda remote, revision=None, *, allow_unpinned=False: (
             clone
             if remote == "https://example.test/rulespec-us.git"
-            else pytest.fail("unexpected remote")
+            and revision is None
+            and allow_unpinned is True
+            else pytest.fail(
+                f"unexpected checkout args: remote={remote!r} revision={revision!r} allow_unpinned={allow_unpinned!r}"
+            )
         ),
     )
     monkeypatch.setattr(

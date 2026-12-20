@@ -250,8 +250,14 @@ class TaxsimCsvFile:
 
 
 def _read_regular_file_bytes(file_path: Path) -> bytes:
-    """Single-read O_NOFOLLOW helper refusing symlinks and non-regular files."""
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    """Single-read O_NOFOLLOW + O_NONBLOCK helper refusing symlinks and non-regular files."""
+    o_nofollow = getattr(os, "O_NOFOLLOW", None)
+    if o_nofollow is None:
+        raise TaxsimCsvIntegrityError(
+            "Platform does not support os.O_NOFOLLOW; refusing to open "
+            f"TAXSIM CSV {file_path} without symlink protection."
+        )
+    flags = os.O_RDONLY | o_nofollow | getattr(os, "O_NONBLOCK", 0)
     try:
         fd = os.open(file_path, flags)
     except OSError as exc:

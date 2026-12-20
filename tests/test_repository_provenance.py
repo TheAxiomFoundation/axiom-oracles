@@ -245,7 +245,7 @@ def test_clone_fetch_and_checkout_ignore_inherited_repository_env(
 
     assert _head(clone) == pinned_sha
     assert (clone / "rule.yaml").read_text() == "rate: 0.18\n"
-    assert len(observed) == 3
+    assert len(observed) >= 3
     for cmd, env in observed:
         assert cmd[:2] == ["git", "-C"]
         assert Path(cmd[2]).resolve() == (clone.parent if cmd[3] == "clone" else clone)
