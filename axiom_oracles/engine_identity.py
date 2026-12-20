@@ -94,6 +94,58 @@ def engine_binding_receipt_path(binary_path: str | Path) -> Path:
     return binary.with_name(binary.name + RECEIPT_SUFFIX)
 
 
+def has_binding_receipt(binary_path: str | Path) -> bool:
+    """Return True when a build-receipt sidecar path (including a symlink) exists."""
+    return os.path.lexists(engine_binding_receipt_path(_resolved_executable(binary_path)))
+
+
+def require_verified_engine_receipt(
+    binary_path: str | Path,
+    *,
+    receipt: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Return a verified build receipt for ``binary_path`` or fail closed."""
+    checked = dict(receipt) if receipt is not None else engine_receipt(binary_path)
+    if checked.get("source_status") != VERIFIED_RECEIPT:
+        raise EngineIdentityError(
+            "Engine executable lacks a verified build receipt "
+            f"({checked.get('source_status', 'unresolved')}): "
+            f"{checked.get('binary_path', binary_path)}"
+        )
+    return checked
+
+
+def artifact_sha256(artifact_path: str | Path) -> str:
+    """Return the lowercase SHA-256 hex digest of a compiled artifact file."""
+    target = Path(artifact_path).expanduser()
+    digest = _binary_sha256(target)
+    if digest is None:
+        raise EngineIdentityError(
+            f"Compiled artifact is missing or unreadable: {target}"
+        )
+    return digest
+
+
+def verify_artifact_sha256(artifact_path: str | Path, expected_sha256: str) -> str:
+    """Verify that ``artifact_path`` exists and matches ``expected_sha256``."""
+    if (
+        not isinstance(expected_sha256, str)
+        or _SHA256.fullmatch(expected_sha256.strip()) is None
+    ):
+        raise EngineIdentityError(
+            "Expected compiled artifact SHA-256 must be a 64-hex digest "
+            f"(got {expected_sha256!r})"
+        )
+    expected = expected_sha256.strip().lower()
+    actual = artifact_sha256(artifact_path)
+    if actual != expected:
+        raise EngineIdentityError(
+            f"Compiled artifact hash mismatch for {Path(artifact_path).expanduser()}: "
+            f"expected {expected}, got {actual}"
+        )
+    return actual
+
+
 def _resolved_executable(binary_path: str | Path) -> Path:
     raw = os.path.expandvars(os.path.expanduser(str(binary_path)))
     # subprocess searches PATH for bare command names. Resolve the same file

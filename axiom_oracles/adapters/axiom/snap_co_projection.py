@@ -94,11 +94,23 @@ US_SNAP_CO_PROGRAM_PATH = "policies/cdhs/snap/fy-2026-benefit-calculation.yaml"
 US_SNAP_CO_COMPILED_ARTIFACT_PATH = (
     Path(__file__).parent / "artifacts" / "co-snap.compiled.json"
 )
+US_SNAP_CO_COMPILED_ARTIFACT_SHA256 = (
+    "1c3e6d885ee123e1d4ea6d2f759d96aaca70c2dd68407c28bb7e18b9c75e5675"
+)
+
+
+def _load_bundled_co_snap_artifact() -> dict[str, Any]:
+    from ...engine_identity import verify_artifact_sha256
+
+    verify_artifact_sha256(
+        US_SNAP_CO_COMPILED_ARTIFACT_PATH, US_SNAP_CO_COMPILED_ARTIFACT_SHA256
+    )
+    return json.loads(US_SNAP_CO_COMPILED_ARTIFACT_PATH.read_text())
 
 
 @cache
 def _compiled_reference_targets() -> frozenset[str]:
-    artifact = json.loads(US_SNAP_CO_COMPILED_ARTIFACT_PATH.read_text())
+    artifact = _load_bundled_co_snap_artifact()
     program = artifact.get("program") if isinstance(artifact, dict) else {}
     if not isinstance(program, dict):
         return frozenset()
@@ -139,7 +151,7 @@ def attach_axiom_snap_co_inputs(cases: list[Case]) -> list[Case]:
             projected.append(case)
             continue
         if artifact is None:
-            artifact = json.loads(US_SNAP_CO_COMPILED_ARTIFACT_PATH.read_text())
+            artifact = _load_bundled_co_snap_artifact()
             relation_binder = RelationBinder(artifact)
 
         people = _people(case)

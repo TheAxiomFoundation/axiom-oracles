@@ -21,6 +21,7 @@ from .adapters.axiom import (
     US_TAX_ORACLE_IMPORTS,
     US_TAX_ORACLE_PROGRAM_RULES,
     US_SNAP_CO_COMPILED_ARTIFACT_PATH,
+    US_SNAP_CO_COMPILED_ARTIFACT_SHA256,
     attach_axiom_snap_co_inputs,
     attach_axiom_tax_inputs,
     attach_axiom_tax_itemization_choice,
@@ -281,6 +282,12 @@ def coverage_check(compiled_program: Path, target: str) -> None:
 )
 @click.option("--axiom-engine-binary", type=click.Path(path_type=Path, exists=True))
 @click.option("--axiom-compiled-program", type=click.Path(path_type=Path, exists=True))
+@click.option(
+    "--axiom-compiled-program-sha256",
+    type=str,
+    default=None,
+    envvar="AXIOM_COMPILED_PROGRAM_SHA256",
+)
 @click.option("--jurisdiction-fips", type=str, default=None)
 def sanity_check(
     fixtures_file: Path,
@@ -288,6 +295,7 @@ def sanity_check(
     right: str,
     axiom_engine_binary: Path | None,
     axiom_compiled_program: Path | None,
+    axiom_compiled_program_sha256: str | None,
     jurisdiction_fips: str | None,
 ) -> None:
     """Run a comparison's sanity fixtures and verify expected per-engine outcomes.
@@ -329,6 +337,7 @@ def sanity_check(
         None,
         concept_ids,
         axiom_compiled_program=axiom_compiled_program,
+        axiom_compiled_program_sha256=axiom_compiled_program_sha256,
         axiom_engine_binary=axiom_engine_binary,
         paired_engine=right,
     )
@@ -339,6 +348,7 @@ def sanity_check(
         None,
         concept_ids,
         axiom_compiled_program=axiom_compiled_program,
+        axiom_compiled_program_sha256=axiom_compiled_program_sha256,
         axiom_engine_binary=axiom_engine_binary,
         paired_engine=left,
     )
@@ -638,6 +648,15 @@ def sanity_check(
     ),
 )
 @click.option(
+    "--axiom-compiled-program-sha256",
+    default=None,
+    envvar="AXIOM_COMPILED_PROGRAM_SHA256",
+    help=(
+        "Expected 64-hex SHA-256 of --axiom-compiled-program. Verified before "
+        "parsing or executing the supplied compiled artifact."
+    ),
+)
+@click.option(
     "--jurisdiction-fips",
     default=None,
     help=(
@@ -705,6 +724,7 @@ def compare(
     axiom_entity_id: str,
     axiom_batch_size: int,
     axiom_compiled_program: Path | None,
+    axiom_compiled_program_sha256: str | None,
     jurisdiction_fips: str | None,
     include_case_inputs: bool | None,
     case_shard: str | None,
@@ -923,6 +943,7 @@ def compare(
             concept_ids,
             axiom_program=axiom_program,
             axiom_compiled_program=axiom_compiled_program,
+            axiom_compiled_program_sha256=axiom_compiled_program_sha256,
             axiom_engine_binary=axiom_engine_binary,
             axiom_entity_id=axiom_entity_id,
             axiom_batch_size=axiom_batch_size,
@@ -938,6 +959,7 @@ def compare(
             concept_ids,
             axiom_program=axiom_program,
             axiom_compiled_program=axiom_compiled_program,
+            axiom_compiled_program_sha256=axiom_compiled_program_sha256,
             axiom_engine_binary=axiom_engine_binary,
             axiom_entity_id=axiom_entity_id,
             axiom_batch_size=axiom_batch_size,
@@ -1775,6 +1797,7 @@ def _build_runner(
     *,
     axiom_program: Path | None = None,
     axiom_compiled_program: Path | None = None,
+    axiom_compiled_program_sha256: str | None = None,
     axiom_engine_binary: Path | None = None,
     axiom_entity_id: str = "tax_unit",
     axiom_batch_size: int = 5_000,
@@ -1813,10 +1836,13 @@ def _build_runner(
         wants_snap = _wants_snap(concept_ids) and axiom_program is None
         if axiom_compiled_program is not None:
             compiled_artifact = axiom_compiled_program
+            compiled_artifact_sha = axiom_compiled_program_sha256
+        elif wants_snap:
+            compiled_artifact = US_SNAP_CO_COMPILED_ARTIFACT_PATH
+            compiled_artifact_sha = US_SNAP_CO_COMPILED_ARTIFACT_SHA256
         else:
-            compiled_artifact = (
-                US_SNAP_CO_COMPILED_ARTIFACT_PATH if wants_snap else None
-            )
+            compiled_artifact = None
+            compiled_artifact_sha = None
         program_imports = ()
         generated_program_target = None
         program_rules = ()
@@ -1837,6 +1863,7 @@ def _build_runner(
         return AxiomRulesRunner(
             program_path=axiom_program,
             compiled_artifact_path=compiled_artifact,
+            compiled_artifact_sha256=compiled_artifact_sha,
             binary_path=axiom_engine_binary,
             default_entity_id="household" if wants_snap else axiom_entity_id,
             default_entity="Household" if wants_snap else "TaxUnit",

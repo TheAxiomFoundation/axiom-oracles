@@ -3804,6 +3804,9 @@ def test_sanity_pins_the_companion(monkeypatch, tmp_path):
         calls.append(cmd)
         return subprocess.CompletedProcess(cmd, 0)
 
+    monkeypatch.setattr(
+        run_comparison, "_ensure_engine_binary", lambda *_args, **_kwargs: None
+    )
     monkeypatch.setattr(run_comparison.subprocess, "run", fake_run)
     assert run_comparison._run_sanity("demo") == 0
     assert "sanity" in calls[-1]

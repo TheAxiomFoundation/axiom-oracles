@@ -92,6 +92,11 @@ DEFAULT_GATE_OUTPUTS = [
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--compiled", required=True, type=Path)
+    parser.add_argument(
+        "--compiled-sha256",
+        default=os.environ.get("AXIOM_COMPILED_PROGRAM_SHA256"),
+        help="Expected 64-hex SHA-256 of --compiled (or AXIOM_COMPILED_PROGRAM_SHA256).",
+    )
     parser.add_argument("--fips", required=True, help="State FIPS (e.g. 36 for NY)")
     parser.add_argument("--case-ids", nargs="+", required=True,
                         help="ECPS case IDs to debug (e.g. ecps-7371)")
@@ -123,6 +128,7 @@ def main(argv: list[str] | None = None) -> int:
 
     runner = AxiomRulesRunner(
         compiled_artifact_path=args.compiled,
+        compiled_artifact_sha256=args.compiled_sha256,
         binary_path=Path.home() / "axiom-rules-engine" / "target" / "release" / "axiom-rules-engine",
         rulespec_repo_roots=[
             str(Path.home() / "rulespec-us"),
