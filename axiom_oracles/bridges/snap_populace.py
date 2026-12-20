@@ -822,6 +822,15 @@ def configure_parser(parser: argparse.ArgumentParser) -> argparse.ArgumentParser
         ),
     )
     parser.add_argument(
+        "--snapscreener-api-js-sha256",
+        type=str,
+        default=os.environ.get(snapscreener.SNAPSCREENER_API_JS_SHA256_ENV),
+        help=(
+            "Expected 64-hex SHA-256 of SnapScreener api.js "
+            f"(or set {snapscreener.SNAPSCREENER_API_JS_SHA256_ENV})."
+        ),
+    )
+    parser.add_argument(
         "--snapscreener-cache-dir",
         type=Path,
         default=None,
@@ -2426,6 +2435,14 @@ def main(args: argparse.Namespace | None = None) -> int:
     env = axiom_rules_env(program, workspace_root)
     period = month_period(args.year, args.month)
     base_inputs = load_base_inputs(test_template)
+    snapscreener_bundle: snapscreener.SnapScreenerBundle | None = None
+    if "snapscreener" in args.external_oracle:
+        # Resolve and verify the SnapScreener pin before loading Microcosm or compiling.
+        snapscreener_bundle = snapscreener.ensure_api_js(
+            api_js=args.snapscreener_api_js,
+            cache_dir=args.snapscreener_cache_dir,
+            expected_sha256=args.snapscreener_api_js_sha256,
+        )
     print(f"Jurisdiction: {config.jurisdiction}")
     print(f"Program: {program}")
     print(f"Utility projection: {args.utility_projection}")
@@ -2484,19 +2501,16 @@ def main(args: argparse.Namespace | None = None) -> int:
                 diagnostics,
             )
         )
-    if "snapscreener" in args.external_oracle:
-        bundle = snapscreener.ensure_api_js(
-            api_js=args.snapscreener_api_js,
-            cache_dir=args.snapscreener_cache_dir,
-        )
+    if snapscreener_bundle is not None:
         print(
             "Running SnapScreener diagnostic oracle "
-            f"({bundle.url}, sha256={bundle.sha256})..."
+            f"({snapscreener_bundle.url}, sha256={snapscreener_bundle.sha256})..."
         )
         snapscreener_payloads = snapscreener.project_payloads(cases, state=state)
         snapscreener_results = snapscreener.run_payloads(
             snapscreener_payloads,
-            api_js=bundle.path,
+            api_js=snapscreener_bundle.path,
+            expected_sha256=snapscreener_bundle.sha256,
         )
         add_snapscreener_results(
             rows,
