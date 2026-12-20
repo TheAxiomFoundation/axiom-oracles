@@ -1028,9 +1028,9 @@ def _declared_repo_root_checkouts(params: dict) -> list[str]:
 
     ``_run_axiom_oracles_compare`` exports the suite's roots as
     AXIOM_RULESPEC_REPO_ROOTS, with AXIOM_RULESPEC_US_ROOT's parent first when
-    that override is set (``_rulespec_repo_roots_env``). The engine lifts a
-    root that is itself a ``rulespec-*`` checkout to its parent and resolves
-    all country children (``_default_rulespec_repo_roots`` and
+    that override is set (``_rulespec_repo_roots_env``). The engine lifts any
+    exported path whose basename starts with ``rulespec-`` to its parent and
+    resolves all country children (``_default_rulespec_repo_roots`` and
     ``explicit_engine_roots`` in adapters/axiom/runner.py). Recording every
     discovered checkout keeps a pinned suite (e.g.
     ``$HOME/oracle-pins`` at ``axiom_rulespec_repo_roots_revision``) from being
@@ -1041,17 +1041,12 @@ def _declared_repo_root_checkouts(params: dict) -> list[str]:
     declared = params.get("axiom_rulespec_repo_roots")
     if not declared:
         return []
-    roots: list[Path] = []
-    override = os.environ.get("AXIOM_RULESPEC_US_ROOT")
-    if override:
-        roots.append(Path(override).resolve().parent)
-    for part in str(declared).split(os.pathsep):
-        if not part:
-            continue
-        root = _expand_path(part)
-        if root.name.startswith("rulespec-"):
-            root = root.parent
-        roots.append(root)
+    base_roots = [
+        str(_expand_path(part))
+        for part in str(declared).split(os.pathsep)
+        if part
+    ]
+    roots = _normalized_exported_rulespec_roots(_rulespec_repo_roots_env(base_roots))
     return [str(path) for path in declared_engine_roots(roots)]
 
 
@@ -2944,9 +2939,12 @@ def _run_axiom_oracles_compare(runner: dict, output: Path) -> None:
     env = dict(os.environ)
     roots_env = params.get("axiom_rulespec_repo_roots")
     if roots_env:
-        env["AXIOM_RULESPEC_REPO_ROOTS"] = _rulespec_repo_roots_env(
-            [str(_resolve_path(roots_env, "axiom_rulespec_repo_roots"))]
-        )
+        base_roots = [
+            str(_resolve_path(part, "axiom_rulespec_repo_roots"))
+            for part in str(roots_env).split(os.pathsep)
+            if part
+        ]
+        env["AXIOM_RULESPEC_REPO_ROOTS"] = _rulespec_repo_roots_env(base_roots)
         # The runner's root fallback consults the singular AXIOM_RULESPEC_ROOT
         # first; an ambient developer export would silently override the
         # suite's declared roots. The suite pin is authoritative here.
@@ -3070,9 +3068,14 @@ def _ensure_composed_axiom_program(params: dict, axiom_rules_repo: Path) -> str 
 
     compile_env = dict(os.environ)
     roots_env = params.get("axiom_rulespec_repo_roots")
-    if roots_env:
+    expanded_roots_env = [
+        _expand_path(part)
+        for part in str(roots_env or "").split(os.pathsep)
+        if part
+    ]
+    if expanded_roots_env:
         compile_env["AXIOM_RULESPEC_REPO_ROOTS"] = _rulespec_repo_roots_env(
-            [str(_expand_path(roots_env))]
+            [str(path) for path in expanded_roots_env]
         )
         # Suite-declared roots are authoritative over an ambient singular
         # export (the runner fallback reads AXIOM_RULESPEC_ROOT first).
@@ -3094,8 +3097,8 @@ def _ensure_composed_axiom_program(params: dict, axiom_rules_repo: Path) -> str 
     )
 
     root_candidates: list[Path] = list(roots)
-    if roots_env:
-        root_candidates.append(_expand_path(roots_env))
+    if expanded_roots_env:
+        root_candidates.extend(expanded_roots_env)
     engine_roots = explicit_engine_roots(root_candidates, strict=True)
     composed_doc: dict = {}
     try:
@@ -4001,7 +4004,9 @@ def _run_federal_tax_liability_grid(runner: dict, output: Path) -> None:
         raise SystemExit(
             "federal-tax-liability-grid requires runner.parameters.rulespec_roots"
         )
-    upstream_sha, upstream_tree = _resolve_upstream_rulespec_pin(runner, params)
+    upstream_sha, upstream_tree = _resolve_upstream_rulespec_pin(
+        runner, params, allow_repo_roots_pin=False
+    )
     roots = [
         expanded
         for raw_root in raw_roots
@@ -4199,7 +4204,9 @@ def _run_snap_abawd_boundary_grid(runner: dict, output: Path) -> None:
         raise SystemExit(
             "snap-abawd-boundary-grid requires runner.parameters.rulespec_roots"
         )
-    upstream_sha, upstream_tree = _resolve_upstream_rulespec_pin(runner, params)
+    upstream_sha, upstream_tree = _resolve_upstream_rulespec_pin(
+        runner, params, allow_repo_roots_pin=False
+    )
     roots = []
     for raw_root in raw_roots:
         expanded = _expand_path(str(raw_root))
@@ -5796,33 +5803,30 @@ def _verify_declared_pins(config: dict) -> None:
         from axiom_oracles.engine_compat import explicit_engine_roots
 
         base_roots = [
-            str(_resolve_path(part, "axiom_rulespec_repo_roots"))
+            _resolve_path(part, "axiom_rulespec_repo_roots")
             for part in raw_parts
         ]
-        exported_roots = _rulespec_repo_roots_env(base_roots)
-        override = os.environ.get("AXIOM_RULESPEC_US_ROOT")
-        discovery_inputs: list[Path] = []
-        if override:
-            override_path = Path(os.path.expandvars(os.path.expanduser(override))).resolve()
-            if not override_path.is_dir():
-                raise SystemExit(
-                    f"AXIOM_RULESPEC_US_ROOT ({override_path}) is not an existing directory; "
-                    f"cannot verify pinned revision {expected_rulespec}"
-                )
-            discovery_inputs.append(override_path)
-        # Apply the exact same rulespec-* parent lifting that
-        # adapters/axiom/runner.py applies to every entry in
-        # AXIOM_RULESPEC_REPO_ROOTS (including AXIOM_RULESPEC_US_ROOT's parent).
-        for part in exported_roots.split(os.pathsep):
-            if not part:
-                continue
-            candidate = Path(part).expanduser()
-            if candidate.name.startswith("rulespec-"):
-                candidate = candidate.parent
-            discovery_inputs.append(candidate)
+        exported_roots = _rulespec_repo_roots_env([str(path) for path in base_roots])
+        # Collect every canonical engine checkout that either the adapter's
+        # normalized AXIOM_RULESPEC_REPO_ROOTS walk OR composed-runner direct
+        # root resolution can consume (excluding noncanonical overrides/symlinks
+        # that explicit_engine_roots ignores).
+        discovery_inputs: list[Path] = list(
+            _normalized_exported_rulespec_roots(exported_roots)
+        )
+        for direct_root in base_roots:
+            if direct_root not in discovery_inputs:
+                discovery_inputs.append(direct_root)
+        for raw_compose_root in params.get("rulespec_roots") or []:
+            compose_path = _resolve_path(str(raw_compose_root), "rulespec_roots")
+            if compose_path not in discovery_inputs:
+                discovery_inputs.append(compose_path)
+            for parent in compose_path.parents:
+                if parent.name.startswith("rulespec-"):
+                    if parent not in discovery_inputs:
+                        discovery_inputs.append(parent)
+                    break
         effective_roots = explicit_engine_roots(discovery_inputs)
-        if override and override_path not in effective_roots:
-            effective_roots.insert(0, override_path)
         if not effective_roots:
             raise SystemExit(
                 f"axiom_rulespec_repo_roots: cannot verify pinned revision "
@@ -5835,6 +5839,20 @@ def _verify_declared_pins(config: dict) -> None:
                 f"axiom_rulespec_repo_roots ({candidate.name})",
                 expected_tree=expected_rulespec_tree,
             )
+
+
+def _normalized_exported_rulespec_roots(exported_roots: str) -> list[Path]:
+    """Apply the exact ``rulespec-*`` parent lifting used by ``adapters/axiom/runner.py``."""
+    normalized: list[Path] = []
+    for part in exported_roots.split(os.pathsep):
+        if not part:
+            continue
+        candidate = Path(part).expanduser()
+        if candidate.name.startswith("rulespec-"):
+            candidate = candidate.parent
+        if candidate not in normalized:
+            normalized.append(candidate)
+    return normalized
 
 
 def _rulespec_repo_roots_env(base_roots: list[str]) -> str:
@@ -5888,7 +5906,10 @@ def _ensure_engine_binary(repo: Path, *, kind: str) -> dict:
 
 
 def _resolve_upstream_rulespec_pin(
-    runner: dict, params: dict
+    runner: dict,
+    params: dict,
+    *,
+    allow_repo_roots_pin: bool = True,
 ) -> tuple[str | None, str | None]:
     """Resolve and validate declared upstream RuleSpec pin keys.
 
@@ -5944,6 +5965,11 @@ def _resolve_upstream_rulespec_pin(
 
     has_rev, raw_rev = _declared_field("axiom_rulespec_repo_roots_revision")
     has_rev_tree, raw_rev_tree = _declared_field("axiom_rulespec_repo_roots_tree")
+    if (has_rev or has_rev_tree) and not allow_repo_roots_pin:
+        raise SystemExit(
+            "grid suites must pin rulespec_upstream_sha/rulespec_upstream_tree, "
+            "not axiom_rulespec_repo_roots_revision"
+        )
     if has_rev_tree and not has_rev:
         raise SystemExit(
             "axiom_rulespec_repo_roots_tree declared without axiom_rulespec_repo_roots_revision"
