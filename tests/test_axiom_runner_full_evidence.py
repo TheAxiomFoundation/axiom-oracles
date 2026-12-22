@@ -28,6 +28,7 @@ Invariants (property-tested over random batches below):
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -916,6 +917,7 @@ def test_real_engine_matches_the_fake(tmp_path):
         capture_output=True,
         text=True,
     )
+    artifact_sha256 = hashlib.sha256(artifact.read_bytes()).hexdigest()
     specs = [
         (True, True, 1_000),
         (False, ABSENT, 500),
@@ -927,6 +929,7 @@ def test_real_engine_matches_the_fake(tmp_path):
     for full_evidence in (False, True):
         real = AxiomRulesRunner(
             compiled_artifact_path=artifact,
+            compiled_artifact_sha256=artifact_sha256,
             binary_path=ENGINE_BINARY,
             record_all_outputs=full_evidence,
         ).run_cases(cases, [OUTPUT])
