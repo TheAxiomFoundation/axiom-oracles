@@ -801,7 +801,9 @@ def test_axiom_runner_can_prune_inputs_not_consumed_by_generated_program(
         ],
     )
 
-    assert result.errors == ()
+    # The unread input and relation go quietly; the requested output does not.
+    [error] = result.errors
+    assert "does not hold requested output `us:statutes/26/example#not_yet_encoded`" in error
     assert result.values == {"us:statutes/26/example#tax": 100}
     assert [call[0][1] for call in calls] == ["compile", "run-compiled"]
 

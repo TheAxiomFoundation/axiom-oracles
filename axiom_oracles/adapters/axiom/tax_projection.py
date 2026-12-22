@@ -32,6 +32,7 @@ from .runner import (
 
 AXIOM_TAX_UNIT_INPUTS_METADATA_KEY = "axiom_tax_unit_inputs"
 _OASDI_WAGE_TAX = "us:statutes/26/3101/a#oasdi_wage_tax"
+_EMPLOYER_OASDI_TAX = "us:statutes/26/3111/a#employer_oasdi_excise_tax"
 
 
 def _generated_parameter_rule(
@@ -122,9 +123,14 @@ def _generated_data_relation_rule(name: str, *, source: str) -> dict[str, Any]:
     }
 
 
+# Name the module of every Axiom target of a us:tax/* concept here, even one
+# another import already reaches: the runner reports an output the compiled
+# program lacks as an error on every case. tests/test_axiom_missing_output.py
+# checks this list against the concept map.
 US_TAX_ORACLE_IMPORTS = (
     "us:policies/irs/rev-proc-2025-32/child-tax-credit",
     "us:policies/irs/rev-proc-2025-32/standard-deduction",
+    "us:statutes/26/1/h",
     "us:statutes/26/1/j",
     "us:statutes/26/21",
     "us:statutes/26/22",
@@ -139,9 +145,9 @@ US_TAX_ORACLE_IMPORTS = (
     "us:statutes/26/164/f",
     "us:statutes/26/1401",
     # The employee_fica concept reads the 1401(a) tax from its own module, and
-    # 26/1401 does not import it. The runner filters absent outputs before
-    # execution. An unfiltered request gets an "unknown derived output" error.
+    # 26/1401 does not import it.
     "us:statutes/26/1401/a",
+    "us:statutes/26/1401/b/1",
     "us:statutes/26/1402/a",
     # 1402(a)(12) lives in a child fragment; the engine resolves rule names
     # only from explicitly imported modules, so the parent import alone
@@ -151,6 +157,8 @@ US_TAX_ORACLE_IMPORTS = (
     "us:statutes/26/3101/a",
     "us:statutes/26/3101/b/1",
     "us:statutes/26/3101/b/2",
+    "us:statutes/26/3111/a",
+    "us:statutes/26/3111/b",
     "us:statutes/26/6401",
 )
 
@@ -3586,6 +3594,11 @@ def attach_axiom_tax_inputs_to_case(case: Case) -> Case:
     payroll_outputs = (
         _OASDI_WAGE_TAX,
         "us:statutes/26/3101/b/1#hospital_insurance_wage_tax",
+        # Section 3111 taxes an employer on the wages it pays each employee.
+        # The case has no employers, so each filer's wages stand for the wages
+        # one employer paid that filer.
+        _EMPLOYER_OASDI_TAX,
+        "us:statutes/26/3111/b#hospital_insurance_employer_tax",
         "us:statutes/26/1401/a#old_age_survivors_and_disability_insurance_tax",
         "us:statutes/26/1401/b/1#self_employment_income_tax",
         "us:statutes/26/1402/b#self_employment_income",
@@ -3595,8 +3608,9 @@ def attach_axiom_tax_inputs_to_case(case: Case) -> Case:
         "strategy": "sum",
         "entity_ids_by_output": dict.fromkeys(payroll_outputs, filer_ids),
     }
-    # Both 3101 modules read the same wages slot, even with qualified input
-    # names. Only OASDI excludes wages above the per-person base.
+    # The 3101 and 3111 modules read the same wages slot, even with qualified
+    # input names. Only the two OASDI taxes exclude wages above the
+    # per-person base (26 USC 3121(a)(1)).
     capped = [
         _input_record(
             "wages", "Person", p.entity_id, OASDI_CONTRIBUTION_AND_BENEFIT_BASE_2026
@@ -3605,7 +3619,10 @@ def attach_axiom_tax_inputs_to_case(case: Case) -> Case:
         if _earned_income(p) > OASDI_CONTRIBUTION_AND_BENEFIT_BASE_2026
     ]
     if capped:
-        aggregation["input_records_by_output"] = {_OASDI_WAGE_TAX: capped}
+        aggregation["input_records_by_output"] = {
+            _OASDI_WAGE_TAX: capped,
+            _EMPLOYER_OASDI_TAX: capped,
+        }
     metadata.setdefault(AXIOM_RESULT_AGGREGATION_METADATA_KEY, aggregation)
     metadata[AXIOM_INPUT_RECORDS_METADATA_KEY] = records
     metadata[AXIOM_RELATIONS_METADATA_KEY] = [

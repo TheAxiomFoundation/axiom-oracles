@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 from calendar import monthrange
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -23,7 +24,7 @@ from ...bridges.relation_binding import (
     relation_binding_diagnostics,
     with_relation_binding_diagnostics,
 )
-from ...comparison.mappings import engine_targets_for_concepts
+from ...comparison.mappings import engine_targets_for_concepts, load_program_mappings
 from ...core.engine import EngineAdapter
 from ...core.household import Household
 from ...core.results import EngineResult
@@ -213,8 +214,13 @@ class AxiomRulesRunner(EngineAdapter):
                 ),
                 artifact_path,
             )
+            missing_outputs = _missing_outputs(
+                output_targets, output_aliases, artifact_path
+            )
             execution_targets = [
-                output_aliases.get(output, output) for output in output_targets
+                output_aliases.get(output, output)
+                for output in output_targets
+                if output not in missing_outputs
             ]
             allowed_program_refs = (
                 _allowed_program_refs_from_artifact(artifact_path)
@@ -243,7 +249,20 @@ class AxiomRulesRunner(EngineAdapter):
                 allowed_program_refs=allowed_program_refs,
                 output_aliases=output_aliases,
             )
-            return [_remap_output_aliases(result, output_aliases) for result in results]
+            results = [
+                _remap_output_aliases(result, output_aliases) for result in results
+            ]
+            if not missing_outputs:
+                return results
+            # Added last: candidate selection skips a candidate with errors.
+            errors = tuple(
+                f"the compiled Axiom program does not hold requested output "
+                f"`{output}`, so no module it imports defines it"
+                for output in missing_outputs
+            )
+            return [
+                replace(result, errors=(*result.errors, *errors)) for result in results
+            ]
 
     def run_households(
         self,
@@ -1110,10 +1129,17 @@ def _strip_batch_namespace(error: str, index: int) -> str:
 
 
 def _output_targets(variables: list[str] | None) -> list[str]:
+    """Axiom outputs for the requests; one without a mapped target stands for itself."""
+
     if variables is None:
         return []
-    targets = engine_targets_for_concepts(variables, "axiom")
-    return targets or list(variables)
+    mappings = load_program_mappings()
+    targets: list[str] = []
+    for variable in variables:
+        targets.extend(
+            engine_targets_for_concepts([variable], "axiom", mappings) or [variable]
+        )
+    return list(dict.fromkeys(targets))
 
 
 def _output_aliases_from_artifact(
@@ -1189,17 +1215,15 @@ def _remap_output_aliases(
 ) -> EngineResult:
     if not output_aliases:
         return result
-    reverse_aliases = {
-        actual: requested for requested, actual in output_aliases.items()
-    }
     values = dict(result.values)
-    for actual, requested in reverse_aliases.items():
+    # Several requested names can share one queried output; each gets its value.
+    for requested, actual in output_aliases.items():
         # Unconditional: the requested name belongs to the queried output.
         # A full-evidence trace entry that happens to be keyed by the same
         # name is a different rule and must never stand in for it.
         if actual in values:
             values[requested] = values[actual]
-    raw = _remap_aggregation_component_aliases(result.raw, reverse_aliases)
+    raw = _remap_aggregation_component_aliases(result.raw, output_aliases)
     if values == result.values and raw is result.raw:
         return result
     return EngineResult(
@@ -1213,7 +1237,7 @@ def _remap_output_aliases(
 
 def _remap_aggregation_component_aliases(
     raw: Any,
-    reverse_aliases: Mapping[str, str],
+    output_aliases: Mapping[str, str],
 ) -> Any:
     """Mirror top-level aliases into each per-entity evidence component."""
 
@@ -1237,7 +1261,7 @@ def _remap_aggregation_component_aliases(
             components.append(component)
             continue
         remapped_values = dict(component_values)
-        for actual, requested in reverse_aliases.items():
+        for requested, actual in output_aliases.items():
             if actual in remapped_values:
                 remapped_values[requested] = remapped_values[actual]
         if remapped_values != component_values:
@@ -1263,14 +1287,61 @@ def _execution_output_targets(
     *,
     output_aliases: Mapping[str, str] | None = None,
 ) -> list[str]:
+    """Add the outputs the runner needs for its own use to the caller's.
+
+    Pruning drops one of the runner's own that the program lacks. It never
+    drops a caller's output: ``_missing_outputs`` has already reported those.
+    """
+
     aliases = output_aliases or {}
     selection_outputs = [
         aliases.get(output, output) for output in _result_selection_outputs(cases)
     ]
-    outputs = list(dict.fromkeys([*output_targets, *selection_outputs]))
-    if allowed_program_refs is None:
-        return outputs
-    return [output for output in outputs if allowed_program_refs.accepts_output(output)]
+    if allowed_program_refs is not None:
+        selection_outputs = [
+            output
+            for output in selection_outputs
+            if allowed_program_refs.accepts_output(output)
+        ]
+    return list(dict.fromkeys([*output_targets, *selection_outputs]))
+
+
+def _missing_outputs(
+    output_targets: list[str],
+    output_aliases: Mapping[str, str],
+    artifact_path: Path,
+) -> list[str]:
+    """The caller's outputs that no engine can answer from this artifact.
+
+    The engine rejects a whole request over one unknown output, so the runner
+    takes these out of the query and reports them as errors. An engine looks an
+    output up among the derived rules and, in newer versions, the parameters.
+    An artifact that lists neither leaves the judgement to the engine.
+    """
+
+    try:
+        program = json.loads(artifact_path.read_text()).get("program")
+    except (OSError, json.JSONDecodeError):
+        return []
+    if not isinstance(program, Mapping):
+        return []
+    held = {
+        parameter.get("id") or parameter.get("name")
+        for parameter in program.get("parameters", [])
+        if isinstance(parameter, Mapping)
+    }
+    for derived in program.get("derived", []):
+        # The bare name counts too: one that several modules share is
+        # ambiguous, not missing.
+        if isinstance(derived, Mapping):
+            held.update((derived.get("id"), derived.get("name")))
+    if not held:
+        return []
+    return [
+        output
+        for output in output_targets
+        if output_aliases.get(output, output) not in held
+    ]
 
 
 def _result_selection_outputs(cases: list[Case]) -> list[str]:
