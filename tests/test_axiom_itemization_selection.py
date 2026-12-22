@@ -216,6 +216,96 @@ def test_state_value_comes_from_the_federal_candidate_on_every_lane(
     assert state_values == {"state-only": 150.0, "federal-and-state": 150.0}
 
 
+# Each filer's wages. The 2026 OASDI wage base is $184,500.
+WAGES = (
+    (50_000,),
+    (300_000,),
+    (150_000, 150_000),
+    (300_000, 20_000),
+    (184_499,),
+    (184_500,),
+    (184_501,),
+    (184_500, 184_500),
+    (184_499, 184_501),
+    (184_501, 184_501),
+)
+
+
+@pytest.mark.parametrize("wages", WAGES, ids=str)
+def test_employer_payroll_taxes_cap_each_filers_wages(tmp_path, wages):
+    """The projected wages, taxed at the statutory rates by a fake engine."""
+    rates = {
+        "us:statutes/26/3101/a#oasdi_wage_tax": 0.062,
+        "us:statutes/26/3111/a#employer_oasdi_excise_tax": 0.062,
+        "us:statutes/26/3111/b#hospital_insurance_employer_tax": 0.0145,
+    }
+
+    def fake_run(args, **kwargs):
+        if args[1] in ("compile", "compile-composed"):
+            return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+        request = json.loads(kwargs["input"])
+        paid = {
+            record["entity_id"]: float(record["value"]["value"])
+            for record in request["dataset"]["inputs"]
+            if record["name"].endswith("#input.wages") and record["entity"] == "Person"
+        }
+        results = [
+            {
+                "outputs": {
+                    output: {
+                        "kind": "scalar",
+                        "value": {
+                            "kind": "decimal",
+                            "value": str(rates[output] * paid[query["entity_id"]]),
+                        },
+                    }
+                    for output in query["outputs"]
+                }
+            }
+            for query in request["queries"]
+        ]
+        return subprocess.CompletedProcess(
+            args, 0, stdout=json.dumps({"results": results}), stderr=""
+        )
+
+    concepts = (
+        Concepts.EMPLOYER_OASDI,
+        Concepts.EMPLOYER_MEDICARE,
+        Concepts.EMPLOYEE_OASDI,
+    )
+    case = replace(
+        _colorado_filer(),
+        entities=tuple(
+            Entity(
+                role,
+                "person",
+                facts={
+                    Concepts.HOUSEHOLD_RELATION: role,
+                    Concepts.PERSON_AGE: 40,
+                    Concepts.YEARLY_EARNED_INCOME: amount,
+                },
+            )
+            for role, amount in zip(("Head", "Spouse"), wages)
+        ),
+    )
+    [prepared] = _prepare_cases_for_engines([case], {"axiom"}, concepts)
+    # Relations need a compiled program, and these taxes read none.
+    prepared = replace(prepared, metadata={**prepared.metadata, "axiom_relations": []})
+    [result] = AxiomRulesRunner(
+        program_path=tmp_path / "program.yaml",
+        binary_path=tmp_path / "axiom-rules",
+        subprocess_run=fake_run,
+    ).run_cases([prepared], list(concepts))
+
+    assert result.errors == ()
+    oasdi, _, medicare = (result.values[output] for output in rates)
+    assert oasdi == pytest.approx(0.062 * sum(min(w, 184_500) for w in wages))
+    assert result.values[
+        "us:statutes/26/3111/a#employer_oasdi_excise_tax"
+    ] == pytest.approx(oasdi)
+    assert medicare == pytest.approx(0.0145 * sum(wages))
+
+
 @pytest.fixture(scope="module")
 def tax_program(tmp_path_factory):
     from test_axiom_tax_exempt_interest_engine import _pinned_engine
@@ -305,23 +395,21 @@ def test_engine_care_credit_is_independent_of_requested_concepts(tax_program):
     assert credits == [0, 0]
 
 
-# These pre-existing section 3111 targets need an Employer. This composition
-# only projects tax units and people and imports neither employer module.
-EMPLOYER_GAPS = {
-    "us:statutes/26/3111/a#employer_oasdi_excise_tax",
-    "us:statutes/26/3111/b#hospital_insurance_employer_tax",
-}
-
-
 def test_engine_runner_returns_every_supported_tax_target(tax_program):
     from axiom_oracles.comparison.mappings import engine_targets_for_concepts
 
     runner, mappings = tax_program
     concepts = [m.concept_id for m in mappings]
     targets = set(engine_targets_for_concepts(concepts, "axiom", mappings))
+    # AGI is the one federal concept mapped to no Axiom output.
+    unmapped = {
+        c for c in concepts if not engine_targets_for_concepts([c], "axiom", mappings)
+    }
+    assert unmapped == {"us:tax/federal-income-tax#agi"}
+    concepts = [c for c in concepts if c not in unmapped]
     [result] = runner.run_cases([_prepared(concepts)], concepts)
     assert not result.errors, result.errors
-    assert targets - result.values.keys() == EMPLOYER_GAPS
+    assert targets <= result.values.keys()
     chosen = result.raw["candidates"][result.raw["selected_candidate"]]["raw"]
     [component] = chosen["aggregation"]["components"]
     assert component["entity_id"] == "person-1"
@@ -353,9 +441,55 @@ def test_engine_selected_payroll_reaches_full_evidence(tax_program, monkeypatch)
     }
 
 
+def test_engine_employer_payroll_taxes_cap_each_filers_wages(tax_program):
+    """26 USC 3111(a) and (b), with the 3121(a)(1) base applied per filer."""
+    runner, _ = tax_program
+    concepts = (
+        Concepts.EMPLOYER_OASDI, Concepts.EMPLOYER_MEDICARE, Concepts.EMPLOYEE_OASDI,
+    )
+    cases = [
+        replace(_colorado_filer(), case_id="-".join(map(str, wages)), entities=tuple(
+            Entity(role, "person", facts={
+                Concepts.HOUSEHOLD_RELATION: role,
+                Concepts.PERSON_AGE: 40,
+                Concepts.YEARLY_EARNED_INCOME: amount,
+            })
+            for role, amount in zip(("Head", "Spouse"), wages)
+        ))
+        for wages in WAGES
+    ]
+    results = runner.run_cases(
+        _prepare_cases_for_engines(cases, {"axiom"}, concepts), list(concepts)
+    )
+    for case, result in zip(cases, results, strict=True):
+        assert not result.errors, result.errors
+        wages = [int(w) for w in case.case_id.split("-")]
+        oasdi = 0.062 * sum(min(w, 184_500) for w in wages)
+        medicare = 0.0145 * sum(wages)
+        assert result.values[
+            "us:statutes/26/3111/a#employer_oasdi_excise_tax"
+        ] == pytest.approx(oasdi)
+        assert result.values[
+            "us:statutes/26/3111/b#hospital_insurance_employer_tax"
+        ] == pytest.approx(medicare)
+        assert result.values["us:statutes/26/3101/a#oasdi_wage_tax"] == pytest.approx(oasdi)
+
+
+def test_engine_names_a_missing_output_and_computes_the_rest(tax_program):
+    runner, _ = tax_program
+    missing = "us:tax/federal-income-tax#agi"
+    concepts = [Concepts.FEDERAL_INCOME_TAX, missing]
+    [result] = runner.run_cases([_prepared(concepts)], concepts)
+    [alone] = runner.run_cases([_prepared(concepts[:1])], concepts[:1])
+    [error] = result.errors
+    assert f"does not hold requested output `{missing}`" in error
+    assert result.values[INCOME_TAX] == alone.values[INCOME_TAX]
+    assert not alone.errors
+
+
 def test_engine_rejects_an_unfiltered_missing_output(tax_program):
     runner, _ = tax_program
-    missing = sorted(EMPLOYER_GAPS)[0]
+    missing = "us:statutes/26/3111/a#not_a_rule"
     request = runner._execution_request(Case("missing", "2026"), [missing])
     process = runner._execute_engine(
         [str(runner.binary_path), "run-compiled", "--artifact", str(runner.compiled_artifact_path)],

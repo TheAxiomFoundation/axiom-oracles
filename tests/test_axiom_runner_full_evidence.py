@@ -715,7 +715,11 @@ def _aliased_engine(calls: list[dict]):
 
 ALIASED_DERIVED = [
     {"name": "credit", "id": "us:statutes/example#credit", "entity": "TaxUnit"},
-    {"name": "creditable_expenses", "id": "credit", "entity": "TaxUnit"},
+    {
+        "name": "creditable_expenses",
+        "id": "us:statutes/example#creditable_expenses",
+        "entity": "TaxUnit",
+    },
 ]
 
 
