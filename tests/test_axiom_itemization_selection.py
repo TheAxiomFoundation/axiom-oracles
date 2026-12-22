@@ -216,6 +216,96 @@ def test_state_value_comes_from_the_federal_candidate_on_every_lane(
     assert state_values == {"state-only": 150.0, "federal-and-state": 150.0}
 
 
+# Each filer's wages. The 2026 OASDI wage base is $184,500.
+WAGES = (
+    (50_000,),
+    (300_000,),
+    (150_000, 150_000),
+    (300_000, 20_000),
+    (184_499,),
+    (184_500,),
+    (184_501,),
+    (184_500, 184_500),
+    (184_499, 184_501),
+    (184_501, 184_501),
+)
+
+
+@pytest.mark.parametrize("wages", WAGES, ids=str)
+def test_employer_payroll_taxes_cap_each_filers_wages(tmp_path, wages):
+    """The projected wages, taxed at the statutory rates by a fake engine."""
+    rates = {
+        "us:statutes/26/3101/a#oasdi_wage_tax": 0.062,
+        "us:statutes/26/3111/a#employer_oasdi_excise_tax": 0.062,
+        "us:statutes/26/3111/b#hospital_insurance_employer_tax": 0.0145,
+    }
+
+    def fake_run(args, **kwargs):
+        if args[1] in ("compile", "compile-composed"):
+            return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+        request = json.loads(kwargs["input"])
+        paid = {
+            record["entity_id"]: float(record["value"]["value"])
+            for record in request["dataset"]["inputs"]
+            if record["name"].endswith("#input.wages") and record["entity"] == "Person"
+        }
+        results = [
+            {
+                "outputs": {
+                    output: {
+                        "kind": "scalar",
+                        "value": {
+                            "kind": "decimal",
+                            "value": str(rates[output] * paid[query["entity_id"]]),
+                        },
+                    }
+                    for output in query["outputs"]
+                }
+            }
+            for query in request["queries"]
+        ]
+        return subprocess.CompletedProcess(
+            args, 0, stdout=json.dumps({"results": results}), stderr=""
+        )
+
+    concepts = (
+        Concepts.EMPLOYER_OASDI,
+        Concepts.EMPLOYER_MEDICARE,
+        Concepts.EMPLOYEE_OASDI,
+    )
+    case = replace(
+        _colorado_filer(),
+        entities=tuple(
+            Entity(
+                role,
+                "person",
+                facts={
+                    Concepts.HOUSEHOLD_RELATION: role,
+                    Concepts.PERSON_AGE: 40,
+                    Concepts.YEARLY_EARNED_INCOME: amount,
+                },
+            )
+            for role, amount in zip(("Head", "Spouse"), wages)
+        ),
+    )
+    [prepared] = _prepare_cases_for_engines([case], {"axiom"}, concepts)
+    # Relations need a compiled program, and these taxes read none.
+    prepared = replace(prepared, metadata={**prepared.metadata, "axiom_relations": []})
+    [result] = AxiomRulesRunner(
+        program_path=tmp_path / "program.yaml",
+        binary_path=tmp_path / "axiom-rules",
+        subprocess_run=fake_run,
+    ).run_cases([prepared], list(concepts))
+
+    assert result.errors == ()
+    oasdi, _, medicare = (result.values[output] for output in rates)
+    assert oasdi == pytest.approx(0.062 * sum(min(w, 184_500) for w in wages))
+    assert result.values[
+        "us:statutes/26/3111/a#employer_oasdi_excise_tax"
+    ] == pytest.approx(oasdi)
+    assert medicare == pytest.approx(0.0145 * sum(wages))
+
+
 @pytest.fixture(scope="module")
 def tax_program(tmp_path_factory):
     from test_axiom_tax_exempt_interest_engine import _pinned_engine
@@ -366,7 +456,7 @@ def test_engine_employer_payroll_taxes_cap_each_filers_wages(tax_program):
             })
             for role, amount in zip(("Head", "Spouse"), wages)
         ))
-        for wages in ((50_000,), (300_000,), (150_000, 150_000), (300_000, 20_000))
+        for wages in WAGES
     ]
     results = runner.run_cases(
         _prepare_cases_for_engines(cases, {"axiom"}, concepts), list(concepts)

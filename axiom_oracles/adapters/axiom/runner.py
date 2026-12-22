@@ -196,73 +196,92 @@ class AxiomRulesRunner(EngineAdapter):
         cases: list[Case],
         variables: list[str] | None = None,
     ) -> list[EngineResult]:
+        """Run every case for ``variables``, or each for its declared outputs.
+
+        Cases that declare the same outputs run together. All of them share one
+        compiled program, and the results keep the order of ``cases``.
+        """
+
         if not cases:
             return []
-        requested_outputs = variables or list(cases[0].outputs)
-        output_targets = _output_targets(requested_outputs)
+        explicit = tuple(variables or ())
+        groups: dict[tuple[str, ...], list[int]] = {}
+        for index, case in enumerate(cases):
+            groups.setdefault(explicit or tuple(case.outputs), []).append(index)
+        results: dict[int, EngineResult] = {}
         with tempfile.TemporaryDirectory(prefix="axiom-oracles-") as temp_dir:
             temp_path = Path(temp_dir)
             program_path = self._program_path(temp_path)
             artifact_path = self._artifact_path(temp_path, program_path)
-            # Aliases cover per-case result-selection outputs too: candidate
-            # selection reads its (often qualified) output id off candidate
-            # values before the final remap, so bare-id artifact values must
-            # be re-keyed at the candidate level (#296).
-            output_aliases = _output_aliases_from_artifact(
-                list(
-                    dict.fromkeys([*output_targets, *_result_selection_outputs(cases)])
-                ),
-                artifact_path,
-            )
-            missing_outputs = _missing_outputs(
-                output_targets, output_aliases, artifact_path
-            )
-            execution_targets = [
-                output_aliases.get(output, output)
-                for output in output_targets
-                if output not in missing_outputs
-            ]
-            allowed_program_refs = (
+            for outputs, indices in groups.items():
+                group = self._run_cases_for_outputs(
+                    [cases[index] for index in indices], list(outputs), artifact_path
+                )
+                results.update(zip(indices, group, strict=True))
+        return [results[index] for index in range(len(cases))]
+
+    def _run_cases_for_outputs(
+        self,
+        cases: list[Case],
+        requested_outputs: list[str],
+        artifact_path: Path,
+    ) -> list[EngineResult]:
+        output_targets = _output_targets(requested_outputs)
+        # Per-case result-selection outputs take the same path as the caller's.
+        # They need aliases: candidate selection reads its (often qualified)
+        # output id off candidate values before the final remap, so bare-id
+        # artifact values must be re-keyed at the candidate level (#296). And
+        # one the program lacks must stay out of the query, where it would cost
+        # every case all its outputs.
+        outputs = list(
+            dict.fromkeys([*output_targets, *_result_selection_outputs(cases)])
+        )
+        output_aliases = _output_aliases_from_artifact(outputs, artifact_path)
+        missing_outputs = _missing_outputs(outputs, output_aliases, artifact_path)
+        # Full-evidence mode (record_all_outputs) queries the same
+        # targets as an ordinary run — the compared outputs plus any
+        # result-selection output — and reads intermediates from the
+        # explain-mode trace of what the engine evaluated. Querying the
+        # targets' dependency closure instead forced derived rules that
+        # only an untaken branch references — e.g. 26 USC 21's
+        # creditable expenses when the claim requirements already zeroed
+        # the credit — whose inputs the projector need not supply, and
+        # that one missing input failed every case in the batch.
+        results = self._run_cases(
+            cases,
+            list(
+                dict.fromkeys(
+                    output_aliases.get(output, output)
+                    for output in outputs
+                    if output not in missing_outputs
+                )
+            ),
+            artifact_path,
+            allowed_program_refs=(
                 _allowed_program_refs_from_artifact(artifact_path)
                 if self.prune_unsupported_inputs
                 else None
-            )
-            execution_targets = _execution_output_targets(
-                execution_targets,
-                cases,
-                allowed_program_refs,
-                output_aliases=output_aliases,
-            )
-            # Full-evidence mode (record_all_outputs) queries the same
-            # targets as an ordinary run — the compared outputs plus any
-            # result-selection output — and reads intermediates from the
-            # explain-mode trace of what the engine evaluated. Querying the
-            # targets' dependency closure instead forced derived rules that
-            # only an untaken branch references — e.g. 26 USC 21's
-            # creditable expenses when the claim requirements already zeroed
-            # the credit — whose inputs the projector need not supply, and
-            # that one missing input failed every case in the batch.
-            results = self._run_cases(
-                cases,
-                execution_targets,
-                artifact_path,
-                allowed_program_refs=allowed_program_refs,
-                output_aliases=output_aliases,
-            )
-            results = [
-                _remap_output_aliases(result, output_aliases) for result in results
+            ),
+            output_aliases=output_aliases,
+        )
+        results = [_remap_output_aliases(result, output_aliases) for result in results]
+        if not missing_outputs:
+            return results
+        # Added last: candidate selection skips a candidate with errors.
+        explained = []
+        for case, result in zip(cases, results, strict=True):
+            wanted = list(output_targets)
+            if case.metadata.get(AXIOM_INPUT_RECORD_OVERLAYS_METADATA_KEY):
+                # Without its selection output, a case with candidates has no
+                # answer. Any other case never needed that output.
+                wanted.extend(_result_selection_outputs([case]))
+            errors = [
+                missing_outputs[output]
+                for output in dict.fromkeys(wanted)
+                if output in missing_outputs
             ]
-            if not missing_outputs:
-                return results
-            # Added last: candidate selection skips a candidate with errors.
-            errors = tuple(
-                f"the compiled Axiom program does not hold requested output "
-                f"`{output}`, so no module it imports defines it"
-                for output in missing_outputs
-            )
-            return [
-                replace(result, errors=(*result.errors, *errors)) for result in results
-            ]
+            explained.append(replace(result, errors=(*result.errors, *errors)))
+        return explained
 
     def run_households(
         self,
@@ -583,7 +602,9 @@ class AxiomRulesRunner(EngineAdapter):
             return self._raw_with_engine_receipt(
                 with_relation_binding_diagnostics(
                     raw,
-                    relation_binding_diagnostics(ambiguities, namespace=f"case-{index}::"),
+                    relation_binding_diagnostics(
+                        ambiguities, namespace=f"case-{index}::"
+                    ),
                 )
             )
 
@@ -1142,6 +1163,42 @@ def _output_targets(variables: list[str] | None) -> list[str]:
     return list(dict.fromkeys(targets))
 
 
+def _program_references(
+    artifact_path: Path,
+) -> tuple[set[str], dict[str, list[str]], dict[str, list[str]]]:
+    """The outputs a compiled artifact answers to.
+
+    The first value holds every exact reference. An engine looks an output up
+    among the derived rules and then, in newer versions, the parameters. It
+    knows each by its id, and by its bare name only when it has no id: engines
+    after the hard cut key an originless program's generated rules that way
+    (#296). The other two list the references behind each bare name, of the
+    derived rules and of the parameters.
+    """
+
+    exact: set[str] = set()
+    derived: dict[str, list[str]] = {}
+    parameters: dict[str, list[str]] = {}
+    try:
+        program = json.loads(artifact_path.read_text()).get("program")
+    except (OSError, json.JSONDecodeError):
+        program = None
+    if not isinstance(program, Mapping):
+        return exact, derived, parameters
+    for kind, by_name in (("derived", derived), ("parameters", parameters)):
+        for rule in program.get(kind) or []:
+            if not isinstance(rule, Mapping):
+                continue
+            name = rule.get("name")
+            reference = rule.get("id") or name
+            if not isinstance(reference, str):
+                continue
+            exact.add(reference)
+            if isinstance(name, str):
+                by_name.setdefault(name, []).append(reference)
+    return exact, derived, parameters
+
+
 def _output_aliases_from_artifact(
     output_targets: list[str],
     artifact_path: Path,
@@ -1151,37 +1208,15 @@ def _output_aliases_from_artifact(
     Some composed program outputs are compiled under their source legal module
     ID even though the dashboard-facing concept map uses the local program
     name. Keep that concept map stable and query the qualified ID only when the
-    compiled artifact makes the local-name mapping unambiguous.
+    compiled artifact makes the local-name mapping unambiguous. A reference the
+    artifact holds exactly, as a derived rule or a parameter, is never replaced.
     """
 
-    local_to_ids: dict[str, list[str]] = {}
-    try:
-        payload = json.loads(artifact_path.read_text())
-    except (OSError, json.JSONDecodeError):
-        return {}
-    program = payload.get("program", {})
-    if not isinstance(program, Mapping):
-        return {}
-    for derived in program.get("derived", []):
-        if not isinstance(derived, Mapping):
-            continue
-        name = derived.get("name")
-        identifier = derived.get("id")
-        if not isinstance(name, str):
-            continue
-        # Post-hard-cut engines key an originless program's generated rules by
-        # bare name with NO id field; queries match that name (#296).
-        if not isinstance(identifier, str) or not identifier:
-            identifier = name
-        local_to_ids.setdefault(name, []).append(identifier)
-
-    all_ids = {
-        identifier
-        for identifiers in local_to_ids.values()
-        for identifier in identifiers
-    }
+    exact, derived, parameters = _program_references(artifact_path)
     aliases: dict[str, str] = {}
     for output in output_targets:
+        if output in exact:
+            continue
         if ":" in output or "#" in output:
             # The symmetric case: an originless compile-composed program
             # (compose output, the generated oracle bridge) carries BARE rule
@@ -1192,18 +1227,16 @@ def _output_aliases_from_artifact(
             # query the bare id and remap the result back. A same-named
             # output qualified under a DIFFERENT module must never be
             # substituted (#296).
-            if output in all_ids:
-                continue
-            local_name = output.rsplit("#", 1)[-1]
             identifiers = [
                 identifier
-                for identifier in local_to_ids.get(local_name, [])
+                for identifier in derived.get(output.rsplit("#", 1)[-1], [])
                 if ":" not in identifier and "#" not in identifier
             ]
-            if len(identifiers) == 1:
-                aliases[output] = identifiers[0]
+        elif output in parameters:
+            # A parameter with an id has the name too, so it names no one rule.
             continue
-        identifiers = local_to_ids.get(output, [])
+        else:
+            identifiers = derived.get(output, [])
         if len(identifiers) == 1:
             aliases[output] = identifiers[0]
     return aliases
@@ -1280,68 +1313,47 @@ def _remap_aggregation_component_aliases(
     }
 
 
-def _execution_output_targets(
-    output_targets: list[str],
-    cases: list[Case],
-    allowed_program_refs: "_AllowedProgramRefs | None",
-    *,
-    output_aliases: Mapping[str, str] | None = None,
-) -> list[str]:
-    """Add the outputs the runner needs for its own use to the caller's.
-
-    Pruning drops one of the runner's own that the program lacks. It never
-    drops a caller's output: ``_missing_outputs`` has already reported those.
-    """
-
-    aliases = output_aliases or {}
-    selection_outputs = [
-        aliases.get(output, output) for output in _result_selection_outputs(cases)
-    ]
-    if allowed_program_refs is not None:
-        selection_outputs = [
-            output
-            for output in selection_outputs
-            if allowed_program_refs.accepts_output(output)
-        ]
-    return list(dict.fromkeys([*output_targets, *selection_outputs]))
-
-
 def _missing_outputs(
-    output_targets: list[str],
+    outputs: list[str],
     output_aliases: Mapping[str, str],
     artifact_path: Path,
-) -> list[str]:
-    """The caller's outputs that no engine can answer from this artifact.
+) -> dict[str, str]:
+    """The outputs that no engine can answer from this artifact, and why.
 
     The engine rejects a whole request over one unknown output, so the runner
-    takes these out of the query and reports them as errors. An engine looks an
-    output up among the derived rules and, in newer versions, the parameters.
-    An artifact that lists neither leaves the judgement to the engine.
+    takes these out of the query and reports the caller's as errors. An
+    artifact that lists no rules leaves the judgement to the engine.
     """
 
-    try:
-        program = json.loads(artifact_path.read_text()).get("program")
-    except (OSError, json.JSONDecodeError):
-        return []
-    if not isinstance(program, Mapping):
-        return []
-    held = {
-        parameter.get("id") or parameter.get("name")
-        for parameter in program.get("parameters", [])
-        if isinstance(parameter, Mapping)
-    }
-    for derived in program.get("derived", []):
-        # The bare name counts too: one that several modules share is
-        # ambiguous, not missing.
-        if isinstance(derived, Mapping):
-            held.update((derived.get("id"), derived.get("name")))
-    if not held:
-        return []
-    return [
-        output
-        for output in output_targets
-        if output_aliases.get(output, output) not in held
-    ]
+    exact, derived, parameters = _program_references(artifact_path)
+    if not exact:
+        return {}
+    missing: dict[str, str] = {}
+    for output in outputs:
+        if output in exact or output in output_aliases:
+            continue
+        ids = [
+            f"`{identifier}`"
+            for identifier in dict.fromkeys(
+                [*derived.get(output, []), *parameters.get(output, [])]
+            )
+        ]
+        if len(ids) > 1:
+            missing[output] = (
+                f"requested output `{output}` is an ambiguous name in the compiled "
+                f"Axiom program, so request one of these ids: {', '.join(ids)}"
+            )
+        elif ids:
+            missing[output] = (
+                f"the compiled Axiom program holds requested output `{output}` only "
+                f"under its id, so request {ids[0]}"
+            )
+        else:
+            missing[output] = (
+                f"the compiled Axiom program does not hold requested output "
+                f"`{output}`, so no module it imports defines it"
+            )
+    return missing
 
 
 def _result_selection_outputs(cases: list[Case]) -> list[str]:
@@ -1458,7 +1470,8 @@ def _aggregation_requests(
         queries = []
         for query in request["queries"]:
             outputs = [
-                name for name in query["outputs"]
+                name
+                for name in query["outputs"]
                 if name == target or (target is None and name not in overrides)
             ]
             if outputs:
@@ -1565,7 +1578,9 @@ def _select_candidate_result(
             candidate_receipt = candidate.raw.get("engine_receipt")
             if candidate_receipt:
                 if receipt and receipt != candidate_receipt:
-                    raise EngineIdentityError("Engine identity changed between candidate evaluations")
+                    raise EngineIdentityError(
+                        "Engine identity changed between candidate evaluations"
+                    )
                 receipt = dict(candidate_receipt)
             merge_relation_binding_diagnostics(
                 diagnostics,
@@ -1575,7 +1590,9 @@ def _select_candidate_result(
     def selection_raw(raw: Any) -> Any:
         result = with_relation_binding_diagnostics(raw, diagnostics)
         if receipt:
-            result = dict(result) if isinstance(result, Mapping) else {"response": result}
+            result = (
+                dict(result) if isinstance(result, Mapping) else {"response": result}
+            )
             result["engine_receipt"] = dict(receipt)
         return result
 
@@ -1970,11 +1987,6 @@ class _AllowedProgramRefs:
         if fragment.startswith("input."):
             return fragment.removeprefix("input.") in self.input_slots
         return fragment in self.input_slots
-
-    def accepts_output(self, reference: str) -> bool:
-        if reference in self.public_values:
-            return True
-        return not self.public_values
 
     def accepts_relation(self, reference: str) -> bool:
         if reference in self.relation_names:
