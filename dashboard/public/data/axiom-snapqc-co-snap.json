@@ -229,7 +229,7 @@
       "version": "0.1.2",
       "working_tree": "clean"
     },
-    "generated_at": "2026-12-22T00:53:40Z",
+    "generated_at": "2026-12-22T06:49:05Z",
     "generated_by": "scripts/run_comparison.py::co-snap-qc",
     "oracle": {
       "csv_sha256": "e871a8e9caca0be72e2003b09bdf71e1d020984b52289d2b74c4c6b88c4f793b",
@@ -242,7 +242,7 @@
       {
         "dirty": false,
         "repo": "TheAxiomFoundation/rulespec-us",
-        "sha": "dc09c07b2e42a7a489a8be4fc5913bc46ee3bee6",
+        "sha": "9d7e3ab8ed4db1ad27df9ae3c85644f22f09addd",
         "sha_toplevel": "/home/runner/work/axiom-oracles/axiom-oracles/rulespec-us",
         "worktree_toplevel": "/home/runner/work/axiom-oracles/axiom-oracles/rulespec-us"
       }
@@ -286,10 +286,10 @@
       "overlay": {
         "file_sha256": {
           "us-co/policies/cdhs/snap/fy-2026-benefit-calculation.yaml": "1aeb049a959ce990408ff793927162417b1677dbaa699156da6460c1ba9cea96",
-          "us-co/regulations/10-ccr-2506-1/4.206.yaml": "34485b43cd50936ffe4fbeb09bd8f90ffac106694b91fb394aea2458161fa6e8",
+          "us-co/regulations/10-ccr-2506-1/4.206.yaml": "a37955572ac110db41c5a57a9e1a378713510e796a5b7448b2c7d3a9a98b473c",
           "us-co/regulations/10-ccr-2506-1/4.207.2.yaml": "48a5c480c9b1e12dbf4ddf5ed23f45fcafd66070a49f857ac74cd00777919151",
           "us-co/regulations/10-ccr-2506-1/4.207.3.yaml": "2a9ded5c9c76845879f3076f6958eff585577244fdbdfcb01d8409115c37dc17",
-          "us-co/regulations/10-ccr-2506-1/4.305.2.yaml": "eb9a0afe85c76bf6f38603e96003fb7c5fc9c019524200740c5eb1fec9d296ae",
+          "us-co/regulations/10-ccr-2506-1/4.305.2.yaml": "0ebe8a03ad09eaf68ed40805b88914e8b3881209105a276a9e3ac9da6eb981de",
           "us-co/regulations/10-ccr-2506-1/4.401.1.yaml": "d8c502cbdc420acaf4d8cb4dc5540e77243259e2827e582bd05ba1e1e5517394",
           "us-co/regulations/10-ccr-2506-1/4.401.2.yaml": "e078346cb009c129ed00c730d51cc9da6df920b89308c855589bc5fa2bd0025f",
           "us-co/regulations/10-ccr-2506-1/4.401.yaml": "305d3af1498ec8248d49d11828723a6c76742d0c9832f8d9152770f4aede2ca0",
@@ -301,10 +301,10 @@
           "us/policies/usda/snap/fy-2024-cola/deductions.yaml": "678ba4f3c20218a90e6ef5293e811470521f4720f8eb4686f87bdb25e4a48b10",
           "us/policies/usda/snap/fy-2024-cola/income-eligibility-standards.yaml": "864a5fa1e6000442fc0acdfb9b45266b4e87130bcdb56f3106945b5b2eed6a0d",
           "us/policies/usda/snap/fy-2024-cola/maximum-allotments.yaml": "3a7bd2cc68963ac57f73a49cb440456f2751a089b875740f78adecc758170dd4",
-          "us/regulations/7-cfr/273/10.yaml": "b30b75666b34a4c625c480b6a243340c40994e37d5cc9334142c9fd3723ddf78",
+          "us/regulations/7-cfr/273/10.yaml": "c893111e4950e9d6f30d12429e920e0273c2cf4299c813ff31cbae0fcf65d510",
           "us/regulations/7-cfr/273/8.yaml": "2eb57902785375c837abb8d7a1b7326c20926b1cedd93463c64bbc0ca8981aee",
           "us/regulations/7-cfr/273/9.yaml": "9ce1454e8d41621559d88ac8bff912e7fcf6618a54c9c48feb9de621de2baf36",
-          "us/statutes/7/2017/a.yaml": "772f90b2817a0c5f421d90288cf2e76b490fccf06b4c4ce7731350eb9de61da9"
+          "us/statutes/7/2017/a.yaml": "61e9977aab56f0708d452822e55df361d31fc5a07caa8e17ebad083881a4a3bb"
         },
         "module_id_rewrites": {
           "us:policies/usda/snap/fy-2026-cola/deductions": "us:policies/usda/snap/fy-2024-cola/deductions",

@@ -6405,7 +6405,7 @@
       "version": "0.1.2",
       "working_tree": "clean"
     },
-    "generated_at": "2026-12-22T00:53:50Z",
+    "generated_at": "2026-12-22T06:48:48Z",
     "generated_by": "scripts/run_comparison.py::ca-snap-qc",
     "oracle": {
       "csv_sha256": "e871a8e9caca0be72e2003b09bdf71e1d020984b52289d2b74c4c6b88c4f793b",
@@ -6418,7 +6418,7 @@
       {
         "dirty": false,
         "repo": "TheAxiomFoundation/rulespec-us",
-        "sha": "dc09c07b2e42a7a489a8be4fc5913bc46ee3bee6",
+        "sha": "9d7e3ab8ed4db1ad27df9ae3c85644f22f09addd",
         "sha_toplevel": "/home/runner/work/axiom-oracles/axiom-oracles/rulespec-us",
         "worktree_toplevel": "/home/runner/work/axiom-oracles/axiom-oracles/rulespec-us"
       }
@@ -6467,10 +6467,10 @@
           "us/policies/usda/snap/fy-2024-cola/income-eligibility-standards.yaml": "864a5fa1e6000442fc0acdfb9b45266b4e87130bcdb56f3106945b5b2eed6a0d",
           "us/policies/usda/snap/fy-2024-cola/maximum-allotments.yaml": "3a7bd2cc68963ac57f73a49cb440456f2751a089b875740f78adecc758170dd4",
           "us/policies/usda/snap/state-plan-composition.yaml": "06b8dea0853ff9e5a89a7c62080d3603b3e1a321b70951d1ea0f470fb9cfc163",
-          "us/regulations/7-cfr/273/10.yaml": "b30b75666b34a4c625c480b6a243340c40994e37d5cc9334142c9fd3723ddf78",
+          "us/regulations/7-cfr/273/10.yaml": "c893111e4950e9d6f30d12429e920e0273c2cf4299c813ff31cbae0fcf65d510",
           "us/regulations/7-cfr/273/8.yaml": "2eb57902785375c837abb8d7a1b7326c20926b1cedd93463c64bbc0ca8981aee",
           "us/regulations/7-cfr/273/9.yaml": "9ce1454e8d41621559d88ac8bff912e7fcf6618a54c9c48feb9de621de2baf36",
-          "us/statutes/7/2017/a.yaml": "772f90b2817a0c5f421d90288cf2e76b490fccf06b4c4ce7731350eb9de61da9"
+          "us/statutes/7/2017/a.yaml": "61e9977aab56f0708d452822e55df361d31fc5a07caa8e17ebad083881a4a3bb"
         },
         "module_id_rewrites": {
           "us:policies/usda/snap/fy-2026-cola/deductions": "us:policies/usda/snap/fy-2024-cola/deductions",
