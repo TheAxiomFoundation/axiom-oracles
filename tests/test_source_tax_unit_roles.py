@@ -1114,11 +1114,12 @@ def test_situation_preserves_main_inputs(main_runner, count, joint, rent, care):
             )
             case = Case("expenses", "2026-01", facts, people)
             expected = main_runner._build_situation_from_case(case, ["snap"])
-            # Inputs added since that pin (axiom-oracles#615). These people
-            # have no dividends or capital gain distributions.
+            # Inputs added since that pin (axiom-oracles#614 and #615). These people
+            # have no dividends, capital gain distributions or farm rent.
             for inputs in expected["people"].values():
                 inputs["non_qualified_dividend_income"] = {YEAR: 0.0}
                 inputs["non_sch_d_capital_gains"] = {YEAR: 0.0}
+                inputs["farm_rent_income"] = {YEAR: 0.0}
             if count > 1:
                 expected["tax_units"] = {}
                 for person, (unit, _, role) in zip(people, members, strict=True):
