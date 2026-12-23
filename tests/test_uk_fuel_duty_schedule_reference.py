@@ -69,7 +69,8 @@ def test_report_states_the_law_date_of_its_schedule(report: dict, schedule: dict
     reference = report["reference_schedule"]
     assert REPO_ROOT / reference["path"] == SCHEDULE
     assert reference["law_as_at"] == schedule["law_as_at"] == "2026-12-08"
-    assert reference["superseded_by"]["instrument"].startswith("SI 2026/1299")
+    assert reference["superseded_by"] == schedule["superseded_by"]
+    assert schedule["superseded_by"]["instrument"].startswith("SI 2026/1299")
 
 
 def test_the_pin_predates_the_order_the_schedule_leaves_out(schedule: dict) -> None:

@@ -790,7 +790,7 @@
       "version": "0.1.0",
       "working_tree": "clean"
     },
-    "generated_at": "2026-12-23T18:29:46Z",
+    "generated_at": "2026-12-23T18:40:13Z",
     "generated_by": "scripts/run_comparison.py::uk-fuel-duty",
     "oracle": {
       "name": "policyengine",
@@ -813,9 +813,15 @@
     "path": "reference/uk-fuel-duty-schedule/schedule.yaml",
     "superseded_by": {
       "effect": "SI 2022/365's 8.63% reduction (52.95p) continues to 30 June 2027, and SI 2026/164's 3.45% reduction (art. 8, 55.95p from 1 January 2027) and its expiry (art. 1(4)) are omitted, so the standing rate (57.95p) applies from 1 July 2027 rather than 1 March 2027.",
+      "excerpts": [
+        "continues in force until the end of 30th June 2027",
+        "Omit articles 2 and 8 to 11."
+      ],
       "instrument": "SI 2026/1299 arts. 2 and 3",
       "made": "2026-12-09",
+      "policyengine_uk_first_release": "2.170.2",
       "supersedes_from": "2027-01-01",
+      "title": "The Excise Duties (Surcharges or Rebates) (Hydrocarbon Oils etc.) Order 2022 (Continuation) and Consequential Amendments Order 2026",
       "url": "https://www.legislation.gov.uk/uksi/2026/1299/made"
     }
   },

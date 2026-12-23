@@ -487,10 +487,7 @@ def build_report(
         "reference_schedule": {
             "path": SCHEDULE.relative_to(REPO_ROOT).as_posix(),
             "law_as_at": schedule["law_as_at"],
-            "superseded_by": {
-                key: schedule["superseded_by"][key]
-                for key in ("instrument", "url", "made", "supersedes_from", "effect")
-            },
+            "superseded_by": schedule.get("superseded_by"),
         },
         "case_count": n,
         "summary": {
