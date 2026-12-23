@@ -494,7 +494,7 @@
       "version": "0.2.2",
       "working_tree": "clean"
     },
-    "generated_at": "2026-12-23T00:53:22Z",
+    "generated_at": "2026-12-23T06:50:03Z",
     "generated_by": "scripts/run_comparison.py::us-snap-abawd-grid",
     "oracle": {
       "name": "policyengine",
@@ -506,7 +506,7 @@
       {
         "dirty": false,
         "repo": "TheAxiomFoundation/rulespec-us",
-        "sha": "88499b467745d9cc1611e27a0ac74f82d6bb63a7",
+        "sha": "5a61bc42e8603eff3565db985ff6500f39382c0d",
         "sha_toplevel": "/home/runner/TheAxiomFoundation/rulespec-us",
         "worktree_toplevel": "/home/runner/TheAxiomFoundation/rulespec-us"
       }
