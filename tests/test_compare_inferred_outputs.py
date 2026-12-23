@@ -511,6 +511,31 @@ def test_the_default_checkouts_are_part_of_the_program(kept, monkeypatch, tmp_pa
     assert kept.commands.count("compile") == 2
 
 
+def test_a_rule_edited_in_place_is_compiled_again(tmp_path):
+    commands, rule = [], {"name": "tax", "formula": "1"}
+    runner = AxiomRulesRunner(
+        program_imports=("us:made/first",),
+        program_rules=(rule,),
+        binary_path=tmp_path / "engine",
+        subprocess_run=_fake_engine(commands, []),
+    )
+    runner.missing_outputs([OUTPUT])
+    rule["formula"] = "2"
+    runner.missing_outputs([OUTPUT])
+
+    assert commands == ["compile", "compile"]
+
+
+def test_the_same_text_at_another_path_is_another_program(kept, tmp_path):
+    """A module inside a checkout takes its ids from its path."""
+    kept.runner.run_cases(kept.case, [OUTPUT])
+    kept.runner.program_path = tmp_path / "copy.yaml"
+    kept.runner.program_path.write_bytes(kept.program.read_bytes())
+    kept.runner.run_cases(kept.case, [OUTPUT])
+
+    assert kept.commands.count("compile") == 2
+
+
 @pytest.mark.parametrize("change", ["edited", "deleted"])
 def test_a_kept_program_that_changed_on_disk_is_refused(kept, change):
     """The next batch must not run other rules than the first one did."""

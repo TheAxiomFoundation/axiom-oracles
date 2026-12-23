@@ -375,23 +375,34 @@ class AxiomRulesRunner(EngineAdapter):
     def _program_source(self) -> tuple[Any, ...]:
         """What a compile starts from, to tell whether an earlier one still stands.
 
-        The RuleSpec checkouts are named here, not read. A runner stages the
-        modules a program imports once (:class:`StagedRootCache`), so compiling
-        again would read the same copies.
+        This holds the program's own text and the names of the RuleSpec
+        checkouts. A runner stages the modules a program imports once
+        (:class:`StagedRootCache`), so compiling again would read the same
+        copies.
         """
 
-        try:
-            program = self.program_path.read_bytes() if self.program_path else None
-        except OSError:
-            program = None
+        if self.program_path is None:
+            text: str | bytes | None = self._generated_program()
+        else:
+            try:
+                text = self.program_path.read_bytes()
+            except OSError:
+                text = None
         return (
             self.program_path,
-            program,
-            self.program_imports,
-            self.program_rules,
+            text,
             self.generated_program_target,
             self.rulespec_repo_roots or _default_rulespec_repo_roots(),
-            self.binary_path,
+        )
+
+    def _generated_program(self) -> str:
+        return yaml.safe_dump(
+            {
+                "format": "rulespec/v1",
+                "imports": list(self.program_imports),
+                "rules": [dict(rule) for rule in self.program_rules],
+            },
+            sort_keys=False,
         )
 
     def _program_path(self, temp_dir: Path) -> Path | None:
@@ -404,16 +415,7 @@ class AxiomRulesRunner(EngineAdapter):
             self.generated_program_target,
         )
         program_path.parent.mkdir(parents=True, exist_ok=True)
-        program_path.write_text(
-            yaml.safe_dump(
-                {
-                    "format": "rulespec/v1",
-                    "imports": list(self.program_imports),
-                    "rules": [dict(rule) for rule in self.program_rules],
-                },
-                sort_keys=False,
-            )
-        )
+        program_path.write_text(self._generated_program())
         return program_path
 
     def _artifact_path(self, temp_dir: Path, program_path: Path | None) -> Path:
