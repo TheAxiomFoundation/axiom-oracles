@@ -221,6 +221,15 @@ def merge(shards: list[dict]) -> dict:
                     )
             if concept in (Concepts.SNAP_BENEFIT, Concepts.SNAP_ELIGIBLE):
                 _merge_snap_metrics(bucket, aggregate)
+    for bucket in buckets.values():
+        # Only the SNAP rows recompute their alarms above. This alarm speaks
+        # for every case, so it goes once another shard had a value.
+        if bucket.get("quality_flags") and not _sides_without_values(bucket):
+            bucket["quality_flags"] = [
+                flag
+                for flag in bucket["quality_flags"]
+                if flag.get("code") != "no_values"
+            ]
     merged["aggregates"] = list(buckets.values())
     engine_identity = _merge_engine_identity(shards)
     _require_binaries_for_rows(

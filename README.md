@@ -454,8 +454,10 @@ value for the queried entity, the mismatch keeps its `missing_*` kind and gains
 `undetermined`: the engine, the side, and each output with its reason. The report
 lists these under `undetermined` and counts them in `summary.undetermined_count`.
 The case's other outputs are still judged. An engine error, by contrast, marks
-every pair of its case as `engine_error`. Reports in which every value came back,
-and reports from before these fields existed, have none of the three.
+every pair of its case as `engine_error`. The Axiom engine refuses the whole case
+when an output reads an input that the case leaves out, so that is an engine error
+and not an undetermined output. Reports in which every value came back, and reports
+from before these fields existed, have none of the three.
 
 TAXSIM and PRD are exposed as package adapters rather than separate comparison
 systems. The TAXSIM adapter projects thin `Case` objects to TAXSIM rows from

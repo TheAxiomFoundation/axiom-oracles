@@ -3,8 +3,13 @@
 The engine's response contract lets a judgment be ``undetermined``. Such an
 output used to come back with no value and no reason, which reads like an output
 nobody asked for. It is not an engine error either: the case's other outputs are
-fine, and the comparison still judges them. These tests use a fake engine that
-answers the way the contract allows.
+fine, and the comparison still judges them.
+
+These tests use a fake engine that answers the way the contract allows. It says
+``undetermined`` when a judgment reads an input the case leaves out. The real
+engine refuses the whole case instead, and that stays an engine error
+(``test_an_engine_error_is_the_only_reason_when_the_engine_failed``). Its own
+silent case is an answer that leaves a requested output out.
 """
 
 from __future__ import annotations
@@ -352,7 +357,8 @@ def test_every_requested_output_has_a_value_or_one_reason(
 
 
 def test_the_pair_shows_the_reason_and_the_other_pair_is_judged(tmp_path):
-    """The test the issue asks for, through the runner, comparator and report."""
+    """The test the issue asks for, through the runner, comparator and report.
+    The fake engine leaves the judgment undetermined; see the module's note."""
     cases = [_case("short"), _case("full", income=500)]
     left = _runner(tmp_path).run_cases(cases, [ELIGIBLE, FEE])
 
@@ -533,14 +539,19 @@ def test_an_engine_without_values_is_not_called_always_false(left, right, codes)
         assert f"No value from the {' and '.join(silent)} engine" in flag["message"]
 
 
-def test_merged_shards_raise_the_same_alarm():
-    """Merging recomputes the alarms of the SNAP concepts."""
-    _codes, first = _flags([None], [True], Concepts.SNAP_ELIGIBLE)
-    _codes, second = _flags([None], [False], Concepts.SNAP_ELIGIBLE)
+@pytest.mark.parametrize("concept", [Concepts.SNAP_ELIGIBLE, "us:test#eligible"])
+@pytest.mark.parametrize(
+    ("second", "codes"), [([None], ["no_values"]), ([True], [])]
+)
+def test_merged_shards_raise_the_alarm_only_when_it_holds(concept, second, codes):
+    """It speaks for every case, so one value in another shard disproves it.
+    Merging recomputes the SNAP alarms and keeps the first shard's otherwise."""
+    _codes, first = _flags([None], [True], concept)
+    _codes, other = _flags(second, [True], concept)
 
-    [merged] = _script("merge_shard_reports").merge([first, second])["aggregates"]
+    [merged] = _script("merge_shard_reports").merge([first, other])["aggregates"]
 
-    assert [flag["code"] for flag in merged["quality_flags"]] == ["no_values"]
+    assert [f["code"] for f in merged["quality_flags"] if f["code"] == "no_values"] == codes
 
 
 def test_undetermined_outputs_are_not_attested_or_counted_as_errors(tmp_path):
@@ -641,7 +652,10 @@ def test_the_console_shows_the_reason(shards, capsys, with_cases):
     printed = capsys.readouterr().out
     assert f"Eligible{':' if with_cases else ''} None != True" in printed
     assert f"None != True ({_undetermined(ELIGIBLE)})" in printed
-    assert "Undetermined: 1 output value(s)" in printed
+    assert (
+        "Without a value: 1 output(s), although the engine gave no error; the "
+        "mismatch rows say why"
+    ) in printed
 
 
 def test_the_console_shows_both_reasons(capsys):
@@ -650,7 +664,10 @@ def test_the_console_shows_both_reasons(capsys):
 
     cli._echo_comparison_report(_report([_case()], [left], [right], MAPPINGS[:1]))
 
-    assert "Eligible: None != None (open here; there)" in capsys.readouterr().out
+    printed = capsys.readouterr().out
+    assert "Eligible: None != None (open here; there)" in printed
+    # Two outputs and one mismatch, so the line may not call each a mismatch.
+    assert "mismatches: 1" in printed and "Without a value: 2 output(s)" in printed
 
 
 def test_the_console_reads_an_old_report_as_before(shards, capsys):
@@ -664,7 +681,7 @@ def test_the_console_reads_an_old_report_as_before(shards, capsys):
 
     printed = capsys.readouterr().out
     assert "  Eligible: None != True\n" in printed
-    assert "ndetermined" not in printed
+    assert "ndetermined" not in printed and "Without a value" not in printed
 
 
 @pytest.mark.parametrize(
