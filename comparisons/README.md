@@ -439,6 +439,10 @@ the checkout's tracked index and raw files match that commit, `true` plus
 records the resolved checkout roots in `sha_toplevel` and
 `worktree_toplevel`; the non-manual publication gate refuses mismatched or unverifiable
 roots, and an enclosing repository cannot attest a requested subdirectory.
+The pinned UK PolicyEngine grids (`uk-national-insurance-pe`, `uk-fuel-duty`)
+publish these paths relative to the repository each names, so their reports
+don't carry the folder layout of the computer that ran them: matching roots
+read `.` and the engine executable `target/release/axiom-rules-engine`.
 The check compares raw Git blob identities without clean filters or line-ending
 normalization, so converted or smudged checkout bytes that differ from the
 commit count as dirty. `diff_sha256` hashes a canonical manifest of each

@@ -1,0 +1,3365 @@
+{
+ "description": "Mismatch rows of the uk-national-insurance-pe grid against PolicyEngine-UK 2.102.0, before its #1878, #1885 and #1879 fixes, copied from the committed report at axiom-oracles c0980e5a5 (generated 2026-09-27). Tests run the dispositions builder on them, so its attribution logic stays exercised after the pin moved to a release where every row matches.",
+ "mismatches": [
+  {
+   "case_id": "nic-2027-class4-10000-c4-maximum",
+   "compared_income": 10000,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": -45.236328125,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 10000,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 12821.380164235901,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 241.73,
+    "upper_earnings_limit_weekly": 966.73,
+    "upper_profits_limit": 51275.32067272385
+   },
+   "right": 2307.236328125,
+   "right_engine": "policyengine",
+   "validation_year": 2027
+  },
+  {
+   "case_id": "nic-2027-class4-12570-c4-maximum",
+   "compared_income": 12570,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": -45.236328125,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 12570,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 12821.380164235901,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 241.73,
+    "upper_earnings_limit_weekly": 966.73,
+    "upper_profits_limit": 51275.32067272385
+   },
+   "right": 2307.236328125,
+   "right_engine": "policyengine",
+   "validation_year": 2027
+  },
+  {
+   "case_id": "nic-2027-class4-30000-c4-main",
+   "compared_income": 30000,
+   "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+   "difference": 15.082714843749955,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 30000,
+   "kind": "amount_difference",
+   "left": 1045.8,
+   "left_engine": "axiom",
+   "measure": "c4-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 12821.380164235901,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 241.73,
+    "upper_earnings_limit_weekly": 966.73,
+    "upper_profits_limit": 51275.32067272385
+   },
+   "right": 1030.71728515625,
+   "right_engine": "policyengine",
+   "validation_year": 2027
+  },
+  {
+   "case_id": "nic-2027-class4-30000-c4-maximum",
+   "compared_income": 30000,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": -45.236328125,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 30000,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 12821.380164235901,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 241.73,
+    "upper_earnings_limit_weekly": 966.73,
+    "upper_profits_limit": 51275.32067272385
+   },
+   "right": 2307.236328125,
+   "right_engine": "policyengine",
+   "validation_year": 2027
+  },
+  {
+   "case_id": "nic-2027-class4-30000-c4-total",
+   "compared_income": 30000,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+   "difference": 15.082714843749955,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 30000,
+   "kind": "amount_difference",
+   "left": 1045.8,
+   "left_engine": "axiom",
+   "measure": "c4-total",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 12821.380164235901,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 241.73,
+    "upper_earnings_limit_weekly": 966.73,
+    "upper_profits_limit": 51275.32067272385
+   },
+   "right": 1030.71728515625,
+   "right_engine": "policyengine",
+   "validation_year": 2027
+  },
+  {
+   "case_id": "nic-2027-class4-50270-c4-main",
+   "compared_income": 50270,
+   "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+   "difference": 15.082763671875,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 50270,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 12821.380164235901,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 241.73,
+    "upper_earnings_limit_weekly": 966.73,
+    "upper_profits_limit": 51275.32067272385
+   },
+   "right": 2246.917236328125,
+   "right_engine": "policyengine",
+   "validation_year": 2027
+  },
+  {
+   "case_id": "nic-2027-class4-50270-c4-maximum",
+   "compared_income": 50270,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": -45.236328125,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 50270,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 12821.380164235901,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 241.73,
+    "upper_earnings_limit_weekly": 966.73,
+    "upper_profits_limit": 51275.32067272385
+   },
+   "right": 2307.236328125,
+   "right_engine": "policyengine",
+   "validation_year": 2027
+  },
+  {
+   "case_id": "nic-2027-class4-50270-c4-total",
+   "compared_income": 50270,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+   "difference": 15.082763671875,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 50270,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-total",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 12821.380164235901,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 241.73,
+    "upper_earnings_limit_weekly": 966.73,
+    "upper_profits_limit": 51275.32067272385
+   },
+   "right": 2246.917236328125,
+   "right_engine": "policyengine",
+   "validation_year": 2027
+  },
+  {
+   "case_id": "nic-2027-class4-52301-c4-main",
+   "compared_income": 52301,
+   "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+   "difference": -45.236328125,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 52301,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 12821.380164235901,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 241.73,
+    "upper_earnings_limit_weekly": 966.73,
+    "upper_profits_limit": 51275.32067272385
+   },
+   "right": 2307.236328125,
+   "right_engine": "policyengine",
+   "validation_year": 2027
+  },
+  {
+   "case_id": "nic-2027-class4-52301-c4-maximum",
+   "compared_income": 52301,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": -25.13000000000011,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 52301,
+   "kind": "amount_difference",
+   "left": 2302.62,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 12821.380164235901,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 241.73,
+    "upper_earnings_limit_weekly": 966.73,
+    "upper_profits_limit": 51275.32067272385
+   },
+   "right": 2327.75,
+   "right_engine": "policyengine",
+   "validation_year": 2027
+  },
+  {
+   "case_id": "nic-2027-class4-52301-c4-total",
+   "compared_income": 52301,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+   "difference": -25.13000000000011,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 52301,
+   "kind": "amount_difference",
+   "left": 2302.62,
+   "left_engine": "axiom",
+   "measure": "c4-total",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 12821.380164235901,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 241.73,
+    "upper_earnings_limit_weekly": 966.73,
+    "upper_profits_limit": 51275.32067272385
+   },
+   "right": 2327.75,
+   "right_engine": "policyengine",
+   "validation_year": 2027
+  },
+  {
+   "case_id": "nic-2027-class4-65432-c4-main",
+   "compared_income": 65432,
+   "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+   "difference": -45.236328125,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 65432,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 12821.380164235901,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 241.73,
+    "upper_earnings_limit_weekly": 966.73,
+    "upper_profits_limit": 51275.32067272385
+   },
+   "right": 2307.236328125,
+   "right_engine": "policyengine",
+   "validation_year": 2027
+  },
+  {
+   "case_id": "nic-2027-class4-65432-c4-maximum",
+   "compared_income": 65432,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": -25.12987304687522,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 65432,
+   "kind": "amount_difference",
+   "left": 2565.24,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 12821.380164235901,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 241.73,
+    "upper_earnings_limit_weekly": 966.73,
+    "upper_profits_limit": 51275.32067272385
+   },
+   "right": 2590.369873046875,
+   "right_engine": "policyengine",
+   "validation_year": 2027
+  },
+  {
+   "case_id": "nic-2027-class4-65432-c4-total",
+   "compared_income": 65432,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+   "difference": -25.12987304687522,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 65432,
+   "kind": "amount_difference",
+   "left": 2565.24,
+   "left_engine": "axiom",
+   "measure": "c4-total",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 12821.380164235901,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 241.73,
+    "upper_earnings_limit_weekly": 966.73,
+    "upper_profits_limit": 51275.32067272385
+   },
+   "right": 2590.369873046875,
+   "right_engine": "policyengine",
+   "validation_year": 2027
+  },
+  {
+   "case_id": "nic-2027-class4-98765p43-c4-main",
+   "compared_income": 98765.43,
+   "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+   "difference": -45.236083984375,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 98765.43,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 12821.380164235901,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 241.73,
+    "upper_earnings_limit_weekly": 966.73,
+    "upper_profits_limit": 51275.32067272385
+   },
+   "right": 2307.236083984375,
+   "right_engine": "policyengine",
+   "validation_year": 2027
+  },
+  {
+   "case_id": "nic-2027-class4-98765p43-c4-maximum",
+   "compared_income": 98765.43,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": 924.6722718750002,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 98765.43,
+   "kind": "amount_difference",
+   "left": 3231.9086,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "float32_drops_additional_band",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 12821.380164235901,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 241.73,
+    "upper_earnings_limit_weekly": 966.73,
+    "upper_profits_limit": 51275.32067272385
+   },
+   "right": 2307.236328125,
+   "right_engine": "policyengine",
+   "validation_year": 2027
+  },
+  {
+   "case_id": "nic-2027-class4-98765p43-c4-total",
+   "compared_income": 98765.43,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+   "difference": 924.6722718750002,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 98765.43,
+   "kind": "amount_difference",
+   "left": 3231.9086,
+   "left_engine": "axiom",
+   "measure": "c4-total",
+   "pe_mechanism": "float32_drops_additional_band",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 12821.380164235901,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 241.73,
+    "upper_earnings_limit_weekly": 966.73,
+    "upper_profits_limit": 51275.32067272385
+   },
+   "right": 2307.236328125,
+   "right_engine": "policyengine",
+   "validation_year": 2027
+  },
+  {
+   "case_id": "nic-2027-class4-131071p37-c4-main",
+   "compared_income": 131071.37,
+   "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+   "difference": -45.236083984375,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 131071.37,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 12821.380164235901,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 241.73,
+    "upper_earnings_limit_weekly": 966.73,
+    "upper_profits_limit": 51275.32067272385
+   },
+   "right": 2307.236083984375,
+   "right_engine": "policyengine",
+   "validation_year": 2027
+  },
+  {
+   "case_id": "nic-2027-class4-131071p37-c4-maximum",
+   "compared_income": 131071.37,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": 1570.791071875,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 131071.37,
+   "kind": "amount_difference",
+   "left": 3878.0274,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "float32_drops_additional_band",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 12821.380164235901,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 241.73,
+    "upper_earnings_limit_weekly": 966.73,
+    "upper_profits_limit": 51275.32067272385
+   },
+   "right": 2307.236328125,
+   "right_engine": "policyengine",
+   "validation_year": 2027
+  },
+  {
+   "case_id": "nic-2027-class4-131071p37-c4-total",
+   "compared_income": 131071.37,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+   "difference": 1570.791071875,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 131071.37,
+   "kind": "amount_difference",
+   "left": 3878.0274,
+   "left_engine": "axiom",
+   "measure": "c4-total",
+   "pe_mechanism": "float32_drops_additional_band",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 12821.380164235901,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 241.73,
+    "upper_earnings_limit_weekly": 966.73,
+    "upper_profits_limit": 51275.32067272385
+   },
+   "right": 2307.236328125,
+   "right_engine": "policyengine",
+   "validation_year": 2027
+  },
+  {
+   "case_id": "nic-2028-class1-30000-c1-main",
+   "compared_income": 30000.0,
+   "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+   "difference": 20.10751953125009,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 30000,
+   "kind": "amount_difference",
+   "left": 1394.4,
+   "left_engine": "axiom",
+   "measure": "c1-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13077.795560896562,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 246.56436986040532,
+    "upper_earnings_limit_weekly": 986.0636796225112,
+    "upper_profits_limit": 52300.77826939301
+   },
+   "right": 1374.29248046875,
+   "right_engine": "policyengine",
+   "validation_year": 2028
+  },
+  {
+   "case_id": "nic-2028-class1-50270-c1-main",
+   "compared_income": 50270.0,
+   "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+   "difference": 20.107666015625,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 50270,
+   "kind": "amount_difference",
+   "left": 3016.0,
+   "left_engine": "axiom",
+   "measure": "c1-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13077.795560896562,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 246.56436986040532,
+    "upper_earnings_limit_weekly": 986.0636796225112,
+    "upper_profits_limit": 52300.77826939301
+   },
+   "right": 2995.892333984375,
+   "right_engine": "policyengine",
+   "validation_year": 2028
+  },
+  {
+   "case_id": "nic-2028-class1-52301-c1-main",
+   "compared_income": 52301.0,
+   "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+   "difference": -60.3173828125,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 52301,
+   "kind": "amount_difference",
+   "left": 3016.0,
+   "left_engine": "axiom",
+   "measure": "c1-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13077.795560896562,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 246.56436986040532,
+    "upper_earnings_limit_weekly": 986.0636796225112,
+    "upper_profits_limit": 52300.77826939301
+   },
+   "right": 3076.3173828125,
+   "right_engine": "policyengine",
+   "validation_year": 2028
+  },
+  {
+   "case_id": "nic-2028-class1-52301-c1-additional",
+   "compared_income": 52301.0,
+   "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+   "difference": 20.106211776733396,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 52301,
+   "kind": "amount_difference",
+   "left": 40.62,
+   "left_engine": "axiom",
+   "measure": "c1-additional",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13077.795560896562,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 246.56436986040532,
+    "upper_earnings_limit_weekly": 986.0636796225112,
+    "upper_profits_limit": 52300.77826939301
+   },
+   "right": 20.5137882232666,
+   "right_engine": "policyengine",
+   "validation_year": 2028
+  },
+  {
+   "case_id": "nic-2028-class1-65432-c1-main",
+   "compared_income": 65432.0,
+   "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+   "difference": -60.316162109375,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 65432,
+   "kind": "amount_difference",
+   "left": 3016.0,
+   "left_engine": "axiom",
+   "measure": "c1-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13077.795560896562,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 246.56436986040532,
+    "upper_earnings_limit_weekly": 986.0636796225112,
+    "upper_profits_limit": 52300.77826939301
+   },
+   "right": 3076.316162109375,
+   "right_engine": "policyengine",
+   "validation_year": 2028
+  },
+  {
+   "case_id": "nic-2028-class1-65432-c1-additional",
+   "compared_income": 65432.0,
+   "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+   "difference": 20.10621093750001,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 65432,
+   "kind": "amount_difference",
+   "left": 303.24,
+   "left_engine": "axiom",
+   "measure": "c1-additional",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13077.795560896562,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 246.56436986040532,
+    "upper_earnings_limit_weekly": 986.0636796225112,
+    "upper_profits_limit": 52300.77826939301
+   },
+   "right": 283.1337890625,
+   "right_engine": "policyengine",
+   "validation_year": 2028
+  },
+  {
+   "case_id": "nic-2028-class1-87654p32-c1-main",
+   "compared_income": 87654.3203125,
+   "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+   "difference": -60.316162109375,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 87654.32,
+   "kind": "amount_difference",
+   "left": 3016.0,
+   "left_engine": "axiom",
+   "measure": "c1-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13077.795560896562,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 246.56436986040532,
+    "upper_earnings_limit_weekly": 986.0636796225112,
+    "upper_profits_limit": 52300.77826939301
+   },
+   "right": 3076.316162109375,
+   "right_engine": "policyengine",
+   "validation_year": 2028
+  },
+  {
+   "case_id": "nic-2028-class1-87654p32-c1-additional",
+   "compared_income": 87654.3203125,
+   "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+   "difference": 20.106083984375005,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 87654.32,
+   "kind": "amount_difference",
+   "left": 747.68640625,
+   "left_engine": "axiom",
+   "measure": "c1-additional",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13077.795560896562,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 246.56436986040532,
+    "upper_earnings_limit_weekly": 986.0636796225112,
+    "upper_profits_limit": 52300.77826939301
+   },
+   "right": 727.580322265625,
+   "right_engine": "policyengine",
+   "validation_year": 2028
+  },
+  {
+   "case_id": "nic-2028-class1-131071p37-c1-main",
+   "compared_income": 131071.3671875,
+   "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+   "difference": -60.317626953125,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 131071.37,
+   "kind": "amount_difference",
+   "left": 3016.0,
+   "left_engine": "axiom",
+   "measure": "c1-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13077.795560896562,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 246.56436986040532,
+    "upper_earnings_limit_weekly": 986.0636796225112,
+    "upper_profits_limit": 52300.77826939301
+   },
+   "right": 3076.317626953125,
+   "right_engine": "policyengine",
+   "validation_year": 2028
+  },
+  {
+   "case_id": "nic-2028-class1-131071p37-c1-additional",
+   "compared_income": 131071.3671875,
+   "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+   "difference": 20.1063232421875,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 131071.37,
+   "kind": "amount_difference",
+   "left": 1616.02734375,
+   "left_engine": "axiom",
+   "measure": "c1-additional",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13077.795560896562,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 246.56436986040532,
+    "upper_earnings_limit_weekly": 986.0636796225112,
+    "upper_profits_limit": 52300.77826939301
+   },
+   "right": 1595.9210205078125,
+   "right_engine": "policyengine",
+   "validation_year": 2028
+  },
+  {
+   "case_id": "nic-2028-class4-10000-c4-maximum",
+   "compared_income": 10000,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": -91.37890625,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 10000,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13077.795560896562,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 246.56436986040532,
+    "upper_earnings_limit_weekly": 986.0636796225112,
+    "upper_profits_limit": 52300.77826939301
+   },
+   "right": 2353.37890625,
+   "right_engine": "policyengine",
+   "validation_year": 2028
+  },
+  {
+   "case_id": "nic-2028-class4-12570-c4-maximum",
+   "compared_income": 12570,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": -91.37890625,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 12570,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13077.795560896562,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 246.56436986040532,
+    "upper_earnings_limit_weekly": 986.0636796225112,
+    "upper_profits_limit": 52300.77826939301
+   },
+   "right": 2353.37890625,
+   "right_engine": "policyengine",
+   "validation_year": 2028
+  },
+  {
+   "case_id": "nic-2028-class4-30000-c4-main",
+   "compared_income": 30000,
+   "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+   "difference": 30.467846679687455,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 30000,
+   "kind": "amount_difference",
+   "left": 1045.8,
+   "left_engine": "axiom",
+   "measure": "c4-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13077.795560896562,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 246.56436986040532,
+    "upper_earnings_limit_weekly": 986.0636796225112,
+    "upper_profits_limit": 52300.77826939301
+   },
+   "right": 1015.3321533203125,
+   "right_engine": "policyengine",
+   "validation_year": 2028
+  },
+  {
+   "case_id": "nic-2028-class4-30000-c4-maximum",
+   "compared_income": 30000,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": -91.37890625,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 30000,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13077.795560896562,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 246.56436986040532,
+    "upper_earnings_limit_weekly": 986.0636796225112,
+    "upper_profits_limit": 52300.77826939301
+   },
+   "right": 2353.37890625,
+   "right_engine": "policyengine",
+   "validation_year": 2028
+  },
+  {
+   "case_id": "nic-2028-class4-30000-c4-total",
+   "compared_income": 30000,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+   "difference": 30.467846679687455,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 30000,
+   "kind": "amount_difference",
+   "left": 1045.8,
+   "left_engine": "axiom",
+   "measure": "c4-total",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13077.795560896562,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 246.56436986040532,
+    "upper_earnings_limit_weekly": 986.0636796225112,
+    "upper_profits_limit": 52300.77826939301
+   },
+   "right": 1015.3321533203125,
+   "right_engine": "policyengine",
+   "validation_year": 2028
+  },
+  {
+   "case_id": "nic-2028-class4-50270-c4-main",
+   "compared_income": 50270,
+   "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+   "difference": 30.4677734375,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 50270,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13077.795560896562,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 246.56436986040532,
+    "upper_earnings_limit_weekly": 986.0636796225112,
+    "upper_profits_limit": 52300.77826939301
+   },
+   "right": 2231.5322265625,
+   "right_engine": "policyengine",
+   "validation_year": 2028
+  },
+  {
+   "case_id": "nic-2028-class4-50270-c4-maximum",
+   "compared_income": 50270,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": -91.37890625,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 50270,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13077.795560896562,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 246.56436986040532,
+    "upper_earnings_limit_weekly": 986.0636796225112,
+    "upper_profits_limit": 52300.77826939301
+   },
+   "right": 2353.37890625,
+   "right_engine": "policyengine",
+   "validation_year": 2028
+  },
+  {
+   "case_id": "nic-2028-class4-50270-c4-total",
+   "compared_income": 50270,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+   "difference": 30.4677734375,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 50270,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-total",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13077.795560896562,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 246.56436986040532,
+    "upper_earnings_limit_weekly": 986.0636796225112,
+    "upper_profits_limit": 52300.77826939301
+   },
+   "right": 2231.5322265625,
+   "right_engine": "policyengine",
+   "validation_year": 2028
+  },
+  {
+   "case_id": "nic-2028-class4-52301-c4-main",
+   "compared_income": 52301,
+   "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+   "difference": -91.378662109375,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 52301,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13077.795560896562,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 246.56436986040532,
+    "upper_earnings_limit_weekly": 986.0636796225112,
+    "upper_profits_limit": 52300.77826939301
+   },
+   "right": 2353.378662109375,
+   "right_engine": "policyengine",
+   "validation_year": 2028
+  },
+  {
+   "case_id": "nic-2028-class4-52301-c4-maximum",
+   "compared_income": 52301,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": -50.75890625000011,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 52301,
+   "kind": "amount_difference",
+   "left": 2302.62,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13077.795560896562,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 246.56436986040532,
+    "upper_earnings_limit_weekly": 986.0636796225112,
+    "upper_profits_limit": 52300.77826939301
+   },
+   "right": 2353.37890625,
+   "right_engine": "policyengine",
+   "validation_year": 2028
+  },
+  {
+   "case_id": "nic-2028-class4-52301-c4-total",
+   "compared_income": 52301,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+   "difference": -50.75890625000011,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 52301,
+   "kind": "amount_difference",
+   "left": 2302.62,
+   "left_engine": "axiom",
+   "measure": "c4-total",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13077.795560896562,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 246.56436986040532,
+    "upper_earnings_limit_weekly": 986.0636796225112,
+    "upper_profits_limit": 52300.77826939301
+   },
+   "right": 2353.37890625,
+   "right_engine": "policyengine",
+   "validation_year": 2028
+  },
+  {
+   "case_id": "nic-2028-class4-65432-c4-main",
+   "compared_income": 65432,
+   "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+   "difference": -91.378662109375,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 65432,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13077.795560896562,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 246.56436986040532,
+    "upper_earnings_limit_weekly": 986.0636796225112,
+    "upper_profits_limit": 52300.77826939301
+   },
+   "right": 2353.378662109375,
+   "right_engine": "policyengine",
+   "validation_year": 2028
+  },
+  {
+   "case_id": "nic-2028-class4-65432-c4-maximum",
+   "compared_income": 65432,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": 211.86109374999978,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 65432,
+   "kind": "amount_difference",
+   "left": 2565.24,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "float32_drops_additional_band",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13077.795560896562,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 246.56436986040532,
+    "upper_earnings_limit_weekly": 986.0636796225112,
+    "upper_profits_limit": 52300.77826939301
+   },
+   "right": 2353.37890625,
+   "right_engine": "policyengine",
+   "validation_year": 2028
+  },
+  {
+   "case_id": "nic-2028-class4-65432-c4-total",
+   "compared_income": 65432,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+   "difference": 211.86109374999978,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 65432,
+   "kind": "amount_difference",
+   "left": 2565.24,
+   "left_engine": "axiom",
+   "measure": "c4-total",
+   "pe_mechanism": "float32_drops_additional_band",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13077.795560896562,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 246.56436986040532,
+    "upper_earnings_limit_weekly": 986.0636796225112,
+    "upper_profits_limit": 52300.77826939301
+   },
+   "right": 2353.37890625,
+   "right_engine": "policyengine",
+   "validation_year": 2028
+  },
+  {
+   "case_id": "nic-2028-class4-98765p43-c4-main",
+   "compared_income": 98765.43,
+   "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+   "difference": -91.378662109375,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 98765.43,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13077.795560896562,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 246.56436986040532,
+    "upper_earnings_limit_weekly": 986.0636796225112,
+    "upper_profits_limit": 52300.77826939301
+   },
+   "right": 2353.378662109375,
+   "right_engine": "policyengine",
+   "validation_year": 2028
+  },
+  {
+   "case_id": "nic-2028-class4-98765p43-c4-maximum",
+   "compared_income": 98765.43,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": 878.5296937500002,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 98765.43,
+   "kind": "amount_difference",
+   "left": 3231.9086,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "float32_drops_additional_band",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13077.795560896562,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 246.56436986040532,
+    "upper_earnings_limit_weekly": 986.0636796225112,
+    "upper_profits_limit": 52300.77826939301
+   },
+   "right": 2353.37890625,
+   "right_engine": "policyengine",
+   "validation_year": 2028
+  },
+  {
+   "case_id": "nic-2028-class4-98765p43-c4-total",
+   "compared_income": 98765.43,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+   "difference": 878.5296937500002,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 98765.43,
+   "kind": "amount_difference",
+   "left": 3231.9086,
+   "left_engine": "axiom",
+   "measure": "c4-total",
+   "pe_mechanism": "float32_drops_additional_band",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13077.795560896562,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 246.56436986040532,
+    "upper_earnings_limit_weekly": 986.0636796225112,
+    "upper_profits_limit": 52300.77826939301
+   },
+   "right": 2353.37890625,
+   "right_engine": "policyengine",
+   "validation_year": 2028
+  },
+  {
+   "case_id": "nic-2028-class4-131071p37-c4-main",
+   "compared_income": 131071.37,
+   "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+   "difference": -91.378662109375,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 131071.37,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13077.795560896562,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 246.56436986040532,
+    "upper_earnings_limit_weekly": 986.0636796225112,
+    "upper_profits_limit": 52300.77826939301
+   },
+   "right": 2353.378662109375,
+   "right_engine": "policyengine",
+   "validation_year": 2028
+  },
+  {
+   "case_id": "nic-2028-class4-131071p37-c4-maximum",
+   "compared_income": 131071.37,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": 1524.64849375,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 131071.37,
+   "kind": "amount_difference",
+   "left": 3878.0274,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "float32_drops_additional_band",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13077.795560896562,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 246.56436986040532,
+    "upper_earnings_limit_weekly": 986.0636796225112,
+    "upper_profits_limit": 52300.77826939301
+   },
+   "right": 2353.37890625,
+   "right_engine": "policyengine",
+   "validation_year": 2028
+  },
+  {
+   "case_id": "nic-2028-class4-131071p37-c4-total",
+   "compared_income": 131071.37,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+   "difference": 1524.64849375,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 131071.37,
+   "kind": "amount_difference",
+   "left": 3878.0274,
+   "left_engine": "axiom",
+   "measure": "c4-total",
+   "pe_mechanism": "float32_drops_additional_band",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13077.795560896562,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 246.56436986040532,
+    "upper_earnings_limit_weekly": 986.0636796225112,
+    "upper_profits_limit": 52300.77826939301
+   },
+   "right": 2353.37890625,
+   "right_engine": "policyengine",
+   "validation_year": 2028
+  },
+  {
+   "case_id": "nic-2029-class1-30000-c1-main",
+   "compared_income": 29952.0,
+   "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+   "difference": 40.619936523437445,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 30000,
+   "kind": "amount_difference",
+   "left": 1390.56,
+   "left_engine": "axiom",
+   "measure": "c1-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13339.32248138235,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 251.49511067607608,
+    "upper_earnings_limit_weekly": 1005.7827673184257,
+    "upper_profits_limit": 53346.67789491573
+   },
+   "right": 1349.9400634765625,
+   "right_engine": "policyengine",
+   "validation_year": 2029
+  },
+  {
+   "case_id": "nic-2029-class1-50270-c1-main",
+   "compared_income": 50189.56640625,
+   "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+   "difference": 40.61975585937489,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 50270,
+   "kind": "amount_difference",
+   "left": 3009.5653125,
+   "left_engine": "axiom",
+   "measure": "c1-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13339.32248138235,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 251.49511067607608,
+    "upper_earnings_limit_weekly": 1005.7827673184257,
+    "upper_profits_limit": 53346.67789491573
+   },
+   "right": 2968.945556640625,
+   "right_engine": "policyengine",
+   "validation_year": 2029
+  },
+  {
+   "case_id": "nic-2029-class1-52301-c1-main",
+   "compared_income": 52217.3203125,
+   "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+   "difference": -115.165771484375,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 52301,
+   "kind": "amount_difference",
+   "left": 3016.0,
+   "left_engine": "axiom",
+   "measure": "c1-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13339.32248138235,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 251.49511067607608,
+    "upper_earnings_limit_weekly": 1005.7827673184257,
+    "upper_profits_limit": 53346.67789491573
+   },
+   "right": 3131.165771484375,
+   "right_engine": "policyengine",
+   "validation_year": 2029
+  },
+  {
+   "case_id": "nic-2029-class1-52301-c1-additional",
+   "compared_income": 52217.3203125,
+   "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+   "difference": 38.94640625,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 52301,
+   "kind": "amount_difference",
+   "left": 38.94640625,
+   "left_engine": "axiom",
+   "measure": "c1-additional",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13339.32248138235,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 251.49511067607608,
+    "upper_earnings_limit_weekly": 1005.7827673184257,
+    "upper_profits_limit": 53346.67789491573
+   },
+   "right": 0.0,
+   "right_engine": "policyengine",
+   "validation_year": 2029
+  },
+  {
+   "case_id": "nic-2029-class1-65432-c1-main",
+   "compared_income": 65327.30859375,
+   "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+   "difference": -121.836181640625,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 65432,
+   "kind": "amount_difference",
+   "left": 3016.0,
+   "left_engine": "axiom",
+   "measure": "c1-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13339.32248138235,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 251.49511067607608,
+    "upper_earnings_limit_weekly": 1005.7827673184257,
+    "upper_profits_limit": 53346.67789491573
+   },
+   "right": 3137.836181640625,
+   "right_engine": "policyengine",
+   "validation_year": 2029
+  },
+  {
+   "case_id": "nic-2029-class1-65432-c1-additional",
+   "compared_income": 65327.30859375,
+   "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+   "difference": 40.61412841796874,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 65432,
+   "kind": "amount_difference",
+   "left": 301.146171875,
+   "left_engine": "axiom",
+   "measure": "c1-additional",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13339.32248138235,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 251.49511067607608,
+    "upper_earnings_limit_weekly": 1005.7827673184257,
+    "upper_profits_limit": 53346.67789491573
+   },
+   "right": 260.53204345703125,
+   "right_engine": "policyengine",
+   "validation_year": 2029
+  },
+  {
+   "case_id": "nic-2029-class1-87654p32-c1-main",
+   "compared_income": 87514.0703125,
+   "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+   "difference": -121.836181640625,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 87654.32,
+   "kind": "amount_difference",
+   "left": 3016.0,
+   "left_engine": "axiom",
+   "measure": "c1-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13339.32248138235,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 251.49511067607608,
+    "upper_earnings_limit_weekly": 1005.7827673184257,
+    "upper_profits_limit": 53346.67789491573
+   },
+   "right": 3137.836181640625,
+   "right_engine": "policyengine",
+   "validation_year": 2029
+  },
+  {
+   "case_id": "nic-2029-class1-87654p32-c1-additional",
+   "compared_income": 87514.0703125,
+   "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+   "difference": 40.614011230468805,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 87654.32,
+   "kind": "amount_difference",
+   "left": 744.88140625,
+   "left_engine": "axiom",
+   "measure": "c1-additional",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13339.32248138235,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 251.49511067607608,
+    "upper_earnings_limit_weekly": 1005.7827673184257,
+    "upper_profits_limit": 53346.67789491573
+   },
+   "right": 704.2673950195312,
+   "right_engine": "policyengine",
+   "validation_year": 2029
+  },
+  {
+   "case_id": "nic-2029-class1-131071p37-c1-main",
+   "compared_income": 130861.65625,
+   "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+   "difference": -121.836181640625,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 131071.37,
+   "kind": "amount_difference",
+   "left": 3016.0,
+   "left_engine": "axiom",
+   "measure": "c1-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13339.32248138235,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 251.49511067607608,
+    "upper_earnings_limit_weekly": 1005.7827673184257,
+    "upper_profits_limit": 53346.67789491573
+   },
+   "right": 3137.836181640625,
+   "right_engine": "policyengine",
+   "validation_year": 2029
+  },
+  {
+   "case_id": "nic-2029-class1-131071p37-c1-additional",
+   "compared_income": 130861.65625,
+   "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+   "difference": 40.61400878906261,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 131071.37,
+   "kind": "amount_difference",
+   "left": 1611.833125,
+   "left_engine": "axiom",
+   "measure": "c1-additional",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13339.32248138235,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 251.49511067607608,
+    "upper_earnings_limit_weekly": 1005.7827673184257,
+    "upper_profits_limit": 53346.67789491573
+   },
+   "right": 1571.2191162109375,
+   "right_engine": "policyengine",
+   "validation_year": 2029
+  },
+  {
+   "case_id": "nic-2029-class4-10000-c4-maximum",
+   "compared_income": 10000,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": -138.44140625,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 10000,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13339.32248138235,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 251.49511067607608,
+    "upper_earnings_limit_weekly": 1005.7827673184257,
+    "upper_profits_limit": 53346.67789491573
+   },
+   "right": 2400.44140625,
+   "right_engine": "policyengine",
+   "validation_year": 2029
+  },
+  {
+   "case_id": "nic-2029-class4-12570-c4-maximum",
+   "compared_income": 12570,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": -138.44140625,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 12570,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13339.32248138235,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 251.49511067607608,
+    "upper_earnings_limit_weekly": 1005.7827673184257,
+    "upper_profits_limit": 53346.67789491573
+   },
+   "right": 2400.44140625,
+   "right_engine": "policyengine",
+   "validation_year": 2029
+  },
+  {
+   "case_id": "nic-2029-class4-30000-c4-main",
+   "compared_income": 30000,
+   "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+   "difference": 46.159374999999955,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 30000,
+   "kind": "amount_difference",
+   "left": 1045.8,
+   "left_engine": "axiom",
+   "measure": "c4-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13339.32248138235,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 251.49511067607608,
+    "upper_earnings_limit_weekly": 1005.7827673184257,
+    "upper_profits_limit": 53346.67789491573
+   },
+   "right": 999.640625,
+   "right_engine": "policyengine",
+   "validation_year": 2029
+  },
+  {
+   "case_id": "nic-2029-class4-30000-c4-maximum",
+   "compared_income": 30000,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": -138.44140625,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 30000,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13339.32248138235,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 251.49511067607608,
+    "upper_earnings_limit_weekly": 1005.7827673184257,
+    "upper_profits_limit": 53346.67789491573
+   },
+   "right": 2400.44140625,
+   "right_engine": "policyengine",
+   "validation_year": 2029
+  },
+  {
+   "case_id": "nic-2029-class4-30000-c4-total",
+   "compared_income": 30000,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+   "difference": 46.159374999999955,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 30000,
+   "kind": "amount_difference",
+   "left": 1045.8,
+   "left_engine": "axiom",
+   "measure": "c4-total",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13339.32248138235,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 251.49511067607608,
+    "upper_earnings_limit_weekly": 1005.7827673184257,
+    "upper_profits_limit": 53346.67789491573
+   },
+   "right": 999.640625,
+   "right_engine": "policyengine",
+   "validation_year": 2029
+  },
+  {
+   "case_id": "nic-2029-class4-50270-c4-main",
+   "compared_income": 50270,
+   "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+   "difference": 46.1591796875,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 50270,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13339.32248138235,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 251.49511067607608,
+    "upper_earnings_limit_weekly": 1005.7827673184257,
+    "upper_profits_limit": 53346.67789491573
+   },
+   "right": 2215.8408203125,
+   "right_engine": "policyengine",
+   "validation_year": 2029
+  },
+  {
+   "case_id": "nic-2029-class4-50270-c4-maximum",
+   "compared_income": 50270,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": -138.44140625,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 50270,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13339.32248138235,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 251.49511067607608,
+    "upper_earnings_limit_weekly": 1005.7827673184257,
+    "upper_profits_limit": 53346.67789491573
+   },
+   "right": 2400.44140625,
+   "right_engine": "policyengine",
+   "validation_year": 2029
+  },
+  {
+   "case_id": "nic-2029-class4-50270-c4-total",
+   "compared_income": 50270,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+   "difference": 46.1591796875,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 50270,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-total",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13339.32248138235,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 251.49511067607608,
+    "upper_earnings_limit_weekly": 1005.7827673184257,
+    "upper_profits_limit": 53346.67789491573
+   },
+   "right": 2215.8408203125,
+   "right_engine": "policyengine",
+   "validation_year": 2029
+  },
+  {
+   "case_id": "nic-2029-class4-52301-c4-main",
+   "compared_income": 52301,
+   "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+   "difference": -75.70068359375,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 52301,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13339.32248138235,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 251.49511067607608,
+    "upper_earnings_limit_weekly": 1005.7827673184257,
+    "upper_profits_limit": 53346.67789491573
+   },
+   "right": 2337.70068359375,
+   "right_engine": "policyengine",
+   "validation_year": 2029
+  },
+  {
+   "case_id": "nic-2029-class4-52301-c4-maximum",
+   "compared_income": 52301,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": -97.82140625000011,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 52301,
+   "kind": "amount_difference",
+   "left": 2302.62,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13339.32248138235,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 251.49511067607608,
+    "upper_earnings_limit_weekly": 1005.7827673184257,
+    "upper_profits_limit": 53346.67789491573
+   },
+   "right": 2400.44140625,
+   "right_engine": "policyengine",
+   "validation_year": 2029
+  },
+  {
+   "case_id": "nic-2029-class4-52301-c4-total",
+   "compared_income": 52301,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+   "difference": -35.08068359375011,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 52301,
+   "kind": "amount_difference",
+   "left": 2302.62,
+   "left_engine": "axiom",
+   "measure": "c4-total",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13339.32248138235,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 251.49511067607608,
+    "upper_earnings_limit_weekly": 1005.7827673184257,
+    "upper_profits_limit": 53346.67789491573
+   },
+   "right": 2337.70068359375,
+   "right_engine": "policyengine",
+   "validation_year": 2029
+  },
+  {
+   "case_id": "nic-2029-class4-65432-c4-main",
+   "compared_income": 65432,
+   "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+   "difference": -138.44140625,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 65432,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13339.32248138235,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 251.49511067607608,
+    "upper_earnings_limit_weekly": 1005.7827673184257,
+    "upper_profits_limit": 53346.67789491573
+   },
+   "right": 2400.44140625,
+   "right_engine": "policyengine",
+   "validation_year": 2029
+  },
+  {
+   "case_id": "nic-2029-class4-65432-c4-maximum",
+   "compared_income": 65432,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": -76.90770507812522,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 65432,
+   "kind": "amount_difference",
+   "left": 2565.24,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13339.32248138235,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 251.49511067607608,
+    "upper_earnings_limit_weekly": 1005.7827673184257,
+    "upper_profits_limit": 53346.67789491573
+   },
+   "right": 2642.147705078125,
+   "right_engine": "policyengine",
+   "validation_year": 2029
+  },
+  {
+   "case_id": "nic-2029-class4-65432-c4-total",
+   "compared_income": 65432,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+   "difference": -76.90770507812522,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 65432,
+   "kind": "amount_difference",
+   "left": 2565.24,
+   "left_engine": "axiom",
+   "measure": "c4-total",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13339.32248138235,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 251.49511067607608,
+    "upper_earnings_limit_weekly": 1005.7827673184257,
+    "upper_profits_limit": 53346.67789491573
+   },
+   "right": 2642.147705078125,
+   "right_engine": "policyengine",
+   "validation_year": 2029
+  },
+  {
+   "case_id": "nic-2029-class4-98765p43-c4-main",
+   "compared_income": 98765.43,
+   "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+   "difference": -138.44140625,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 98765.43,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13339.32248138235,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 251.49511067607608,
+    "upper_earnings_limit_weekly": 1005.7827673184257,
+    "upper_profits_limit": 53346.67789491573
+   },
+   "right": 2400.44140625,
+   "right_engine": "policyengine",
+   "validation_year": 2029
+  },
+  {
+   "case_id": "nic-2029-class4-98765p43-c4-maximum",
+   "compared_income": 98765.43,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": -76.9078062499998,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 98765.43,
+   "kind": "amount_difference",
+   "left": 3231.9086,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13339.32248138235,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 251.49511067607608,
+    "upper_earnings_limit_weekly": 1005.7827673184257,
+    "upper_profits_limit": 53346.67789491573
+   },
+   "right": 3308.81640625,
+   "right_engine": "policyengine",
+   "validation_year": 2029
+  },
+  {
+   "case_id": "nic-2029-class4-98765p43-c4-total",
+   "compared_income": 98765.43,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+   "difference": -76.9078062499998,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 98765.43,
+   "kind": "amount_difference",
+   "left": 3231.9086,
+   "left_engine": "axiom",
+   "measure": "c4-total",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13339.32248138235,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 251.49511067607608,
+    "upper_earnings_limit_weekly": 1005.7827673184257,
+    "upper_profits_limit": 53346.67789491573
+   },
+   "right": 3308.81640625,
+   "right_engine": "policyengine",
+   "validation_year": 2029
+  },
+  {
+   "case_id": "nic-2029-class4-131071p37-c4-main",
+   "compared_income": 131071.37,
+   "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+   "difference": -138.44140625,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 131071.37,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13339.32248138235,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 251.49511067607608,
+    "upper_earnings_limit_weekly": 1005.7827673184257,
+    "upper_profits_limit": 53346.67789491573
+   },
+   "right": 2400.44140625,
+   "right_engine": "policyengine",
+   "validation_year": 2029
+  },
+  {
+   "case_id": "nic-2029-class4-131071p37-c4-maximum",
+   "compared_income": 131071.37,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": -76.90765859375006,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 131071.37,
+   "kind": "amount_difference",
+   "left": 3878.0274,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13339.32248138235,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 251.49511067607608,
+    "upper_earnings_limit_weekly": 1005.7827673184257,
+    "upper_profits_limit": 53346.67789491573
+   },
+   "right": 3954.93505859375,
+   "right_engine": "policyengine",
+   "validation_year": 2029
+  },
+  {
+   "case_id": "nic-2029-class4-131071p37-c4-total",
+   "compared_income": 131071.37,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+   "difference": -76.90765859375006,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 131071.37,
+   "kind": "amount_difference",
+   "left": 3878.0274,
+   "left_engine": "axiom",
+   "measure": "c4-total",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13339.32248138235,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 251.49511067607608,
+    "upper_earnings_limit_weekly": 1005.7827673184257,
+    "upper_profits_limit": 53346.67789491573
+   },
+   "right": 3954.93505859375,
+   "right_engine": "policyengine",
+   "validation_year": 2029
+  },
+  {
+   "case_id": "nic-2030-class1-30000-c1-main",
+   "compared_income": 29952.0,
+   "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+   "difference": 61.544374999999945,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 30000,
+   "kind": "amount_difference",
+   "left": 1390.56,
+   "left_engine": "axiom",
+   "measure": "c1-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13606.113508494018,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 256.5250991919456,
+    "upper_earnings_limit_weekly": 1025.8987678063527,
+    "upper_profits_limit": 54413.62975910853
+   },
+   "right": 1329.015625,
+   "right_engine": "policyengine",
+   "validation_year": 2030
+  },
+  {
+   "case_id": "nic-2030-class1-50270-c1-main",
+   "compared_income": 50189.56640625,
+   "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+   "difference": 61.54407226562489,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 50270,
+   "kind": "amount_difference",
+   "left": 3009.5653125,
+   "left_engine": "axiom",
+   "measure": "c1-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13606.113508494018,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 256.5250991919456,
+    "upper_earnings_limit_weekly": 1025.8987678063527,
+    "upper_profits_limit": 54413.62975910853
+   },
+   "right": 2948.021240234375,
+   "right_engine": "policyengine",
+   "validation_year": 2030
+  },
+  {
+   "case_id": "nic-2030-class1-52301-c1-main",
+   "compared_income": 52217.3203125,
+   "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+   "difference": -94.240966796875,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 52301,
+   "kind": "amount_difference",
+   "left": 3016.0,
+   "left_engine": "axiom",
+   "measure": "c1-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13606.113508494018,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 256.5250991919456,
+    "upper_earnings_limit_weekly": 1025.8987678063527,
+    "upper_profits_limit": 54413.62975910853
+   },
+   "right": 3110.240966796875,
+   "right_engine": "policyengine",
+   "validation_year": 2030
+  },
+  {
+   "case_id": "nic-2030-class1-52301-c1-additional",
+   "compared_income": 52217.3203125,
+   "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+   "difference": 38.94640625,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 52301,
+   "kind": "amount_difference",
+   "left": 38.94640625,
+   "left_engine": "axiom",
+   "measure": "c1-additional",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13606.113508494018,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 256.5250991919456,
+    "upper_earnings_limit_weekly": 1025.8987678063527,
+    "upper_profits_limit": 54413.62975910853
+   },
+   "right": 0.0,
+   "right_engine": "policyengine",
+   "validation_year": 2030
+  },
+  {
+   "case_id": "nic-2030-class1-65432-c1-main",
+   "compared_income": 65327.30859375,
+   "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+   "difference": -184.594970703125,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 65432,
+   "kind": "amount_difference",
+   "left": 3016.0,
+   "left_engine": "axiom",
+   "measure": "c1-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13606.113508494018,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 256.5250991919456,
+    "upper_earnings_limit_weekly": 1025.8987678063527,
+    "upper_profits_limit": 54413.62975910853
+   },
+   "right": 3200.594970703125,
+   "right_engine": "policyengine",
+   "validation_year": 2030
+  },
+  {
+   "case_id": "nic-2030-class1-65432-c1-additional",
+   "compared_income": 65327.30859375,
+   "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+   "difference": 61.534736938476556,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 65432,
+   "kind": "amount_difference",
+   "left": 301.146171875,
+   "left_engine": "axiom",
+   "measure": "c1-additional",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13606.113508494018,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 256.5250991919456,
+    "upper_earnings_limit_weekly": 1025.8987678063527,
+    "upper_profits_limit": 54413.62975910853
+   },
+   "right": 239.61143493652344,
+   "right_engine": "policyengine",
+   "validation_year": 2030
+  },
+  {
+   "case_id": "nic-2030-class1-87654p32-c1-main",
+   "compared_income": 87514.0703125,
+   "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+   "difference": -184.594970703125,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 87654.32,
+   "kind": "amount_difference",
+   "left": 3016.0,
+   "left_engine": "axiom",
+   "measure": "c1-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13606.113508494018,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 256.5250991919456,
+    "upper_earnings_limit_weekly": 1025.8987678063527,
+    "upper_profits_limit": 54413.62975910853
+   },
+   "right": 3200.594970703125,
+   "right_engine": "policyengine",
+   "validation_year": 2030
+  },
+  {
+   "case_id": "nic-2030-class1-87654p32-c1-additional",
+   "compared_income": 87514.0703125,
+   "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+   "difference": 61.534726562500055,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 87654.32,
+   "kind": "amount_difference",
+   "left": 744.88140625,
+   "left_engine": "axiom",
+   "measure": "c1-additional",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13606.113508494018,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 256.5250991919456,
+    "upper_earnings_limit_weekly": 1025.8987678063527,
+    "upper_profits_limit": 54413.62975910853
+   },
+   "right": 683.3466796875,
+   "right_engine": "policyengine",
+   "validation_year": 2030
+  },
+  {
+   "case_id": "nic-2030-class1-131071p37-c1-main",
+   "compared_income": 130861.65625,
+   "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+   "difference": -184.595458984375,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 131071.37,
+   "kind": "amount_difference",
+   "left": 3016.0,
+   "left_engine": "axiom",
+   "measure": "c1-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13606.113508494018,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 256.5250991919456,
+    "upper_earnings_limit_weekly": 1025.8987678063527,
+    "upper_profits_limit": 54413.62975910853
+   },
+   "right": 3200.595458984375,
+   "right_engine": "policyengine",
+   "validation_year": 2030
+  },
+  {
+   "case_id": "nic-2030-class1-131071p37-c1-additional",
+   "compared_income": 130861.65625,
+   "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+   "difference": 61.53490722656261,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 131071.37,
+   "kind": "amount_difference",
+   "left": 1611.833125,
+   "left_engine": "axiom",
+   "measure": "c1-additional",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13606.113508494018,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 256.5250991919456,
+    "upper_earnings_limit_weekly": 1025.8987678063527,
+    "upper_profits_limit": 54413.62975910853
+   },
+   "right": 1550.2982177734375,
+   "right_engine": "policyengine",
+   "validation_year": 2030
+  },
+  {
+   "case_id": "nic-2030-class4-10000-c4-maximum",
+   "compared_income": 10000,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": -186.450927734375,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 10000,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13606.113508494018,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 256.5250991919456,
+    "upper_earnings_limit_weekly": 1025.8987678063527,
+    "upper_profits_limit": 54413.62975910853
+   },
+   "right": 2448.450927734375,
+   "right_engine": "policyengine",
+   "validation_year": 2030
+  },
+  {
+   "case_id": "nic-2030-class4-12570-c4-maximum",
+   "compared_income": 12570,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": -186.450927734375,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 12570,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13606.113508494018,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 256.5250991919456,
+    "upper_earnings_limit_weekly": 1025.8987678063527,
+    "upper_profits_limit": 54413.62975910853
+   },
+   "right": 2448.450927734375,
+   "right_engine": "policyengine",
+   "validation_year": 2030
+  },
+  {
+   "case_id": "nic-2030-class4-30000-c4-main",
+   "compared_income": 30000,
+   "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+   "difference": 62.166821289062455,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 30000,
+   "kind": "amount_difference",
+   "left": 1045.8,
+   "left_engine": "axiom",
+   "measure": "c4-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13606.113508494018,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 256.5250991919456,
+    "upper_earnings_limit_weekly": 1025.8987678063527,
+    "upper_profits_limit": 54413.62975910853
+   },
+   "right": 983.6331787109375,
+   "right_engine": "policyengine",
+   "validation_year": 2030
+  },
+  {
+   "case_id": "nic-2030-class4-30000-c4-maximum",
+   "compared_income": 30000,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": -186.450927734375,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 30000,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13606.113508494018,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 256.5250991919456,
+    "upper_earnings_limit_weekly": 1025.8987678063527,
+    "upper_profits_limit": 54413.62975910853
+   },
+   "right": 2448.450927734375,
+   "right_engine": "policyengine",
+   "validation_year": 2030
+  },
+  {
+   "case_id": "nic-2030-class4-30000-c4-total",
+   "compared_income": 30000,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+   "difference": 62.166821289062455,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 30000,
+   "kind": "amount_difference",
+   "left": 1045.8,
+   "left_engine": "axiom",
+   "measure": "c4-total",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13606.113508494018,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 256.5250991919456,
+    "upper_earnings_limit_weekly": 1025.8987678063527,
+    "upper_profits_limit": 54413.62975910853
+   },
+   "right": 983.6331787109375,
+   "right_engine": "policyengine",
+   "validation_year": 2030
+  },
+  {
+   "case_id": "nic-2030-class4-50270-c4-main",
+   "compared_income": 50270,
+   "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+   "difference": 62.166748046875,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 50270,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13606.113508494018,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 256.5250991919456,
+    "upper_earnings_limit_weekly": 1025.8987678063527,
+    "upper_profits_limit": 54413.62975910853
+   },
+   "right": 2199.833251953125,
+   "right_engine": "policyengine",
+   "validation_year": 2030
+  },
+  {
+   "case_id": "nic-2030-class4-50270-c4-maximum",
+   "compared_income": 50270,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": -186.450927734375,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 50270,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13606.113508494018,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 256.5250991919456,
+    "upper_earnings_limit_weekly": 1025.8987678063527,
+    "upper_profits_limit": 54413.62975910853
+   },
+   "right": 2448.450927734375,
+   "right_engine": "policyengine",
+   "validation_year": 2030
+  },
+  {
+   "case_id": "nic-2030-class4-50270-c4-total",
+   "compared_income": 50270,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+   "difference": 62.166748046875,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 50270,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-total",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13606.113508494018,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 256.5250991919456,
+    "upper_earnings_limit_weekly": 1025.8987678063527,
+    "upper_profits_limit": 54413.62975910853
+   },
+   "right": 2199.833251953125,
+   "right_engine": "policyengine",
+   "validation_year": 2030
+  },
+  {
+   "case_id": "nic-2030-class4-52301-c4-main",
+   "compared_income": 52301,
+   "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+   "difference": -59.693115234375,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 52301,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13606.113508494018,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 256.5250991919456,
+    "upper_earnings_limit_weekly": 1025.8987678063527,
+    "upper_profits_limit": 54413.62975910853
+   },
+   "right": 2321.693115234375,
+   "right_engine": "policyengine",
+   "validation_year": 2030
+  },
+  {
+   "case_id": "nic-2030-class4-52301-c4-maximum",
+   "compared_income": 52301,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": -145.8309277343751,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 52301,
+   "kind": "amount_difference",
+   "left": 2302.62,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13606.113508494018,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 256.5250991919456,
+    "upper_earnings_limit_weekly": 1025.8987678063527,
+    "upper_profits_limit": 54413.62975910853
+   },
+   "right": 2448.450927734375,
+   "right_engine": "policyengine",
+   "validation_year": 2030
+  },
+  {
+   "case_id": "nic-2030-class4-52301-c4-total",
+   "compared_income": 52301,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+   "difference": -19.07311523437511,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 52301,
+   "kind": "amount_difference",
+   "left": 2302.62,
+   "left_engine": "axiom",
+   "measure": "c4-total",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13606.113508494018,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 256.5250991919456,
+    "upper_earnings_limit_weekly": 1025.8987678063527,
+    "upper_profits_limit": 54413.62975910853
+   },
+   "right": 2321.693115234375,
+   "right_engine": "policyengine",
+   "validation_year": 2030
+  },
+  {
+   "case_id": "nic-2030-class4-65432-c4-main",
+   "compared_income": 65432,
+   "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+   "difference": -186.450927734375,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 65432,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13606.113508494018,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 256.5250991919456,
+    "upper_earnings_limit_weekly": 1025.8987678063527,
+    "upper_profits_limit": 54413.62975910853
+   },
+   "right": 2448.450927734375,
+   "right_engine": "policyengine",
+   "validation_year": 2030
+  },
+  {
+   "case_id": "nic-2030-class4-65432-c4-maximum",
+   "compared_income": 65432,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": -103.57835937500022,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 65432,
+   "kind": "amount_difference",
+   "left": 2565.24,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13606.113508494018,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 256.5250991919456,
+    "upper_earnings_limit_weekly": 1025.8987678063527,
+    "upper_profits_limit": 54413.62975910853
+   },
+   "right": 2668.818359375,
+   "right_engine": "policyengine",
+   "validation_year": 2030
+  },
+  {
+   "case_id": "nic-2030-class4-65432-c4-total",
+   "compared_income": 65432,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+   "difference": -103.57835937500022,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 65432,
+   "kind": "amount_difference",
+   "left": 2565.24,
+   "left_engine": "axiom",
+   "measure": "c4-total",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13606.113508494018,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 256.5250991919456,
+    "upper_earnings_limit_weekly": 1025.8987678063527,
+    "upper_profits_limit": 54413.62975910853
+   },
+   "right": 2668.818359375,
+   "right_engine": "policyengine",
+   "validation_year": 2030
+  },
+  {
+   "case_id": "nic-2030-class4-98765p43-c4-main",
+   "compared_income": 98765.43,
+   "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+   "difference": -186.45068359375,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 98765.43,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13606.113508494018,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 256.5250991919456,
+    "upper_earnings_limit_weekly": 1025.8987678063527,
+    "upper_profits_limit": 54413.62975910853
+   },
+   "right": 2448.45068359375,
+   "right_engine": "policyengine",
+   "validation_year": 2030
+  },
+  {
+   "case_id": "nic-2030-class4-98765p43-c4-maximum",
+   "compared_income": 98765.43,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": 783.4576722656252,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 98765.43,
+   "kind": "amount_difference",
+   "left": 3231.9086,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "float32_drops_additional_band",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13606.113508494018,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 256.5250991919456,
+    "upper_earnings_limit_weekly": 1025.8987678063527,
+    "upper_profits_limit": 54413.62975910853
+   },
+   "right": 2448.450927734375,
+   "right_engine": "policyengine",
+   "validation_year": 2030
+  },
+  {
+   "case_id": "nic-2030-class4-98765p43-c4-total",
+   "compared_income": 98765.43,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+   "difference": 783.4576722656252,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 98765.43,
+   "kind": "amount_difference",
+   "left": 3231.9086,
+   "left_engine": "axiom",
+   "measure": "c4-total",
+   "pe_mechanism": "float32_drops_additional_band",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13606.113508494018,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 256.5250991919456,
+    "upper_earnings_limit_weekly": 1025.8987678063527,
+    "upper_profits_limit": 54413.62975910853
+   },
+   "right": 2448.450927734375,
+   "right_engine": "policyengine",
+   "validation_year": 2030
+  },
+  {
+   "case_id": "nic-2030-class4-131071p37-c4-main",
+   "compared_income": 131071.37,
+   "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+   "difference": -186.450927734375,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 131071.37,
+   "kind": "amount_difference",
+   "left": 2262.0,
+   "left_engine": "axiom",
+   "measure": "c4-main",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13606.113508494018,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 256.5250991919456,
+    "upper_earnings_limit_weekly": 1025.8987678063527,
+    "upper_profits_limit": 54413.62975910853
+   },
+   "right": 2448.450927734375,
+   "right_engine": "policyengine",
+   "validation_year": 2030
+  },
+  {
+   "case_id": "nic-2030-class4-131071p37-c4-maximum",
+   "compared_income": 131071.37,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": -103.57806875000006,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 131071.37,
+   "kind": "amount_difference",
+   "left": 3878.0274,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13606.113508494018,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 256.5250991919456,
+    "upper_earnings_limit_weekly": 1025.8987678063527,
+    "upper_profits_limit": 54413.62975910853
+   },
+   "right": 3981.60546875,
+   "right_engine": "policyengine",
+   "validation_year": 2030
+  },
+  {
+   "case_id": "nic-2030-class4-131071p37-c4-total",
+   "compared_income": 131071.37,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+   "difference": -103.57806875000006,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 131071.37,
+   "kind": "amount_difference",
+   "left": 3878.0274,
+   "left_engine": "axiom",
+   "measure": "c4-total",
+   "pe_mechanism": "cpi_uprated_thresholds",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13606.113508494018,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 256.5250991919456,
+    "upper_earnings_limit_weekly": 1025.8987678063527,
+    "upper_profits_limit": 54413.62975910853
+   },
+   "right": 3981.60546875,
+   "right_engine": "policyengine",
+   "validation_year": 2030
+  },
+  {
+   "axiom_class_1_main": 1394.4,
+   "case_id": "nic-2026-dual-30000-20000-c4-main",
+   "compared_employment_income": 30000.0,
+   "compared_income": 20000,
+   "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+   "difference": 83.66413574218751,
+   "employment_income": 30000,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 20000,
+   "kind": "amount_difference",
+   "left": 445.8,
+   "left_engine": "axiom",
+   "measure": "c4-main",
+   "pe_mechanism": "class_1_deducted_from_class_4_profits",
+   "policyengine_class_1_primary": 1394.4033203125,
+   "policyengine_class_1_total": 1394.4033203125,
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 12570.0,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 241.73,
+    "upper_earnings_limit_weekly": 966.73,
+    "upper_profits_limit": 50270.0
+   },
+   "right": 362.1358642578125,
+   "right_engine": "policyengine",
+   "validation_year": 2026
+  },
+  {
+   "axiom_class_1_main": 1394.4,
+   "case_id": "nic-2026-dual-30000-20000-c4-total",
+   "compared_employment_income": 30000.0,
+   "compared_income": 20000,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+   "difference": 83.66413574218751,
+   "employment_income": 30000,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 20000,
+   "kind": "amount_difference",
+   "left": 445.8,
+   "left_engine": "axiom",
+   "measure": "c4-total",
+   "pe_mechanism": "class_1_deducted_from_class_4_profits",
+   "policyengine_class_1_primary": 1394.4033203125,
+   "policyengine_class_1_total": 1394.4033203125,
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 12570.0,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 241.73,
+    "upper_earnings_limit_weekly": 966.73,
+    "upper_profits_limit": 50270.0
+   },
+   "right": 362.1358642578125,
+   "right_engine": "policyengine",
+   "validation_year": 2026
+  },
+  {
+   "axiom_class_1_main": 2594.4,
+   "case_id": "nic-2026-dual-45000-30000-c4-main",
+   "compared_employment_income": 45000.0,
+   "compared_income": 30000,
+   "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+   "difference": 155.66413574218745,
+   "employment_income": 45000,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 30000,
+   "kind": "amount_difference",
+   "left": 1045.8,
+   "left_engine": "axiom",
+   "measure": "c4-main",
+   "pe_mechanism": "class_1_deducted_from_class_4_profits",
+   "policyengine_class_1_primary": 2594.4033203125,
+   "policyengine_class_1_total": 2594.4033203125,
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 12570.0,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 241.73,
+    "upper_earnings_limit_weekly": 966.73,
+    "upper_profits_limit": 50270.0
+   },
+   "right": 890.1358642578125,
+   "right_engine": "policyengine",
+   "validation_year": 2026
+  },
+  {
+   "axiom_class_1_main": 3016.0,
+   "case_id": "nic-2026-dual-60000-25000-c4-main",
+   "compared_employment_income": 60000.0,
+   "compared_income": 25000,
+   "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+   "difference": 192.6361206054687,
+   "employment_income": 60000,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 25000,
+   "kind": "amount_difference",
+   "left": 745.8,
+   "left_engine": "axiom",
+   "measure": "c4-main",
+   "pe_mechanism": "class_1_deducted_from_class_4_profits",
+   "policyengine_class_1_primary": 3016.0,
+   "policyengine_class_1_total": 3210.600830078125,
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 12570.0,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 241.73,
+    "upper_earnings_limit_weekly": 966.73,
+    "upper_profits_limit": 50270.0
+   },
+   "right": 553.1638793945312,
+   "right_engine": "policyengine",
+   "validation_year": 2026
+  },
+  {
+   "case_id": "nic-2027-float32-isolation-100000-c4-maximum",
+   "compared_income": 100000,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": 974.493671875,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 100000,
+   "kind": "amount_difference",
+   "left": 3281.73,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "float32_drops_additional_band",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 12821.38,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 241.73,
+    "upper_earnings_limit_weekly": 966.73,
+    "upper_profits_limit": 51275.32
+   },
+   "right": 2307.236328125,
+   "right_engine": "policyengine",
+   "supplied_profits_limits": [
+    12821.38,
+    51275.32
+   ],
+   "validation_year": 2027
+  },
+  {
+   "case_id": "nic-2027-float32-isolation-100000-c4-total",
+   "compared_income": 100000,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+   "difference": 974.493671875,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 100000,
+   "kind": "amount_difference",
+   "left": 3281.73,
+   "left_engine": "axiom",
+   "measure": "c4-total",
+   "pe_mechanism": "float32_drops_additional_band",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 12821.38,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 241.73,
+    "upper_earnings_limit_weekly": 966.73,
+    "upper_profits_limit": 51275.32
+   },
+   "right": 2307.236328125,
+   "right_engine": "policyengine",
+   "supplied_profits_limits": [
+    12821.38,
+    51275.32
+   ],
+   "validation_year": 2027
+  },
+  {
+   "case_id": "nic-2028-float32-isolation-65432-c4-maximum",
+   "compared_income": 65432,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": 262.6242937500001,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 65432,
+   "kind": "amount_difference",
+   "left": 2616.0032,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "float32_drops_additional_band",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13077.8,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 246.56436986040532,
+    "upper_earnings_limit_weekly": 986.0636796225112,
+    "upper_profits_limit": 52300.78
+   },
+   "right": 2353.37890625,
+   "right_engine": "policyengine",
+   "supplied_profits_limits": [
+    13077.8,
+    52300.78
+   ],
+   "validation_year": 2028
+  },
+  {
+   "case_id": "nic-2028-float32-isolation-65432-c4-total",
+   "compared_income": 65432,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+   "difference": 262.6242937500001,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 65432,
+   "kind": "amount_difference",
+   "left": 2616.0032,
+   "left_engine": "axiom",
+   "measure": "c4-total",
+   "pe_mechanism": "float32_drops_additional_band",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13077.8,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 246.56436986040532,
+    "upper_earnings_limit_weekly": 986.0636796225112,
+    "upper_profits_limit": 52300.78
+   },
+   "right": 2353.37890625,
+   "right_engine": "policyengine",
+   "supplied_profits_limits": [
+    13077.8,
+    52300.78
+   ],
+   "validation_year": 2028
+  },
+  {
+   "case_id": "nic-2029-float32-isolation-87654p32-c4-maximum",
+   "compared_income": 87654.32,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": 686.152749609375,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 87654.32,
+   "kind": "amount_difference",
+   "left": 3086.5944,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "float32_drops_additional_band",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13339.32,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 251.49511067607608,
+    "upper_earnings_limit_weekly": 1005.7827673184257,
+    "upper_profits_limit": 53346.68
+   },
+   "right": 2400.441650390625,
+   "right_engine": "policyengine",
+   "supplied_profits_limits": [
+    13339.32,
+    53346.68
+   ],
+   "validation_year": 2029
+  },
+  {
+   "case_id": "nic-2029-float32-isolation-87654p32-c4-total",
+   "compared_income": 87654.32,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+   "difference": 686.152749609375,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 87654.32,
+   "kind": "amount_difference",
+   "left": 3086.5944,
+   "left_engine": "axiom",
+   "measure": "c4-total",
+   "pe_mechanism": "float32_drops_additional_band",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13339.32,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 251.49511067607608,
+    "upper_earnings_limit_weekly": 1005.7827673184257,
+    "upper_profits_limit": 53346.68
+   },
+   "right": 2400.441650390625,
+   "right_engine": "policyengine",
+   "supplied_profits_limits": [
+    13339.32,
+    53346.68
+   ],
+   "validation_year": 2029
+  },
+  {
+   "case_id": "nic-2030-float32-isolation-300000-c4-maximum",
+   "compared_income": 300000,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+   "difference": 4911.727428125,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 300000,
+   "kind": "amount_difference",
+   "left": 7360.1786,
+   "left_engine": "axiom",
+   "measure": "c4-maximum",
+   "pe_mechanism": "float32_drops_additional_band",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13606.11,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 256.5250991919456,
+    "upper_earnings_limit_weekly": 1025.8987678063527,
+    "upper_profits_limit": 54413.63
+   },
+   "right": 2448.451171875,
+   "right_engine": "policyengine",
+   "supplied_profits_limits": [
+    13606.11,
+    54413.63
+   ],
+   "validation_year": 2030
+  },
+  {
+   "case_id": "nic-2030-float32-isolation-300000-c4-total",
+   "compared_income": 300000,
+   "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+   "difference": 4911.727428125,
+   "engines": [
+    "axiom",
+    "policyengine"
+   ],
+   "income": 300000,
+   "kind": "amount_difference",
+   "left": 7360.1786,
+   "left_engine": "axiom",
+   "measure": "c4-total",
+   "pe_mechanism": "float32_drops_additional_band",
+   "policyengine_parameters": {
+    "additional_class_4_percentage": 0.02,
+    "lower_profits_limit": 13606.11,
+    "main_class_4_percentage": 0.06,
+    "primary_threshold_weekly": 256.5250991919456,
+    "upper_earnings_limit_weekly": 1025.8987678063527,
+    "upper_profits_limit": 54413.63
+   },
+   "right": 2448.451171875,
+   "right_engine": "policyengine",
+   "supplied_profits_limits": [
+    13606.11,
+    54413.63
+   ],
+   "validation_year": 2030
+  }
+ ],
+ "provenance": {
+  "generated": null,
+  "generated_at": "2026-09-27T12:23:40Z",
+  "oracle": {
+   "name": "policyengine",
+   "policyengine_uk": "2.102.0"
+  },
+  "rulespecs": [
+   {
+    "repo": "TheAxiomFoundation/rulespec-uk",
+    "sha": "2e94aca579c6b6a445e9daf3f07cc887059a57a7"
+   }
+  ]
+ }
+}

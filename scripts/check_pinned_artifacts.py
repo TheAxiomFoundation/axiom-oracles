@@ -116,6 +116,8 @@ RESOLVED_ELSEWHERE: dict[tuple[str, str, str], str] = {
         "params.get default, scanned",
     ("scripts/run_comparison.py", "_run_axiom_encode_tax_ecps_compare", "pe_core"):
         "params.get default, scanned",
+    ("scripts/run_comparison.py", "_run_pinned_uk_pe_grid", "version"):
+        "comparison YAML parameters or the params.get default, both scanned",
     ("scripts/run_comparison.py", "_resolve_pe_oracle_pins", "meta"):
         "comparison YAML parameters or _PE_ORACLE_PINS, both scanned",
     ("scripts/run_comparison.py", "_resolve_pe_oracle_pins", "us"):
