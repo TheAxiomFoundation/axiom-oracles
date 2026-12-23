@@ -418,6 +418,7 @@
         "us:regulations/7-cfr/273/7#snap_member_general_work_requirement_exempt",
         "us:regulations/7-cfr/273/7#snap_member_statutory_work_registration_exemption_applies"
       ],
+      "evaluation": "axiom-rules-engine run-compiled on the fixture inputs; every recorded fixture verdict must equal the engine's",
       "fixture": "us/regulations/7-cfr/273/24.test.yaml",
       "module": "us:regulations/7-cfr/273/24",
       "output": "us:regulations/7-cfr/273/24#snap_member_abawd_exception_applies",
@@ -454,6 +455,7 @@
     "left": "axiom",
     "right": "policyengine",
     "versions": {
+      "axiom_rules_engine": "0.2.2",
       "policyengine": "4.18.9",
       "policyengine_core": "3.30.3",
       "policyengine_us": "1.767.3"
@@ -480,8 +482,19 @@
   ],
   "population": "case-grid",
   "provenance": {
-    "engine": {},
-    "generated_at": "2026-10-14T17:32:23Z",
+    "engine": {
+      "axiom_rules_engine_sha": "89571cc2a938707fd60a5489b951135345697296",
+      "axiom_rules_engine_version": "0.2.2",
+      "binary": "/home/runner/.cache/axiom-oracles/axiom-rules-engine/89571cc2a938707fd60a5489b951135345697296/target/release/axiom-rules-engine",
+      "binary_path": "/home/runner/.cache/axiom-oracles/axiom-rules-engine/89571cc2a938707fd60a5489b951135345697296/target/release/axiom-rules-engine",
+      "binary_sha256": "82d44f5c91b169321b8a137df06ec5ff01e229f28f7250db6acdaac9273533f5",
+      "commit": "89571cc2a938707fd60a5489b951135345697296",
+      "repository": "TheAxiomFoundation/axiom-rules-engine",
+      "source_status": "verified build receipt",
+      "version": "0.2.2",
+      "working_tree": "clean"
+    },
+    "generated_at": "2026-12-23T06:50:03Z",
     "generated_by": "scripts/run_comparison.py::us-snap-abawd-grid",
     "oracle": {
       "name": "policyengine",
@@ -493,7 +506,7 @@
       {
         "dirty": false,
         "repo": "TheAxiomFoundation/rulespec-us",
-        "sha": "172bf04e4ddabff0929d4514ecac5020869b8b40",
+        "sha": "5a61bc42e8603eff3565db985ff6500f39382c0d",
         "sha_toplevel": "/home/runner/TheAxiomFoundation/rulespec-us",
         "worktree_toplevel": "/home/runner/TheAxiomFoundation/rulespec-us"
       }
