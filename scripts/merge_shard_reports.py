@@ -34,7 +34,7 @@ from axiom_oracles.comparison.report import (
     _quality_flags,
     _sides_without_values,
 )
-from axiom_oracles.core.case import Concepts, canonical_concept_id
+from axiom_oracles.core.case import canonical_concept_id
 
 _SUM_SUMMARY = (
     "match_count",
@@ -222,13 +222,8 @@ def merge(shards: list[dict]) -> dict:
                     bucket[key] = (bucket.get(key) or 0) + (
                         aggregate.get(key) or 0
                     )
-            # An alarm speaks for every case, so the first shard's can't stand
-            # for them all. It comes from the rates, which need the sums.
-            if (
-                concept in (Concepts.SNAP_BENEFIT, Concepts.SNAP_ELIGIBLE)
-                or "quality_flags" in bucket
-            ):
-                _merge_rates(bucket, aggregate)
+            # A rate or an alarm of the first shard can't stand for every case.
+            _merge_rates(bucket, aggregate)
     merged["aggregates"] = list(buckets.values())
     engine_identity = _merge_engine_identity(shards)
     _require_binaries_for_rows(

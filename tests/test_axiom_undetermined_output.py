@@ -487,8 +487,10 @@ def test_a_missing_value_without_a_reason_gets_none():
     assert "undetermined_count" not in report["summary"]
 
 
-def _eligibility_report(pairs, concept="us:test#eligible", start=0):
-    """A report on one eligibility concept, given both engines' values."""
+def _one_output_report(
+    pairs, concept="us:test#eligible", start=0, comparison="eligibility"
+):
+    """A report on one concept, given both engines' values."""
     cases = [_case(start + index) for index in range(len(pairs))]
     sides = [
         [
@@ -504,11 +506,12 @@ def _eligibility_report(pairs, concept="us:test#eligible", start=0):
             (("axiom", ELIGIBLE), ("policyengine", "eligible"))
         )
     ]
-    return _report(cases, *sides, [replace(MAPPINGS[0], standard=concept)])
+    mapping = replace(MAPPINGS[0], standard=concept, comparison=comparison)
+    return _report(cases, *sides, [mapping])
 
 
 def _flags(left, right):
-    report = _eligibility_report(list(zip(left, right, strict=True)))
+    report = _one_output_report(list(zip(left, right, strict=True)))
     return [flag["code"] for flag in report["aggregates"][0]["quality_flags"]], report
 
 
@@ -540,13 +543,26 @@ def test_an_engine_without_values_is_not_called_always_false(left, right, codes)
         assert f"No value from the {' and '.join(silent)} engine" in flag["message"]
 
 
-THREE = st.sampled_from([None, True, False])
-SHARDS = st.lists(st.tuples(THREE, THREE), min_size=1, max_size=3)
+def _shards(*values):
+    value = st.sampled_from([None, *values])
+    return st.lists(st.tuples(value, value), min_size=1, max_size=3)
+
+
+def _assert_merged_is_whole(first, second, *concept):
+    whole = _one_output_report(first + second, concept[0], 0, *concept[1:])
+    shards = [
+        _one_output_report(first, concept[0], 0, *concept[1:]),
+        _one_output_report(second, concept[0], len(first), *concept[1:]),
+    ]
+
+    merged = _script("merge_shard_reports").merge(shards)
+
+    assert merged["aggregates"] == whole["aggregates"]
 
 
 @pytest.mark.parametrize("concept", [Concepts.SNAP_ELIGIBLE, "us:test#eligible"])
 @settings(max_examples=60, deadline=None)
-@given(first=SHARDS, second=SHARDS)
+@given(first=_shards(True, False), second=_shards(True, False))
 # One engine gave no value in the first shard, and False in the second one.
 @example([(None, True)], [(False, True)])
 # Neither gave one in the first shard, and one did in the second.
@@ -557,15 +573,18 @@ SHARDS = st.lists(st.tuples(THREE, THREE), min_size=1, max_size=3)
 def test_merged_shards_have_the_alarms_of_the_whole_run(concept, first, second):
     """An alarm speaks for every case. Merging kept the first shard's rates and
     alarms for every eligibility concept outside SNAP."""
-    whole = _eligibility_report(first + second, concept)
-    shards = [
-        _eligibility_report(first, concept),
-        _eligibility_report(second, concept, start=len(first)),
-    ]
+    _assert_merged_is_whole(first, second, concept)
 
-    merged = _script("merge_shard_reports").merge(shards)
 
-    assert merged["aggregates"] == whole["aggregates"]
+@pytest.mark.parametrize("concept", [Concepts.SNAP_BENEFIT, "us:test#fee"])
+@settings(max_examples=60, deadline=None)
+@given(first=_shards(0, 100, 250), second=_shards(0, 100, 250))
+@example([(100, 0)], [(100, 100)])
+def test_merged_shards_have_the_amounts_and_rates_of_the_whole_run(
+    concept, first, second
+):
+    """The rows of every tax kept the first shard's match rate and sums."""
+    _assert_merged_is_whole(first, second, concept, "amount")
 
 
 def test_undetermined_outputs_are_not_attested_or_counted_as_errors(tmp_path):

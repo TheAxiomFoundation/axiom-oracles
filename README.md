@@ -471,7 +471,9 @@ The case's other outputs are still judged. An engine error, by contrast, marks
 every pair of its case as `engine_error`. The Axiom engine refuses the whole case
 when an output reads an input that the case leaves out, so that is an engine error
 and not an undetermined output. Reports in which every value came back, and reports
-from before these fields existed, have none of the three.
+from before these fields existed, have none of the three. If an engine gives no value
+for an eligibility output in any case, for whatever reason, the report raises the
+alarm `no_values` and not one about a constant answer.
 
 TAXSIM and PRD are exposed as package adapters rather than separate comparison
 systems. The TAXSIM adapter projects thin `Case` objects to TAXSIM rows from
