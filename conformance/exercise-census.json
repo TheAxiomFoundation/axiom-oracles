@@ -9934,7 +9934,7 @@
       "bridge_declared": false,
       "bridge_manifest_sha256": null,
       "bridged_through": {},
-      "cases_scanned": 9,
+      "cases_scanned": 8,
       "chunk_manifest": [],
       "constant_fields": 0,
       "evidence_fields": {},
@@ -9942,7 +9942,7 @@
       "inline_cases_not_counted": 0,
       "reconciliation": "none",
       "report": "dashboard/public/data/axiom-policyengine-uk-fuel-duty.json",
-      "report_sha256": "0588b98f089014232c34c06e8b27c3704746d35969f033ef61c9c4e56a897cf2",
+      "report_sha256": "947ed68510da401412d0f15b89bb066a2f766e0e25cb9a379d97705a92cd2490",
       "varied_fields": 0,
       "verdict_concepts": {}
     },
@@ -10251,6 +10251,27 @@
       "report": "dashboard/public/data/axiom-euromod-uk-maternity-allowance.json",
       "report_sha256": "cd25062a583a9ed2528bccb2ada8e13776a87387cb463400fdc1e321741f44a8",
       "varied_fields": 1,
+      "verdict_concepts": {}
+    },
+    "uk-national-insurance-pe": {
+      "binding": "unbound",
+      "binding_defects": [
+        "uk-national-insurance-pe: chunk index dashboard/public/data/cases/uk-national-insurance-pe/index.json is missing; report/chunk evidence binding is unbound"
+      ],
+      "bridge_audited": false,
+      "bridge_declared": false,
+      "bridge_manifest_sha256": null,
+      "bridged_through": {},
+      "cases_scanned": 260,
+      "chunk_manifest": [],
+      "constant_fields": 0,
+      "evidence_fields": {},
+      "evidence_source": "inline",
+      "inline_cases_not_counted": 0,
+      "reconciliation": "none",
+      "report": "dashboard/public/data/axiom-policyengine-uk-national-insurance.json",
+      "report_sha256": "df97cbfa9fc5fef9ed92aae4e5722e3f63f4fc7da2ccf5bea7456c497d739c82",
+      "varied_fields": 0,
       "verdict_concepts": {}
     },
     "uk-pension-credit": {

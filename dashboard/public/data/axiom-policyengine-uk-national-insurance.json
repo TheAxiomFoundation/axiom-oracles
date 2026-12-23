@@ -1,0 +1,5738 @@
+{
+  "aggregates": [
+    {
+      "comparison": "amount",
+      "comparison_count": 40,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "description": "Class 1 primary contributions at the main rate",
+      "match_count": 40,
+      "match_rate": 100.0,
+      "mismatch_count": 0
+    },
+    {
+      "comparison": "amount",
+      "comparison_count": 40,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "description": "Class 1 primary contributions at the additional rate",
+      "match_count": 40,
+      "match_rate": 100.0,
+      "mismatch_count": 0
+    },
+    {
+      "comparison": "amount",
+      "comparison_count": 44,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "description": "Class 4 contributions at the main rate",
+      "match_count": 44,
+      "match_rate": 100.0,
+      "mismatch_count": 0
+    },
+    {
+      "comparison": "amount",
+      "comparison_count": 48,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "description": "Class 4 annual maximum (regulation 100)",
+      "match_count": 48,
+      "match_rate": 100.0,
+      "mismatch_count": 0
+    },
+    {
+      "comparison": "amount",
+      "comparison_count": 48,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "description": "Class 4 contributions after the annual maximum",
+      "match_count": 48,
+      "match_rate": 100.0,
+      "mismatch_count": 0
+    },
+    {
+      "comparison": "amount",
+      "comparison_count": 40,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "description": "Class 2 contributions payable",
+      "match_count": 40,
+      "match_rate": 100.0,
+      "mismatch_count": 0
+    }
+  ],
+  "case_count": 260,
+  "cases": [
+    {
+      "axiom": 0.0,
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2026-class1-10000-c1-main",
+      "compared_income": 10000.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 10000,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-below-lower-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 0.0,
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2026-class1-10000-c1-additional",
+      "compared_income": 10000.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 10000,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-below-lower-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 0.0,
+      "axiom_vs_policyengine": {
+        "difference": -0.003164062276482582,
+        "match": true
+      },
+      "case_id": "nic-2026-class1-12570-c1-main",
+      "compared_income": 12570.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 12570,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 0.003164062276482582,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-at-lower-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 0.0,
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2026-class1-12570-c1-additional",
+      "compared_income": 12570.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 12570,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-at-lower-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 1394.4,
+      "axiom_vs_policyengine": {
+        "difference": -0.0031982421874090505,
+        "match": true
+      },
+      "case_id": "nic-2026-class1-30000-c1-main",
+      "compared_income": 30000.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 30000,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 1394.4031982421875,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-between-limits",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 0.0,
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2026-class1-30000-c1-additional",
+      "compared_income": 30000.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 30000,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-between-limits",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 3016.0,
+      "axiom_vs_policyengine": {
+        "difference": -0.000244140625,
+        "match": true
+      },
+      "case_id": "nic-2026-class1-50270-c1-main",
+      "compared_income": 50270.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 50270,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 3016.000244140625,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-at-upper-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 0.0,
+      "axiom_vs_policyengine": {
+        "difference": -0.0007031249697320163,
+        "match": true
+      },
+      "case_id": "nic-2026-class1-50270-c1-additional",
+      "compared_income": 50270.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 50270,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 0.0007031249697320163,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-at-upper-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 3016.0,
+      "axiom_vs_policyengine": {
+        "difference": -0.000244140625,
+        "match": true
+      },
+      "case_id": "nic-2026-class1-52301-c1-main",
+      "compared_income": 52301.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 52301,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 3016.000244140625,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 40.62,
+      "axiom_vs_policyengine": {
+        "difference": -0.000700836181643183,
+        "match": true
+      },
+      "case_id": "nic-2026-class1-52301-c1-additional",
+      "compared_income": 52301.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 52301,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 40.62070083618164,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 3016.0,
+      "axiom_vs_policyengine": {
+        "difference": -0.000244140625,
+        "match": true
+      },
+      "case_id": "nic-2026-class1-65432-c1-main",
+      "compared_income": 65432.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 65432,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 3016.000244140625,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 303.24,
+      "axiom_vs_policyengine": {
+        "difference": -0.000692138671865905,
+        "match": true
+      },
+      "case_id": "nic-2026-class1-65432-c1-additional",
+      "compared_income": 65432.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 65432,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 303.2406921386719,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 3016.0,
+      "axiom_vs_policyengine": {
+        "difference": -0.000244140625,
+        "match": true
+      },
+      "case_id": "nic-2026-class1-87654p32-c1-main",
+      "compared_income": 87654.3203125,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 87654.32,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 3016.000244140625,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 747.68640625,
+      "axiom_vs_policyengine": {
+        "difference": -0.0007275390624954525,
+        "match": true
+      },
+      "case_id": "nic-2026-class1-87654p32-c1-additional",
+      "compared_income": 87654.3203125,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 87654.32,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 747.6871337890625,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 3016.0,
+      "axiom_vs_policyengine": {
+        "difference": 0.000244140625,
+        "match": true
+      },
+      "case_id": "nic-2026-class1-131071p37-c1-main",
+      "compared_income": 131071.3671875,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 131071.37,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 3015.999755859375,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 1616.02734375,
+      "axiom_vs_policyengine": {
+        "difference": -0.000732421875,
+        "match": true
+      },
+      "case_id": "nic-2026-class1-131071p37-c1-additional",
+      "compared_income": 131071.3671875,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 131071.37,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 1616.028076171875,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2026-class4-10000-c4-main",
+      "compared_income": 10000,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 10000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-below-lower-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2026-class4-10000-c4-maximum",
+      "compared_income": 10000,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 10000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-below-lower-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2026-class4-10000-c4-total",
+      "compared_income": 10000,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 10000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-below-lower-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2026-class4-10000-c2",
+      "compared_income": 10000,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 10000,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-below-lower-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2026-class4-12570-c4-main",
+      "compared_income": 12570,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 12570,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-at-lower-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2026-class4-12570-c4-maximum",
+      "compared_income": 12570,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 12570,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-at-lower-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2026-class4-12570-c4-total",
+      "compared_income": 12570,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 12570,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-at-lower-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2026-class4-12570-c2",
+      "compared_income": 12570,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 12570,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-at-lower-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 1045.8,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 7.324218745452526e-05,
+        "match": true
+      },
+      "case_id": "nic-2026-class4-30000-c4-main",
+      "compared_income": 30000,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 30000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 1045.7999267578125,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-between-limits",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2026-class4-30000-c4-maximum",
+      "compared_income": 30000,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 30000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-between-limits",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 1045.8,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 7.324218745452526e-05,
+        "match": true
+      },
+      "case_id": "nic-2026-class4-30000-c4-total",
+      "compared_income": 30000,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 30000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 1045.7999267578125,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-between-limits",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2026-class4-30000-c2",
+      "compared_income": 30000,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 30000,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-between-limits",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2026-class4-50270-c4-main",
+      "compared_income": 50270,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 50270,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-at-upper-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2026-class4-50270-c4-maximum",
+      "compared_income": 50270,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 50270,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-at-upper-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2026-class4-50270-c4-total",
+      "compared_income": 50270,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 50270,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-at-upper-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2026-class4-50270-c2",
+      "compared_income": 50270,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 50270,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-at-upper-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2026-class4-52301-c4-main",
+      "compared_income": 52301,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 52301,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 2302.62,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": -0.00011718750010913936,
+        "match": true
+      },
+      "case_id": "nic-2026-class4-52301-c4-maximum",
+      "compared_income": 52301,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 52301,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 2302.6201171875,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 2302.62,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": -0.00011718750010913936,
+        "match": true
+      },
+      "case_id": "nic-2026-class4-52301-c4-total",
+      "compared_income": 52301,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 52301,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 2302.6201171875,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2026-class4-52301-c2",
+      "compared_income": 52301,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 52301,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2026-class4-65432-c4-main",
+      "compared_income": 65432,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 65432,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 2565.24,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 9.765624781721272e-06,
+        "match": true
+      },
+      "case_id": "nic-2026-class4-65432-c4-maximum",
+      "compared_income": 65432,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 65432,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 2565.239990234375,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 2565.24,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 9.765624781721272e-06,
+        "match": true
+      },
+      "case_id": "nic-2026-class4-65432-c4-total",
+      "compared_income": 65432,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 65432,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 2565.239990234375,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2026-class4-65432-c2",
+      "compared_income": 65432,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 65432,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2026-class4-98765p43-c4-main",
+      "compared_income": 98765.43,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 98765.43,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 3231.9086,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": -9.14062497940904e-05,
+        "match": true
+      },
+      "case_id": "nic-2026-class4-98765p43-c4-maximum",
+      "compared_income": 98765.43,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 98765.43,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 3231.90869140625,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 3231.9086,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": -9.14062497940904e-05,
+        "match": true
+      },
+      "case_id": "nic-2026-class4-98765p43-c4-total",
+      "compared_income": 98765.43,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 98765.43,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 3231.90869140625,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2026-class4-98765p43-c2",
+      "compared_income": 98765.43,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 98765.43,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2026-class4-131071p37-c4-main",
+      "compared_income": 131071.37,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 131071.37,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 3878.0274,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 5.624999994324753e-05,
+        "match": true
+      },
+      "case_id": "nic-2026-class4-131071p37-c4-maximum",
+      "compared_income": 131071.37,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 131071.37,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 3878.02734375,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 3878.0274,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 5.624999994324753e-05,
+        "match": true
+      },
+      "case_id": "nic-2026-class4-131071p37-c4-total",
+      "compared_income": 131071.37,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 131071.37,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 3878.02734375,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2026-class4-131071p37-c2",
+      "compared_income": 131071.37,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 131071.37,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 0.0,
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2027-class1-10000-c1-main",
+      "compared_income": 10000.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 10000,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-below-lower-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 0.0,
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2027-class1-10000-c1-additional",
+      "compared_income": 10000.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 10000,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-below-lower-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 0.0,
+      "axiom_vs_policyengine": {
+        "difference": -0.003164062276482582,
+        "match": true
+      },
+      "case_id": "nic-2027-class1-12570-c1-main",
+      "compared_income": 12570.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 12570,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 0.003164062276482582,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-at-lower-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 0.0,
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2027-class1-12570-c1-additional",
+      "compared_income": 12570.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 12570,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-at-lower-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 1394.4,
+      "axiom_vs_policyengine": {
+        "difference": -0.0031982421874090505,
+        "match": true
+      },
+      "case_id": "nic-2027-class1-30000-c1-main",
+      "compared_income": 30000.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 30000,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 1394.4031982421875,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-between-limits",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 0.0,
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2027-class1-30000-c1-additional",
+      "compared_income": 30000.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 30000,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-between-limits",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 3016.0,
+      "axiom_vs_policyengine": {
+        "difference": -0.000244140625,
+        "match": true
+      },
+      "case_id": "nic-2027-class1-50270-c1-main",
+      "compared_income": 50270.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 50270,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 3016.000244140625,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-at-upper-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 0.0,
+      "axiom_vs_policyengine": {
+        "difference": -0.0007031249697320163,
+        "match": true
+      },
+      "case_id": "nic-2027-class1-50270-c1-additional",
+      "compared_income": 50270.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 50270,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 0.0007031249697320163,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-at-upper-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 3016.0,
+      "axiom_vs_policyengine": {
+        "difference": -0.000244140625,
+        "match": true
+      },
+      "case_id": "nic-2027-class1-52301-c1-main",
+      "compared_income": 52301.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 52301,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 3016.000244140625,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 40.62,
+      "axiom_vs_policyengine": {
+        "difference": -0.000700836181643183,
+        "match": true
+      },
+      "case_id": "nic-2027-class1-52301-c1-additional",
+      "compared_income": 52301.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 52301,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 40.62070083618164,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 3016.0,
+      "axiom_vs_policyengine": {
+        "difference": -0.000244140625,
+        "match": true
+      },
+      "case_id": "nic-2027-class1-65432-c1-main",
+      "compared_income": 65432.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 65432,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 3016.000244140625,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 303.24,
+      "axiom_vs_policyengine": {
+        "difference": -0.000692138671865905,
+        "match": true
+      },
+      "case_id": "nic-2027-class1-65432-c1-additional",
+      "compared_income": 65432.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 65432,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 303.2406921386719,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 3016.0,
+      "axiom_vs_policyengine": {
+        "difference": -0.000244140625,
+        "match": true
+      },
+      "case_id": "nic-2027-class1-87654p32-c1-main",
+      "compared_income": 87654.3203125,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 87654.32,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 3016.000244140625,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 747.68640625,
+      "axiom_vs_policyengine": {
+        "difference": -0.0007275390624954525,
+        "match": true
+      },
+      "case_id": "nic-2027-class1-87654p32-c1-additional",
+      "compared_income": 87654.3203125,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 87654.32,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 747.6871337890625,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 3016.0,
+      "axiom_vs_policyengine": {
+        "difference": 0.000244140625,
+        "match": true
+      },
+      "case_id": "nic-2027-class1-131071p37-c1-main",
+      "compared_income": 131071.3671875,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 131071.37,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 3015.999755859375,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 1616.02734375,
+      "axiom_vs_policyengine": {
+        "difference": -0.000732421875,
+        "match": true
+      },
+      "case_id": "nic-2027-class1-131071p37-c1-additional",
+      "compared_income": 131071.3671875,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 131071.37,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 1616.028076171875,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2027-class4-10000-c4-main",
+      "compared_income": 10000,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 10000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-below-lower-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2027-class4-10000-c4-maximum",
+      "compared_income": 10000,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 10000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-below-lower-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2027-class4-10000-c4-total",
+      "compared_income": 10000,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 10000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-below-lower-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2027-class4-10000-c2",
+      "compared_income": 10000,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 10000,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-below-lower-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2027-class4-12570-c4-main",
+      "compared_income": 12570,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 12570,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-at-lower-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2027-class4-12570-c4-maximum",
+      "compared_income": 12570,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 12570,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-at-lower-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2027-class4-12570-c4-total",
+      "compared_income": 12570,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 12570,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-at-lower-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2027-class4-12570-c2",
+      "compared_income": 12570,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 12570,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-at-lower-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 1045.8,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 7.324218745452526e-05,
+        "match": true
+      },
+      "case_id": "nic-2027-class4-30000-c4-main",
+      "compared_income": 30000,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 30000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 1045.7999267578125,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-between-limits",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2027-class4-30000-c4-maximum",
+      "compared_income": 30000,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 30000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-between-limits",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 1045.8,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 7.324218745452526e-05,
+        "match": true
+      },
+      "case_id": "nic-2027-class4-30000-c4-total",
+      "compared_income": 30000,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 30000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 1045.7999267578125,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-between-limits",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2027-class4-30000-c2",
+      "compared_income": 30000,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 30000,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-between-limits",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2027-class4-50270-c4-main",
+      "compared_income": 50270,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 50270,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-at-upper-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2027-class4-50270-c4-maximum",
+      "compared_income": 50270,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 50270,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-at-upper-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2027-class4-50270-c4-total",
+      "compared_income": 50270,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 50270,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-at-upper-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2027-class4-50270-c2",
+      "compared_income": 50270,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 50270,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-at-upper-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2027-class4-52301-c4-main",
+      "compared_income": 52301,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 52301,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 2302.62,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": -0.00011718750010913936,
+        "match": true
+      },
+      "case_id": "nic-2027-class4-52301-c4-maximum",
+      "compared_income": 52301,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 52301,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 2302.6201171875,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 2302.62,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": -0.00011718750010913936,
+        "match": true
+      },
+      "case_id": "nic-2027-class4-52301-c4-total",
+      "compared_income": 52301,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 52301,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 2302.6201171875,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2027-class4-52301-c2",
+      "compared_income": 52301,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 52301,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2027-class4-65432-c4-main",
+      "compared_income": 65432,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 65432,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 2565.24,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 9.765624781721272e-06,
+        "match": true
+      },
+      "case_id": "nic-2027-class4-65432-c4-maximum",
+      "compared_income": 65432,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 65432,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 2565.239990234375,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 2565.24,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 9.765624781721272e-06,
+        "match": true
+      },
+      "case_id": "nic-2027-class4-65432-c4-total",
+      "compared_income": 65432,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 65432,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 2565.239990234375,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2027-class4-65432-c2",
+      "compared_income": 65432,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 65432,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2027-class4-98765p43-c4-main",
+      "compared_income": 98765.43,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 98765.43,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 3231.9086,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": -9.14062497940904e-05,
+        "match": true
+      },
+      "case_id": "nic-2027-class4-98765p43-c4-maximum",
+      "compared_income": 98765.43,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 98765.43,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 3231.90869140625,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 3231.9086,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": -9.14062497940904e-05,
+        "match": true
+      },
+      "case_id": "nic-2027-class4-98765p43-c4-total",
+      "compared_income": 98765.43,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 98765.43,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 3231.90869140625,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2027-class4-98765p43-c2",
+      "compared_income": 98765.43,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 98765.43,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2027-class4-131071p37-c4-main",
+      "compared_income": 131071.37,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 131071.37,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 3878.0274,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 5.624999994324753e-05,
+        "match": true
+      },
+      "case_id": "nic-2027-class4-131071p37-c4-maximum",
+      "compared_income": 131071.37,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 131071.37,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 3878.02734375,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 3878.0274,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 5.624999994324753e-05,
+        "match": true
+      },
+      "case_id": "nic-2027-class4-131071p37-c4-total",
+      "compared_income": 131071.37,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 131071.37,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 3878.02734375,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2027-class4-131071p37-c2",
+      "compared_income": 131071.37,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 131071.37,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 0.0,
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2028-class1-10000-c1-main",
+      "compared_income": 10000.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 10000,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-below-lower-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 0.0,
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2028-class1-10000-c1-additional",
+      "compared_income": 10000.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 10000,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-below-lower-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 0.0,
+      "axiom_vs_policyengine": {
+        "difference": -0.003164062276482582,
+        "match": true
+      },
+      "case_id": "nic-2028-class1-12570-c1-main",
+      "compared_income": 12570.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 12570,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 0.003164062276482582,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-at-lower-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 0.0,
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2028-class1-12570-c1-additional",
+      "compared_income": 12570.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 12570,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-at-lower-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 1394.4,
+      "axiom_vs_policyengine": {
+        "difference": -0.0031982421874090505,
+        "match": true
+      },
+      "case_id": "nic-2028-class1-30000-c1-main",
+      "compared_income": 30000.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 30000,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 1394.4031982421875,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-between-limits",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 0.0,
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2028-class1-30000-c1-additional",
+      "compared_income": 30000.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 30000,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-between-limits",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 3016.0,
+      "axiom_vs_policyengine": {
+        "difference": -0.000244140625,
+        "match": true
+      },
+      "case_id": "nic-2028-class1-50270-c1-main",
+      "compared_income": 50270.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 50270,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 3016.000244140625,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-at-upper-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 0.0,
+      "axiom_vs_policyengine": {
+        "difference": -0.0007031249697320163,
+        "match": true
+      },
+      "case_id": "nic-2028-class1-50270-c1-additional",
+      "compared_income": 50270.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 50270,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 0.0007031249697320163,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-at-upper-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 3016.0,
+      "axiom_vs_policyengine": {
+        "difference": -0.000244140625,
+        "match": true
+      },
+      "case_id": "nic-2028-class1-52301-c1-main",
+      "compared_income": 52301.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 52301,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 3016.000244140625,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 40.62,
+      "axiom_vs_policyengine": {
+        "difference": -0.000700836181643183,
+        "match": true
+      },
+      "case_id": "nic-2028-class1-52301-c1-additional",
+      "compared_income": 52301.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 52301,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 40.62070083618164,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 3016.0,
+      "axiom_vs_policyengine": {
+        "difference": -0.000244140625,
+        "match": true
+      },
+      "case_id": "nic-2028-class1-65432-c1-main",
+      "compared_income": 65432.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 65432,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 3016.000244140625,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 303.24,
+      "axiom_vs_policyengine": {
+        "difference": -0.000692138671865905,
+        "match": true
+      },
+      "case_id": "nic-2028-class1-65432-c1-additional",
+      "compared_income": 65432.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 65432,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 303.2406921386719,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 3016.0,
+      "axiom_vs_policyengine": {
+        "difference": -0.000244140625,
+        "match": true
+      },
+      "case_id": "nic-2028-class1-87654p32-c1-main",
+      "compared_income": 87654.3203125,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 87654.32,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 3016.000244140625,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 747.68640625,
+      "axiom_vs_policyengine": {
+        "difference": -0.0007275390624954525,
+        "match": true
+      },
+      "case_id": "nic-2028-class1-87654p32-c1-additional",
+      "compared_income": 87654.3203125,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 87654.32,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 747.6871337890625,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 3016.0,
+      "axiom_vs_policyengine": {
+        "difference": 0.000244140625,
+        "match": true
+      },
+      "case_id": "nic-2028-class1-131071p37-c1-main",
+      "compared_income": 131071.3671875,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 131071.37,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 3015.999755859375,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 1616.02734375,
+      "axiom_vs_policyengine": {
+        "difference": -0.000732421875,
+        "match": true
+      },
+      "case_id": "nic-2028-class1-131071p37-c1-additional",
+      "compared_income": 131071.3671875,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 131071.37,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 1616.028076171875,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2028-class4-10000-c4-main",
+      "compared_income": 10000,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 10000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-below-lower-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2028-class4-10000-c4-maximum",
+      "compared_income": 10000,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 10000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-below-lower-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2028-class4-10000-c4-total",
+      "compared_income": 10000,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 10000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-below-lower-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2028-class4-10000-c2",
+      "compared_income": 10000,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 10000,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-below-lower-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2028-class4-12570-c4-main",
+      "compared_income": 12570,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 12570,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-at-lower-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2028-class4-12570-c4-maximum",
+      "compared_income": 12570,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 12570,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-at-lower-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2028-class4-12570-c4-total",
+      "compared_income": 12570,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 12570,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-at-lower-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2028-class4-12570-c2",
+      "compared_income": 12570,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 12570,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-at-lower-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 1045.8,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 7.324218745452526e-05,
+        "match": true
+      },
+      "case_id": "nic-2028-class4-30000-c4-main",
+      "compared_income": 30000,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 30000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 1045.7999267578125,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-between-limits",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2028-class4-30000-c4-maximum",
+      "compared_income": 30000,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 30000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-between-limits",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 1045.8,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 7.324218745452526e-05,
+        "match": true
+      },
+      "case_id": "nic-2028-class4-30000-c4-total",
+      "compared_income": 30000,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 30000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 1045.7999267578125,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-between-limits",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2028-class4-30000-c2",
+      "compared_income": 30000,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 30000,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-between-limits",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2028-class4-50270-c4-main",
+      "compared_income": 50270,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 50270,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-at-upper-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2028-class4-50270-c4-maximum",
+      "compared_income": 50270,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 50270,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-at-upper-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2028-class4-50270-c4-total",
+      "compared_income": 50270,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 50270,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-at-upper-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2028-class4-50270-c2",
+      "compared_income": 50270,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 50270,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-at-upper-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2028-class4-52301-c4-main",
+      "compared_income": 52301,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 52301,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 2302.62,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": -0.00011718750010913936,
+        "match": true
+      },
+      "case_id": "nic-2028-class4-52301-c4-maximum",
+      "compared_income": 52301,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 52301,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 2302.6201171875,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 2302.62,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": -0.00011718750010913936,
+        "match": true
+      },
+      "case_id": "nic-2028-class4-52301-c4-total",
+      "compared_income": 52301,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 52301,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 2302.6201171875,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2028-class4-52301-c2",
+      "compared_income": 52301,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 52301,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2028-class4-65432-c4-main",
+      "compared_income": 65432,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 65432,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 2565.24,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 9.765624781721272e-06,
+        "match": true
+      },
+      "case_id": "nic-2028-class4-65432-c4-maximum",
+      "compared_income": 65432,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 65432,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 2565.239990234375,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 2565.24,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 9.765624781721272e-06,
+        "match": true
+      },
+      "case_id": "nic-2028-class4-65432-c4-total",
+      "compared_income": 65432,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 65432,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 2565.239990234375,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2028-class4-65432-c2",
+      "compared_income": 65432,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 65432,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2028-class4-98765p43-c4-main",
+      "compared_income": 98765.43,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 98765.43,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 3231.9086,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": -9.14062497940904e-05,
+        "match": true
+      },
+      "case_id": "nic-2028-class4-98765p43-c4-maximum",
+      "compared_income": 98765.43,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 98765.43,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 3231.90869140625,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 3231.9086,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": -9.14062497940904e-05,
+        "match": true
+      },
+      "case_id": "nic-2028-class4-98765p43-c4-total",
+      "compared_income": 98765.43,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 98765.43,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 3231.90869140625,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2028-class4-98765p43-c2",
+      "compared_income": 98765.43,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 98765.43,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2028-class4-131071p37-c4-main",
+      "compared_income": 131071.37,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 131071.37,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 3878.0274,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 5.624999994324753e-05,
+        "match": true
+      },
+      "case_id": "nic-2028-class4-131071p37-c4-maximum",
+      "compared_income": 131071.37,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 131071.37,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 3878.02734375,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 3878.0274,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 5.624999994324753e-05,
+        "match": true
+      },
+      "case_id": "nic-2028-class4-131071p37-c4-total",
+      "compared_income": 131071.37,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 131071.37,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 3878.02734375,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2028-class4-131071p37-c2",
+      "compared_income": 131071.37,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 131071.37,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 0.0,
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2029-class1-10000-c1-main",
+      "compared_income": 9984.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 10000,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-below-lower-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 0.0,
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2029-class1-10000-c1-additional",
+      "compared_income": 9984.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 10000,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-below-lower-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 0.0,
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2029-class1-12570-c1-main",
+      "compared_income": 12549.8876953125,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 12570,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-at-lower-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 0.0,
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2029-class1-12570-c1-additional",
+      "compared_income": 12549.8876953125,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 12570,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-at-lower-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 1390.56,
+      "axiom_vs_policyengine": {
+        "difference": -0.0032324218750545697,
+        "match": true
+      },
+      "case_id": "nic-2029-class1-30000-c1-main",
+      "compared_income": 29952.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 30000,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 1390.563232421875,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-between-limits",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 0.0,
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2029-class1-30000-c1-additional",
+      "compared_income": 29952.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 30000,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-between-limits",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 3009.5653125,
+      "axiom_vs_policyengine": {
+        "difference": -0.0032910156251091394,
+        "match": true
+      },
+      "case_id": "nic-2029-class1-50270-c1-main",
+      "compared_income": 50189.56640625,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 50270,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 3009.568603515625,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-at-upper-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 0.0,
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2029-class1-50270-c1-additional",
+      "compared_income": 50189.56640625,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 50270,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-at-upper-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 3016.0,
+      "axiom_vs_policyengine": {
+        "difference": -0.000244140625,
+        "match": true
+      },
+      "case_id": "nic-2029-class1-52301-c1-main",
+      "compared_income": 52217.3203125,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 52301,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 3016.000244140625,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 38.94640625,
+      "axiom_vs_policyengine": {
+        "difference": -0.000741119384763067,
+        "match": true
+      },
+      "case_id": "nic-2029-class1-52301-c1-additional",
+      "compared_income": 52217.3203125,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 52301,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 38.947147369384766,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 3016.0,
+      "axiom_vs_policyengine": {
+        "difference": -0.000244140625,
+        "match": true
+      },
+      "case_id": "nic-2029-class1-65432-c1-main",
+      "compared_income": 65327.30859375,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 65432,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 3016.000244140625,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 301.146171875,
+      "axiom_vs_policyengine": {
+        "difference": -0.0007397460937568212,
+        "match": true
+      },
+      "case_id": "nic-2029-class1-65432-c1-additional",
+      "compared_income": 65327.30859375,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 65432,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 301.14691162109375,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 3016.0,
+      "axiom_vs_policyengine": {
+        "difference": -0.000244140625,
+        "match": true
+      },
+      "case_id": "nic-2029-class1-87654p32-c1-main",
+      "compared_income": 87514.0703125,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 87654.32,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 3016.000244140625,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 744.88140625,
+      "axiom_vs_policyengine": {
+        "difference": -0.0007348632811954303,
+        "match": true
+      },
+      "case_id": "nic-2029-class1-87654p32-c1-additional",
+      "compared_income": 87514.0703125,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 87654.32,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 744.8821411132812,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 3016.0,
+      "axiom_vs_policyengine": {
+        "difference": 0.000244140625,
+        "match": true
+      },
+      "case_id": "nic-2029-class1-131071p37-c1-main",
+      "compared_income": 130861.65625,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 131071.37,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 3015.999755859375,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 1611.833125,
+      "axiom_vs_policyengine": {
+        "difference": -0.0006152343748908606,
+        "match": true
+      },
+      "case_id": "nic-2029-class1-131071p37-c1-additional",
+      "compared_income": 130861.65625,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 131071.37,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 1611.833740234375,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2029-class4-10000-c4-main",
+      "compared_income": 10000,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 10000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-below-lower-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2029-class4-10000-c4-maximum",
+      "compared_income": 10000,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 10000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-below-lower-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2029-class4-10000-c4-total",
+      "compared_income": 10000,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 10000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-below-lower-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2029-class4-10000-c2",
+      "compared_income": 10000,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 10000,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-below-lower-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2029-class4-12570-c4-main",
+      "compared_income": 12570,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 12570,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-at-lower-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2029-class4-12570-c4-maximum",
+      "compared_income": 12570,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 12570,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-at-lower-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2029-class4-12570-c4-total",
+      "compared_income": 12570,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 12570,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-at-lower-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2029-class4-12570-c2",
+      "compared_income": 12570,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 12570,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-at-lower-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 1045.8,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 7.324218745452526e-05,
+        "match": true
+      },
+      "case_id": "nic-2029-class4-30000-c4-main",
+      "compared_income": 30000,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 30000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 1045.7999267578125,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-between-limits",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2029-class4-30000-c4-maximum",
+      "compared_income": 30000,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 30000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-between-limits",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 1045.8,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 7.324218745452526e-05,
+        "match": true
+      },
+      "case_id": "nic-2029-class4-30000-c4-total",
+      "compared_income": 30000,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 30000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 1045.7999267578125,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-between-limits",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2029-class4-30000-c2",
+      "compared_income": 30000,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 30000,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-between-limits",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2029-class4-50270-c4-main",
+      "compared_income": 50270,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 50270,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-at-upper-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2029-class4-50270-c4-maximum",
+      "compared_income": 50270,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 50270,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-at-upper-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2029-class4-50270-c4-total",
+      "compared_income": 50270,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 50270,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-at-upper-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2029-class4-50270-c2",
+      "compared_income": 50270,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 50270,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-at-upper-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2029-class4-52301-c4-main",
+      "compared_income": 52301,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 52301,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 2302.62,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": -0.00011718750010913936,
+        "match": true
+      },
+      "case_id": "nic-2029-class4-52301-c4-maximum",
+      "compared_income": 52301,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 52301,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 2302.6201171875,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 2302.62,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": -0.00011718750010913936,
+        "match": true
+      },
+      "case_id": "nic-2029-class4-52301-c4-total",
+      "compared_income": 52301,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 52301,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 2302.6201171875,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2029-class4-52301-c2",
+      "compared_income": 52301,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 52301,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2029-class4-65432-c4-main",
+      "compared_income": 65432,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 65432,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 2565.24,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 9.765624781721272e-06,
+        "match": true
+      },
+      "case_id": "nic-2029-class4-65432-c4-maximum",
+      "compared_income": 65432,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 65432,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 2565.239990234375,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 2565.24,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 9.765624781721272e-06,
+        "match": true
+      },
+      "case_id": "nic-2029-class4-65432-c4-total",
+      "compared_income": 65432,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 65432,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 2565.239990234375,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2029-class4-65432-c2",
+      "compared_income": 65432,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 65432,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2029-class4-98765p43-c4-main",
+      "compared_income": 98765.43,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 98765.43,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 3231.9086,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": -9.14062497940904e-05,
+        "match": true
+      },
+      "case_id": "nic-2029-class4-98765p43-c4-maximum",
+      "compared_income": 98765.43,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 98765.43,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 3231.90869140625,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 3231.9086,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": -9.14062497940904e-05,
+        "match": true
+      },
+      "case_id": "nic-2029-class4-98765p43-c4-total",
+      "compared_income": 98765.43,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 98765.43,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 3231.90869140625,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2029-class4-98765p43-c2",
+      "compared_income": 98765.43,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 98765.43,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2029-class4-131071p37-c4-main",
+      "compared_income": 131071.37,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 131071.37,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 3878.0274,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 5.624999994324753e-05,
+        "match": true
+      },
+      "case_id": "nic-2029-class4-131071p37-c4-maximum",
+      "compared_income": 131071.37,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 131071.37,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 3878.02734375,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 3878.0274,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 5.624999994324753e-05,
+        "match": true
+      },
+      "case_id": "nic-2029-class4-131071p37-c4-total",
+      "compared_income": 131071.37,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 131071.37,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 3878.02734375,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2029-class4-131071p37-c2",
+      "compared_income": 131071.37,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 131071.37,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 0.0,
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2030-class1-10000-c1-main",
+      "compared_income": 9984.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 10000,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-below-lower-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 0.0,
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2030-class1-10000-c1-additional",
+      "compared_income": 9984.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 10000,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-below-lower-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 0.0,
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2030-class1-12570-c1-main",
+      "compared_income": 12549.8876953125,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 12570,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-at-lower-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 0.0,
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2030-class1-12570-c1-additional",
+      "compared_income": 12549.8876953125,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 12570,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-at-lower-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 1390.56,
+      "axiom_vs_policyengine": {
+        "difference": -0.0032324218750545697,
+        "match": true
+      },
+      "case_id": "nic-2030-class1-30000-c1-main",
+      "compared_income": 29952.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 30000,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 1390.563232421875,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-between-limits",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 0.0,
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2030-class1-30000-c1-additional",
+      "compared_income": 29952.0,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 30000,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-between-limits",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 3009.5653125,
+      "axiom_vs_policyengine": {
+        "difference": -0.0032910156251091394,
+        "match": true
+      },
+      "case_id": "nic-2030-class1-50270-c1-main",
+      "compared_income": 50189.56640625,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 50270,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 3009.568603515625,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-at-upper-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 0.0,
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2030-class1-50270-c1-additional",
+      "compared_income": 50189.56640625,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 50270,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-at-upper-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 3016.0,
+      "axiom_vs_policyengine": {
+        "difference": -0.000244140625,
+        "match": true
+      },
+      "case_id": "nic-2030-class1-52301-c1-main",
+      "compared_income": 52217.3203125,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 52301,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 3016.000244140625,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 38.94640625,
+      "axiom_vs_policyengine": {
+        "difference": -0.000741119384763067,
+        "match": true
+      },
+      "case_id": "nic-2030-class1-52301-c1-additional",
+      "compared_income": 52217.3203125,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 52301,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 38.947147369384766,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 3016.0,
+      "axiom_vs_policyengine": {
+        "difference": -0.000244140625,
+        "match": true
+      },
+      "case_id": "nic-2030-class1-65432-c1-main",
+      "compared_income": 65327.30859375,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 65432,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 3016.000244140625,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 301.146171875,
+      "axiom_vs_policyengine": {
+        "difference": -0.0007397460937568212,
+        "match": true
+      },
+      "case_id": "nic-2030-class1-65432-c1-additional",
+      "compared_income": 65327.30859375,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 65432,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 301.14691162109375,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 3016.0,
+      "axiom_vs_policyengine": {
+        "difference": -0.000244140625,
+        "match": true
+      },
+      "case_id": "nic-2030-class1-87654p32-c1-main",
+      "compared_income": 87514.0703125,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 87654.32,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 3016.000244140625,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 744.88140625,
+      "axiom_vs_policyengine": {
+        "difference": -0.0007348632811954303,
+        "match": true
+      },
+      "case_id": "nic-2030-class1-87654p32-c1-additional",
+      "compared_income": 87514.0703125,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 87654.32,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 744.8821411132812,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 3016.0,
+      "axiom_vs_policyengine": {
+        "difference": 0.000244140625,
+        "match": true
+      },
+      "case_id": "nic-2030-class1-131071p37-c1-main",
+      "compared_income": 130861.65625,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "income": 131071.37,
+      "income_kind": "employment_income",
+      "measure": "c1-main",
+      "policyengine": 3015.999755859375,
+      "policyengine_variable": "ni_class_1_employee_primary",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 1611.833125,
+      "axiom_vs_policyengine": {
+        "difference": -0.0006152343748908606,
+        "match": true
+      },
+      "case_id": "nic-2030-class1-131071p37-c1-additional",
+      "compared_income": 130861.65625,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "income": 131071.37,
+      "income_kind": "employment_income",
+      "measure": "c1-additional",
+      "policyengine": 1611.833740234375,
+      "policyengine_variable": "ni_class_1_employee_additional",
+      "scenario": "class-1-above-upper-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2030-class4-10000-c4-main",
+      "compared_income": 10000,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 10000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-below-lower-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2030-class4-10000-c4-maximum",
+      "compared_income": 10000,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 10000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-below-lower-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2030-class4-10000-c4-total",
+      "compared_income": 10000,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 10000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-below-lower-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2030-class4-10000-c2",
+      "compared_income": 10000,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 10000,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-below-lower-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2030-class4-12570-c4-main",
+      "compared_income": 12570,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 12570,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-at-lower-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2030-class4-12570-c4-maximum",
+      "compared_income": 12570,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 12570,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-at-lower-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2030-class4-12570-c4-total",
+      "compared_income": 12570,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 12570,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-at-lower-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2030-class4-12570-c2",
+      "compared_income": 12570,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 12570,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-at-lower-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 1045.8,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 7.324218745452526e-05,
+        "match": true
+      },
+      "case_id": "nic-2030-class4-30000-c4-main",
+      "compared_income": 30000,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 30000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 1045.7999267578125,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-between-limits",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2030-class4-30000-c4-maximum",
+      "compared_income": 30000,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 30000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-between-limits",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 1045.8,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 7.324218745452526e-05,
+        "match": true
+      },
+      "case_id": "nic-2030-class4-30000-c4-total",
+      "compared_income": 30000,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 30000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 1045.7999267578125,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-between-limits",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2030-class4-30000-c2",
+      "compared_income": 30000,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 30000,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-between-limits",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2030-class4-50270-c4-main",
+      "compared_income": 50270,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 50270,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-at-upper-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2030-class4-50270-c4-maximum",
+      "compared_income": 50270,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 50270,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-at-upper-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2030-class4-50270-c4-total",
+      "compared_income": 50270,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 50270,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-at-upper-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2030-class4-50270-c2",
+      "compared_income": 50270,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 50270,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-at-upper-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2030-class4-52301-c4-main",
+      "compared_income": 52301,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 52301,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 2302.62,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": -0.00011718750010913936,
+        "match": true
+      },
+      "case_id": "nic-2030-class4-52301-c4-maximum",
+      "compared_income": 52301,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 52301,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 2302.6201171875,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 2302.62,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": -0.00011718750010913936,
+        "match": true
+      },
+      "case_id": "nic-2030-class4-52301-c4-total",
+      "compared_income": 52301,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 52301,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 2302.6201171875,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2030-class4-52301-c2",
+      "compared_income": 52301,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 52301,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2030-class4-65432-c4-main",
+      "compared_income": 65432,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 65432,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 2565.24,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 9.765624781721272e-06,
+        "match": true
+      },
+      "case_id": "nic-2030-class4-65432-c4-maximum",
+      "compared_income": 65432,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 65432,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 2565.239990234375,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 2565.24,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 9.765624781721272e-06,
+        "match": true
+      },
+      "case_id": "nic-2030-class4-65432-c4-total",
+      "compared_income": 65432,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 65432,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 2565.239990234375,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2030-class4-65432-c2",
+      "compared_income": 65432,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 65432,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2030-class4-98765p43-c4-main",
+      "compared_income": 98765.43,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 98765.43,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 3231.9086,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": -9.14062497940904e-05,
+        "match": true
+      },
+      "case_id": "nic-2030-class4-98765p43-c4-maximum",
+      "compared_income": 98765.43,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 98765.43,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 3231.90869140625,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 3231.9086,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": -9.14062497940904e-05,
+        "match": true
+      },
+      "case_id": "nic-2030-class4-98765p43-c4-total",
+      "compared_income": 98765.43,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 98765.43,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 3231.90869140625,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2030-class4-98765p43-c2",
+      "compared_income": 98765.43,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 98765.43,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2030-class4-131071p37-c4-main",
+      "compared_income": 131071.37,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "income": 131071.37,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 2262.0,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 3878.0274,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 5.624999994324753e-05,
+        "match": true
+      },
+      "case_id": "nic-2030-class4-131071p37-c4-maximum",
+      "compared_income": 131071.37,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 131071.37,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 3878.02734375,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 3878.0274,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 5.624999994324753e-05,
+        "match": true
+      },
+      "case_id": "nic-2030-class4-131071p37-c4-total",
+      "compared_income": 131071.37,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 131071.37,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 3878.02734375,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 0.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2030-class4-131071p37-c2",
+      "compared_income": 131071.37,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "income": 131071.37,
+      "income_kind": "self_employment_income",
+      "measure": "c2",
+      "policyengine": 0.0,
+      "policyengine_variable": "ni_class_2",
+      "scenario": "class-4-above-upper-limit",
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 445.8,
+      "axiom_class_1_main": 1394.4,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 1.2207031261368684e-05,
+        "match": true
+      },
+      "case_id": "nic-2026-dual-30000-20000-c4-main",
+      "compared_employment_income": 30000.0,
+      "compared_income": 20000,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "employment_income": 30000,
+      "income": 20000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 445.79998779296875,
+      "policyengine_class_1_primary": 1394.4031982421875,
+      "policyengine_class_1_total": 1394.4031982421875,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-dual-earner",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 867.6,
+      "axiom_class_1_main": 1394.4,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0031982421875227374,
+        "match": true
+      },
+      "case_id": "nic-2026-dual-30000-20000-c4-maximum",
+      "compared_employment_income": 30000.0,
+      "compared_income": 20000,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "employment_income": 30000,
+      "income": 20000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 867.5968017578125,
+      "policyengine_class_1_primary": 1394.4031982421875,
+      "policyengine_class_1_total": 1394.4031982421875,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-dual-earner",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 445.8,
+      "axiom_class_1_main": 1394.4,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 1.2207031261368684e-05,
+        "match": true
+      },
+      "case_id": "nic-2026-dual-30000-20000-c4-total",
+      "compared_employment_income": 30000.0,
+      "compared_income": 20000,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "employment_income": 30000,
+      "income": 20000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 445.79998779296875,
+      "policyengine_class_1_primary": 1394.4031982421875,
+      "policyengine_class_1_total": 1394.4031982421875,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-dual-earner",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 1045.8,
+      "axiom_class_1_main": 2594.4,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 7.324218745452526e-05,
+        "match": true
+      },
+      "case_id": "nic-2026-dual-45000-30000-c4-main",
+      "compared_employment_income": 45000.0,
+      "compared_income": 30000,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "employment_income": 45000,
+      "income": 30000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 1045.7999267578125,
+      "policyengine_class_1_primary": 2594.4033203125,
+      "policyengine_class_1_total": 2594.4033203125,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-dual-earner",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 348.6,
+      "axiom_class_1_main": 2594.4,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": -6.1035156022626325e-06,
+        "match": true
+      },
+      "case_id": "nic-2026-dual-45000-30000-c4-maximum",
+      "compared_employment_income": 45000.0,
+      "compared_income": 30000,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "employment_income": 45000,
+      "income": 30000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 348.6000061035156,
+      "policyengine_class_1_primary": 2594.4033203125,
+      "policyengine_class_1_total": 2594.4033203125,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-dual-earner",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 348.6,
+      "axiom_class_1_main": 2594.4,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": -6.1035156022626325e-06,
+        "match": true
+      },
+      "case_id": "nic-2026-dual-45000-30000-c4-total",
+      "compared_employment_income": 45000.0,
+      "compared_income": 30000,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "employment_income": 45000,
+      "income": 30000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 348.6000061035156,
+      "policyengine_class_1_primary": 2594.4033203125,
+      "policyengine_class_1_total": 2594.4033203125,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-dual-earner",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 745.8,
+      "axiom_class_1_main": 3016.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 1.2207031204525265e-05,
+        "match": true
+      },
+      "case_id": "nic-2026-dual-60000-25000-c4-main",
+      "compared_employment_income": 60000.0,
+      "compared_income": 25000,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "employment_income": 60000,
+      "income": 25000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 745.7999877929688,
+      "policyengine_class_1_primary": 3016.000244140625,
+      "policyengine_class_1_total": 3210.60107421875,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-dual-earner",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 248.6,
+      "axiom_class_1_main": 3016.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 9.155273431815658e-06,
+        "match": true
+      },
+      "case_id": "nic-2026-dual-60000-25000-c4-maximum",
+      "compared_employment_income": 60000.0,
+      "compared_income": 25000,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "employment_income": 60000,
+      "income": 25000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 248.59999084472656,
+      "policyengine_class_1_primary": 3016.000244140625,
+      "policyengine_class_1_total": 3210.60107421875,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-dual-earner",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 248.6,
+      "axiom_class_1_main": 3016.0,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 9.155273431815658e-06,
+        "match": true
+      },
+      "case_id": "nic-2026-dual-60000-25000-c4-total",
+      "compared_employment_income": 60000.0,
+      "compared_income": 25000,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "employment_income": 60000,
+      "income": 25000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 248.59999084472656,
+      "policyengine_class_1_primary": 3016.000244140625,
+      "policyengine_class_1_total": 3210.60107421875,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-dual-earner",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 2262.0,
+      "axiom_class_1_main": 594.4,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0,
+        "match": true
+      },
+      "case_id": "nic-2026-dual-20000-60000-c4-main",
+      "compared_employment_income": 20000.0,
+      "compared_income": 60000,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "employment_income": 20000,
+      "income": 60000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-main",
+      "policyengine": 2262.0,
+      "policyengine_class_1_primary": 594.403076171875,
+      "policyengine_class_1_total": 594.403076171875,
+      "policyengine_variable": "ni_class_4_main",
+      "scenario": "class-4-dual-earner",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 2060.3333333333335,
+      "axiom_class_1_main": 594.4,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.002034505208484916,
+        "match": true
+      },
+      "case_id": "nic-2026-dual-20000-60000-c4-maximum",
+      "compared_employment_income": 20000.0,
+      "compared_income": 60000,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "employment_income": 20000,
+      "income": 60000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 2060.331298828125,
+      "policyengine_class_1_primary": 594.403076171875,
+      "policyengine_class_1_total": 594.403076171875,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-dual-earner",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 2060.3333333333335,
+      "axiom_class_1_main": 594.4,
+      "axiom_profits_limits": [
+        12570.0,
+        50270.0
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.002034505208484916,
+        "match": true
+      },
+      "case_id": "nic-2026-dual-20000-60000-c4-total",
+      "compared_employment_income": 20000.0,
+      "compared_income": 60000,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "employment_income": 20000,
+      "income": 60000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 2060.331298828125,
+      "policyengine_class_1_primary": 594.403076171875,
+      "policyengine_class_1_total": 594.403076171875,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-dual-earner",
+      "tax_year": "2026-27",
+      "validation_year": 2026
+    },
+    {
+      "axiom": 3281.73,
+      "axiom_profits_limits": [
+        12821.38,
+        51275.32
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 1.9531250018189894e-05,
+        "match": true
+      },
+      "case_id": "nic-2027-float32-isolation-100000-c4-maximum",
+      "compared_income": 100000,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 100000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 3281.72998046875,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-float32-isolation",
+      "supplied_profits_limits": [
+        12821.38,
+        51275.32
+      ],
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 3281.73,
+      "axiom_profits_limits": [
+        12821.38,
+        51275.32
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0002636718750181899,
+        "match": true
+      },
+      "case_id": "nic-2027-float32-isolation-100000-c4-total",
+      "compared_income": 100000,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 100000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 3281.729736328125,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-float32-isolation",
+      "supplied_profits_limits": [
+        12821.38,
+        51275.32
+      ],
+      "tax_year": "2027-28",
+      "validation_year": 2027
+    },
+    {
+      "axiom": 2616.0032,
+      "axiom_profits_limits": [
+        13077.8,
+        52300.78
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 2.617187510622898e-05,
+        "match": true
+      },
+      "case_id": "nic-2028-float32-isolation-65432-c4-maximum",
+      "compared_income": 65432,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 65432,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 2616.003173828125,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-float32-isolation",
+      "supplied_profits_limits": [
+        13077.8,
+        52300.78
+      ],
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 2616.0032,
+      "axiom_profits_limits": [
+        13077.8,
+        52300.78
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.000270312500106229,
+        "match": true
+      },
+      "case_id": "nic-2028-float32-isolation-65432-c4-total",
+      "compared_income": 65432,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 65432,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 2616.0029296875,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-float32-isolation",
+      "supplied_profits_limits": [
+        13077.8,
+        52300.78
+      ],
+      "tax_year": "2028-29",
+      "validation_year": 2028
+    },
+    {
+      "axiom": 3086.5944,
+      "axiom_profits_limits": [
+        13339.32,
+        53346.68
+      ],
+      "axiom_vs_policyengine": {
+        "difference": -8.242187504947651e-05,
+        "match": true
+      },
+      "case_id": "nic-2029-float32-isolation-87654p32-c4-maximum",
+      "compared_income": 87654.32,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 87654.32,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 3086.594482421875,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-float32-isolation",
+      "supplied_profits_limits": [
+        13339.32,
+        53346.68
+      ],
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 3086.5944,
+      "axiom_profits_limits": [
+        13339.32,
+        53346.68
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0001617187499505235,
+        "match": true
+      },
+      "case_id": "nic-2029-float32-isolation-87654p32-c4-total",
+      "compared_income": 87654.32,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 87654.32,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 3086.59423828125,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-float32-isolation",
+      "supplied_profits_limits": [
+        13339.32,
+        53346.68
+      ],
+      "tax_year": "2029-30",
+      "validation_year": 2029
+    },
+    {
+      "axiom": 7360.1786,
+      "axiom_profits_limits": [
+        13606.11,
+        54413.63
+      ],
+      "axiom_vs_policyengine": {
+        "difference": -0.0001109374998122803,
+        "match": true
+      },
+      "case_id": "nic-2030-float32-isolation-300000-c4-maximum",
+      "compared_income": 300000,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "income": 300000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-maximum",
+      "policyengine": 7360.1787109375,
+      "policyengine_variable": "ni_class_4_maximum",
+      "scenario": "class-4-float32-isolation",
+      "supplied_profits_limits": [
+        13606.11,
+        54413.63
+      ],
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    },
+    {
+      "axiom": 7360.1786,
+      "axiom_profits_limits": [
+        13606.11,
+        54413.63
+      ],
+      "axiom_vs_policyengine": {
+        "difference": 0.0008656250001877197,
+        "match": true
+      },
+      "case_id": "nic-2030-float32-isolation-300000-c4-total",
+      "compared_income": 300000,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "income": 300000,
+      "income_kind": "self_employment_income",
+      "measure": "c4-total",
+      "policyengine": 7360.177734375,
+      "policyengine_variable": "ni_class_4",
+      "scenario": "class-4-float32-isolation",
+      "supplied_profits_limits": [
+        13606.11,
+        54413.63
+      ],
+      "tax_year": "2030-31",
+      "validation_year": 2030
+    }
+  ],
+  "concepts": [
+    {
+      "category": "tax",
+      "comparison": "amount",
+      "components": [],
+      "description": "Class 1 primary contributions at the main rate",
+      "id": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "parent": null,
+      "relative_tolerance": 2e-07,
+      "tolerance": 0.01
+    },
+    {
+      "category": "tax",
+      "comparison": "amount",
+      "components": [],
+      "description": "Class 1 primary contributions at the additional rate",
+      "id": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "parent": null,
+      "relative_tolerance": 2e-07,
+      "tolerance": 0.01
+    },
+    {
+      "category": "tax",
+      "comparison": "amount",
+      "components": [],
+      "description": "Class 4 contributions at the main rate",
+      "id": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "parent": null,
+      "relative_tolerance": 2e-07,
+      "tolerance": 0.01
+    },
+    {
+      "category": "tax",
+      "comparison": "amount",
+      "components": [],
+      "description": "Class 4 annual maximum (regulation 100)",
+      "id": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "parent": null,
+      "relative_tolerance": 2e-07,
+      "tolerance": 0.01
+    },
+    {
+      "category": "tax",
+      "comparison": "amount",
+      "components": [],
+      "description": "Class 4 contributions after the annual maximum",
+      "id": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "parent": null,
+      "relative_tolerance": 2e-07,
+      "tolerance": 0.01
+    },
+    {
+      "category": "tax",
+      "comparison": "amount",
+      "components": [],
+      "description": "Class 2 contributions payable",
+      "id": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "parent": null,
+      "relative_tolerance": 2e-07,
+      "tolerance": 0.01
+    }
+  ],
+  "engines": {
+    "left": "axiom",
+    "right": "policyengine",
+    "versions": {
+      "axiom_rules_engine": "0.1.0"
+    }
+  },
+  "errors": [],
+  "locales": [
+    "UK"
+  ],
+  "mismatches": [],
+  "output_bindings": {
+    "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum": {
+      "axiom": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "policyengine": "ni_class_4_maximum"
+    },
+    "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum": {
+      "axiom": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "policyengine": "ni_class_4"
+    },
+    "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution": {
+      "axiom": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "policyengine": "ni_class_1_employee_additional"
+    },
+    "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution": {
+      "axiom": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "policyengine": "ni_class_1_employee_primary"
+    },
+    "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable": {
+      "axiom": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "policyengine": "ni_class_2"
+    },
+    "uk:statutes/ukpga/1992/4/15#main_class_4_contribution": {
+      "axiom": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "policyengine": "ni_class_4_main"
+    }
+  },
+  "population": "case-grid",
+  "provenance": {
+    "engine": {
+      "axiom_rules_engine_sha": "05eac9d2f89dabe5c6673176260762cef3a58f47",
+      "axiom_rules_engine_version": "0.1.0",
+      "binary": "target/release/axiom-rules-engine",
+      "binary_path": "target/release/axiom-rules-engine",
+      "binary_sha256": "8f7321b9aff2247b5d5942e7bca1ab8d690d1bd3235d04fac9e0e9a00a456450",
+      "commit": "05eac9d2f89dabe5c6673176260762cef3a58f47",
+      "repository": "TheAxiomFoundation/axiom-rules-engine",
+      "source_status": "verified build receipt",
+      "version": "0.1.0",
+      "working_tree": "clean"
+    },
+    "generated_at": "2026-12-23T18:36:23Z",
+    "generated_by": "scripts/run_comparison.py::uk-national-insurance-pe",
+    "oracle": {
+      "name": "policyengine",
+      "policyengine_uk": "2.106.1"
+    },
+    "rulespecs": [
+      {
+        "dirty": false,
+        "repo": "TheAxiomFoundation/rulespec-uk",
+        "sha": "268bf066c506b5d7d20b060311f63212651036a0",
+        "sha_toplevel": ".",
+        "worktree_toplevel": "."
+      }
+    ],
+    "run_kind": "manual",
+    "schema": "axiom_oracles.provenance.v1"
+  },
+  "schema_version": "axiom.comparison_report.v2.1",
+  "scope": {
+    "geoid": "UK",
+    "type": "country"
+  },
+  "suite": "uk-national-insurance-pe",
+  "summary": {
+    "axiom_vs_policyengine_match_rate": 100.0,
+    "comparison_count": 260,
+    "dispositioned": {
+      "counts": {
+        "axiom_encoding_gap": 0,
+        "bridge_artifact": 0,
+        "explained_residual": 0,
+        "unexplained": 0,
+        "upstream_engine_gap": 0
+      },
+      "dispositions_file": null,
+      "expired_entries": [],
+      "explained_rate": 100,
+      "orphaned_entries": [],
+      "raw_match_rate": 100,
+      "schema_version": "axiom_oracles.dispositions.v1",
+      "unexplained_count": 0
+    },
+    "error_count": 0,
+    "errors_by_engine": [],
+    "match_count": 260,
+    "mismatch_count": 0,
+    "mismatches_by_concept": [],
+    "mismatches_by_kind": [],
+    "mismatches_by_mechanism": [],
+    "mismatches_by_scenario": [],
+    "policyengine_matches": 260,
+    "weighted": {
+      "comparison_weight": 260,
+      "match_rate": 100.0,
+      "match_weight": 260,
+      "mismatch_weight": 0
+    }
+  },
+  "tolerance": {
+    "absolute": 0.01,
+    "relative": 2e-07
+  },
+  "validation_year": 2026,
+  "validation_years": [
+    2026,
+    2027,
+    2028,
+    2029,
+    2030
+  ]
+}

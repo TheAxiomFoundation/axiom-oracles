@@ -20,6 +20,7 @@ The block shape (``axiom_oracles.provenance.v1``)::
           dirty: false                  # tracked files differ from `sha`?
           sha_toplevel: /path/to/repo    # checkout used to resolve the SHA
           worktree_toplevel: /path/to/repo # checkout used to attest its state
+                                        # both "." once repository_relative_paths ran
           diff_sha256: 3f0a…            # only when dirty: identifies the change
       engine:                          # receipt for the executable that ran
         repository: TheAxiomFoundation/axiom-rules-engine
@@ -90,6 +91,10 @@ from urllib.parse import urlsplit
 GIT_SHA = re.compile(r"^(?=[0-9a-f]{40}$)(?=.*[a-f])[0-9a-f]{40}$")
 
 PROVENANCE_SCHEMA_VERSION = "axiom_oracles.provenance.v1"
+
+#: A checkout root written relative to the repository its entry names
+#: (:func:`repository_relative_paths`).
+REPOSITORY_ROOT = "."
 
 #: Rulespec repos all live under this owner. A bare ``rulespec-*`` directory
 #: basename (from a local rsync'd root with no git remote) is canonicalized to
@@ -517,7 +522,12 @@ def unclean_rulespecs(
 
 
 def _repository_mismatch(entry: dict[str, Any]) -> bool:
-    """New repository attestations must name the same absolute checkout root."""
+    """New repository attestations must name the same checkout root.
+
+    A run records absolute roots. A published entry may instead hold ``"."``
+    for both, which :func:`repository_relative_paths` writes only for roots
+    that matched. No other relative path identifies a root.
+    """
     if "sha_toplevel" not in entry and "worktree_toplevel" not in entry:
         return False  # reports written before repository identities were recorded
     sha_root = entry.get("sha_toplevel")
@@ -525,10 +535,40 @@ def _repository_mismatch(entry: dict[str, Any]) -> bool:
     return not (
         isinstance(sha_root, str)
         and isinstance(tree_root, str)
-        and Path(sha_root).is_absolute()
-        and Path(tree_root).is_absolute()
+        and (sha_root == REPOSITORY_ROOT or Path(sha_root).is_absolute())
         and sha_root == tree_root
     )
+
+
+def repository_relative_paths(
+    block: dict[str, Any], *, engine_root: Path | str
+) -> dict[str, Any]:
+    """A copy of a provenance block without the folder layout of its computer.
+
+    Every checkout path becomes relative to the repository its entry names: a
+    rulespec checkout's two roots become ``"."`` and the engine's executable
+    a path under ``engine_root``. The run's own checks read the absolute
+    paths, so call this after them. Roots that do not match stay as recorded,
+    so the entry still reads as a mismatch. An executable outside
+    ``engine_root`` raises ``ValueError``.
+    """
+    block = dict(block)
+    if block.get("rulespecs"):
+        block["rulespecs"] = [
+            {**entry, "sha_toplevel": REPOSITORY_ROOT, "worktree_toplevel": REPOSITORY_ROOT}
+            if entry.get("sha_toplevel") and not _repository_mismatch(entry)
+            else entry
+            for entry in block["rulespecs"]
+        ]
+    if block.get("engine"):
+        root = Path(engine_root).resolve()
+        block["engine"] = {
+            key: Path(value).relative_to(root).as_posix()
+            if key in ("binary", "binary_path") and value
+            else value
+            for key, value in block["engine"].items()
+        }
+    return block
 
 
 def worktree_attestation(

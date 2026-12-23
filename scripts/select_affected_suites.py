@@ -168,7 +168,11 @@ def _report_ran_against(report: dict) -> dict[str, str | None]:
 
 
 def _repository_mismatch(entry: dict) -> bool:
-    """Mirror provenance's root-identity predicate without package imports."""
+    """Mirror provenance's root-identity predicate without package imports.
+
+    ``"."`` is provenance's ``REPOSITORY_ROOT``: a published report's form for
+    two absolute roots that matched when it was written.
+    """
     if "sha_toplevel" not in entry and "worktree_toplevel" not in entry:
         return False  # legacy reports did not record repository identities
     sha_root = entry.get("sha_toplevel")
@@ -176,8 +180,7 @@ def _repository_mismatch(entry: dict) -> bool:
     return not (
         isinstance(sha_root, str)
         and isinstance(tree_root, str)
-        and Path(sha_root).is_absolute()
-        and Path(tree_root).is_absolute()
+        and (sha_root == "." or Path(sha_root).is_absolute())
         and sha_root == tree_root
     )
 
@@ -190,7 +193,7 @@ def _report_unclean_trees(report: dict) -> dict[str, str]:
     with a ``sha`` and ``dirty: true`` ran uncommitted rules, and one with
     ``dirty: null`` could not show it did not. Either way its SHA cannot prove
     the report fresh, even when it equals HEAD or the pin. Repository roots
-    must also identify the same absolute checkout. An entry with neither
+    must also identify the same checkout. An entry with neither
     roots nor a ``dirty`` key predates those fields and is judged on its SHA.
     """
     unclean: dict[str, str] = {}

@@ -918,6 +918,14 @@ const SUITE_OVERRIDES = {
     kind: "household",
     order: 324,
   },
+  "uk-national-insurance-pe": {
+    family: "uk_national_insurance",
+    jurisdiction: "UK",
+    label: "UK National Insurance",
+    region: "uk",
+    kind: "household",
+    order: 325,
+  },
   "uk-child-benefit": {
     family: "uk_child_benefit",
     jurisdiction: "UK",
