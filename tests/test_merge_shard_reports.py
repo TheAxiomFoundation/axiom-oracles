@@ -546,3 +546,86 @@ def test_merge_refuses_shards_run_under_different_pin_profiles() -> None:
     ]
     with pytest.raises(SystemExit, match="shards disagree on engine_identity.taxsim"):
         _load_merge_shard_reports().merge(shards)
+
+
+@settings(deadline=None)
+@given(st.booleans(), st.booleans())
+def test_snap_shards_keep_one_denominator_per_concept(old_first, second_matches):
+    import json
+
+    from axiom_oracles.core.case import LEGACY_CONCEPT_IDS
+    from scripts.run_comparison import _adapt_snap_ecps_csv_to_v2
+
+    def shard(case_id, matches):
+        return _adapt_snap_ecps_csv_to_v2([{
+            "spm_unit_id": str(case_id), "pe_snap": "20", "match": str(matches),
+            "axiom_snap_allotment": "20" if matches else "10",
+            "pe_snap_eligible": "true", "axiom_snap_eligible": "true" if matches else "false",
+        }], {"parameters": {"jurisdiction": "us-co"}})
+
+    old = json.dumps(shard(1, False))
+    for legacy, current in LEGACY_CONCEPT_IDS.items():
+        old = old.replace(current, legacy)
+    shards = [json.loads(old), shard(2, second_matches)]
+    if not old_first:
+        shards.reverse()
+    original = deepcopy(shards)
+    merged = _load_merge_shard_reports().merge(shards)
+    assert shards == original
+    expected = set(LEGACY_CONCEPT_IDS.values())
+    assert len(merged["aggregates"]) == len(merged["concepts"]) == 2
+    assert {row["id"] for row in merged["concepts"]} == expected
+    assert {row["concept"] for row in merged["aggregates"]} == expected
+    assert merged["summary"]["comparison_count"] == 4
+    for row in merged["aggregates"]:
+        assert row["comparison_count"] == row["compared"] == 2
+        assert row["match_count"] == row["matched"] == int(second_matches)
+        assert row["match_rate"] == 50 * second_matches
+    buckets = merged["summary"]["mismatches_by_concept"]
+    assert len(buckets) == 2
+    assert {b["value"]: b["count"] for b in buckets} == {
+        key: 2 - second_matches for key in expected
+    }
+
+
+@settings(deadline=None)
+@given(st.booleans(), st.booleans(), st.integers(1, 3), st.booleans())
+def test_snap_generic_shards_match_unsharded(first_old, second_old, weight, uncompared):
+    from axiom_oracles.comparison.comparator import Comparator
+    from axiom_oracles.comparison.mappings import mappings_by_concept
+    from axiom_oracles.comparison.report import build_comparison_report
+    from axiom_oracles.core.case import Case, Concepts, pinned_concept_id
+    from axiom_oracles.core.results import EngineResult
+
+    registry = mappings_by_concept()
+    mappings = [registry[Concepts.SNAP_BENEFIT], registry[Concepts.SNAP_ELIGIBLE]]
+    cases = [Case(1, "2026-01"), Case(2, "2026-01", metadata={"household_weight": weight})]
+    comparisons = Comparator(mappings).compare(
+        [EngineResult("axiom", i, {"snap_benefit": amount, "snap_eligible": bool(amount)})
+         for i, amount in [(1, 20), (2, 0)]],
+        [EngineResult("policyengine", i, {"snap_normal_allotment": 20, "is_snap_eligible": True})
+         for i in (1, 2)],
+    )
+
+    def report(rows):
+        return build_comparison_report(
+            suite_name="snap", population="synthetic", locales=set(), scope=None,
+            cases=cases[rows], mappings=mappings, comparisons=comparisons[rows],
+        )
+
+    expected = report(slice(None))["aggregates"]
+    shards = [report(slice(1)), report(slice(1, 2))]
+    for shard, old in zip(shards, (first_old, second_old)):
+        if old:
+            for row in shard["aggregates"]:
+                row["concept"] = pinned_concept_id(row["concept"])
+            for row in shard["concepts"]:
+                row["id"] = pinned_concept_id(row["id"])
+    if uncompared:
+        # An engine error adds a mismatch without adding a comparison.
+        for row in shards[0]["aggregates"] + expected:
+            row["uncompared_mismatches"] = 1
+            row["mismatch_count"] += 1
+    merge = _load_merge_shard_reports().merge
+    for order in (shards, shards[::-1]):
+        assert merge(order)["aggregates"] == expected

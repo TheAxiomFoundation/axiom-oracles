@@ -5,6 +5,17 @@ from dataclasses import replace
 from typing import Any
 
 from ...core.case import Case, Concepts, Entity
+from ...core.filing import permanently_disabled, recorded_tax_filers
+from ...core.investment_income import (
+    person_dividends,
+    person_farm_rent,
+    person_non_schedule_d_capital_gain_distributions,
+    sum_dividends,
+    sum_farm_rent,
+    sum_non_schedule_d_capital_gain_distributions,
+    with_schedule_d_fold,
+)
+from ...core.us_tax_parameters import QUALIFYING_RELATIVE_GROSS_INCOME_LIMIT_2026
 
 
 _SPOUSE_RELATIONS = {
@@ -27,7 +38,29 @@ _HEAD_RELATIONS = {
 }
 
 _HOH_YOUNG_ADULT_DEPENDENT_AGE_LIMIT = 24
-_HOH_YOUNG_ADULT_DEPENDENT_GROSS_INCOME_LIMIT = 5_200
+# 26 USC 152(d)(1)(B) gross income "less than the exemption amount"; the
+# Axiom projection reads the same constant.
+_HOH_YOUNG_ADULT_DEPENDENT_GROSS_INCOME_LIMIT = (
+    QUALIFYING_RELATIVE_GROSS_INCOME_LIMIT_2026
+)
+# Annual §152(d)(1)(B) amounts, including years with suspended deductions.
+_QUALIFYING_RELATIVE_LIMITS = {
+    2013: 3_900,  # Rev. Proc. 2013-15
+    2014: 3_950,  # Rev. Proc. 2013-35
+    2015: 4_000,  # Rev. Proc. 2014-61
+    2016: 4_050,  # Rev. Proc. 2015-53
+    2017: 4_050,  # Rev. Proc. 2016-55
+    2018: 4_150,  # Notice 2018-70
+    2019: 4_200,  # Rev. Proc. 2018-57
+    2020: 4_300,  # Rev. Proc. 2019-44
+    2021: 4_300,  # Rev. Proc. 2020-45
+    2022: 4_400,  # Rev. Proc. 2021-45
+    2023: 4_700,  # Rev. Proc. 2022-38
+    2024: 5_050,  # Rev. Proc. 2023-34
+    2025: 5_200,  # Rev. Proc. 2024-40
+    2026: _HOH_YOUNG_ADULT_DEPENDENT_GROSS_INCOME_LIMIT,
+    2027: 5_500,  # Rev. Proc. 2026-35
+}
 
 
 def attach_taxcalc_inputs(cases: list[Case]) -> list[Case]:
@@ -60,8 +93,11 @@ def taxcalc_input_for_case(
             "Tax-Calculator projection requires at least one person entity."
         )
 
-    head = _head(people)
-    spouse = _spouse(people, head)
+    # Line 7a joins Schedule D on a return that files one
+    # (core/investment_income); the fold leaves roles, relations and ages
+    # alone, so the filers are the same people before and after.
+    people = with_schedule_d_fold(people, _filers(people, case_id=case.case_id))
+    head, spouse = _filers(people, case_id=case.case_id)
     dependents = [
         person for person in people if person is not head and person is not spouse
     ]
@@ -80,22 +116,22 @@ def taxcalc_input_for_case(
         if spouse is not None
         else 0
     )
-    dividend_income = _sum_fact(earners, Concepts.DIVIDEND_INCOME)
-    qualified_dividend_income = min(
-        dividend_income,
-        _sum_fact(
-            earners,
-            Concepts.QUALIFIED_DIVIDEND_INCOME,
-        ),
-    )
+    # Form 1040 lines 3b and 3a (core/investment_income): e00600 is
+    # "Ordinary dividends included in AGI" and e00650 "Qualified dividends
+    # included in ordinary dividends" (records_variables.json, 6.7.1).
+    dividends = sum_dividends(earners)
     pension_income = _sum_fact(earners, Concepts.PENSION_INCOME)
     rental_income = _sum_fact(earners, Concepts.RENTAL_INCOME)
-    farm_rent_income = _sum_fact(earners, Concepts.FARM_RENT_INCOME)
+    farm_rent_income = sum_farm_rent(earners)
+    # A dependent's farm rent reaches no column, but one that is not finite
+    # stops this projection as it stops the other three.
+    sum_farm_rent(dependents)
 
+    year = _year(case.period)
     row: dict[str, Any] = {
         "RECID": record_id if record_id is not None else case.case_id,
-        "FLPDYR": _year(case.period),
-        "MARS": _mars(spouse=spouse, dependents=dependents),
+        "FLPDYR": year,
+        "MARS": _mars(spouse=spouse, dependents=dependents, year=year),
         "XTOT": len(people),
         "EIC": min(3, sum(_is_eic_qualifying_child(dep) for dep in dependents)),
         "n24": sum(age < 17 for age in dependent_ages),
@@ -122,10 +158,13 @@ def taxcalc_input_for_case(
         # Security modified AGI (ymod2) and to EITC investment income
         # (invinc), and to AGI only through taxable Social Security.
         "e00400": _sum_fact(earners, Concepts.TAX_EXEMPT_INTEREST_INCOME),
-        "e00600": dividend_income,
-        "e00650": qualified_dividend_income,
+        "e00600": dividends.ordinary,
+        "e00650": dividends.qualified,
         "p22250": _sum_fact(earners, Concepts.SHORT_TERM_CAPITAL_GAINS),
         "p23250": _sum_fact(earners, Concepts.LONG_TERM_CAPITAL_GAINS),
+        # "Capital gain distributions not reported on Sch D": Form 1040
+        # line 7a on the no-Schedule-D path.
+        "e01100": sum_non_schedule_d_capital_gain_distributions(earners),
         "e01500": pension_income,
         "e01700": pension_income,
         # records_variables.json: e02000 is "Sch E total rental, royalty,
@@ -153,6 +192,17 @@ def _people(case: Case) -> list[Entity]:
         for entity in case.entities
         if str(entity.kind).lower().replace("_", "-") == "person"
     ]
+
+
+def _filers(
+    people: list[Entity], *, case_id: int | str
+) -> tuple[Entity, Entity | None]:
+    return recorded_tax_filers(people, case_id=case_id) or _household_filers(people)
+
+
+def _household_filers(people: list[Entity]) -> tuple[Entity, Entity | None]:
+    head = _head(people)
+    return head, _spouse(people, head)
 
 
 def _head(people: list[Entity]) -> Entity:
@@ -187,40 +237,43 @@ def _age(entity: Entity | None) -> int:
 
 def _is_eic_qualifying_child(entity: Entity) -> bool:
     age = _age(entity)
-    return age < 19 or bool(entity.fact(Concepts.DISABLED, False))
+    return age < 19 or permanently_disabled(entity)
 
 
-def _mars(*, spouse: Entity | None, dependents: list[Entity]) -> int:
+def _mars(*, spouse: Entity | None, dependents: list[Entity], year: int) -> int:
     if spouse is not None:
         return 2
-    if any(_hoh_qualifying_dependent(dependent) for dependent in dependents):
+    if any(_hoh_qualifying_dependent(dependent, year) for dependent in dependents):
         return 4
     return 1
 
 
-def _hoh_qualifying_dependent(dependent: Entity) -> bool:
+def _hoh_qualifying_dependent(dependent: Entity, year: int) -> bool:
     age = _age(dependent)
-    if age < 19:
+    # A disabled dependent qualifies at any age and income (26 USC
+    # 152(c)(3)(B)), as the Axiom projection of the same Case has it.
+    if age < 19 or permanently_disabled(dependent):
         return True
-    return (
-        age < _HOH_YOUNG_ADULT_DEPENDENT_AGE_LIMIT
-        and _dependent_gross_income(dependent)
-        < _HOH_YOUNG_ADULT_DEPENDENT_GROSS_INCOME_LIMIT
-    )
+    if age >= _HOH_YOUNG_ADULT_DEPENDENT_AGE_LIMIT:
+        return False
+    if year not in _QUALIFYING_RELATIVE_LIMITS:
+        raise RuntimeError(f"No qualifying-relative gross income limit for {year}.")
+    return _dependent_gross_income(dependent) < _QUALIFYING_RELATIVE_LIMITS[year]
 
 
 def _dependent_gross_income(dependent: Entity) -> float:
     return (
         _number(dependent.fact(Concepts.YEARLY_EARNED_INCOME, 0))
         + max(0, _number(dependent.fact(Concepts.SELF_EMPLOYMENT_INCOME, 0)))
-        + _number(dependent.fact(Concepts.DIVIDEND_INCOME, 0))
+        + person_dividends(dependent).ordinary
         + _number(dependent.fact(Concepts.INTEREST_INCOME, 0))
         + _number(dependent.fact(Concepts.SHORT_TERM_CAPITAL_GAINS, 0))
         + _number(dependent.fact(Concepts.LONG_TERM_CAPITAL_GAINS, 0))
+        + person_non_schedule_d_capital_gain_distributions(dependent)
         + _number(dependent.fact(Concepts.PENSION_INCOME, 0))
         + _number(dependent.fact(Concepts.UNEMPLOYMENT_INSURANCE_INCOME, 0))
         + max(0, _number(dependent.fact(Concepts.RENTAL_INCOME, 0)))
-        + max(0, _number(dependent.fact(Concepts.FARM_RENT_INCOME, 0)))
+        + max(0, person_farm_rent(dependent))
     )
 
 

@@ -24,7 +24,7 @@ ratchets:
   bridge_artifacts_max: 0
   policies_in_scope: 21
 - jurisdiction: uk-pe
-  covered_min: 13
+  covered_min: 10
   unexplained_max: 0
   axiom_attributed_open_max: 0
   bridge_artifacts_max: 0

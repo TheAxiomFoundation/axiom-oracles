@@ -3,9 +3,10 @@
 Each `*.yaml` in this directory declares one oracle comparison — a head-to-head
 between two engines over a validation population. `scripts/run_comparison.py`
 reads a config, dispatches to the right runner type, writes a JSON report, and
-prints a headline summary. `.github/workflows/comparisons.yml` matrix-runs
-every config in the registry that does not declare `ci:` routing (below) on
-a weekly schedule.
+prints a headline summary. `.github/workflows/comparisons.yml` runs scheduled
+configs without `ci:` routing (below) weekly. Top-level `scheduled: false`
+excludes a suite from unfiltered runs and affected reruns, including
+`force_all`. A named `workflow_dispatch` with `only` can still run it.
 
 ## How to run one locally
 
@@ -184,7 +185,7 @@ PolicyEngine version stack. The runner installs the local `axiom-encode`
 checkout with `--with-editable` so comparison configs can validate unmerged
 harness changes before they land.
 
-The oracle population is the pinned Populace US artifact (resolved and
+The oracle population is the pinned Microcosm US artifact (resolved and
 sha256-verified inside axiom-encode; axiom-encode#952). The harness emits a
 `dataset_identity` block in its `--json` output; the dashboard adapter threads
 it onto the generated v2 report so a checked-in report records which pinned
@@ -235,8 +236,10 @@ runner overlays this checkout's bridge over the encoder's pinned
 axiom-oracles dependency via `PYTHONPATH` (uv rejects a second URL for a
 pinned package), so suite runs validate the current oracle code — this was
 the "pointing it at the in-repo package" follow-up. Supports either
-one `surface` or a `surfaces` list; the
-runner merges multi-surface JSON output before adapting it to the dashboard.
+one `surface` or a `surfaces` list. The runner merges multi-surface JSON output
+into a full report that stays under `reports/`, where Git ignores report JSON.
+These runs have no public destination. The dashboard retains the existing
+aggregate-only `uk-universal-credit-efrs` report.
 When `parameters.axiom_program` is declared, the runner first composes that
 `axiom-programs` spec and passes the composed RuleSpec file as the Universal
 Credit program under test.
@@ -298,6 +301,15 @@ on every sweep after upstream moved. The affected-rerun selector judges these
 suites against the pin, not HEAD (see above), so a green refresh settles them
 until the next deliberate re-pin.
 
+### `state-ui-grid`
+
+Runs one person per synthetic wage history under the suite's PolicyEngine-US
+and core pins. Dispatch [Utah](ut-ui-grid.yaml) with `only: ut-ui-grid`.
+Pending outputs record only PolicyEngine observations. Once the modules land,
+fill in `axiom_inputs` and each `axiom_output` with absolute RuleSpec IDs and
+remove the corresponding `status: pending-encoding`. The runner then evaluates
+those outputs with the receipted engine. Diagnostics never count as comparisons.
+
 ### `snap-abawd-boundary-grid`
 
 Runs the SNAP ABAWD post-P.L. 119-21 statute-boundary grid
@@ -356,9 +368,18 @@ playbook and TheAxiomFoundation/rulespec-us#759). Suites: `co-snap-qc`,
 — re-emitting the committed dashboard report, exactly like
 `euromod-synthetic-compare` — when the `axiom-rules-engine` binary, a rulespec-us
 checkout carrying the `fy-2024-cola` modules, or the downloaded QC public-use file
-is absent, or while the bridge is still mid-build. Where all three exist it runs
-for real; the checked-in numbers are regenerated there. Neither bare matrix
-has all three, so neither runs these suites. The **SNAP QC live replay**
+is absent, or while the bridge is still mid-build. A QC file whose sha256
+differs from the pin's `csv_sha256` stops a replay on a host with the other live
+prerequisites (the engine binary, a bridge that imports, and a rulespec-us
+checkout carrying the fiscal year's COLA modules): the loader raises an error,
+and the runner re-emits nothing. Where the engine binary, that checkout and
+a QC file matching the pin all exist and the bridge imports, the runner
+replays the suite and writes a fresh report from that run. The replay
+workflow below checks that report for mismatches and errors; a case count
+that differs from the committed dashboard report only raises a warning.
+Neither bare matrix
+has the engine binary or the QC file, so neither runs these suites. The
+**SNAP QC live replay**
 workflow (`.github/workflows/snap-qc-replay.yml`, weekly, on demand, and
 called by the affected rerun) provisions the pinned engine, a rulespec-us
 checkout, and the pinned PUF. It runs every selected suite with
@@ -404,7 +425,7 @@ implementations live in the orchestrator.
 Every report `run_comparison.py` writes carries a `provenance` block
 (`axiom_oracles.provenance.v1`): the rulespec repos + SHAs the cases ran
 against, the Axiom engine SHA/version, the oracle stack identity, the pinned
-dataset identity (reused from `dataset_identity`, axiom-encode#952 / populace#80),
+dataset identity (reused from `dataset_identity`, axiom-encode#952 / microcosm#80),
 `generated_by`, `run_kind` (`weekly` | `pr-triggered` | `affected-rerun` |
 `manual`, from `$AXIOM_ORACLES_RUN_KIND`), and `generated_at`. It is additive —
 a checked-in report records exactly what produced it. `axiom_oracles/provenance.py`

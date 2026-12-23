@@ -25,7 +25,7 @@ from typing import Any
 
 import yaml
 
-from .core.case import Case, Concepts, Entity
+from .core.case import Case, Concepts, Entity, canonical_concept_id
 
 
 @dataclass
@@ -75,7 +75,7 @@ class SanitySummary:
 def load_fixtures(path: Path) -> tuple[str, str, list[SanityFixture]]:
     """Parse a fixtures YAML into (concept, period, fixtures)."""
     config = yaml.safe_load(Path(path).read_text())
-    concept = config["concept"]
+    concept = canonical_concept_id(config["concept"])
     period = str(config["period"])
     fixtures = [
         SanityFixture(
@@ -94,6 +94,9 @@ def load_fixtures(path: Path) -> tuple[str, str, list[SanityFixture]]:
 # ---------------------------------------------------------------------------
 
 
+_STATE_GEOIDS = {"CA": "06", "CO": "08"}
+
+
 def fixture_to_case(
     fixture: SanityFixture,
     *,
@@ -102,13 +105,27 @@ def fixture_to_case(
 ) -> Case:
     """Build an engine-neutral Case from a fixture's hand-written facts.
 
+    Household ``state_code`` accepts CA and CO, ignoring case, and defaults
+    to CA when omitted. Other values raise ``ValueError``, as does setting
+    ``Concepts.STATE_CODE`` directly, because the scope comes from ``state_code``.
+
     Person facts use ``Concepts.X`` keys so the generic projector's YAML
     mapping resolves them the same way it resolves real ECPS facts —
     fixtures travel through the same projection pipeline as production
     cases, which is the whole point of using them as a tripwire.
     """
     household_facts = dict(fixture.facts.get("household", {}))
-    state_code = household_facts.pop("state_code", "CA")
+    if Concepts.STATE_CODE in household_facts:
+        raise ValueError(
+            f"fixture {fixture.id!r}: set the state with state_code, "
+            f"not {Concepts.STATE_CODE!r}"
+        )
+    raw_state = household_facts.pop("state_code", "CA")
+    state_code = raw_state.upper() if isinstance(raw_state, str) else None
+    if state_code not in _STATE_GEOIDS:
+        raise ValueError(
+            f"fixture {fixture.id!r}: state_code must be CA or CO, got {raw_state!r}"
+        )
 
     members = fixture.facts.get("members", []) or []
     entities: list[Entity] = []
@@ -126,14 +143,10 @@ def fixture_to_case(
             facts=person_facts,
         ))
 
-    # Household entity carries scope info for the FIPS filter.
-    fips = {"CA": "06000000000000", "CO": "08000000000000"}.get(
-        str(state_code).upper(), "06000000000000"
-    )
     entities.append(Entity(
         entity_id="sanity-household",
         kind="household",
-        facts={Concepts.STATE_CODE: state_code, **household_facts},
+        facts={**household_facts, Concepts.STATE_CODE: state_code},
     ))
 
     return Case(
@@ -143,7 +156,7 @@ def fixture_to_case(
         entities=tuple(entities),
         outputs=(concept,),
         metadata={
-            "scope": {"type": "census_state", "geoid": fips[:2]},
+            "scope": {"type": "census_state", "geoid": _STATE_GEOIDS[state_code]},
         },
     )
 

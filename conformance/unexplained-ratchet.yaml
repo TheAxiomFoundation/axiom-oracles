@@ -440,8 +440,6 @@ ratchets:
   unexplained_max: 0
 - suite: uk-sure-start-maternity-grant
   unexplained_max: 0
-- suite: uk-tax-benefits-efrs
-  unexplained_max: 0
 - suite: uk-tax-free-childcare-pe
   unexplained_max: 0
 - suite: uk-tv-licence

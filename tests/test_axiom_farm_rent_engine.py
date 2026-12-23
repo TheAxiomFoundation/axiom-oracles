@@ -33,10 +33,7 @@ differ from the same household without the child's farm rent. 26 USC
 199A(c)(1) makes QBI "the net amount of qualified items of income, gain,
 deduction, and loss with respect to any qualified trade or business of the
 taxpayer", and a joint return is one taxpayer, so the filers' QBI is 5,000 -
-2,000 = 3,000. The bridge floors each person's QBI at zero before summing (as
-it does for Schedule C income and Part I rents) and reports 5,000; that
-existing convention is tracked in axiom-oracles#618 and pinned here as a
-strict xfail.
+2,000 = 3,000.
 
 Example 3b, head of household: wages 60,000; a 10-year-old child with farm
 rent 20,000 (or -20,000). Nothing reaches the filer's return: AGI 60,000, QBI
@@ -49,18 +46,18 @@ income or gain ... attributable to such trades or businesses, plus" the
 threshold, determined "without regard to any deductions, gross income, or
 gains attributable to any trade or business of performing services as an
 employee". Form 461 (2025): "2 Enter amount from Schedule 1 (Form 1040), line
-3", "5 Enter amount from Schedule 1 (Form 1040), line 5", "15 Enter $313,000
-(or $626,000 if married filing jointly)" for 2025. The bridge's 2026 threshold
-is its own business_loss_limit_other_2026 parameter, read from the rule below.
+3", "5 Enter amount from Schedule 1 (Form 1040), line 5". Rev. Proc. 2025-32
+section 4.31: for 2026 the threshold "is $256,000 ($512,000 for joint
+returns)".
 
 Example 4, single: wages 400,000; Schedule C loss 350,000; farm rent +50,000.
 Treated as a trade or business (the bridge's QBI convention), the farm rent is
-461(l) gross income: line 9 = -350,000 + 50,000 = -300,000, and with
-threshold T the allowed loss is min(350,000, 50,000 + T). AGI = 400,000 +
-50,000 - that.
+461(l) gross income: line 9 = -350,000 + 50,000 = -300,000, and the allowed
+loss is min(350,000, 50,000 + 256,000) = 306,000. AGI = 400,000 + 50,000 -
+306,000 = 144,000.
 
-Example 5, single: wages 400,000; farm rent -350,000; no business income.
-AGI = 400,000 - min(350,000, T).
+Example 5, single: wages 400,000; farm rent -350,000; no business income. The
+allowed loss is 256,000 and AGI = 144,000.
 
 QBI, 26 USC 199A(a): 20 percent of qualified business income, capped at 20
 percent of taxable income less net capital gain. Example 6, single: wages
@@ -76,11 +73,11 @@ taxpayer materially participates (within the meaning of section 469(h))".
 Form 4835 is for a landowner who "did not materially participate (for
 self-employment tax purposes) in the operation or management of the farm".
 
-Example 6b, single: farm rent 17,500 and nothing else. Taxable income before
-the QBI deduction is 17,500 - 16,100 = 1,400 (Rev. Proc. 2025-32 section .14:
-"Unmarried Individuals ... $16,100"). QBID = 0.20 x min(17,500, 1,400) = 280,
-with no minimum because the farm rent is not active QBI; taxable income is
-1,120. Contrast, single: Schedule C income 19,000 and nothing else. The
+The minimum on farm rent alone, single: farm rent 17,500 and nothing else.
+Taxable income before the QBI deduction is 17,500 - 16,100 = 1,400 (Rev. Proc.
+2025-32 section .14: "Unmarried Individuals ... $16,100"). QBID = 0.20 x
+min(17,500, 1,400) = 280, with no minimum because the farm rent is not active
+QBI; taxable income is 1,120. Contrast, single: Schedule C income 19,000 and nothing else. The
 deductible half of SE tax is 0.5 x 0.153 x 0.9235 x 19,000 = 1,342.31, so AGI
 and QBI are 17,657.69, taxable income before the deduction is 1,557.69, and
 20 percent of it is 311.54; the active QBI is over $1,000, so the deduction is
@@ -114,7 +111,6 @@ import pytest
 import yaml
 
 from axiom_oracles.adapters.axiom.tax_projection import (
-    US_TAX_ORACLE_PROGRAM_RULES,
     attach_axiom_tax_inputs_to_case,
     attach_axiom_tax_itemization_choice_to_case,
 )
@@ -131,12 +127,6 @@ TAXABLE_INCOME = "us:tax/oracle-bridge#taxable_income"
 # The axiom target of us:tax/federal-income-tax#eitc in
 # axiom_oracles/config/concept_mappings.yaml.
 EITC = "us:statutes/26/32#eitc"
-(THRESHOLD_RULE,) = [
-    rule
-    for rule in US_TAX_ORACLE_PROGRAM_RULES
-    if rule["name"] == "business_loss_limit_other_2026"
-]
-BRIDGE_461L_THRESHOLD = float(THRESHOLD_RULE["versions"][0]["formula"])
 
 
 def _checkout_at(path: Path, revision: str) -> bool:
@@ -327,13 +317,6 @@ def test_engine_head_of_household_with_a_childs_farm_rent(engine_values) -> None
     assert values[TAXABLE_INCOME] == pytest.approx(60_000 - 24_150)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "the bridge floors each person's QBI before summing, so a spouse's "
-        "loss does not reduce the other spouse's QBI (axiom-oracles#618)"
-    ),
-)
 def test_engine_joint_qbi_nets_the_spouses_farm_rent(engine_values) -> None:
     assert engine_values["joint-with-child"][QBI] == pytest.approx(5_000 - 2_000)
 
@@ -353,20 +336,17 @@ def test_engine_farm_rent_alone_does_not_earn_the_199a_i_minimum(engine_values) 
 
 
 def test_engine_positive_farm_rent_raises_the_461l_allowance(engine_values) -> None:
-    allowed = min(350_000, 50_000 + BRIDGE_461L_THRESHOLD)
     values = engine_values["ebl-farm-rent-income"]
 
-    assert values[LOSS_ALD] == pytest.approx(allowed)
-    assert values[AGI] == pytest.approx(400_000 + 50_000 - allowed)
+    assert values[LOSS_ALD] == pytest.approx(306_000)
+    assert values[AGI] == pytest.approx(144_000)
 
 
 def test_engine_farm_rent_loss_is_a_461l_business_loss(engine_values) -> None:
-    allowed = min(350_000, BRIDGE_461L_THRESHOLD)
     values = engine_values["ebl-farm-rent-loss"]
 
-    assert allowed < 350_000  # the cap binds
-    assert values[LOSS_ALD] == pytest.approx(allowed)
-    assert values[AGI] == pytest.approx(400_000 - allowed)
+    assert values[LOSS_ALD] == pytest.approx(256_000)
+    assert values[AGI] == pytest.approx(144_000)
 
 
 def test_engine_farm_rent_is_qualified_business_income(engine_values) -> None:

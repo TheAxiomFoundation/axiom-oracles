@@ -7,12 +7,9 @@ MFS projections enforce (``axiom_oracles/core/case.py``,
 ``Concepts.MARRIED_FILING_SEPARATELY``). Every projection resolves the MFS and
 spouse-residence facts through ``axiom_oracles.core.filing.separate_filing``.
 
-The scope is the Colorado state (FIPS 08) rather than the nation because the
-Axiom leg keeps federal liability, taxable income and tax before credits only
-for Colorado households: ``_prepare_cases_for_engines`` in
-``axiom_oracles/cli.py`` filters to ``_is_co_household`` whenever those
-concepts are requested, since the oracle bridge's state-income-tax leg (used
-for the SALT itemization choice) implements Colorado only.
+Every case declares Colorado (FIPS 08). The bridge needs Colorado state
+tax for the SALT itemization choice and rejects a selection containing
+any case outside that scope.
 
 Case families (ids are stable contracts; comparison reports key on them):
 

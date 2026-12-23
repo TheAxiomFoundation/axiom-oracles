@@ -1,7 +1,7 @@
-"""Compare federal tax RuleSpec output against PolicyEngine over Populace.
+"""Compare federal tax RuleSpec output against PolicyEngine over Microcosm.
 
 This is the federal-tax counterpart to ``snap-populace-compare``. Each comparison
-surface has an explicit projection from Populace fields into Axiom inputs. The
+surface has an explicit projection from Microcosm fields into Axiom inputs. The
 projection is intentionally conservative: it does not use PE outputs for the
 surface under test as Axiom inputs.
 """
@@ -46,6 +46,7 @@ from .population import (
     populace_data_requirement,
     population_table,
 )
+from .tax_unit_roles import apply_source_tax_unit_roles, dataset_year, normalize_role
 
 try:
     import numpy as np
@@ -131,7 +132,7 @@ SECTION_7703_BASE = "us:statutes/26/7703"
 # contract"), and the bridge reads only output values. Explain builds each
 # query's trace by scanning every cached value in the request (engine
 # `evaluated_trace_instances`), so over a population request its cost grows
-# with the square of the number of tax units. The Medicaid and SNAP Populace
+# with the square of the number of tax units. The Medicaid and SNAP Microcosm
 # bridges already request fast.
 AXIOM_REQUEST_MODE = "fast"
 
@@ -628,6 +629,7 @@ class PersonProjectionContext:
     is_head: bool
     is_spouse: bool
     is_tax_unit_dependent: bool
+    individual_is_younger_than_taxpayer: bool
     qualifying_child_under_section_152_c: bool
     qualifying_child_described_in_subsection_c: bool
     has_valid_child_ssn: bool
@@ -659,7 +661,7 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
         type=int,
         default=100,
         help=(
-            "Number of positive-weight Populace tax units to compare; "
+            "Number of positive-weight Microcosm tax units to compare; "
             "0 compares all eligible tax units"
         ),
     )
@@ -670,14 +672,14 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
         default=None,
         dest="tax_unit_ids",
         help=(
-            "Compare a specific Populace tax_unit_id. Repeat to compare multiple "
+            "Compare a specific Microcosm tax_unit_id. Repeat to compare multiple "
             "known residual cases; when provided this bypasses --sample-size."
         ),
     )
     parser.add_argument(
         "--positive-ctc-only",
         action="store_true",
-        help="Restrict to Populace tax units with positive PolicyEngine CTC",
+        help="Restrict to Microcosm tax units with positive PolicyEngine CTC",
     )
     parser.add_argument(
         "--surface",
@@ -689,13 +691,13 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
         "--data-folder",
         type=Path,
         default=Path(".axiom") / "policyengine-data",
-        help="Deprecated; Populace uses the Hugging Face cache.",
+        help="Deprecated; Microcosm uses the Hugging Face cache.",
     )
     parser.add_argument(
         "--populace-year",
         type=int,
         default=DEFAULT_US_POPULACE_YEAR,
-        help="Published US Populace dataset year to load.",
+        help="Published US Microcosm dataset year to load.",
     )
     parser.add_argument(
         "--tolerance",
@@ -726,7 +728,7 @@ def configure_parser(parser: argparse.ArgumentParser) -> None:
         "--allow-uncertified-policyengine-data",
         action="store_true",
         help=(
-            "Deprecated; Populace validation no longer loads policyengine.py microdata."
+            "Deprecated; Microcosm validation no longer loads policyengine.py microdata."
         ),
     )
     parser.add_argument(
@@ -948,7 +950,7 @@ def load_policyengine_tax_data(
 
     _ = data_folder
     _ = allow_uncertified_policyengine_data
-    log(f"Loading PolicyEngine Populace US {populace_year} dataset...")
+    log(f"Loading PolicyEngine Microcosm US {populace_year} dataset...")
     dataset_identity: dict[str, Any] = {}
     dataset = load_populace_dataset(
         "us",
@@ -957,11 +959,30 @@ def load_policyengine_tax_data(
         provenance=dataset_identity,
     )
     sim = Microsimulation(dataset=dataset)
-    log("Running PolicyEngine tax outputs...")
 
     raw_tax_units = population_table(dataset, "tax_unit")
     raw_persons = population_table(dataset, "person")
     raw_households = population_table(dataset, "household")
+    # PolicyEngine's role flags decide its filing status and every credit, and
+    # this bridge's filers and person contexts read the same flags, so the
+    # constructor's roles go in before anything is calculated
+    # (axiom-oracles#633).
+    tax_unit_roles = apply_source_tax_unit_roles(
+        sim,
+        raw_persons,
+        data_year=dataset_year(dataset, populace_year),
+        year=year,
+    )
+    log(f"Microcosm tax-unit roles: {tax_unit_roles}")
+    log("Running PolicyEngine tax outputs...")
+    # Outputs and the positive-CTC selection mask below are positional.
+    # Checking the roles by ID alone does not establish this ordering.
+    for key, table in (("person_id", raw_persons), ("tax_unit_id", raw_tax_units)):
+        if not np.array_equal(calculate(sim, key, year), table[key]):
+            raise ValueError(f"PolicyEngine {key} order differs from the source table")
+    membership = array(sim.calculate("tax_unit_id", period=year, map_to="person"))
+    if not np.array_equal(membership, raw_persons["person_tax_unit_id"]):
+        raise ValueError("PolicyEngine membership differs from source person_tax_unit_id")
     tax_unit_outputs = raw_tax_units[["tax_unit_id"]].copy()
     for variable in tax_unit_variables:
         tax_unit_outputs[variable] = calculate(sim, variable, year)
@@ -1022,13 +1043,14 @@ def load_policyengine_tax_data(
         "tax_unit_ids": [int(value) for value in selected["tax_unit_id"]],
         "person_ids": [int(value) for value in selected_persons["person_id"]],
         "dataset_identity": dataset_identity,
+        "tax_unit_roles": tax_unit_roles,
     }
 
 
 def remove_raw_columns_replaced_by_outputs(*, raw: Any, outputs: Any, key: str) -> Any:
     """Avoid suffixing while keeping period-aligned PolicyEngine values.
 
-    Populace stores source-year inputs, while the oracle may compare a later
+    Microcosm stores source-year inputs, while the oracle may compare a later
     tax year after PolicyEngine uprating. If a requested PE output shares a raw
     column name, drop the raw column before merging so projections use the
     period-specific PE value instead of stale source-year data.
@@ -1075,7 +1097,7 @@ def select_tax_unit_indices(
     raw_persons: Any | None = None,
     raw_households: Any | None = None,
 ) -> Any:
-    """Select Populace tax-unit row indices for oracle comparison."""
+    """Select Microcosm tax-unit row indices for oracle comparison."""
     mask = tax_unit_positive_weight_mask(
         raw_tax_units=raw_tax_units,
         raw_persons=raw_persons,
@@ -1105,12 +1127,12 @@ def select_tax_unit_indices(
             selected.append(index)
     if missing:
         raise SystemExit(
-            "Requested Populace tax_unit_id not found: "
+            "Requested Microcosm tax_unit_id not found: "
             + ", ".join(str(value) for value in missing)
         )
     if filtered:
         raise SystemExit(
-            "Requested Populace tax_unit_id is not eligible for this comparison: "
+            "Requested Microcosm tax_unit_id is not eligible for this comparison: "
             + ", ".join(str(value) for value in filtered)
         )
     return np.asarray(selected, dtype=int)
@@ -1122,7 +1144,7 @@ def tax_unit_positive_weight_mask(
     raw_persons: Any | None = None,
     raw_households: Any | None = None,
 ) -> np.ndarray:
-    """Return positive-weight tax-unit rows across legacy and Populace schemas."""
+    """Return positive-weight tax-unit rows across legacy and Microcosm schemas."""
 
     if "tax_unit_weight" in raw_tax_units.columns:
         return np.asarray(raw_tax_units["tax_unit_weight"]) > 0
@@ -1130,7 +1152,7 @@ def tax_unit_positive_weight_mask(
         return np.asarray(raw_tax_units["household_weight"]) > 0
     if raw_persons is None or raw_households is None:
         raise SystemExit(
-            "Populace tax-unit table has no tax_unit_weight; provide person and "
+            "Microcosm tax-unit table has no tax_unit_weight; provide person and "
             "household tables to derive weights from household_weight."
         )
 
@@ -1138,14 +1160,14 @@ def tax_unit_positive_weight_mask(
     missing_person_columns = required_person_columns - set(raw_persons.columns)
     if missing_person_columns:
         raise SystemExit(
-            "Populace person table is missing required tax-unit weight columns: "
+            "Microcosm person table is missing required tax-unit weight columns: "
             + ", ".join(sorted(missing_person_columns))
         )
     required_household_columns = {"household_id", "household_weight"}
     missing_household_columns = required_household_columns - set(raw_households.columns)
     if missing_household_columns:
         raise SystemExit(
-            "Populace household table is missing required tax-unit weight columns: "
+            "Microcosm household table is missing required tax-unit weight columns: "
             + ", ".join(sorted(missing_household_columns))
         )
 
@@ -1167,7 +1189,7 @@ def _install_policyengine_data_certification_override() -> None:
 
 
 def policyengine_data_certification_override_required() -> bool:
-    """Return whether Populace validation needs a PE.py data override."""
+    """Return whether Microcosm validation needs a PE.py data override."""
     return False
 
 
@@ -2092,11 +2114,11 @@ def taxable_oasdi_wages_by_person_id(
 
 
 def project_fica_wages(person: Any) -> float:
-    """Project IRC 3121(a) FICA wages from Populace leaf inputs.
+    """Project IRC 3121(a) FICA wages from Microcosm leaf inputs.
 
     PolicyEngine's payroll tax gross wages are the output being tested here, so
     use them only as a compatibility fallback for hand-built unit fixtures.
-    Populace rows should supply gross employment income plus Section 125
+    Microcosm rows should supply gross employment income plus Section 125
     deduction leaves.
     Traditional 401(k) and 403(b) deferrals reduce income-tax wages, but not
     FICA wages.
@@ -2427,14 +2449,19 @@ def project_section_32_c_2_tax_unit_inputs(
     persons: list[Any],
     contexts: list[PersonProjectionContext],
 ) -> dict[str, Any]:
-    # 26 USC 32(c)(2)(A)(ii): net earnings from self-employment determined
-    # with regard to the 164(f)/1402(a)(12) deduction — NESE net of one-half
-    # of the combined 1401(a)+(b)(1) rates.
-    # One-half of the SECA tax actually imposed (the section 164(f)
-    # deduction the 32(c)(2)(A)(ii) parenthetical points at): the combined
-    # 1401 rates apply to 92.35% of profits, so the deduction is
-    # 0.5 x 15.3% x 92.35% of raw self-employment income — the IRS
-    # Schedule SE -> EIC worksheet convention PolicyEngine also follows.
+    # For EITC earned income, the taxpayer determines net earnings from
+    # self-employment under section 1402(a), taking the section 164(f)
+    # deduction into account (26 USC 32(c)(2)(A)(ii)). Under section
+    # 164(f)(1), the taxpayer deducts one-half of the section 1401 SECA tax,
+    # other than the 1401(b)(2) Additional Medicare Tax. The bridge floors
+    # each filer's self-employment income at zero and approximates that
+    # deduction as 0.5 x 15.3% x 92.35% of the floored amount. It applies
+    # that flat share without the $400 net earnings threshold in section
+    # 1402(b)(2) or the Social Security contribution base in section
+    # 1402(b)(1). PolicyEngine-US 1.729.0 subtracts one-half of each
+    # non-dependent's computed self-employment tax (self_employment_tax_ald_person)
+    # when it computes EITC earned income. The axiom-oracles maintainers track
+    # replacing the flat share in axiom-oracles#640.
     seca_deduction_fraction = 0.5 * (0.124 + 0.029) * (1 - 0.5 * (0.124 + 0.029))
     net_earnings_after_deduction = sum(
         max(
@@ -2578,7 +2605,7 @@ def project_eitc_relevant_investment_income(row: Any, persons: list[Any]) -> flo
     passive subset of partnership/S-corp income belongs in lines 11-13, so
     the undifferentiated ``partnership_income`` column is not read;
     ``passive_partnership_s_corp_income`` counts only when the row carries
-    it (the pinned Populace artifact and PolicyEngine-US 1.764.6 do not).
+    it (the pinned Microcosm artifact and PolicyEngine-US 1.764.6 do not).
     Form 4797 amounts (lines 6 and 11-12) and estate/trust passive income
     (Schedule E line 34) have no source column and are not modeled.
     """
@@ -2632,7 +2659,7 @@ def project_section_152_c_person_inputs(
         "individual_is_permanently_and_totally_disabled": bool_value(
             person.get("is_permanently_and_totally_disabled", False)
         ),
-        "individual_is_younger_than_taxpayer": context.is_tax_unit_dependent,
+        "individual_is_younger_than_taxpayer": context.individual_is_younger_than_taxpayer,
         "individual_age_at_close_of_calendar_year": money(person["age"]),
         "individual_is_student": bool_value(
             person.get("is_full_time_college_student", False)
@@ -2719,6 +2746,11 @@ def project_tax_unit_person_contexts(
     persons: list[Any],
 ) -> list[PersonProjectionContext]:
     head_index, spouse_index = tax_unit_head_spouse_indices(persons)
+    # The module takes one Boolean. On a joint return either filer can
+    # satisfy the comparison, regardless of which one is named first.
+    filer_ages = [
+        money(persons[i]["age"]) for i in (head_index, spouse_index) if i is not None
+    ]
     filer_has_valid_child_ctc_ssn = any(
         index in {head_index, spouse_index}
         and valid_child_ssn_type(str(person.get("ssn_card_type", "")))
@@ -2730,13 +2762,12 @@ def project_tax_unit_person_contexts(
         is_head = index == head_index
         is_spouse = index == spouse_index
         is_tax_unit_dependent = not is_head and not is_spouse
+        younger = any(age < filer_age for filer_age in filer_ages)
+        # 152(c)(3)(B) waives the whole of (A), including "younger than".
+        student = bool_value(person.get("is_full_time_college_student", False))
         qualifying_child_under_section_152_c = is_tax_unit_dependent and (
-            age < 19
-            or (
-                bool_value(person.get("is_full_time_college_student", False))
-                and age < 24
-            )
-            or bool_value(person.get("is_permanently_and_totally_disabled", False))
+            bool_value(person.get("is_permanently_and_totally_disabled", False))
+            or (younger and (age < 19 or (student and age < 24)))
         )
         ctc_qualifying_child = (
             qualifying_child_under_section_152_c
@@ -2750,6 +2781,7 @@ def project_tax_unit_person_contexts(
                 is_head=is_head,
                 is_spouse=is_spouse,
                 is_tax_unit_dependent=is_tax_unit_dependent,
+                individual_is_younger_than_taxpayer=younger,
                 qualifying_child_under_section_152_c=(
                     qualifying_child_under_section_152_c
                 ),
@@ -2763,7 +2795,24 @@ def project_tax_unit_person_contexts(
     return contexts
 
 
+def source_tax_unit_role(person: Any) -> str:
+    """The Microcosm constructor's ``tax_unit_role_input``; unsupplied is ``""``."""
+    return normalize_role(row_value(person, "tax_unit_role_input", ""))
+
+
 def tax_unit_head_spouse_indices(persons: list[Any]) -> tuple[int | None, int | None]:
+    """The head's and spouse's positions in ``persons``, by one rule.
+
+    1. PolicyEngine's role flags (``is_tax_unit_head`` / ``is_tax_unit_spouse``),
+       when the rows carry them. ``load_policyengine_tax_data`` sets those flags
+       from the Microcosm constructor's roles (``apply_source_tax_unit_roles``),
+       so on Microcosm rows they are the constructor's HEAD and SPOUSE, and the
+       PolicyEngine filing status the bridge passes through is computed for
+       that same unit (axiom-oracles#633).
+    2. Otherwise the constructor's ``tax_unit_role_input`` HEAD and SPOUSE.
+    3. Otherwise the oldest adult heads the unit, and the next-oldest adult is
+       the spouse unless a member is separated.
+    """
     has_explicit_tax_unit_roles = any(
         "is_tax_unit_head" in person or "is_tax_unit_spouse" in person
         for person in persons
@@ -2782,6 +2831,13 @@ def tax_unit_head_spouse_indices(persons: list[Any]) -> tuple[int | None, int | 
         return (
             head_indices[0] if head_indices else None,
             spouse_indices[0] if spouse_indices else None,
+        )
+
+    roles = [source_tax_unit_role(person) for person in persons]
+    if "HEAD" in roles:
+        return (
+            roles.index("HEAD"),
+            roles.index("SPOUSE") if "SPOUSE" in roles else None,
         )
 
     adult_indices = [
@@ -2808,37 +2864,17 @@ def tax_unit_head_spouse_indices(persons: list[Any]) -> tuple[int | None, int | 
 def tax_unit_filers(persons: list[Any]) -> list[Any]:
     """The tax unit's head and spouse, in that order; dependents are dropped.
 
-    These are the filers of the unit the bridge projects. Rows that carry
-    PolicyEngine role flags (``is_tax_unit_head`` / ``is_tax_unit_spouse``)
-    use them, because the bridge also passes through PolicyEngine's filing
-    status for that same unit. PolicyEngine-US before 2.34.0 derives those
-    flags by age, so it can file a head with an adult the Populace
-    constructor marks a dependent; axiom-oracles#633 tracks moving the whole
-    unit (filers and filing status) to the constructor's roles together.
-    Rows with no role flags at all take the constructor's
-    ``tax_unit_role_input`` HEAD and SPOUSE rows when present.
+    These are the filers of the unit the bridge projects, taken by
+    ``tax_unit_head_spouse_indices``, the rule the person contexts use too.
 
-    Every tax unit files a return, so when neither the role flags nor the
-    adult-age fallback name a head (a 17-year-old filing alone, whose
-    PolicyEngine role flags are all false), the head is the source
+    Every tax unit files a return, so when that rule names no head (rows
+    whose role flags are all false, such as a 17-year-old filing alone under a
+    PolicyEngine-US that ranks by age), the head is the source
     ``tax_unit_role_input`` HEAD row, and failing that the oldest member not
-    already known to be the spouse or a source DEPENDENT. A spouse the flags
-    already identify is kept; otherwise a source SPOUSE row is the spouse.
+    already known to be the spouse or a source DEPENDENT. A spouse the rule
+    already identifies is kept; otherwise a source SPOUSE row is the spouse.
     """
-    roles = [
-        str(row_value(person, "tax_unit_role_input", "") or "").strip().upper()
-        for person in persons
-    ]
-    has_role_flags = any(
-        "is_tax_unit_head" in person or "is_tax_unit_spouse" in person
-        for person in persons
-    )
-    if not has_role_flags and "HEAD" in roles:
-        head_index = roles.index("HEAD")
-        spouse_index = roles.index("SPOUSE") if "SPOUSE" in roles else None
-        return [
-            persons[index] for index in (head_index, spouse_index) if index is not None
-        ]
+    roles = [source_tax_unit_role(person) for person in persons]
     head_index, spouse_index = tax_unit_head_spouse_indices(persons)
     if head_index is None:
         candidates = [
@@ -2876,7 +2912,7 @@ def filer_meets_eitc_identification_requirements(persons: list[Any]) -> bool:
 
 
 # One engine call evaluates a whole surface over the selected population, so a
-# full Populace run on a loaded host can outlast the defaults; a population
+# full Microcosm run on a loaded host can outlast the defaults; a population
 # lane raises them through the environment rather than editing the bridge.
 ENGINE_COMPILE_TIMEOUT_ENV = "AXIOM_ENGINE_COMPILE_TIMEOUT_SECONDS"
 ENGINE_RUN_TIMEOUT_ENV = "AXIOM_ENGINE_RUN_TIMEOUT_SECONDS"
@@ -2935,7 +2971,7 @@ def run_axiom_program(
     # parent or renamed alias is forwarded (axiom_oracles.rulespec_roots).
     checkout = require_canonical_rulespec_root(rulespec_root)
     compile_program = program
-    with tempfile.TemporaryDirectory(prefix="axiom-tax-populace-") as tmpdir:
+    with tempfile.TemporaryDirectory(prefix="axiom-tax-microcosm-") as tmpdir:
         # The engine CLI requires an explicit --rulespec-root naming a
         # canonical rulespec-<country> checkout whose top level holds ONLY
         # jurisdiction directories. Upstream rulespec-us also
@@ -3376,10 +3412,10 @@ def compare_outputs(
         dataset_identity=pe_data.get("dataset_identity") or None,
         relation_binding_diagnostics=diagnostics if diagnostics.get("count") else None,
         projection_notes=[
-            "Current CTC projection uses Populace raw tax-unit membership, age, "
+            "Current CTC projection uses Microcosm raw tax-unit membership, age, "
             "student status, separation status, and SSN-card type to reconstruct "
             "the structural Section 152 facts needed by 26 USC 24.",
-            "Standard deduction projection uses Populace raw ages, blindness, and "
+            "Standard deduction projection uses Microcosm raw ages, blindness, and "
             "tax-unit membership to reconstruct aged-or-blind counts under "
             "26 USC 63(f).",
             "AGI remains a boundary input until upstream AGI rules are encoded "
@@ -3388,24 +3424,24 @@ def compare_outputs(
             "filing-status rule.",
             "The standard deduction comparison currently treats dependency by "
             "another taxpayer and earned income as boundary-false/zero because "
-            "those upstream facts are not yet encoded from Populace leaf inputs.",
+            "those upstream facts are not yet encoded from Microcosm leaf inputs.",
             "OASDI payroll projections run Axiom 3121(a)(1) before sections "
             "3101(a) and 3111(a), so taxable OASDI wages are no longer taken "
             "from PolicyEngine. The section 230 contribution-and-benefit base "
             "is resolved by running the encoded SSA automatic-determination "
             "RuleSpec before section 3121(a)(1).",
-            "Payroll projections derive FICA wages from Populace employment-income "
+            "Payroll projections derive FICA wages from Microcosm employment-income "
             "and Section 125 health/HSA payroll-deduction leaves instead of "
             "feeding Axiom from PolicyEngine payroll_tax_gross_wages. "
             "Traditional 401(k) and 403(b) elective deferrals are deliberately "
             "not subtracted from the FICA wage base.",
             "Capital-gain-definition projections compare Section 1(h) net and "
-            "adjusted net capital gain from Populace raw capital-gain, dividend, "
+            "adjusted net capital gain from Microcosm raw capital-gain, dividend, "
             "investment-income-election, and unrecaptured-section-1250 fields. "
             "The full capital-gains-tax surface waits on encoded upstream "
             "taxable income rather than using PolicyEngine taxable income as "
             "an Axiom input.",
-            "EITC projections supply Populace wage and self-employment leaf facts "
+            "EITC projections supply Microcosm wage and self-employment leaf facts "
             "including farm operations and partnership self-employment income "
             "to Sections 32(c)(2) and 1402(a); Section 32 earned income is "
             "computed by Axiom and compared as an output rather than passed in "
@@ -3417,7 +3453,7 @@ def compare_outputs(
             "boundary inputs until those federal tax chains are encoded "
             "end-to-end.",
             "AOTC projections run encoded 26 USC 25A math from "
-            "Populace/PolicyEngine adjusted qualified-tuition, enrollment, "
+            "Microcosm/PolicyEngine adjusted qualified-tuition, enrollment, "
             "credential, institution, prior-claim, and SSN-card facts. "
             "Educational assistance is not subtracted a second time because "
             "PolicyEngine exposes only the already creditable "
@@ -3443,7 +3479,7 @@ def compare_outputs(
 def print_report(
     report: TaxComparisonReport, *, tolerance: float, relative_tolerance: float
 ) -> None:
-    print("PolicyEngine tax Populace comparison")
+    print("PolicyEngine tax Microcosm comparison")
     identity_line = format_dataset_identity(report.dataset_identity)
     if identity_line:
         print(identity_line)

@@ -20,12 +20,39 @@ Design memo: _tariff-parity/laneB-design.md (lane workspace).
 from __future__ import annotations
 
 import csv
+import hashlib
+import io
 import json
+import re
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
 
 from axiom_oracles.core.case import Case, Entity
+
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _read_verified_reference_csv(
+    csv_path: Path, provenance_path: Path, sha_key: str
+) -> str:
+    """Read ``csv_path`` once and verify its SHA-256 against ``provenance_path``."""
+    provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
+    raw_expected = provenance.get(sha_key) if isinstance(provenance, dict) else None
+    expected = raw_expected.strip().lower() if isinstance(raw_expected, str) else ""
+    if not _SHA256_RE.fullmatch(expected):
+        raise ValueError(
+            f"invalid or missing {sha_key!r} pin in {provenance_path}: "
+            f"expected 64-hex sha256, got {raw_expected!r}"
+        )
+    data = csv_path.read_bytes()
+    actual = hashlib.sha256(data).hexdigest()
+    if actual != expected:
+        raise ValueError(
+            f"sha256 mismatch for {csv_path}: expected {expected} "
+            f"(from {provenance_path.name}:{sha_key}), got {actual}"
+        )
+    return data.decode("utf-8")
 
 # Earliest date the composed spine parameterizes (every effective_from in
 # rulespec-us us/policies/cbp/us-tariff-duty/composition.yaml is
@@ -151,50 +178,60 @@ def dotted_hts(hts10: str) -> str:
 
 
 def load_bridge(reference_dir: Path) -> dict[str, str]:
-    """census 4-digit code -> ISO alpha-2, from the committed bridge."""
+    """census 4-digit code -> ISO alpha-2, verified against bridge_provenance.json."""
+    text = _read_verified_reference_csv(
+        reference_dir / "census_iso_bridge.csv",
+        reference_dir / "bridge_provenance.json",
+        "bridge_sha256",
+    )
     bridge: dict[str, str] = {}
-    with (reference_dir / "census_iso_bridge.csv").open() as fh:
-        for row in csv.DictReader(fh):
-            if row["iso2"]:
-                bridge[row["census_code"]] = row["iso2"]
+    for row in csv.DictReader(io.StringIO(text, newline="")):
+        if row["iso2"]:
+            bridge[row["census_code"]] = row["iso2"]
     return bridge
 
 
 def load_provenance(reference_dir: Path) -> dict:
-    return json.loads((reference_dir / "yale_panel_provenance.json").read_text())
+    return json.loads(
+        (reference_dir / "yale_panel_provenance.json").read_text(encoding="utf-8")
+    )
 
 
 def load_reference(reference_dir: Path) -> tuple[list[PanelInterval], list[str]]:
-    """Load the committed extract.
+    """Load the committed extract, verified against yale_panel_provenance.json.
 
     Returns the intervals and the census codes with no ISO bridge entry
     (``bridge_artifact`` material — currently none; kept as a hard surface
     so a Schedule C drift can never silently drop countries).
     """
     bridge = load_bridge(reference_dir)
+    text = _read_verified_reference_csv(
+        reference_dir / "yale_panel_slice.csv",
+        reference_dir / "yale_panel_provenance.json",
+        "extract_sha256",
+    )
     intervals: list[PanelInterval] = []
     unbridged: set[str] = set()
-    with (reference_dir / "yale_panel_slice.csv").open() as fh:
-        for row in csv.DictReader(fh):
-            census = row["country"]
-            iso2 = bridge.get(census)
-            if iso2 is None:
-                unbridged.add(census)
-                continue
-            intervals.append(
-                PanelInterval(
-                    hts10=row["hts10"],
-                    country_census=census,
-                    iso2=iso2,
-                    revision=row["revision"],
-                    valid_from=date.fromisoformat(row["valid_from"]),
-                    valid_until=date.fromisoformat(row["valid_until"]),
-                    rates={
-                        column: float(row[column])
-                        for column in YALE_STATUTORY_COLUMNS
-                    },
-                )
+    for row in csv.DictReader(io.StringIO(text, newline="")):
+        census = row["country"]
+        iso2 = bridge.get(census)
+        if iso2 is None:
+            unbridged.add(census)
+            continue
+        intervals.append(
+            PanelInterval(
+                hts10=row["hts10"],
+                country_census=census,
+                iso2=iso2,
+                revision=row["revision"],
+                valid_from=date.fromisoformat(row["valid_from"]),
+                valid_until=date.fromisoformat(row["valid_until"]),
+                rates={
+                    column: float(row[column])
+                    for column in YALE_STATUTORY_COLUMNS
+                },
             )
+        )
     return intervals, sorted(unbridged)
 
 

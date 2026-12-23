@@ -8,11 +8,11 @@ upstream tax-unit projections for New York taxable income and supplied NYC
 credits that are not yet independently recomposed from raw ECPS facts.
 
 This diagnostic deliberately loads the NYC per-city Enhanced-CPS file
-(``NYC_ECPS_DATASET`` below) rather than the certified populace-us artifact
-every other US suite reads: populace-us has no place geography yet, so a
-national populace artifact cannot be filtered to NYC. It is the sanctioned last
-Enhanced-CPS load in this repo and retires only when the populace spine grows
-place grain — TheAxiomFoundation/axiom-oracles#74 (and PolicyEngine/populace#204).
+(``NYC_ECPS_DATASET`` below) rather than the certified Microcosm US artifact
+every other US suite reads: Microcosm US has no place geography yet, so a
+national Microcosm artifact cannot be filtered to NYC. It is the sanctioned last
+Enhanced-CPS load in this repo and retires only when the Microcosm spine grows
+place grain — TheAxiomFoundation/axiom-oracles#74 (and PolicyEngine/microcosm#204).
 The ``ecps`` naming here is therefore accurate, not a leftover lie.
 """
 
@@ -32,6 +32,10 @@ from typing import Any
 from policyengine_us import Microsimulation
 
 from axiom_oracles.comparison.dispositions import apply_dispositions_from_dir
+from axiom_oracles.populations.populace_us import (
+    NYC_ENHANCED_CPS_DATASET,
+    resolve_nyc_enhanced_cps_path,
+)
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -42,7 +46,7 @@ AXIOM_ENGINE = (
     Path.home() / "axiom-rules-engine" / "target" / "release" / "axiom-rules-engine"
 )
 
-NYC_ECPS_DATASET = "hf://policyengine/policyengine-us-data/cities/NYC.h5"
+NYC_ECPS_DATASET = NYC_ENHANCED_CPS_DATASET
 SCHOOL_PROGRAM = (
     RULESPEC_NY
     / "policies"
@@ -211,7 +215,8 @@ def main() -> int:
 
 
 def _load_tax_unit_rows(*, sample_size: int) -> TaxUnitRows:
-    sim = Microsimulation(dataset=NYC_ECPS_DATASET)
+    nyc_dataset_path = resolve_nyc_enhanced_cps_path()
+    sim = Microsimulation(dataset=nyc_dataset_path)
     year = 2026
 
     tax_unit_ids = _clean_ids(_values(sim.calculate("tax_unit_id", period=year)))

@@ -67,11 +67,13 @@ predicates), a geography ``scope`` (``census_state`` from the SOI code, or
 from __future__ import annotations
 
 import csv
+import errno
 import hashlib
 import io
 import math
 import os
 import re
+import stat
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -247,6 +249,37 @@ class TaxsimCsvFile:
         return TaxsimCsvSelection(cases=cases, summary=summary)
 
 
+def _read_regular_file_bytes(file_path: Path) -> bytes:
+    """Single-read O_NOFOLLOW + O_NONBLOCK helper refusing symlinks and non-regular files."""
+    o_nofollow = getattr(os, "O_NOFOLLOW", None)
+    if o_nofollow is None:
+        raise TaxsimCsvIntegrityError(
+            "Platform does not support os.O_NOFOLLOW; refusing to open "
+            f"TAXSIM CSV {file_path} without symlink protection."
+        )
+    flags = os.O_RDONLY | o_nofollow | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(file_path, flags)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise TaxsimCsvIntegrityError(
+                f"TAXSIM CSV {file_path} is a symlink; refusing to follow symlinks."
+            ) from exc
+        raise
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise TaxsimCsvIntegrityError(
+                f"TAXSIM CSV {file_path} is not a regular file."
+            )
+        with os.fdopen(fd, "rb") as handle:
+            fd = -1
+            return handle.read()
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
 def read_taxsim_csv(
     path: str | os.PathLike[str],
     *,
@@ -257,17 +290,18 @@ def read_taxsim_csv(
 ) -> TaxsimCsvFile:
     """Read, hash, and validate a TAXSIM-format CSV (see the module contract)."""
     year_override = _year_override(period)
-    # ``is not None``, not truthiness: an explicitly empty pin (e.g. an unset
-    # shell variable) must fail validation, never silently disable it.
-    expected = (
-        _normalize_sha256(expected_sha256) if expected_sha256 is not None else None
-    )
+    if expected_sha256 is None:
+        raise TaxsimCsvIntegrityError(
+            "TAXSIM CSV requires expected_sha256 (64 lowercase hex characters); "
+            "refusing to load an unpinned file."
+        )
+    expected = _normalize_sha256(expected_sha256)
     normalized_origin = _normalize_origin(origin) if origin is not None else None
 
     file_path = Path(os.path.expandvars(os.path.expanduser(os.fspath(path))))
-    data = file_path.read_bytes()
+    data = _read_regular_file_bytes(file_path)
     sha256 = hashlib.sha256(data).hexdigest()
-    if expected is not None and sha256 != expected:
+    if sha256 != expected:
         raise TaxsimCsvIntegrityError(
             f"TAXSIM CSV {file_path} failed its sha256 check: expected "
             f"{expected}, got {sha256}. Refusing to load cases from a file "

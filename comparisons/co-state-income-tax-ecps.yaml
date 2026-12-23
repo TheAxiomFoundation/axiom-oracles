@@ -28,15 +28,14 @@ runner:
     left: axiom
     right: policyengine
     population: enhanced-cps
+    jurisdiction_fips: "08"
     sample_size: 0
     period: "2026"
     suite: co-state-income-tax-ecps
     concept: us:tax/state-income-tax#liability
     axiom_rulespec_repo_roots: $HOME/oracle-pins
     axiom_rulespec_repo_roots_revision: ca2d424f
-    # The CO slice is ~1,200 tax units — well under FULL_CASE_INPUT_LIMIT —
-    # but the jurisdiction filter runs inside the tax bridge, so the CLI's
-    # loaded-case heuristic sees the whole national ECPS. Force evidence on.
+    # Keep full evidence regardless of the Colorado case count.
     include_case_inputs: true
 
 artifacts:

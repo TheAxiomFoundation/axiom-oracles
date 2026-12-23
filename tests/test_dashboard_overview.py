@@ -13,6 +13,8 @@ import json
 import sys
 from pathlib import Path
 
+from scripts.oracle_data import WITHDRAWN_REPORT
+
 
 def _load_module():
     path = Path(__file__).parents[1] / "scripts" / "generate_dashboard_overview.py"
@@ -119,3 +121,21 @@ def test_crlf_bundle_edit_fails_check(tmp_path, monkeypatch):
 def test_missing_bundle_fails_check(tmp_path, monkeypatch):
     module, _ = _seed(tmp_path, monkeypatch)
     assert _run(module, monkeypatch, "--check") == 1
+
+
+def test_missing_withdrawn_report_fails_check(tmp_path, monkeypatch, capsys):
+    module, data = _seed(tmp_path, monkeypatch)
+    manifest = data / "manifest.json"
+    reports = ["a.json", "missing-ordinary-report.json"]
+    manifest.write_text(json.dumps({"reports": reports}))
+    assert _run(module, monkeypatch) == 0
+    assert _run(module, monkeypatch, "--check") == 0
+
+    manifest.write_text(json.dumps({"reports": [*reports, WITHDRAWN_REPORT]}))
+    assert _run(module, monkeypatch, "--check") == 1
+    assert "Remove its entry from manifest.json" in capsys.readouterr().out
+    assert _run(module, monkeypatch) == 1
+
+    (data / WITHDRAWN_REPORT).write_text("{}")
+    assert _run(module, monkeypatch) == 0
+    assert _run(module, monkeypatch, "--check") == 0

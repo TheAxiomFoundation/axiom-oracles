@@ -1421,6 +1421,7 @@ def _build_report(
             period=period,
             rulespec_root=rulespec_root,
             fiscal_year=fiscal_year,
+            qc_csv=_qc_csv_provenance(exclusion_log),
         ),
     }
 
@@ -1554,10 +1555,12 @@ def _oracle_provenance(
     period: snap_populace.Period,
     rulespec_root: Path,
     fiscal_year: int,
+    qc_csv: dict | None = None,
 ) -> dict:
     return {
         "overlay": overlay_build.provenance,
         "pins": _pin_dict(pins),
+        "qc_csv": qc_csv,
         "axiom_binary": str(axiom_binary),
         "rulespec_root": str(rulespec_root),
         "fiscal_year": fiscal_year,
@@ -1754,6 +1757,22 @@ def _pin_dict(pin: Any) -> dict | None:
         key: _jsonable(getattr(pin, key))
         for key in ("fiscal_year", "url", "sha256", "archive_member")
         if hasattr(pin, key)
+    }
+
+
+def _qc_csv_provenance(log: Any) -> dict | None:
+    """Return the name, sha256 and size of the CSV the loader read, if known.
+
+    ``load_qc_units`` records them on its exclusion log; a log without a
+    ``source`` gives ``None``.
+    """
+    source = getattr(log, "source", None)
+    if source is None:
+        return None
+    return {
+        "file": source.file,
+        "sha256": source.sha256,
+        "size_bytes": source.size_bytes,
     }
 
 

@@ -16,6 +16,8 @@ name: Affected suite rerun
 # rulespec-us checkout and the pinned QC file, and packs a `refreshed-<suite>`
 # bundle only for a report its `check` accepts as live and exact. The same
 # publish job applies those bundles.
+# Suites marked `scheduled: false` run only by name through comparisons.yml.
+# The selector excludes them from both stale sweeps and force_all runs.
 #
 # Selection is deterministic and committed:
 #   comparisons/affected_map.json   suite → affected rulespec repos
@@ -52,7 +54,7 @@ on:
     inputs:
       force_all:
         description: >-
-          Rerun every CI-runnable mapped suite regardless of freshness
+          Rerun every scheduled CI-runnable mapped suite regardless of freshness
           (suites without a CI-runnable registry name are reported, not
           dispatched)
         required: false
@@ -258,7 +260,7 @@ jobs:
         working-directory: axiom-oracles
         run: python3 scripts/oracle_data.py materialize --baseline
 
-      - name: Cache pinned populace-us artifact (HF hub cache)
+      - name: Cache pinned Microcosm US artifact (HF hub cache)
         uses: actions/cache@v4
         with:
           path: ~/.cache/huggingface
@@ -287,7 +289,7 @@ jobs:
           AXIOM_RULES_REPO: ${{ github.workspace }}/axiom-rules
           # Stamp the refreshed report as an affected-rerun (provenance.run_kind).
           AXIOM_ORACLES_RUN_KIND: affected-rerun
-          # Pinned Populace artifacts: the UK one lives in a private HF repo
+          # Pinned Microcosm artifacts: the UK one lives in a private HF repo
           # (policyengine/populace-uk-private), and the public US one is
           # rate-limited unauthenticated. Empty until the org
           # HUGGING_FACE_TOKEN is restored and shared to this repo

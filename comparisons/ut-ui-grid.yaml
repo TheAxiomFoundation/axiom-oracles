@@ -1,0 +1,265 @@
+# Compare Utah UI monetary eligibility, weekly benefit amount, maximum weeks
+# and maximum benefit amount for Axiom and PolicyEngine-US. Weekly payable is
+# a diagnostic. This synthetic household grid supplies one person's quarterly
+# wage history per case because the CPS has no quarterly wage histories.
+#
+# Utah UI first appeared in PolicyEngine-US 2.221.2. The shared 1.x oracle
+# predates it, and the policyengine meta package pins 1.x, so this comparison
+# pins its own US and core releases.
+#
+# Both sides use the same DWS sources. Agreement cannot settle the $801 vs
+# $806 maximum. The rulespec-us source-conflict register settles it under
+# us-ut:ui-2026-maximum-wba. Separately, the January 2026 printed schedule
+# is $1 above the statute for 28 rows, from $20,332.00 through $21,059.99
+# in high-quarter wages. The grid samples both ends and the interior.
+#
+# Axiom is pending until the modules in rulespec-us#3671 land. One follow-up
+# can map the input and output IDs and enable scheduling. Until then, use
+# workflow_dispatch with only=ut-ui-grid.
+
+name: ut-ui-grid
+title: Utah unemployment insurance household grid
+description: >-
+  Exercises Utah's 2026 monetary eligibility, benefit amount, duration and
+  partial benefit rules. Axiom mappings are pending.
+scheduled: false
+
+runner:
+  type: state-ui-grid
+  parameters:
+    state: UT
+    period: "2026"
+    policyengine_us_version: "2.224.31"
+    policyengine_core_version: "3.49.8"
+    outputs:
+      monetarily_eligible:
+        policyengine_variable: ut_ui_monetarily_eligible
+        axiom_output: null
+        status: pending-encoding
+      weekly_benefit_amount:
+        policyengine_variable: ut_ui_weekly_benefit_amount
+        axiom_output: null
+        status: pending-encoding
+      max_weeks:
+        policyengine_variable: ut_ui_max_weeks
+        axiom_output: null
+        status: pending-encoding
+      maximum_benefit_amount:
+        policyengine_variable: ut_ui_maximum_benefit_amount
+        axiom_output: null
+        status: pending-encoding
+    diagnostics:
+      weekly_payable: ut_ui_weekly_payable
+    axiom_inputs:
+      base_period_wages: null
+      high_quarter_wages: null
+      quarters_with_wages: null
+      gross_weekly_earnings: null
+
+    # Each row is a separate one-person household. Dollar inputs are in
+    # dollars and cents. Omitted gross_weekly_earnings defaults to zero.
+    grid:
+      - id: no-wages
+        base_period_wages: 0
+        high_quarter_wages: 0
+        quarters_with_wages: 0
+        note: Utah Code 35A-4-403(1)(f)(i) — exercise the eligibility mask with no wages.
+      - id: one-quarter
+        base_period_wages: 6000
+        high_quarter_wages: 6000
+        quarters_with_wages: 1
+        note: R994-401-201(5) — concentrate all wages in one quarter.
+      - id: two-quarters-one-cent
+        base_period_wages: 6000.01
+        high_quarter_wages: 6000
+        quarters_with_wages: 2
+        note: R994-401-201(5) — add one cent in a second quarter.
+      - id: minimum-below
+        base_period_wages: 5499.99
+        high_quarter_wages: 3000
+        quarters_with_wages: 2
+        note: Utah Code 35A-4-201(16) — one cent below the base-period minimum.
+      - id: minimum-at
+        base_period_wages: 5500
+        high_quarter_wages: 3000
+        quarters_with_wages: 2
+        note: Utah Code 35A-4-201(16) — meet the base-period minimum exactly.
+      - id: minimum-above
+        base_period_wages: 5500.01
+        high_quarter_wages: 3000
+        quarters_with_wages: 2
+        note: Utah Code 35A-4-201(16) — one cent above the base-period minimum.
+      - id: multiple-below
+        base_period_wages: 5999.99
+        high_quarter_wages: 4000
+        quarters_with_wages: 2
+        note: Utah Code 35A-4-403(1)(f)(i) — one cent below 1.5 times the high quarter.
+      - id: multiple-at
+        base_period_wages: 6000
+        high_quarter_wages: 4000
+        quarters_with_wages: 2
+        note: Utah Code 35A-4-403(1)(f)(i) — exactly 1.5 times the high quarter.
+      - id: multiple-above
+        base_period_wages: 6000.01
+        high_quarter_wages: 4000
+        quarters_with_wages: 2
+        note: Utah Code 35A-4-403(1)(f)(i) — one cent above 1.5 times the high quarter.
+      - id: minimum-even-quarters
+        base_period_wages: 5500
+        high_quarter_wages: 1375
+        quarters_with_wages: 4
+        note: Utah Code 35A-4-401(2) — split the minimum wages evenly across four quarters.
+
+      - id: truncation-low-below
+        base_period_wages: 5500
+        high_quarter_wages: 1377.99
+        quarters_with_wages: 4
+        note: Utah Code 35A-4-401(2) — one cent below 53 times $26.
+      - id: truncation-low-at
+        base_period_wages: 5500
+        high_quarter_wages: 1378
+        quarters_with_wages: 4
+        note: Utah Code 35A-4-401(2) — high quarter exactly 53 times $26.
+      - id: truncation-middle-below
+        base_period_wages: 10400
+        high_quarter_wages: 5199.99
+        quarters_with_wages: 3
+        note: Utah Code 35A-4-401(2) — one cent below 200 times $26.
+      - id: truncation-middle-at
+        base_period_wages: 10400
+        high_quarter_wages: 5200
+        quarters_with_wages: 3
+        note: Utah Code 35A-4-401(2) — high quarter exactly 200 times $26.
+      - id: truncation-high-below
+        base_period_wages: 19000
+        high_quarter_wages: 10399.99
+        quarters_with_wages: 2
+        note: Utah Code 35A-4-401(2) — one cent below 400 times $26.
+      - id: truncation-high-at
+        base_period_wages: 19000
+        high_quarter_wages: 10400
+        quarters_with_wages: 2
+        note: Utah Code 35A-4-401(2) — high quarter exactly 400 times $26.
+
+      - id: schedule-before
+        base_period_wages: 36000
+        high_quarter_wages: 20331.99
+        quarters_with_wages: 2
+        note: Utah Code 35A-4-401(2) — one cent before the printed schedule band.
+      - id: schedule-first
+        base_period_wages: 36000
+        high_quarter_wages: 20332
+        quarters_with_wages: 2
+        note: Utah Code 35A-4-401(2) — start of the first disputed schedule row.
+      - id: schedule-middle
+        base_period_wages: 36000
+        high_quarter_wages: 20696
+        quarters_with_wages: 2
+        note: Utah Code 35A-4-401(2) — fourteen $26 increments into the band.
+      - id: schedule-last
+        base_period_wages: 36000
+        high_quarter_wages: 21059.99
+        quarters_with_wages: 2
+        note: Utah Code 35A-4-401(2) — last cent in the disputed schedule band.
+      - id: schedule-after
+        base_period_wages: 36000
+        high_quarter_wages: 21060
+        quarters_with_wages: 2
+        note: Utah Code 35A-4-401(2) — first high quarter beyond the band.
+      - id: weekly-cap-below
+        base_period_wages: 36000
+        high_quarter_wages: 21085.99
+        quarters_with_wages: 2
+        note: Utah Code 35A-4-401(2) — one cent below the weekly cap threshold.
+      - id: weekly-cap-at
+        base_period_wages: 36000
+        high_quarter_wages: 21086
+        quarters_with_wages: 2
+        note: Utah Code 35A-4-401(2) — high quarter exactly at the weekly cap threshold.
+      - id: weekly-cap-next
+        base_period_wages: 36000
+        high_quarter_wages: 21112
+        quarters_with_wages: 2
+        note: Utah Code 35A-4-401(2) — next $26 increment after the cap threshold.
+      - id: weekly-cap-far
+        base_period_wages: 80000
+        high_quarter_wages: 50000
+        quarters_with_wages: 2
+        note: Utah Code 35A-4-401(2) — high quarter far above the cap threshold.
+
+      # H = 26 × (0.27 × 1,000 + 5) makes each $1,000 of B one week
+      # before flooring and applying the duration limits.
+      - id: duration-middle-below
+        base_period_wages: 14999.99
+        high_quarter_wages: 7150
+        quarters_with_wages: 3
+        note: Utah Code 35A-4-401(4) — one cent short of a mid-range whole week.
+      - id: duration-middle-at
+        base_period_wages: 15000
+        high_quarter_wages: 7150
+        quarters_with_wages: 3
+        note: Utah Code 35A-4-401(4) — mid-range duration at a whole week.
+      - id: duration-cap-below
+        base_period_wages: 25999.99
+        high_quarter_wages: 7150
+        quarters_with_wages: 4
+        note: Utah Code 35A-4-401(4) — one cent short of the duration cap.
+      - id: duration-cap-at
+        base_period_wages: 26000
+        high_quarter_wages: 7150
+        quarters_with_wages: 4
+        note: Utah Code 35A-4-401(4) — base-period wages at the duration cap.
+      - id: duration-cap-above
+        base_period_wages: 26000.01
+        high_quarter_wages: 7150
+        quarters_with_wages: 4
+        note: Utah Code 35A-4-401(4) — one cent above the duration cap threshold.
+      - id: duration-cap-next
+        base_period_wages: 27000
+        high_quarter_wages: 7150
+        quarters_with_wages: 4
+        note: Utah Code 35A-4-401(4) — an extra whole week of wages beyond the cap.
+
+      - id: disregard-below
+        base_period_wages: 15000
+        high_quarter_wages: 7150
+        quarters_with_wages: 3
+        gross_weekly_earnings: 80.99
+        note: Utah Code 35A-4-401(3) — earnings one cent below the disregard.
+      - id: disregard-at
+        base_period_wages: 15000
+        high_quarter_wages: 7150
+        quarters_with_wages: 3
+        gross_weekly_earnings: 81
+        note: Utah Code 35A-4-401(3) — earnings exactly at the 30% disregard.
+      - id: disregard-above
+        base_period_wages: 15000
+        high_quarter_wages: 7150
+        quarters_with_wages: 3
+        gross_weekly_earnings: 82
+        note: Utah Code 35A-4-401(3) — earnings one dollar above the disregard.
+      - id: earnings-just-under-weekly-amount
+        base_period_wages: 15000
+        high_quarter_wages: 7150
+        quarters_with_wages: 3
+        gross_weekly_earnings: 269.99
+        note: Utah Code 35A-4-401(3) — earnings one cent below the weekly amount.
+      - id: earnings-at-weekly-amount
+        base_period_wages: 15000
+        high_quarter_wages: 7150
+        quarters_with_wages: 3
+        gross_weekly_earnings: 270
+        note: Utah Code 35A-4-401(3) — earnings at the weekly amount.
+      - id: earnings-full-offset
+        base_period_wages: 15000
+        high_quarter_wages: 7150
+        quarters_with_wages: 3
+        gross_weekly_earnings: 351
+        note: Utah Code 35A-4-401(3) — earnings cover the weekly amount plus the disregard.
+
+artifacts:
+  report_basename: axiom-policyengine-ut-ui-grid
+
+dashboard:
+  filename: axiom-policyengine-ut-ui-grid.json
+  suite: ut-ui-grid

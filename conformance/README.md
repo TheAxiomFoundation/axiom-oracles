@@ -177,7 +177,10 @@ The following producer paths differ in the returned evidence they retain:
 The broader matched-case EFRS, final-boundary state and per-column Yale
 migrations are documented here rather than inferred from counts or added to
 historical artifacts. They require native producer changes and a genuine rerun
-before those missing pairs can restore coverage.
+before those missing pairs can restore coverage. The eFRS runner keeps new
+full reports under `reports/`. The existing public Universal Credit eFRS
+report contains aggregates only. Public eFRS policy coverage would require a
+suite with publishable same-case evidence.
 
 ## The pieces
 

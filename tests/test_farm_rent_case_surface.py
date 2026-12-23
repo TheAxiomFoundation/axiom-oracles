@@ -42,6 +42,24 @@ gain of such taxpayer for the taxable year which is attributable to such
 trades or businesses, plus" the threshold. Form 461 (2025): "5 Enter amount
 from Schedule 1 (Form 1040), line 5".
 
+Rev. Proc. 2025-32, section 4.31: "For taxable years beginning in 2026, in
+determining a taxpayer's excess business loss, the amount under
+§ 461(l)(3)(A)(ii)(II) is $256,000 ($512,000 for joint returns)."
+
+26 USC 199A(i)(2)(A): the $400 minimum is for "a taxpayer whose aggregate
+qualified business income with respect to all active qualified trades or
+businesses of the taxpayer for such taxable year is at least $1,000".
+199A(i)(2)(B): an active trade or business is one "in which the taxpayer
+materially participates (within the meaning of section 469(h))".
+
+Pub. 596 (2025), Worksheet 1: line 1 taxable interest, line 2 tax-exempt
+interest, line 3 ordinary dividends (Form 1040 line 3b), line 5 Form 1040 line
+7a ("If the amount on that line is a loss, enter -0-"), "11. Enter the total of
+any net income from passive activities (such as income included on Schedule E,
+line 26, 29a (col. (h)), 34a (col. (d)), or 40 ...)", "13. Combine the amounts
+on lines 11 and 12 of this worksheet. (If the result is less than zero, enter
+-0-.)"
+
 Instructions for Form 8960 (2025), line 4a: "Enter the following amount from
 your properly completed return. ... Schedule 1 (Form 1040), line 5." and
 "Farm income from a passive activity is subject to the tax under section
@@ -63,6 +81,7 @@ never from the code under test.
 from __future__ import annotations
 
 import pytest
+from bridge_formula import STATUTORY_SECA_VALUES, reader_for_case
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -83,6 +102,11 @@ PERSON_FARM_RENT_INPUT = "us:tax/oracle-bridge#input.person_farm_rent_income"
 EITC_INVESTMENT_INCOME_INPUT = (
     "us:tax/federal-income-tax#input.eitc_relevant_investment_income"
 )
+LINE_7A = Concepts.NON_SCHEDULE_D_CAPITAL_GAIN_DISTRIBUTIONS
+WAGES = Concepts.YEARLY_EARNED_INCOME
+SCHEDULE_C = Concepts.SELF_EMPLOYMENT_INCOME
+RENT = Concepts.RENTAL_INCOME
+FARM_RENT = Concepts.FARM_RENT_INCOME
 NIIT_RENTS_INPUT = "us:statutes/26/1411#input.rental_income"
 FILING_STATUS_INPUT = "us:tax/federal-income-tax#input.filing_status"
 PROPERTY_SETTINGS = settings(max_examples=200, deadline=None, derandomize=True)
@@ -122,6 +146,27 @@ def _by_key(case):
 def _formula(name):
     (version,) = RULES[name]["versions"]
     return version["formula"]
+
+
+def _bridge(*people):
+    """The bridge's own rules over a Case, read as plain arithmetic."""
+    return reader_for_case(
+        attach_axiom_tax_inputs_to_case(_case(*people)),
+        US_TAX_ORACLE_PROGRAM_RULES,
+        values=STATUTORY_SECA_VALUES,
+    )
+
+
+def _head(age=45, **facts):
+    return _person("person-1", "HeadOfHousehold", age, **facts)
+
+
+def _spouse(**facts):
+    return _person("person-2", "Spouse", 44, **facts)
+
+
+def _child(**facts):
+    return _person("person-3", "Child", 10, **facts)
 
 
 def _with_farm_rent(entity, amount):
@@ -181,71 +226,263 @@ def test_gross_income_takes_the_positive_part_and_461l_the_loss() -> None:
     """Line 40 is net income or (loss). As with Part I rents, the positive
     part is a 26 USC 61 gross-income leaf and the loss is an above-the-line
     deduction inside the 461(l) business-loss sum, filers only."""
-    assert _formula("person_positive_farm_rent_income_for_agi") == (
-        "max(0, person_filer_farm_rent_income)"
+    reader = _bridge(
+        _head(**{WAGES: 40_000, RENT: 3_000, FARM_RENT: 11_000}),
+        _spouse(**{FARM_RENT: -2_500}),
+        _child(**{FARM_RENT: 900}),
     )
-    assert _formula("person_farm_rent_loss_for_agi") == (
-        "max(0, -person_filer_farm_rent_income)"
+    assert reader.value("gross_income_before_social_security_benefits") == (
+        40_000 + 3_000 + 11_000
     )
-    assert "positive_farm_rent_income_for_agi" in _formula(
-        "gross_income_before_social_security_benefits"
-    )
-    assert _formula("positive_farm_rent_income_for_agi") == (
-        "sum_where(filer_adjusted_earnings_of_tax_unit, "
-        "person_positive_farm_rent_income_for_agi, "
-        "person_has_positive_farm_rent_income_for_agi)"
-    )
-    assert (
-        "sum_where(filer_adjusted_earnings_of_tax_unit, "
-        "person_farm_rent_loss_for_agi, person_has_farm_rent_loss_for_agi)"
-    ) in _formula("business_loss_for_loss_limit")
-    # 461(l)(3)(A)(ii)(I): positive trade-or-business income raises the
-    # allowance, so the positive part also joins business_income_for_loss_limit.
-    assert (
-        "sum_where(filer_adjusted_earnings_of_tax_unit, "
-        "person_positive_farm_rent_income_for_agi, "
-        "person_has_positive_farm_rent_income_for_agi)"
-    ) in _formula("business_income_for_loss_limit")
+    assert reader.value("business_income_for_loss_limit") == 3_000 + 11_000
+    assert reader.value("limited_business_loss") == 2_500
 
 
-def test_farm_rent_is_qbi_like_part_i_rents() -> None:
+@pytest.mark.parametrize(
+    ("people", "allowed"),
+    [
+        # 461(l)(3)(A)(ii)(I): the farm rent is business gross income, so it
+        # raises the allowance: 50,000 + 256,000.
+        pytest.param(
+            (_head(**{SCHEDULE_C: -350_000, FARM_RENT: 50_000}),),
+            306_000,
+            id="farm-rent-raises-the-allowance",
+        ),
+        pytest.param(
+            (_head(**{WAGES: 400_000, FARM_RENT: -350_000}),),
+            256_000,
+            id="farm-loss-is-capped",
+        ),
+        pytest.param(
+            (_head(**{FARM_RENT: -400_000}), _spouse(**{FARM_RENT: -200_000})),
+            512_000,
+            id="joint-farm-losses-are-capped-together",
+        ),
+        # A dependent's amounts neither use nor raise the filer's allowance.
+        pytest.param(
+            (_head(**{FARM_RENT: -350_000}), _child(**{FARM_RENT: 90_000})),
+            256_000,
+            id="a-childs-farm-rent-raises-nothing",
+        ),
+        pytest.param(
+            (_head(**{FARM_RENT: -10_000}), _child(**{FARM_RENT: -90_000})),
+            10_000,
+            id="a-childs-farm-loss-adds-nothing",
+        ),
+    ],
+)
+def test_farm_rent_in_the_461l_limit(people, allowed) -> None:
+    assert _bridge(*people).value("limited_business_loss") == allowed
+
+
+# Half the SECA tax on 20,000 of Schedule C profit: 0.5 x 0.153 x 0.9235 x
+# 20,000 (26 USC 164(f), 1401, 1402(a)(12)).
+SECA_DEDUCTION_ON_20000 = 1_412.955
+
+
+@pytest.mark.parametrize(
+    ("people", "qbi"),
+    [
+        pytest.param((_head(**{FARM_RENT: 20_000}),), 20_000, id="farm-rent-is-qbi"),
+        pytest.param(
+            (_head(**{RENT: 4_000, FARM_RENT: -1_500}),),
+            2_500,
+            id="nets-with-part-i-rents",
+        ),
+        pytest.param(
+            (_head(**{SCHEDULE_C: 20_000, FARM_RENT: -5_000}),),
+            20_000 - SECA_DEDUCTION_ON_20000 - 5_000,
+            id="nets-with-schedule-c",
+        ),
+        # 199A(c)(1): "the net amount"; a joint return is one taxpayer.
+        pytest.param(
+            (_head(**{FARM_RENT: 5_000}), _spouse(**{FARM_RENT: -2_000})),
+            3_000,
+            id="spouses-net",
+        ),
+        pytest.param((_head(**{FARM_RENT: -5_000}),), 0, id="a-net-loss-is-zero"),
+        pytest.param(
+            (_head(**{FARM_RENT: 8_000}), _child(**{FARM_RENT: 20_000})),
+            8_000,
+            id="a-childs-farm-rent-is-not-the-filers",
+        ),
+        pytest.param(
+            (_head(**{FARM_RENT: 8_000}), _child(**{FARM_RENT: -20_000})),
+            8_000,
+            id="a-childs-farm-loss-is-not-the-filers",
+        ),
+    ],
+)
+def test_farm_rent_is_qbi_like_part_i_rents(people, qbi) -> None:
     """199A(c)(3)(B) does not exclude rents; whether a rental is a section
     162 trade or business turns on facts the Case lacks, so both Schedule E
     rental streams take the same convention."""
-    formula = _formula("business_income_for_qbid")
-    assert "+ person_rental_income_for_qbid " in formula
-    assert "+ person_filer_farm_rent_income " in formula
+    assert _bridge(*people).value("qualified_business_income") == pytest.approx(qbi)
 
 
-def test_farm_rent_is_not_active_income_for_the_199a_i_minimum() -> None:
-    """26 USC 199A(i)(2)(B): the $400 minimum needs a trade or business "in
-    which the taxpayer materially participates (within the meaning of
-    section 469(h))". Form 4835 is for a landowner who "did not materially
-    participate (for self-employment tax purposes) in the operation or
-    management of the farm", so the floor is tested on an amount without
-    farm rent; Schedule C income and Part I rents stay in it, as before."""
-    active = _formula("active_business_income_for_qbid")
-    assert "farm_rent" not in active
-    assert active == _formula("business_income_for_qbid").replace(
-        "+ person_filer_farm_rent_income ", ""
-    )
-    assert _formula("active_qualified_business_income") == _formula(
-        "qualified_business_income"
-    ).replace("business_income_for_qbid", "active_business_income_for_qbid").replace(
-        "business_income_counts_for_qbid", "active_business_income_counts_for_qbid"
-    )
-    assert _formula("qualified_business_income_deduction_floor").startswith(
-        "if active_qualified_business_income >= "
-    )
+@pytest.mark.parametrize(
+    ("people", "minimum"),
+    [
+        pytest.param((_head(**{FARM_RENT: 17_500}),), 0, id="farm-rent-alone"),
+        pytest.param((_head(**{SCHEDULE_C: 20_000}),), 400, id="schedule-c-alone"),
+        pytest.param((_head(**{RENT: 1_000}),), 400, id="part-i-rents-at-1000"),
+        pytest.param((_head(**{RENT: 999}),), 0, id="part-i-rents-at-999"),
+        # A farm loss takes all QBI to zero and leaves the active amount.
+        pytest.param(
+            (_head(**{RENT: 3_400, FARM_RENT: -12_800}),),
+            400,
+            id="a-farm-loss-is-not-active-either",
+        ),
+        # 199A(i)(2)(A) "aggregate": 1,500 - 600 = 900.
+        pytest.param(
+            (_head(**{RENT: 1_500}), _spouse(**{RENT: -600})),
+            0,
+            id="spouses-active-items-net",
+        ),
+        pytest.param(
+            (_head(**{WAGES: 60_000}), _child(**{SCHEDULE_C: 20_000})),
+            0,
+            id="a-childs-business-is-not-the-filers",
+        ),
+    ],
+)
+def test_farm_rent_does_not_earn_the_199a_i_minimum(people, minimum) -> None:
+    """Form 4835 is for a landowner who "did not materially participate (for
+    self-employment tax purposes) in the operation or management of the
+    farm", so the $1,000 test reads an amount without farm rent; Schedule C
+    income and Part I rents stay in it, as before."""
+    reader = _bridge(*people)
+    assert reader.value("qualified_business_income_deduction_floor") == minimum
 
 
 def test_colorado_withholding_proxy_reads_farm_rent_like_part_i_rents() -> None:
-    assert "+ person_filer_farm_rent_income " in _formula(
-        "person_agi_for_co_withholding"
+    reader = _bridge(
+        _head(**{WAGES: 40_000, RENT: 3_000, FARM_RENT: 11_000}),
+        _spouse(**{FARM_RENT: 700}),
+        _child(**{FARM_RENT: 900}),
     )
-    assert "+ person_positive_farm_rent_income_for_agi " in _formula(
-        "person_gross_income_for_co_withholding_count"
+    proxy = "person_agi_for_co_withholding"
+    assert reader.value(proxy, "person-1") == 54_000
+    assert reader.value(proxy, "person-2") == 700
+    assert reader.value(proxy, "person-3") == 0
+    # The spouse's only income is farm rent.
+    assert reader.value("co_withholding_filer_count") == 2
+
+
+# Pub. 596 Worksheet 1 meets the dividend work here: interest 100, tax-exempt
+# interest 200, line 3b 5,000 (3,000 of it qualified), line 7a 2,000, Part I
+# rents 1,000, and farm rent split between the spouses. The child's amounts are
+# on the child's own return.
+WORKSHEET_1_LINES_1_TO_7 = 100 + 200 + 5_000 + 2_000
+
+
+def _investment_household(head_farm_rent, spouse_farm_rent):
+    return (
+        _head(
+            **{
+                WAGES: 20_000,
+                Concepts.INTEREST_INCOME: 100,
+                Concepts.TAX_EXEMPT_INTEREST_INCOME: 200,
+                Concepts.DIVIDEND_INCOME: 5_000,
+                Concepts.QUALIFIED_DIVIDEND_INCOME: 3_000,
+                LINE_7A: 2_000,
+                RENT: 1_000,
+                FARM_RENT: head_farm_rent,
+            }
+        ),
+        _spouse(**{FARM_RENT: spouse_farm_rent}),
+        _child(
+            **{
+                Concepts.DIVIDEND_INCOME: 70,
+                Concepts.QUALIFIED_DIVIDEND_INCOME: 70,
+                LINE_7A: 30,
+                FARM_RENT: 900,
+            }
+        ),
     )
+
+
+def test_every_engine_gets_each_worksheet_1_amount_once() -> None:
+    case = _case(*_investment_household(4_000, -1_500))
+    line_14 = WORKSHEET_1_LINES_1_TO_7 + (1_000 + 4_000 - 1_500)
+
+    assert _by_key(case)[("tax_unit", EITC_INVESTMENT_INCOME_INPUT)] == line_14
+    # Tax-Calculator's invinc sums these; e00650 is inside e00600 and e27200
+    # inside e02000.
+    taxcalc = taxcalc_input_for_case(case, record_id=1)
+    columns = ("e00300", "e00400", "e00600", "e01100", "e02000")
+    assert sum(taxcalc[column] for column in columns) == line_14
+    # TAXSIM has no column for tax-exempt interest.
+    taxsim = taxsim_input_for_case(case, taxsimid=1)
+    columns = ("intrec", "dividends", "ltcg", "stcg", "otherprop")
+    assert sum(taxsim[column] for column in columns) == line_14 - 200
+    people = PolicyEngineRunner()._build_situation_from_case(case)["people"]
+    variables = (
+        "taxable_interest_income",
+        "tax_exempt_interest_income",
+        "qualified_dividend_income",
+        "non_qualified_dividend_income",
+        "non_sch_d_capital_gains",
+        "rental_income",
+        "farm_rent_income",
+    )
+    assert line_14 == sum(
+        people[filer][variable][2026]
+        for filer in ("person-1", "person-2")
+        for variable in variables
+    )
+
+
+def test_a_farm_loss_never_offsets_dividends_or_line_7a() -> None:
+    """Line 13 floors the passive lines on their own. TAXSIM cannot: its
+    otherprop is one column for rents, farm rent and non-qualified dividends,
+    so there the loss nets with the dividends (docs/case-farm-rent-income.md)."""
+    case = _case(*_investment_household(-9_000, -1_500))
+
+    assert (
+        _by_key(case)[("tax_unit", EITC_INVESTMENT_INCOME_INPUT)]
+        == WORKSHEET_1_LINES_1_TO_7
+    )
+    taxcalc = taxcalc_input_for_case(case, record_id=1)
+    assert taxcalc["e02000"] == 1_000 - 9_000 - 1_500
+    assert taxcalc["e00600"] == 5_000
+    assert (
+        taxsim_input_for_case(case, taxsimid=1)["otherprop"]
+        == 1_000 - 9_000 - 1_500 + 2_000
+    )
+
+
+@pytest.mark.parametrize("index", [0, 1, 2], ids=["head", "spouse", "child"])
+@pytest.mark.parametrize("amount", [float("nan"), float("inf"), float("-inf")])
+@pytest.mark.parametrize(
+    "project",
+    [
+        attach_axiom_tax_inputs_to_case,
+        taxsim_input_for_case,
+        taxcalc_input_for_case,
+        lambda case: PolicyEngineRunner()._build_situation_from_case(case),
+        lambda case: PolicyEngineRunner()._build_household_calculator_input_from_case(
+            case
+        ),
+        lambda case: PolicyEngineRunner()._policyengine_dataset_rows([case], []),
+    ],
+    ids=[
+        "axiom",
+        "taxsim",
+        "taxcalc",
+        "policyengine-situation",
+        "policyengine-calculator",
+        "policyengine-dataset",
+    ],
+)
+def test_every_projection_refuses_a_farm_rent_that_is_not_finite(
+    project, amount, index
+) -> None:
+    people = [_head(**{FARM_RENT: 1}), _spouse(**{FARM_RENT: 1}), _child()]
+    project(_case(*people))
+    people[index].facts[FARM_RENT] = amount
+    with pytest.raises(ValueError, match="farm_rent_income must be finite"):
+        project(_case(*people))
 
 
 def test_niit_rents_input_adds_the_filers_farm_rent() -> None:
@@ -274,15 +511,15 @@ def test_niit_rents_input_adds_the_filers_farm_rent() -> None:
 @pytest.mark.parametrize(
     ("wages", "farm_rent", "head_of_household"),
     [
-        # 5,499 is under the projection's 5,500 young-adult limit; 5,500 is
-        # not. Pub. 501 (2025): "Gross receipts from rental property are
-        # gross income. Don’t deduct taxes, repairs, or other expenses to
-        # determine the gross income from rental property." The Case
-        # carries only the net amount, so the projection counts its
-        # positive part (as for Part I rents): a net loss adds nothing and
-        # never offsets the dependent's 6,000 of wages.
-        pytest.param(0, 5_499, True, id="under-the-limit"),
-        pytest.param(0, 5_500, False, id="at-the-limit"),
+        # 26 USC 152(d)(1)(B): gross income "less than the exemption amount",
+        # 5,300 for 2026 (Rev. Proc. 2025-32 section 4.23). Pub. 501 (2025):
+        # "Gross receipts from rental property are gross income. Don’t deduct
+        # taxes, repairs, or other expenses to determine the gross income from
+        # rental property." The Case carries only the net amount, so the
+        # projection counts its positive part (as for Part I rents): a net
+        # loss adds nothing and never offsets the dependent's 6,000 of wages.
+        pytest.param(0, 5_299, True, id="under-the-limit"),
+        pytest.param(0, 5_300, False, id="at-the-limit"),
         pytest.param(0, -20_000, True, id="a-net-loss-adds-nothing"),
         pytest.param(6_000, -20_000, False, id="a-net-loss-does-not-offset-wages"),
     ],
@@ -347,12 +584,10 @@ def test_taxcalc_e27200_is_inside_e02000() -> None:
 
 @pytest.mark.parametrize(
     ("wages", "farm_rent", "mars"),
-    # The Tax-Calculator projection's own limit is 5,200 (the Axiom
-    # projection's is 5,500; axiom-oracles#611 tracks both against the
-    # $5,300 of Rev. Proc. 2025-32 section .23).
+    # The same 5,300 limit, as MARS (4 head of household, 1 single).
     [
-        pytest.param(0, 5_199, 4, id="under-the-limit"),
-        pytest.param(0, 5_200, 1, id="at-the-limit"),
+        pytest.param(0, 5_299, 4, id="under-the-limit"),
+        pytest.param(0, 5_300, 1, id="at-the-limit"),
         pytest.param(0, -20_000, 4, id="a-net-loss-adds-nothing"),
         pytest.param(6_000, -20_000, 1, id="a-net-loss-does-not-offset-wages"),
     ],
@@ -459,7 +694,7 @@ def test_a_separate_returns_farm_rent_is_the_filers_on_every_engine(
 
 NON_NEGATIVE = st.integers(min_value=0, max_value=200_000)
 SIGNED = st.integers(min_value=-200_000, max_value=200_000)
-FARM_RENT = st.integers(min_value=-150_000, max_value=150_000)
+FARM_RENT_AMOUNT = st.integers(min_value=-150_000, max_value=150_000)
 PERSON_INCOME = st.fixed_dictionaries(
     {
         Concepts.YEARLY_EARNED_INCOME: NON_NEGATIVE,
@@ -468,6 +703,7 @@ PERSON_INCOME = st.fixed_dictionaries(
         Concepts.TAX_EXEMPT_INTEREST_INCOME: NON_NEGATIVE,
         Concepts.DIVIDEND_INCOME: NON_NEGATIVE,
         Concepts.QUALIFIED_DIVIDEND_INCOME: NON_NEGATIVE,
+        LINE_7A: NON_NEGATIVE,
         Concepts.SHORT_TERM_CAPITAL_GAINS: SIGNED,
         Concepts.LONG_TERM_CAPITAL_GAINS: SIGNED,
         Concepts.PENSION_INCOME: NON_NEGATIVE,
@@ -522,7 +758,7 @@ def _filer_passive_basket(head, spouse):
 
 
 @PROPERTY_SETTINGS
-@given(household=households(), head_rent=FARM_RENT, spouse_rent=FARM_RENT)
+@given(household=households(), head_rent=FARM_RENT_AMOUNT, spouse_rent=FARM_RENT_AMOUNT)
 def test_property_filer_farm_rent_moves_exactly_its_axiom_inputs(
     household, head_rent, spouse_rent
 ) -> None:
@@ -571,7 +807,27 @@ def test_property_filer_farm_rent_moves_exactly_its_axiom_inputs(
 @PROPERTY_SETTINGS
 @given(
     household=households(),
-    dependent_rent=st.lists(FARM_RENT, min_size=3, max_size=3),
+    rents=st.lists(FARM_RENT_AMOUNT, min_size=5, max_size=5),
+)
+def test_property_active_qbi_is_qbi_without_farm_rent(household, rents) -> None:
+    """The 199A(i)(2) amount is the filers' netted QBI less farm rent, so on a
+    return with no farm rent the two agree and no one's farm rent moves it."""
+    head, spouse, dependents = household
+    people = [head, *([spouse] if spouse is not None else []), *dependents]
+    active = "active_qualified_business_income"
+    without = _bridge(*people)
+    expected = without.value("qualified_business_income")
+    assert without.value(active) == pytest.approx(expected)
+    with_rent = _bridge(
+        *(_with_farm_rent(person, rent) for person, rent in zip(people, rents))
+    )
+    assert with_rent.value(active) == pytest.approx(expected)
+
+
+@PROPERTY_SETTINGS
+@given(
+    household=households(),
+    dependent_rent=st.lists(FARM_RENT_AMOUNT, min_size=3, max_size=3),
 )
 def test_property_dependents_farm_rent_reaches_only_their_input_and_the_hoh_test(
     household, dependent_rent
@@ -623,7 +879,7 @@ def test_property_dependents_farm_rent_reaches_only_their_input_and_the_hoh_test
 
 
 @PROPERTY_SETTINGS
-@given(household=households(), head_rent=FARM_RENT, spouse_rent=FARM_RENT)
+@given(household=households(), head_rent=FARM_RENT_AMOUNT, spouse_rent=FARM_RENT_AMOUNT)
 def test_property_taxsim_otherprop_moves_by_exactly_the_filer_farm_rent(
     household, head_rent, spouse_rent
 ) -> None:
@@ -648,7 +904,7 @@ def test_property_taxsim_otherprop_moves_by_exactly_the_filer_farm_rent(
 
 
 @PROPERTY_SETTINGS
-@given(household=households(), head_rent=FARM_RENT, spouse_rent=FARM_RENT)
+@given(household=households(), head_rent=FARM_RENT_AMOUNT, spouse_rent=FARM_RENT_AMOUNT)
 def test_property_taxcalc_farm_rent_is_e27200_and_inside_e02000(
     household, head_rent, spouse_rent
 ) -> None:
@@ -685,7 +941,7 @@ def test_property_taxcalc_farm_rent_is_e27200_and_inside_e02000(
 @PROPERTY_SETTINGS
 @given(
     household=households(),
-    amounts=st.lists(FARM_RENT, min_size=5, max_size=5),
+    amounts=st.lists(FARM_RENT_AMOUNT, min_size=5, max_size=5),
 )
 def test_property_policyengine_inputs_carry_each_persons_farm_rent(
     household, amounts

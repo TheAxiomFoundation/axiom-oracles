@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from hypothesis import given, settings, strategies as st
+
 from axiom_oracles.coverage import (
     find_uncovered_eligibility_rules,
     format_coverage_warning,
@@ -80,3 +82,30 @@ def test_format_warning_includes_rule_names() -> None:
     assert "snap_income_eligibility" in out
     assert "snap_asset_limit" in out
     assert "COVERAGE GAP" in out
+
+
+@settings(deadline=None)
+@given(st.sampled_from(["us:statutes/7/2014/o#snap_eligible", "us:programs/snap#eligible"]),
+       st.booleans(), st.booleans())
+def test_snap_summary_walks_configured_target(tmp_path_factory, concept, plural, gap):
+    import json
+    from contextlib import redirect_stdout
+    from io import StringIO
+
+    from scripts.run_comparison import _print_coverage_warnings
+
+    program = tmp_path_factory.mktemp("coverage") / "compiled.json"
+    rules = [_rule("snap_eligible", {"kind": "derived", "name": "income_limit"}),
+             _rule("income_limit")]
+    if gap:
+        rules.append(_rule("asset_limit"))
+    program.write_text(json.dumps({"derived": rules}))
+    params = {"concepts": [concept]} if plural else {"concept": concept}
+    params["axiom_compiled_program"] = str(program)
+    with redirect_stdout(StringIO()) as output:
+        _print_coverage_warnings({"runner": {"parameters": params}})
+    warning = output.getvalue()
+    assert ("asset_limit" in warning) == gap
+    assert "income_limit" not in warning
+    if not gap:
+        assert not warning

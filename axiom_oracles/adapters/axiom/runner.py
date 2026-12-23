@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 from calendar import monthrange
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -23,7 +24,7 @@ from ...bridges.relation_binding import (
     relation_binding_diagnostics,
     with_relation_binding_diagnostics,
 )
-from ...comparison.mappings import engine_targets_for_concepts
+from ...comparison.mappings import engine_targets_for_concepts, load_program_mappings
 from ...core.engine import EngineAdapter
 from ...core.household import Household
 from ...core.results import EngineResult
@@ -34,7 +35,15 @@ from ...engine_compat import (
     explicit_engine_roots,
     import_prefixes,
 )
-from ...engine_identity import EngineIdentityError, engine_receipt, record_engine_receipt
+from ...engine_identity import (
+    VERIFIED_RECEIPT,
+    EngineIdentityError,
+    engine_receipt,
+    has_binding_receipt,
+    record_engine_receipt,
+    require_verified_engine_receipt,
+    verify_artifact_sha256,
+)
 
 
 SubprocessRun = Callable[..., subprocess.CompletedProcess[str]]
@@ -63,6 +72,7 @@ class AxiomRulesRunner(EngineAdapter):
         *,
         program_path: str | Path | None = None,
         compiled_artifact_path: str | Path | None = None,
+        compiled_artifact_sha256: str | None = None,
         binary_path: str | Path | None = None,
         default_entity_id: str = "tax_unit",
         default_entity: str = "TaxUnit",
@@ -75,12 +85,19 @@ class AxiomRulesRunner(EngineAdapter):
         record_all_outputs: bool = False,
         batch_size: int = 5_000,
         subprocess_run: SubprocessRun = subprocess.run,
+        require_verified_receipt: bool | None = None,
     ) -> None:
         self.program_path = Path(program_path).expanduser() if program_path else None
         self.compiled_artifact_path = (
             Path(compiled_artifact_path).expanduser()
             if compiled_artifact_path
             else None
+        )
+        self.compiled_artifact_sha256 = (
+            compiled_artifact_sha256.strip().lower()
+            if isinstance(compiled_artifact_sha256, str)
+            and compiled_artifact_sha256.strip()
+            else ("" if compiled_artifact_sha256 is not None else None)
         )
         self.binary_path = _resolve_binary_path(binary_path, self.program_path)
         self.default_entity_id = default_entity_id
@@ -96,26 +113,76 @@ class AxiomRulesRunner(EngineAdapter):
         self.record_all_outputs = record_all_outputs
         self.batch_size = batch_size
         self._subprocess_run = subprocess_run
+        self.require_verified_receipt = (
+            subprocess_run is subprocess.run
+            if require_verified_receipt is None
+            else bool(require_verified_receipt)
+        )
         self._staged_roots: StagedRootCache | None = None
         self.engine_receipt: dict[str, Any] | None = None
 
+    def _verify_supplied_artifact(
+        self, artifact_path: Path, *, must_verify: bool = False
+    ) -> None:
+        """Verify a caller-supplied compiled artifact against its SHA-256 pin."""
+        if self.compiled_artifact_path is None:
+            return
+        if self.compiled_artifact_sha256 is not None:
+            verify_artifact_sha256(artifact_path, self.compiled_artifact_sha256)
+        elif (
+            must_verify
+            or self.require_verified_receipt
+            or has_binding_receipt(self.binary_path)
+        ):
+            raise EngineIdentityError(
+                "Supplied compiled_artifact_path requires compiled_artifact_sha256 "
+                "(pass --axiom-compiled-program-sha256 or "
+                "AXIOM_COMPILED_PROGRAM_SHA256) — refusing to execute an "
+                f"unverified compiled artifact: {artifact_path}"
+            )
+
     def _execute_engine(self, args: list[str], **kwargs: Any) -> Any:
-        """Receipt the executable at each invocation, including cached binaries."""
+        """Receipt and verify the executable (and supplied artifact) at each invocation."""
         receipt = engine_receipt(args[0])
+        must_verify_receipt = self.require_verified_receipt or has_binding_receipt(
+            receipt["binary_path"]
+        )
+        if must_verify_receipt:
+            require_verified_engine_receipt(receipt["binary_path"], receipt=receipt)
         previous = self.engine_receipt
         if previous is not None and (
             previous.get("binary_sha256") != receipt.get("binary_sha256")
             or previous.get("commit") != receipt.get("commit")
         ):
             raise EngineIdentityError("Engine identity changed during this oracle run")
+        supplied_artifact = (
+            Path(self.compiled_artifact_path).expanduser()
+            if self.compiled_artifact_path is not None
+            else None
+        )
+        if supplied_artifact is not None:
+            self._verify_supplied_artifact(
+                supplied_artifact, must_verify=must_verify_receipt
+            )
         invocation = list(args)
         if receipt["binary_sha256"] is not None:
             invocation[0] = receipt["binary_path"]
-        self.engine_receipt = receipt
         process = self._subprocess_run(invocation, **kwargs)
         after = engine_receipt(invocation[0])
-        if after["binary_sha256"] != receipt["binary_sha256"]:
+        if (
+            after["binary_sha256"] != receipt["binary_sha256"]
+            or after.get("commit") != receipt.get("commit")
+            or (
+                (must_verify_receipt or has_binding_receipt(invocation[0]))
+                and after["source_status"] != VERIFIED_RECEIPT
+            )
+        ):
             raise EngineIdentityError("Engine executable changed during execution")
+        if supplied_artifact is not None:
+            self._verify_supplied_artifact(
+                supplied_artifact, must_verify=must_verify_receipt
+            )
+        self.engine_receipt = receipt
         record_engine_receipt(receipt)
         return process
 
@@ -129,55 +196,92 @@ class AxiomRulesRunner(EngineAdapter):
         cases: list[Case],
         variables: list[str] | None = None,
     ) -> list[EngineResult]:
+        """Run every case for ``variables``, or each for its declared outputs.
+
+        Cases that declare the same outputs run together. All of them share one
+        compiled program, and the results keep the order of ``cases``.
+        """
+
         if not cases:
             return []
-        requested_outputs = variables or list(cases[0].outputs)
-        output_targets = _output_targets(requested_outputs)
+        explicit = tuple(variables or ())
+        groups: dict[tuple[str, ...], list[int]] = {}
+        for index, case in enumerate(cases):
+            groups.setdefault(explicit or tuple(case.outputs), []).append(index)
+        results: dict[int, EngineResult] = {}
         with tempfile.TemporaryDirectory(prefix="axiom-oracles-") as temp_dir:
             temp_path = Path(temp_dir)
             program_path = self._program_path(temp_path)
             artifact_path = self._artifact_path(temp_path, program_path)
-            # Aliases cover per-case result-selection outputs too: candidate
-            # selection reads its (often qualified) output id off candidate
-            # values before the final remap, so bare-id artifact values must
-            # be re-keyed at the candidate level (#296).
-            output_aliases = _output_aliases_from_artifact(
-                list(
-                    dict.fromkeys([*output_targets, *_result_selection_outputs(cases)])
-                ),
-                artifact_path,
-            )
-            execution_targets = [
-                output_aliases.get(output, output) for output in output_targets
-            ]
-            allowed_program_refs = (
+            for outputs, indices in groups.items():
+                group = self._run_cases_for_outputs(
+                    [cases[index] for index in indices], list(outputs), artifact_path
+                )
+                results.update(zip(indices, group, strict=True))
+        return [results[index] for index in range(len(cases))]
+
+    def _run_cases_for_outputs(
+        self,
+        cases: list[Case],
+        requested_outputs: list[str],
+        artifact_path: Path,
+    ) -> list[EngineResult]:
+        output_targets = _output_targets(requested_outputs)
+        # Per-case result-selection outputs take the same path as the caller's.
+        # They need aliases: candidate selection reads its (often qualified)
+        # output id off candidate values before the final remap, so bare-id
+        # artifact values must be re-keyed at the candidate level (#296). And
+        # one the program lacks must stay out of the query, where it would cost
+        # every case all its outputs.
+        outputs = list(
+            dict.fromkeys([*output_targets, *_result_selection_outputs(cases)])
+        )
+        output_aliases = _output_aliases_from_artifact(outputs, artifact_path)
+        missing_outputs = _missing_outputs(outputs, output_aliases, artifact_path)
+        # Full-evidence mode (record_all_outputs) queries the same
+        # targets as an ordinary run — the compared outputs plus any
+        # result-selection output — and reads intermediates from the
+        # explain-mode trace of what the engine evaluated. Querying the
+        # targets' dependency closure instead forced derived rules that
+        # only an untaken branch references — e.g. 26 USC 21's
+        # creditable expenses when the claim requirements already zeroed
+        # the credit — whose inputs the projector need not supply, and
+        # that one missing input failed every case in the batch.
+        results = self._run_cases(
+            cases,
+            list(
+                dict.fromkeys(
+                    output_aliases.get(output, output)
+                    for output in outputs
+                    if output not in missing_outputs
+                )
+            ),
+            artifact_path,
+            allowed_program_refs=(
                 _allowed_program_refs_from_artifact(artifact_path)
                 if self.prune_unsupported_inputs
                 else None
-            )
-            execution_targets = _execution_output_targets(
-                execution_targets,
-                cases,
-                allowed_program_refs,
-                output_aliases=output_aliases,
-            )
-            # Full-evidence mode (record_all_outputs) queries the same
-            # targets as an ordinary run — the compared outputs plus any
-            # result-selection output — and reads intermediates from the
-            # explain-mode trace of what the engine evaluated. Querying the
-            # targets' dependency closure instead forced derived rules that
-            # only an untaken branch references — e.g. 26 USC 21's
-            # creditable expenses when the claim requirements already zeroed
-            # the credit — whose inputs the projector need not supply, and
-            # that one missing input failed every case in the batch.
-            results = self._run_cases(
-                cases,
-                execution_targets,
-                artifact_path,
-                allowed_program_refs=allowed_program_refs,
-                output_aliases=output_aliases,
-            )
-            return [_remap_output_aliases(result, output_aliases) for result in results]
+            ),
+            output_aliases=output_aliases,
+        )
+        results = [_remap_output_aliases(result, output_aliases) for result in results]
+        if not missing_outputs:
+            return results
+        # Added last: candidate selection skips a candidate with errors.
+        explained = []
+        for case, result in zip(cases, results, strict=True):
+            wanted = list(output_targets)
+            if case.metadata.get(AXIOM_INPUT_RECORD_OVERLAYS_METADATA_KEY):
+                # Without its selection output, a case with candidates has no
+                # answer. Any other case never needed that output.
+                wanted.extend(_result_selection_outputs([case]))
+            errors = [
+                missing_outputs[output]
+                for output in dict.fromkeys(wanted)
+                if output in missing_outputs
+            ]
+            explained.append(replace(result, errors=(*result.errors, *errors)))
+        return explained
 
     def run_households(
         self,
@@ -214,6 +318,7 @@ class AxiomRulesRunner(EngineAdapter):
 
     def _artifact_path(self, temp_dir: Path, program_path: Path | None) -> Path:
         if self.compiled_artifact_path is not None:
+            self._verify_supplied_artifact(self.compiled_artifact_path)
             return self.compiled_artifact_path
         if program_path is None:
             raise RuntimeError(
@@ -332,6 +437,7 @@ class AxiomRulesRunner(EngineAdapter):
                         artifact_path,
                         allowed_program_refs=allowed_program_refs,
                         input_record_overlay=overlay,
+                        output_aliases=output_aliases,
                     ),
                     output_aliases or {},
                 )
@@ -343,6 +449,7 @@ class AxiomRulesRunner(EngineAdapter):
             output_targets,
             artifact_path,
             allowed_program_refs=allowed_program_refs,
+            output_aliases=output_aliases,
         )
 
     def _run_cases(
@@ -363,7 +470,10 @@ class AxiomRulesRunner(EngineAdapter):
         # those cases on the single-case request path, where the response can
         # preserve and sum the ordered component results. The ordinary batch
         # path intentionally retains its one-query-result-per-case contract.
-        if any(_case_result_aggregation(case) is not None for case in cases):
+        if any(
+            _case_result_aggregation(case, output_targets, output_aliases)
+            for case in cases
+        ):
             return [
                 self._run_case(
                     case,
@@ -492,7 +602,9 @@ class AxiomRulesRunner(EngineAdapter):
             return self._raw_with_engine_receipt(
                 with_relation_binding_diagnostics(
                     raw,
-                    relation_binding_diagnostics(ambiguities, namespace=f"case-{index}::"),
+                    relation_binding_diagnostics(
+                        ambiguities, namespace=f"case-{index}::"
+                    ),
                 )
             )
 
@@ -660,12 +772,15 @@ class AxiomRulesRunner(EngineAdapter):
         *,
         allowed_program_refs: "_AllowedProgramRefs | None" = None,
         input_record_overlay: list[dict[str, Any]] | None = None,
+        output_aliases: Mapping[str, str] | None = None,
     ) -> EngineResult:
+        aggregation = _case_result_aggregation(case, output_targets, output_aliases)
         request = self._execution_request(
             case,
             output_targets,
             allowed_program_refs=allowed_program_refs,
             input_record_overlay=input_record_overlay,
+            aggregation=aggregation,
         )
         ambiguities = []
         if request["dataset"]["relations"]:
@@ -681,44 +796,52 @@ class AxiomRulesRunner(EngineAdapter):
             )
             ambiguities.extend(raw_ambiguities)
         diagnostics = relation_binding_diagnostics(ambiguities)
-        process = self._execute_engine(
-            [
-                str(self.binary_path),
-                "run-compiled",
-                "--artifact",
-                str(artifact_path),
-            ],
-            input=json.dumps(request),
-            text=True,
-            capture_output=True,
-            check=False,
-        )
-        if process.returncode != 0:
-            error = process.stderr.strip() or "Axiom RuleSpec execution failed"
-            return EngineResult(
-                engine=self.name,
-                household_id=case.case_id,
-                values={},
-                errors=(error,),
-                raw=self._raw_with_engine_receipt(
-                    with_relation_binding_diagnostics(None, diagnostics)
-                ),
+        requests = _aggregation_requests(case, request, aggregation, output_aliases)
+        queries = []
+        payload = {}
+        for part in requests:
+            process = self._execute_engine(
+                [
+                    str(self.binary_path),
+                    "run-compiled",
+                    "--artifact",
+                    str(artifact_path),
+                ],
+                input=json.dumps(part),
+                text=True,
+                capture_output=True,
+                check=False,
             )
-        try:
-            payload = json.loads(process.stdout)
-        except json.JSONDecodeError as exc:
-            return EngineResult(
-                engine=self.name,
-                household_id=case.case_id,
-                values={},
-                errors=(f"Axiom RuleSpec execution emitted invalid JSON: {exc}",),
-                raw=self._raw_with_engine_receipt(
-                    with_relation_binding_diagnostics(process.stdout, diagnostics)
-                ),
-            )
-        aggregation = _case_result_aggregation(case)
+            if process.returncode != 0:
+                error = process.stderr.strip() or "Axiom RuleSpec execution failed"
+                return EngineResult(
+                    engine=self.name,
+                    household_id=case.case_id,
+                    values={},
+                    errors=(error,),
+                    raw=self._raw_with_engine_receipt(
+                        with_relation_binding_diagnostics(None, diagnostics)
+                    ),
+                )
+            try:
+                response = json.loads(process.stdout)
+            except json.JSONDecodeError as exc:
+                return EngineResult(
+                    engine=self.name,
+                    household_id=case.case_id,
+                    values={},
+                    errors=(f"Axiom RuleSpec execution emitted invalid JSON: {exc}",),
+                    raw=self._raw_with_engine_receipt(
+                        with_relation_binding_diagnostics(process.stdout, diagnostics)
+                    ),
+                )
+            queries.extend(part["queries"])
+            if payload:
+                payload.setdefault("results", []).extend(response.get("results", []))
+            else:
+                payload = response
         raw: Any = payload
-        if aggregation is None:
+        if not aggregation:
             values = _values_from_response(
                 payload,
                 include_trace=self.record_all_outputs,
@@ -726,14 +849,14 @@ class AxiomRulesRunner(EngineAdapter):
         else:
             values, components, aggregation_errors = _sum_query_results(
                 payload,
-                aggregation["entity_ids"],
-                tuple(output_targets),
+                queries,
+                aggregation,
                 include_trace=self.record_all_outputs,
             )
             raw = {
                 **payload,
                 "aggregation": {
-                    "strategy": aggregation["strategy"],
+                    "strategy": "sum",
                     "components": components,
                 },
             }
@@ -763,6 +886,7 @@ class AxiomRulesRunner(EngineAdapter):
         *,
         allowed_program_refs: "_AllowedProgramRefs | None" = None,
         input_record_overlay: list[dict[str, Any]] | None = None,
+        aggregation: Mapping[str, tuple[str, ...]] | None = None,
     ) -> dict[str, Any]:
         period = _period_for_case(case)
         entity_id = str(case.metadata.get(AXIOM_ENTITY_ID_METADATA_KEY) or "")
@@ -787,10 +911,15 @@ class AxiomRulesRunner(EngineAdapter):
                 for record in relation_records
                 if allowed_program_refs.accepts_relation(str(record["name"]))
             ]
-        aggregation = _case_result_aggregation(case)
-        query_entity_ids = (
-            aggregation["entity_ids"] if aggregation is not None else (entity_id,)
-        )
+        if aggregation is None:
+            aggregation = _case_result_aggregation(case, outputs)
+        queries: dict[str, list[str]] = {}
+        if aggregation:
+            for output in outputs:
+                for target in aggregation.get(output, (entity_id,)):
+                    queries.setdefault(target, []).append(output)
+        else:
+            queries[entity_id] = outputs
         return {
             "mode": self._execution_mode(),
             "dataset": {
@@ -801,9 +930,9 @@ class AxiomRulesRunner(EngineAdapter):
                 {
                     "entity_id": query_entity_id,
                     "period": period,
-                    "outputs": outputs,
+                    "outputs": entity_outputs,
                 }
-                for query_entity_id in query_entity_ids
+                for query_entity_id, entity_outputs in queries.items()
             ],
         }
 
@@ -1021,10 +1150,53 @@ def _strip_batch_namespace(error: str, index: int) -> str:
 
 
 def _output_targets(variables: list[str] | None) -> list[str]:
+    """Axiom outputs for the requests; one without a mapped target stands for itself."""
+
     if variables is None:
         return []
-    targets = engine_targets_for_concepts(variables, "axiom")
-    return targets or list(variables)
+    mappings = load_program_mappings()
+    targets: list[str] = []
+    for variable in variables:
+        targets.extend(
+            engine_targets_for_concepts([variable], "axiom", mappings) or [variable]
+        )
+    return list(dict.fromkeys(targets))
+
+
+def _program_references(
+    artifact_path: Path,
+) -> tuple[set[str], dict[str, list[str]], dict[str, list[str]]]:
+    """The outputs a compiled artifact answers to.
+
+    The first value holds every exact reference. An engine looks an output up
+    among the derived rules and then, in newer versions, the parameters. It
+    knows each by its id, and by its bare name only when it has no id: engines
+    after the hard cut key an originless program's generated rules that way
+    (#296). The other two list the references behind each bare name, of the
+    derived rules and of the parameters.
+    """
+
+    exact: set[str] = set()
+    derived: dict[str, list[str]] = {}
+    parameters: dict[str, list[str]] = {}
+    try:
+        program = json.loads(artifact_path.read_text()).get("program")
+    except (OSError, json.JSONDecodeError):
+        program = None
+    if not isinstance(program, Mapping):
+        return exact, derived, parameters
+    for kind, by_name in (("derived", derived), ("parameters", parameters)):
+        for rule in program.get(kind) or []:
+            if not isinstance(rule, Mapping):
+                continue
+            name = rule.get("name")
+            reference = rule.get("id") or name
+            if not isinstance(reference, str):
+                continue
+            exact.add(reference)
+            if isinstance(name, str):
+                by_name.setdefault(name, []).append(reference)
+    return exact, derived, parameters
 
 
 def _output_aliases_from_artifact(
@@ -1036,37 +1208,15 @@ def _output_aliases_from_artifact(
     Some composed program outputs are compiled under their source legal module
     ID even though the dashboard-facing concept map uses the local program
     name. Keep that concept map stable and query the qualified ID only when the
-    compiled artifact makes the local-name mapping unambiguous.
+    compiled artifact makes the local-name mapping unambiguous. A reference the
+    artifact holds exactly, as a derived rule or a parameter, is never replaced.
     """
 
-    local_to_ids: dict[str, list[str]] = {}
-    try:
-        payload = json.loads(artifact_path.read_text())
-    except (OSError, json.JSONDecodeError):
-        return {}
-    program = payload.get("program", {})
-    if not isinstance(program, Mapping):
-        return {}
-    for derived in program.get("derived", []):
-        if not isinstance(derived, Mapping):
-            continue
-        name = derived.get("name")
-        identifier = derived.get("id")
-        if not isinstance(name, str):
-            continue
-        # Post-hard-cut engines key an originless program's generated rules by
-        # bare name with NO id field; queries match that name (#296).
-        if not isinstance(identifier, str) or not identifier:
-            identifier = name
-        local_to_ids.setdefault(name, []).append(identifier)
-
-    all_ids = {
-        identifier
-        for identifiers in local_to_ids.values()
-        for identifier in identifiers
-    }
+    exact, derived, parameters = _program_references(artifact_path)
     aliases: dict[str, str] = {}
     for output in output_targets:
+        if output in exact:
+            continue
         if ":" in output or "#" in output:
             # The symmetric case: an originless compile-composed program
             # (compose output, the generated oracle bridge) carries BARE rule
@@ -1077,18 +1227,16 @@ def _output_aliases_from_artifact(
             # query the bare id and remap the result back. A same-named
             # output qualified under a DIFFERENT module must never be
             # substituted (#296).
-            if output in all_ids:
-                continue
-            local_name = output.rsplit("#", 1)[-1]
             identifiers = [
                 identifier
-                for identifier in local_to_ids.get(local_name, [])
+                for identifier in derived.get(output.rsplit("#", 1)[-1], [])
                 if ":" not in identifier and "#" not in identifier
             ]
-            if len(identifiers) == 1:
-                aliases[output] = identifiers[0]
+        elif output in parameters:
+            # A parameter with an id has the name too, so it names no one rule.
             continue
-        identifiers = local_to_ids.get(output, [])
+        else:
+            identifiers = derived.get(output, [])
         if len(identifiers) == 1:
             aliases[output] = identifiers[0]
     return aliases
@@ -1100,17 +1248,15 @@ def _remap_output_aliases(
 ) -> EngineResult:
     if not output_aliases:
         return result
-    reverse_aliases = {
-        actual: requested for requested, actual in output_aliases.items()
-    }
     values = dict(result.values)
-    for actual, requested in reverse_aliases.items():
+    # Several requested names can share one queried output; each gets its value.
+    for requested, actual in output_aliases.items():
         # Unconditional: the requested name belongs to the queried output.
         # A full-evidence trace entry that happens to be keyed by the same
         # name is a different rule and must never stand in for it.
         if actual in values:
             values[requested] = values[actual]
-    raw = _remap_aggregation_component_aliases(result.raw, reverse_aliases)
+    raw = _remap_aggregation_component_aliases(result.raw, output_aliases)
     if values == result.values and raw is result.raw:
         return result
     return EngineResult(
@@ -1124,7 +1270,7 @@ def _remap_output_aliases(
 
 def _remap_aggregation_component_aliases(
     raw: Any,
-    reverse_aliases: Mapping[str, str],
+    output_aliases: Mapping[str, str],
 ) -> Any:
     """Mirror top-level aliases into each per-entity evidence component."""
 
@@ -1148,7 +1294,7 @@ def _remap_aggregation_component_aliases(
             components.append(component)
             continue
         remapped_values = dict(component_values)
-        for actual, requested in reverse_aliases.items():
+        for requested, actual in output_aliases.items():
             if actual in remapped_values:
                 remapped_values[requested] = remapped_values[actual]
         if remapped_values != component_values:
@@ -1167,21 +1313,47 @@ def _remap_aggregation_component_aliases(
     }
 
 
-def _execution_output_targets(
-    output_targets: list[str],
-    cases: list[Case],
-    allowed_program_refs: "_AllowedProgramRefs | None",
-    *,
-    output_aliases: Mapping[str, str] | None = None,
-) -> list[str]:
-    aliases = output_aliases or {}
-    selection_outputs = [
-        aliases.get(output, output) for output in _result_selection_outputs(cases)
-    ]
-    outputs = list(dict.fromkeys([*output_targets, *selection_outputs]))
-    if allowed_program_refs is None:
-        return outputs
-    return [output for output in outputs if allowed_program_refs.accepts_output(output)]
+def _missing_outputs(
+    outputs: list[str],
+    output_aliases: Mapping[str, str],
+    artifact_path: Path,
+) -> dict[str, str]:
+    """The outputs that no engine can answer from this artifact, and why.
+
+    The engine rejects a whole request over one unknown output, so the runner
+    takes these out of the query and reports the caller's as errors. An
+    artifact that lists no rules leaves the judgement to the engine.
+    """
+
+    exact, derived, parameters = _program_references(artifact_path)
+    if not exact:
+        return {}
+    missing: dict[str, str] = {}
+    for output in outputs:
+        if output in exact or output in output_aliases:
+            continue
+        ids = [
+            f"`{identifier}`"
+            for identifier in dict.fromkeys(
+                [*derived.get(output, []), *parameters.get(output, [])]
+            )
+        ]
+        if len(ids) > 1:
+            missing[output] = (
+                f"requested output `{output}` is an ambiguous name in the compiled "
+                f"Axiom program, so request one of these ids: {', '.join(ids)}"
+            )
+        elif ids:
+            missing[output] = (
+                f"the compiled Axiom program holds requested output `{output}` only "
+                f"under its id, so request {ids[0]}"
+            )
+        else:
+            missing[output] = (
+                f"the compiled Axiom program does not hold requested output "
+                f"`{output}`, so no module it imports defines it"
+            )
+    return missing
 
 
 def _result_selection_outputs(cases: list[Case]) -> list[str]:
@@ -1227,23 +1399,99 @@ def _case_input_record_overlays(
     ]
 
 
-def _case_result_aggregation(case: Case) -> dict[str, Any] | None:
-    """Validate and normalize an optional cross-entity result aggregation.
+def _case_result_aggregation(
+    case: Case,
+    outputs: list[str],
+    output_aliases: Mapping[str, str] | None = None,
+) -> dict[str, tuple[str, ...]]:
+    """Map each requested sum to its ordered entity ids.
 
-    RuleSpec outputs are entity-scoped. A comparison whose oracle reports a
-    household sum can therefore request the same output for several entity ids
-    and sum the executed values without inventing a household-level legal rule.
+    The original entity_ids form applies to every output. With
+    entity_ids_by_output, unlisted outputs stay on the case entity and
+    unrequested sums need no queries. Optional input_records_by_output
+    overrides apply only to the corresponding sum, after candidate overlays.
     """
 
     raw = case.metadata.get(AXIOM_RESULT_AGGREGATION_METADATA_KEY)
     if raw is None:
-        return None
+        return {}
     if not isinstance(raw, Mapping):
         raise RuntimeError("metadata['axiom_result_aggregation'] must be a mapping.")
     strategy = str(raw.get("strategy", ""))
     if strategy != "sum":
         raise RuntimeError("metadata['axiom_result_aggregation'].strategy must be sum.")
-    raw_entity_ids = raw.get("entity_ids")
+    if "entity_ids_by_output" not in raw:
+        ids = _aggregation_entity_ids(raw.get("entity_ids"))
+        return dict.fromkeys(outputs, ids)
+    by_output = raw["entity_ids_by_output"]
+    if "entity_ids" in raw or not isinstance(by_output, Mapping):
+        raise RuntimeError(
+            "metadata['axiom_result_aggregation'].entity_ids_by_output must be a "
+            "mapping used in place of entity_ids."
+        )
+    aliases = output_aliases or {}
+    aggregation = {}
+    for name, entity_ids in by_output.items():
+        if not isinstance(name, str) or not name:
+            raise RuntimeError("Aggregation outputs must be non-empty names.")
+        ids = _aggregation_entity_ids(entity_ids)
+        output = aliases.get(name, name)
+        if output in outputs:
+            if output in aggregation and aggregation[output] != ids:
+                raise RuntimeError(f"Conflicting aggregation for {output!r}.")
+            aggregation[output] = ids
+    return aggregation
+
+
+def _aggregation_requests(
+    case: Case,
+    request: dict[str, Any],
+    aggregation: Mapping[str, tuple[str, ...]],
+    output_aliases: Mapping[str, str] | None,
+) -> list[dict[str, Any]]:
+    """Isolate sums that need different inputs on the same entity ids."""
+    if not aggregation:
+        return [request]
+    raw = case.metadata[AXIOM_RESULT_AGGREGATION_METADATA_KEY]
+    by_output = raw.get("input_records_by_output", {})
+    if not isinstance(by_output, Mapping):
+        raise RuntimeError("input_records_by_output must be a mapping.")
+    aliases = output_aliases or {}
+    overrides = {}
+    for name, records in by_output.items():
+        output = aliases.get(name, name)
+        if output in aggregation:
+            overrides[output] = records
+    if not overrides:
+        return [request]
+
+    parts = []
+    for target in [None, *overrides]:
+        queries = []
+        for query in request["queries"]:
+            outputs = [
+                name
+                for name in query["outputs"]
+                if name == target or (target is None and name not in overrides)
+            ]
+            if outputs:
+                queries.append({**query, "outputs": outputs})
+        if not queries:
+            continue
+        dataset = request["dataset"]
+        if target:
+            records = _normalize_input_records(
+                overrides[target], _period_for_case(case), "input_records_by_output"
+            )
+            dataset = {
+                **dataset,
+                "inputs": _apply_input_record_overlay(dataset["inputs"], records),
+            }
+        parts.append({**request, "dataset": dataset, "queries": queries})
+    return parts
+
+
+def _aggregation_entity_ids(raw_entity_ids: Any) -> tuple[str, ...]:
     if not isinstance(raw_entity_ids, list | tuple) or isinstance(raw_entity_ids, str):
         raise RuntimeError(
             "metadata['axiom_result_aggregation'].entity_ids must be a list."
@@ -1257,7 +1505,7 @@ def _case_result_aggregation(case: Case) -> dict[str, Any] | None:
         raise RuntimeError(
             "metadata['axiom_result_aggregation'].entity_ids must be unique."
         )
-    return {"strategy": strategy, "entity_ids": entity_ids}
+    return entity_ids
 
 
 def _normalize_input_records(
@@ -1330,7 +1578,9 @@ def _select_candidate_result(
             candidate_receipt = candidate.raw.get("engine_receipt")
             if candidate_receipt:
                 if receipt and receipt != candidate_receipt:
-                    raise EngineIdentityError("Engine identity changed between candidate evaluations")
+                    raise EngineIdentityError(
+                        "Engine identity changed between candidate evaluations"
+                    )
                 receipt = dict(candidate_receipt)
             merge_relation_binding_diagnostics(
                 diagnostics,
@@ -1340,7 +1590,9 @@ def _select_candidate_result(
     def selection_raw(raw: Any) -> Any:
         result = with_relation_binding_diagnostics(raw, diagnostics)
         if receipt:
-            result = dict(result) if isinstance(result, Mapping) else {"response": result}
+            result = (
+                dict(result) if isinstance(result, Mapping) else {"response": result}
+            )
             result["engine_receipt"] = dict(receipt)
         return result
 
@@ -1400,17 +1652,19 @@ def _select_candidate_result(
         valid_candidates,
         key=lambda item: item[1].values[output],
     )
+    raw = {
+        "selection": dict(raw_selection),
+        "selected_candidate": selected_index,
+        "candidates": _candidate_raw(candidates),
+    }
+    # Full evidence consumes the same component results with or without an election.
+    if isinstance(selected.raw, Mapping) and "aggregation" in selected.raw:
+        raw["aggregation"] = selected.raw["aggregation"]
     return EngineResult(
         engine=engine_name,
         household_id=case.case_id,
         values=selected.values,
-        raw=selection_raw(
-            {
-                "selection": dict(raw_selection),
-                "selected_candidate": selected_index,
-                "candidates": _candidate_raw(candidates),
-            }
-        ),
+        raw=selection_raw(raw),
         errors=selected.errors,
     )
 
@@ -1599,55 +1853,64 @@ def _values_from_response(
 
 def _sum_query_results(
     payload: Mapping[str, Any],
-    entity_ids: tuple[str, ...],
-    aggregate_outputs: tuple[str, ...],
+    queries: list[dict[str, Any]],
+    aggregation: Mapping[str, tuple[str, ...]],
     *,
     include_trace: bool = False,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], tuple[str, ...]]:
     """Sum requested numeric outputs across ordered entity query results.
 
-    Only ``aggregate_outputs`` are summed. Trace intermediates (full-evidence
-    mode) stay on their entity's component: they are not household sums.
+    Keep evidence for each component. Only the case entity's intermediates
+    belong on the top-level result, where requested sums take precedence.
     """
 
     query_results = [
         result for result in payload.get("results", []) if isinstance(result, Mapping)
     ]
+    evidence = {}
+    aggregated = {}
+    by_entity = {}
+    for query, result in zip(queries, query_results):
+        entity_id = query["entity_id"]
+        values = _values_from_query_result(result, include_trace=include_trace)
+        if any(output not in aggregation for output in query["outputs"]):
+            aggregated.update(values)
+        if any(output in aggregation for output in query["outputs"]):
+            evidence.setdefault(entity_id, {}).update(values)
+            by_entity.setdefault(entity_id, {}).update(
+                _values_from_query_result(result) if include_trace else values
+            )
     components = [
-        {
-            "entity_id": entity_id,
-            "values": _values_from_query_result(result, include_trace=include_trace),
-        }
-        for entity_id, result in zip(entity_ids, query_results)
+        {"entity_id": entity_id, "values": {**values, **by_entity[entity_id]}}
+        for entity_id, values in evidence.items()
     ]
-    if len(query_results) != len(entity_ids):
+    if len(query_results) != len(queries):
         return (
             {},
             components,
             (
                 "Axiom RuleSpec execution returned "
                 f"{len(query_results)} query results for "
-                f"{len(entity_ids)} aggregated entities.",
+                f"{len(queries)} aggregated entities.",
             ),
         )
 
-    aggregated: dict[str, Any] = {}
     errors: list[str] = []
-    for output in aggregate_outputs:
-        if any(output not in component["values"] for component in components):
+    for output, entity_ids in aggregation.items():
+        if any(output not in by_entity[entity_id] for entity_id in entity_ids):
             errors.append(
                 "Axiom entity aggregation requires every query to return "
                 f"output {output!r}."
             )
             continue
-        values = [component["values"][output] for component in components]
-        if not all(_is_numeric_value(value) for value in values):
+        amounts = [by_entity[entity_id][output] for entity_id in entity_ids]
+        if not all(_is_numeric_value(value) for value in amounts):
             errors.append(
                 "Axiom entity aggregation can only sum numeric output "
-                f"{output!r}; got {values!r}."
+                f"{output!r}; got {amounts!r}."
             )
             continue
-        aggregated[output] = sum(values)
+        aggregated[output] = sum(amounts)
     return aggregated, components, tuple(errors)
 
 
@@ -1724,11 +1987,6 @@ class _AllowedProgramRefs:
         if fragment.startswith("input."):
             return fragment.removeprefix("input.") in self.input_slots
         return fragment in self.input_slots
-
-    def accepts_output(self, reference: str) -> bool:
-        if reference in self.public_values:
-            return True
-        return not self.public_values
 
     def accepts_relation(self, reference: str) -> bool:
         if reference in self.relation_names:

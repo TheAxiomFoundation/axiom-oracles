@@ -8,6 +8,7 @@ import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
+from axiom_oracles.bridges.registry import PolicyEngineMapping, PolicyEngineOracleRegistry
 from axiom_oracles.conformance.attestation import OracleTargetResolver, attest
 from axiom_oracles.conformance.loader import OracleIdentity, Universe
 from axiom_oracles.conformance.schema import UniversePolicy
@@ -257,22 +258,82 @@ def test_historical_unstamped_same_case_pairs_restore_registered_coverage(filena
     assert score_jurisdiction(universe, [report])[0].covered == 1
 
 
-@pytest.mark.parametrize(("output", "concept", "case_id", "oracle_value"), [
-    ("carers_allowance", "uk:policies/govuk/carers-allowance#carers_allowance_annual_amount", "uk-efrs-person_17164005", 4495.39990234375),
-    ("carer_support_payment", "uk:policies/govuk/carer-support-payment#carer_support_payment_annual_amount", "uk-efrs-person_18720006", 5103.7998046875),
+def _historical_efrs_report(concept, surface, native_output, label, oracle_value):
+    """A synthetic report in the unstamped shape the enhanced-FRS adapter wrote.
+
+    Enhanced-FRS rows are individual survey records and stay out of public data,
+    so this builds one synthetic case instead of reading a committed report. Like
+    the historical copies it has no attestation stamp, output bindings or
+    observed outputs: only the surface and the description's output name bind the
+    comparison.
+    """
+    parent = "uk:tax-benefits/efrs#amount"
+    row = {
+        "case_id": "uk-efrs-person_1", "concept": concept,
+        "description": f"{label} — output={native_output}",
+        "difference": 0.0 - oracle_value, "issue_url": None,
+        "kind": "amount_difference", "left": 0.0, "parent": parent,
+        "relative_tolerance": 2e-7, "right": oracle_value, "surface": surface,
+        "tolerance": 0.01,
+    }
+    return {
+        "schema_version": "axiom.comparison_report.v2.1",
+        "suite": "uk-tax-benefits-efrs", "population": "enhanced-frs",
+        "engines": {"left": "axiom", "right": "policyengine"},
+        "locales": ["UK"], "scope": {"geoid": "UK", "type": "country"},
+        "case_count": 10, "errors": [],
+        "concepts": [{
+            "category": "benefits", "comparison": "amount", "components": [],
+            "description": label, "id": concept, "parent": parent,
+            "tolerance": 0.01,
+        }],
+        "aggregates": [{
+            "category": "benefits", "comparison": "amount", "components": [],
+            "concept": concept, "description": label, "parent": parent,
+            "comparison_count": 10, "match_count": 9, "mismatch_count": 1,
+            "missing_both_count": 0, "missing_left_count": 0,
+            "missing_right_count": 0,
+        }],
+        "cases": [{
+            "case_id": "uk-efrs-person_1", "left_engine": "axiom",
+            "right_engine": "policyengine", "left_errors": [], "right_errors": [],
+            "match_rate": 0.0,
+            "metadata": {
+                "case_unit": "benefit_unit_or_person", "dataset": "enhanced_frs_2023_24",
+                "entity_id": "person_1", "population": "enhanced-frs",
+                "suite": "uk-tax-benefits-efrs",
+            },
+            "mismatches": [dict(row)],
+        }],
+        "mismatches": [dict(row)],
+        "summary": {
+            "comparison_count": 10, "match_count": 9, "mismatch_count": 1,
+            "error_count": 0, "errors_by_engine": {},
+        },
+    }
+
+
+@pytest.mark.parametrize(("output", "concept", "surface", "native_output", "label", "oracle_value"), [
+    ("carers_allowance", "uk:policies/govuk/carers-allowance#carers_allowance_annual_amount",
+     "carers-allowance-final", "carers_allowance_annual_amount", "UK Carer's Allowance annual amount", 1234.5),
+    ("carer_support_payment", "uk:policies/govuk/carer-support-payment#carer_support_payment_annual_amount",
+     "carer-support-payment-final", "carer_support_payment_annual_amount", "UK Carer Support Payment annual amount", 2345.5),
 ])
-def test_historical_efrs_final_output_pairs_bind_to_native_single_targets(output, concept, case_id, oracle_value):
-    report = json.loads((ROOT / "dashboard/public/data/axiom-policyengine-uk-tax-benefits-efrs.json").read_text())
+def test_historical_efrs_final_output_pairs_bind_to_native_single_targets(
+    output, concept, surface, native_output, label, oracle_value
+):
+    report = _historical_efrs_report(concept, surface, native_output, label, oracle_value)
     assert "attestation" not in report
-    case = next(case for case in report["cases"] if case["case_id"] == case_id)
-    comparison = next(row for row in case["mismatches"] if row["concept"] == concept)
-    assert comparison["left"] == 0
+    comparison = report["cases"][0]["mismatches"][0]
+    assert comparison["left"] == 0.0
     assert comparison["right"] == oracle_value
     # Native producer output specs bind these exact scalar finals to the oracle.
     assert attest(report, oracle="policyengine").binds((output,))
     oracle = OracleIdentity("policyengine-uk", "1", "UK", "UK", "policyengine")
-    report.get("provenance", {}).pop("oracle", None)
-    universe = Universe("uk-pe", oracle, [UniversePolicy(output, output, (output,), True, suite=report["suite"])])
+    universe = Universe(
+        "uk-pe", oracle,
+        [UniversePolicy(output, output, (output,), True, suite=report["suite"])],
+    )
     assert score_jurisdiction(universe, [report])[0].covered == 1
 
 
@@ -402,3 +463,89 @@ def test_historical_tv_licence_diagnostic_rows_alone_cannot_cover_final_output()
     universe = Universe("uk-pe", oracle, [UniversePolicy("tv_licence", "tv_licence", ("tv_licence",), True, suite=report["suite"])])
     report.get("provenance", {}).pop("oracle", None)
     assert score_jurisdiction(universe, [report])[0].covered == 0
+
+
+OLD_BENEFIT = "us:statutes/7/2014/u#snap_benefit"
+BENEFIT = "us:programs/snap#benefit"
+ALLOTMENT = "snap_normal_allotment"
+
+
+def _snap_report():
+    report, _, _ = _report("ledger", [(1, 1)])
+    targets = {"axiom": "snap_benefit", "policyengine": ALLOTMENT}
+    report["aggregates"][0]["concept"] = BENEFIT
+    report["output_bindings"] = {BENEFIT: targets}
+    for row in report["observed_outputs"] + report["attestation"]["outputs"]:
+        row.update(concept=BENEFIT, variable=targets[row["engine"]])
+    return report
+
+
+@pytest.mark.parametrize("keep_current", [False, True])
+def test_snap_contradictory_binding_cannot_attest(keep_current):
+    report = _snap_report()
+    bindings = report["output_bindings"]
+    if not keep_current:
+        bindings.clear()
+    bindings[OLD_BENEFIT] = {"policyengine": "unrelated"}
+    evidence = attest(report, oracle="policyengine")
+    assert not evidence.eligible
+    assert not evidence.binds([ALLOTMENT])
+
+
+def test_snap_caller_mapping():
+    targets = {OLD_BENEFIT: {"policyengine": frozenset({"snap_benefit"})}}
+    resolver = OracleTargetResolver(targets)
+    for concept in (OLD_BENEFIT, BENEFIT):
+        assert resolver.resolve(concept, "policyengine") == {"snap_benefit"}
+    targets[BENEFIT] = {"policyengine": frozenset({"unrelated"})}
+    with pytest.raises(ValueError, match="conflict"):
+        OracleTargetResolver(targets)
+
+
+@settings(deadline=None)
+@given(
+    st.dictionaries(st.sampled_from([OLD_BENEFIT, BENEFIT]), st.sampled_from([ALLOTMENT, "other"])),
+    st.sampled_from([ALLOTMENT, "unrelated"]),
+)
+@example({OLD_BENEFIT: ALLOTMENT}, "unrelated")
+@example({BENEFIT: ALLOTMENT}, "unrelated")
+@example({OLD_BENEFIT: ALLOTMENT, BENEFIT: ALLOTMENT}, ALLOTMENT)
+@example({OLD_BENEFIT: ALLOTMENT, BENEFIT: "other"}, "unrelated")
+@example({}, "unrelated")
+def test_snap_policyengine_registry(bindings, recorded):
+    registry = PolicyEngineOracleRegistry({
+        key: PolicyEngineMapping(key, "us", "direct_variable", policyengine_variable=variable)
+        for key, variable in bindings.items()
+    })
+    resolver = OracleTargetResolver(policyengine_registry=registry)
+    targets = set(bindings.values())
+    if len(targets) > 1:
+        with pytest.raises(ValueError, match="conflict"):
+            resolver.resolve(BENEFIT, "policyengine")
+        return
+
+    report = _snap_report()
+    del report["output_bindings"]
+    for row in report["observed_outputs"] + report["attestation"]["outputs"]:
+        if row["engine"] == "policyengine":
+            row["variable"] = recorded
+    evidence = attest(report, oracle="policyengine", resolver=resolver)
+    accepted = not targets or recorded in targets
+    assert evidence.eligible == accepted
+    assert evidence.binds([recorded]) == accepted
+    for concept in (OLD_BENEFIT, BENEFIT):
+        assert resolver.resolve(concept, "policyengine") == targets
+
+
+@settings(deadline=None)
+@given(st.tuples(*(st.sampled_from([OLD_BENEFIT, BENEFIT]) for _ in range(6))))
+def test_snap_binding_and_output_aliases(ids):
+    report = _snap_report()
+    report["aggregates"][0]["concept"] = ids[0]
+    report["output_bindings"][ids[1]] = {"policyengine": [ALLOTMENT]}
+    for row, concept in zip(report["observed_outputs"] + report["attestation"]["outputs"], ids[2:]):
+        row["concept"] = concept
+    before = json.dumps(report)
+    evidence = attest(report, oracle="policyengine")
+    assert evidence.eligible and evidence.binds([ALLOTMENT])
+    assert json.dumps(report) == before

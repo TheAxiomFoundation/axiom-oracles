@@ -1,0 +1,65 @@
+{
+  "plan_sha256": "379248c7266a2775c397c6e3d21968fccc0b28420bc636b40d7f9760b96d5d72",
+  "status": "observed",
+  "rows": [
+    {
+      "id": "ongoing_month_derives_income_eligibility_and_colorado_allotment",
+      "request_sha256": "fb1de4ceb326e818527f74d2e7cbced6500f715af1f28d8bbb82eca9b9a6ba1e",
+      "wire_sha256": "3e9c66d99e88d3df4eaa88b65dcd5fc2c6df918a1444269ecaba96917f211a2e",
+      "proration": "not_holds",
+      "outputs": [
+        {
+          "id": "us-co:regulations/10-ccr-2506-1/4.207.2#snap_allotment",
+          "kind": "scalar",
+          "dtype": "decimal",
+          "unit": "USD",
+          "value": {
+            "kind": "decimal",
+            "value": "298"
+          }
+        }
+      ]
+    },
+    {
+      "id": "initial_month_proration_uses_composed_pre_minimum_allotment",
+      "request_sha256": "5098ec4b0c7ef6e8cae40c1f9e42222788865632f14d6ac58ba3d1318919adfd",
+      "wire_sha256": "cf258cb442fc8adc96735f9eb6417b6074a68bbb528ce4c8f2b41facbe42d6f2",
+      "proration": "holds",
+      "outputs": [
+        {
+          "id": "us-co:regulations/10-ccr-2506-1/4.207.2#snap_allotment",
+          "kind": "scalar",
+          "dtype": "decimal",
+          "unit": "USD",
+          "value": {
+            "kind": "decimal",
+            "value": "153"
+          }
+        }
+      ]
+    }
+  ],
+  "context": {
+    "inventory_sha256": "36ebedbd672525023f34f6137af1fc64684d9a43c1a1b2b481d24c4c731e24f0",
+    "effective_sha256": "699cc667166f3588c8da0248107e3759dec59e65abec7466606b64e1a7e00883",
+    "registry_sha256": "8b784cafb377860a005d3603b3be26808e99cb0b914690dd58f9f2eff9a75fad",
+    "adapter_sha256": [
+      "f526b49be605f4e8706e69430ab691e288483277a9d5026b9106cbd8e64ba007",
+      "433c48380d248155fcbb43ae482d30371fbd67bf180c8f6e9c813f2582c1834a",
+      "fbeb2a02944809bd7acd3da6d8b4d730f429f5c5e7c9f3603f61c4b0192f716f",
+      "b5323e1ea90c31b764d71ef600904eeadb6d9794ff8c89cc60b8fe986cb09076",
+      "7c432d1d85fe401300e8d13f9a75a5a5484d7109bcd7d7a22d379e54dcd46681"
+    ],
+    "executor_sha256": "9145cd75564b025e673b6a206b310941bff27d2ef8d349d811f7a0b6eb0bcf20",
+    "binding_sha256": "d4e89be46e019411171ce89bd939f34d6028441fa59cc4714a213ccbd5aa4aeb",
+    "mapping": {
+      "snap_benefit_amount": "us-co:regulations/10-ccr-2506-1/4.207.2#snap_allotment"
+    },
+    "period": {
+      "period_kind": "month",
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+    },
+    "unit": "USD"
+  }
+}

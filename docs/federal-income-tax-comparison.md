@@ -2,10 +2,10 @@
 
 This document covers the canonical recipe for comparing Axiom-encoded RuleSpec
 federal individual income tax (FIIT) outputs against PolicyEngine over the
-certified pinned **Populace US** population. The committed dashboard artifact
+certified pinned **Microcosm US** population. The committed dashboard artifact
 uses the full weighted slice (`--sample-size 0`) and runs against Python 3.13,
 PolicyEngine 4.11.0, PolicyEngine Core 3.26.11, and PolicyEngine-US 1.729.0 —
-the model version the certified pinned Populace artifact was built with, and
+the model version the certified pinned Microcosm artifact was built with, and
 the floor the tax harness now enforces (`>= 1.723`).
 
 Disclosure: Max Ghenis is CEO of both the Axiom Foundation and PolicyEngine.
@@ -24,10 +24,10 @@ unattended regeneration scripts still attempt it, but the runner refuses unless
 the engine checkout it names is at the commit that file pins. Refreshed dashboard data publishes to `oracle-data`; `main` retains
 the reviewed baseline.
 
-## Population: pinned Populace, with recorded identity
+## Population: pinned Microcosm, with recorded identity
 
 The harness resolves its PolicyEngine oracle population from the **pinned**
-Populace artifact by default (axiom-encode#952): a fixed Hugging Face revision,
+Microcosm artifact by default (axiom-encode#952): a fixed Hugging Face revision,
 downloaded and sha256-verified, never HF-latest unless
 `AXIOM_POPULACE_ALLOW_UNPINNED` is deliberately set. That is the same
 verified-artifact discipline the in-repo `axiom-oracles-compare` runner gained
@@ -40,6 +40,43 @@ produced the run. `scripts/run_comparison.py` threads that block onto the
 generated report top-level and into each case's `metadata`, so a checked-in
 FIIT report is self-documenting about its data provenance. (Older harness
 output without the block falls back to the legacy `enhanced_cps` label.)
+
+### Tax-unit roles: the constructor's, in every PolicyEngine simulation
+
+The pinned artifact carries the tax units its constructor built and each
+member's role in the person column `tax_unit_role_input` (`HEAD` / `SPOUSE` /
+`DEPENDENT`). PolicyEngine-US before 2.34.0 has no variable of that name: its
+`is_tax_unit_head` / `is_tax_unit_spouse` rank members by age, which files a
+head together with an adult the constructor marks a dependent as a joint return
+(axiom-oracles#633).
+
+The [role bridge](../axiom_oracles/bridges/tax_unit_roles.py) uses the
+constructor's roles in every PolicyEngine-US simulation over Microcosm.
+PolicyEngine-US 2.34.0 and later reads `tax_unit_role_input` in the data
+year. Other years can revert to age ranking, so the bridge supplies
+`is_tax_unit_head` and `is_tax_unit_spouse` for each of those years. Older
+versions receive these flags in the data year too. Units with no recorded
+roles retain PolicyEngine's own flags.
+
+The bridge verifies head, spouse and dependent flags from two years before
+the earlier of the data and comparison years through one year after the
+later year. For 2024 data compared in 2026 this covers 2022 through 2027.
+The federal tax loader also checks person and tax-unit order and each
+person's return membership before attaching outputs. A mismatch stops the
+run. PolicyEngine computes filing status from the roles. The bridge never
+supplies `filing_status_input`.
+
+For household Cases, the PolicyEngine runner keeps person expenses on the
+member selected by the household's original filer lookup, even when the
+recorded tax head differs. On one return, childcare goes to
+`tax_unit_childcare_expenses` and other itemized deductions to `misc_deduction`.
+With several returns the runner leaves both unallocated. Requests that
+need the missing allocation, including the child and dependent care credit
+with positive household childcare expenses, produce a counted Case error.
+
+`scripts/run_comparison.py` puts this checkout first on `PYTHONPATH` for
+`fiit-ecps`. The next run from this checkout uses the updated bridge even
+if axiom-encode still pins an older version of axiom-oracles.
 
 ## TL;DR — run it locally
 
@@ -78,28 +115,15 @@ uv run scripts/run_comparison.py --list
 
 ## What runs
 
-The harness is **`axiom-encode tax-populace-compare`** (the CLI also registers
-`tax-ecps-compare` as an alias for the identical command) — it lives in
-`axiom-encode`, not `axiom-oracles`. The ~17k LOC of oracle-bridge code stays
-in `axiom-encode`; A9 unified FIIT *operationally* by wrapping that harness in
-the standard runner, not by moving the bridge. The orchestrator in this repo
-dispatches to the right harness based on the `runner.type` field of the
-comparison YAML, takes care of the gotchas below, normalizes the output into
-the v2 schema, and lands the JSON report under `reports/`.
+The registry keeps the runner type `axiom-encode-tax-ecps-compare`. It invokes
+`axiom-encode tax-populace-compare`. The old CLI alias was removed. The command
+loads the [federal bridge](../axiom_oracles/bridges/tax_populace.py) from this
+checkout because the runner puts it first on `PYTHONPATH`.
 
-### Deprecated for CI: the direct `axiom-encode tax-populace-compare` call
-
-Invoking `axiom-encode tax-populace-compare` directly (outside this repo's
-runner) still works and is fine for local development and residual triage. But
-it is **deprecated for CI / weekly reporting**: it does not normalize into the
-`axiom.comparison_report.v2` schema, does not land in the dashboard, and is not
-what refreshes the committed FIIT artifact. From now on the committed FIIT
-report refreshes only through `scripts/run_comparison.py fiit-ecps`. The weekly
-matrix uploads its output as an artifact; the affected rerun and unattended
-regeneration scripts publish refreshes to `oracle-data`. Use the direct command
-for a quick local
-`--json` dump or `--tax-unit-id` residual check; use the runner for anything
-that produces a reported number.
+Use `scripts/run_comparison.py fiit-ecps` for reported results. It normalizes
+the harness output to `axiom.comparison_report.v2` and writes the report under
+`reports/`. A direct harness call can help diagnose one return, but skips the
+runner's import setup, normalization and dashboard update.
 
 ## Gotchas
 
@@ -118,14 +142,15 @@ The harness has four hard requirements that are not obvious:
    (v0.1.2, `98af0dce`). On 2026-10-14, engine main could not compile
    rulespec-us main's 1(h), 1(j), 32 and 25A programs.
 
-3. **`AXIOM_RULESPEC_REPO_ROOTS` only matters for the lower-level
-   `axiom-oracles compare` path.** `tax-ecps-compare` takes
-   `--rulespec-root` directly.
+3. The runner passes the cloned checkout to `tax-populace-compare` with
+   `--rulespec-root`. The lower-level `axiom-oracles compare` command uses
+   `AXIOM_RULESPEC_REPO_ROOTS`.
 
-4. **`uv run --python 3.13 --no-project`** is the canonical invocation (the
-   `python` key in `fiit-ecps.yaml` is the source of truth).
-   `--with-editable /path/to/axiom-encode` installs it from the local checkout;
-   `--with 'policyengine[...]'` resolves PE from PyPI on every run.
+4. The runner uses `uv run --python 3.13 --no-project --isolated` and installs
+   the local `axiom-encode` checkout with `--with-editable`. The suite pins
+   PolicyEngine and PolicyEngine Core by version. Its `policyengine_us_source`
+   points to a GitHub archive at a specific commit. The runner checks that the
+   installed PolicyEngine-US version matches the suite before comparing.
 
 ## Interpreting the output
 
@@ -247,12 +272,14 @@ row:
 
 ## CI
 
-`.github/workflows/comparisons.yml` matrix-runs every entry in
-`comparisons/*.yaml` weekly (Mondays 06:00 UTC) and on demand
-(`workflow_dispatch`, with an optional `only` input to scope to one
-comparison), except suites that declare `ci: manual`, as fiit-ecps does. Every
-run uploads the JSON as a workflow artifact and writes the headline agreement
-numbers to the run summary. Raw reports are gitignored, since the repo treats
+The [comparison workflow](../.github/workflows/comparisons.yml) runs scheduled
+registry entries on Mondays at 06:00 UTC and on dispatch. It skips fixtures,
+entries without a runner, and suites with a CI route. Run `ci: manual` suites
+such as `fiit-ecps` under supervision. Use the named workflow for
+`ci: <lane>` suites. A dispatch with `only` can select an unrouted suite with
+`scheduled: false`. Leaving `only` blank uses the weekly selection.
+
+Raw reports are gitignored, since the repo treats
 them as transient outputs. Two fiit-ecps reports are committed anyway:
 
 - the FULL v2 report the dashboard copy's dispositions bind to;
@@ -281,5 +308,4 @@ snapshot instead. See the
 - `reports/` — local output directory (gitignored).
 - TheAxiomFoundation/axiom-encode#13 (Max's PR introducing the bridge and the
   original 99.04% number).
-- TheAxiomFoundation/axiom-encode/blob/main/src/axiom_encode/cli.py — the
-  `tax-ecps-compare` subcommand definition.
+- [Federal bridge](../axiom_oracles/bridges/tax_populace.py) used by the runner.

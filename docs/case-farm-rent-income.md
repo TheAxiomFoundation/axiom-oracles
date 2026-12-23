@@ -9,7 +9,8 @@ departures between engines. It closes axiom-oracles#566.
 Every quotation was extracted on 2026-10-10 from the source named beside it.
 IRS forms, instructions and publications are the 2025 revisions on irs.gov;
 statute text is from law.cornell.edu (its §199A text includes the Pub. L.
-119-21 amendments); regulations are from eCFR.
+119-21 amendments); regulations are from eCFR. Statements about the code
+describe it as of 2026-12-23; a figure measured earlier carries its date.
 
 ## Where the amount sits on the return
 
@@ -24,8 +25,8 @@ statute text is from law.cornell.edu (its §199A text includes the Pub. L.
   37, 39, and 40. Enter the result here and on Schedule 1 (Form 1040), line
   5".
 
-The data source is the Populace `farm_rent_income` column, built from PUF
-`E27200` ("Sch E: Farm rent net income or loss"). The pinned Populace US 2024
+The data source is the Microcosm `farm_rent_income` column, built from PUF
+`E27200` ("Sch E: Farm rent net income or loss"). The pinned Microcosm US 2024
 artifact has 1,065 person rows with a nonzero amount, 320 of them negative
 (counted 2026-09-27, per axiom-oracles#566).
 
@@ -40,12 +41,25 @@ artifact has 1,065 person rows with a nonzero amount, 320 of them negative
 
 A dependent's Schedule E is on the dependent's own return. On the bridge, one
 rule (`person_filer_farm_rent_income`) zeroes a dependent's amount, and every
-computed leg reads farm rent through it.
+computed leg reads farm rent through it. The projections read the amount
+through `person_farm_rent` and `sum_farm_rent`
+(`axiom_oracles/core/investment_income.py`), beside the dividend and line 7a
+readers of `docs/case-investment-income.md`; an amount that is not finite
+stops all four.
 
-The Populace loader carries the fact on **tax-unit** Cases only. Household
-Cases feed the benefit lanes, where PolicyEngine counts farm rent (Medicaid
-MAGI through AGI; the TX, IL and SC TANF unearned income lists) and the Axiom
-benefit encodings do not read it yet (axiom-oracles#610).
+The Microcosm loader (`populations/populace_us.py`) carries the fact on
+**tax-unit** Cases only. `farm_rent_income` is an input in PolicyEngine-US,
+with no formula, so PolicyEngine returns zeros for a dataset that does not
+store it. The tax-unit loader and the state-tax campaign's TAXSIM leg
+(`bridges/state_tax_populace_runner.py`) therefore stop when the dataset
+stores no `farm_rent_income` column, and the household loader, which never
+reads it, does not ask for it.
+
+Household Cases feed the benefit lanes. The pinned PolicyEngine counts farm
+rent there (Medicaid MAGI through AGI; the unearned income lists of the TX, IL
+and SC TANF programs and of Illinois AABD and HBWD; HUD annual income in
+1.764.6), and its `main` adds more, SNAP among them. The Axiom benefit
+encodings do not read it yet (axiom-oracles#610).
 
 ## Decision 1: farm rent is qualified business income
 
@@ -105,10 +119,11 @@ QBI deduction.
 business depends on facts the Case does not carry (the lease terms, the
 landowner's continuity and regularity, whether the tenant is a commonly
 controlled business). The bridge therefore needs a convention, and it uses the
-one it already applies to Schedule E Part I rents: the rent is QBI. That also
-matches PolicyEngine-US (`farm_rent_income_would_be_qualified` defaults to
-true) and Tax-Calculator (`e27200` is in `qbinc`). TAXSIM's `otherprop` is
-"rent not eligible for QBI deduction", so its leg grants none.
+one it already applies to Schedule E Part I rents: the rent is QBI, netted
+over the head and spouse with their other business income ("the net amount",
+199A(c)(1)). PolicyEngine-US (`farm_rent_income_would_be_qualified` defaults to
+true) and Tax-Calculator (`e27200` is in `qbinc`) count it too. TAXSIM's
+`otherprop` is "rent not eligible for QBI deduction", so its leg grants none.
 
 **The $400 minimum does not count farm rent.** 26 USC 199A(i) raises the
 deduction to $400 for a taxpayer "whose aggregate qualified business income
@@ -121,11 +136,24 @@ purposes) in the operation or management of the farm". That is the section
 1402(a)(1) test and not section 469(h), and 469(h)(3) ("Treatment of certain
 retired individuals and surviving spouses") treats some landowners as
 materially participating "in any farming activity", so some Form 4835 filers
-are active. But on the form's own
-terms the typical filer is not, so the bridge tests the $1,000 floor on an
-amount without farm rent (`active_qualified_business_income`). Schedule C
-income and Part I rents stay in that amount, as before; for a unit with no
-farm rent it equals QBI and nothing changes.
+are active. But on the form's own terms the typical filer is not, so the
+bridge tests the $1,000 floor on an amount without farm rent
+(`active_qualified_business_income`). Schedule C income and Part I rents stay
+in that amount, as before; for a unit with no farm rent it equals QBI and
+nothing changes. Two readings are built in:
+
+- "Aggregate" nets the filers' active items, so one spouse's active loss
+  reduces the other's active income. A farm loss is not an active item and
+  does not reduce the amount.
+- Part I rents count as active, although 199A(i)(2)(B) asks for material
+  participation there too. The Case has no fact on either, and Schedule E Part
+  I, unlike Form 4835, says nothing about it. PolicyEngine's source notes that
+  the draft instructions for the 2026 Form 8995 leave out all income that is
+  passive under section 469, "which most rental income is"; recheck this when
+  the IRS publishes the final instructions.
+
+PolicyEngine-US adopted the same split on its `main` in
+PolicyEngine/policyengine-us#12786 (2026-12-22).
 
 ## Decision 2: income and loss enter §461(l) as trade-or-business amounts
 
@@ -159,9 +187,9 @@ limitations", line 34c is the loss after Form 8582, and Pub. 225 says "any
 loss from these activities may be subject to the limits under the passive
 loss rules." No engine on the Case surface applies section 469 to rents.
 
-The bridge's 2026 threshold is 305,000 (610,000 joint), the value in the
-pinned PolicyEngine. Rev. Proc. 2025-32 section .31 sets $256,000 ($512,000).
-That predates this work and is tracked in axiom-oracles#611.
+The bridge's 2026 threshold is 256,000 (512,000 joint), from Rev. Proc.
+2025-32 section 4.31 (axiom-oracles#611). The pinned PolicyEngine still
+applies 305,000 (610,000 joint).
 
 ## Decision 3: farm rent is passive income in the EITC investment-income test
 
@@ -176,6 +204,24 @@ is less than zero, enter -0-.)"
 The filers' farm rent is added to their Part I rents before the line 13
 floor, so a loss on one offsets income on the other and a net loss never
 offsets interest, dividends or capital gains.
+
+26 USC 32(i)(2) lists rents "not derived in the ordinary course of a trade or
+business" in (C) and net passive income in (E), as separate items. The bridge
+follows the worksheet, which puts both on lines 11 to 13 and nets them there.
+
+One function, `_eitc_relevant_investment_income` in
+`adapters/axiom/tax_projection.py`, adds up the whole worksheet, and each
+amount enters once:
+
+| Worksheet 1 | Case amounts | Tax-Calculator | TAXSIM |
+|---|---|---|---|
+| Lines 1 and 2, interest | taxable and tax-exempt interest | `e00300`, `e00400` | `intrec` (no column for tax-exempt interest) |
+| Line 3, dividends | line 3b, which already holds the qualified part | `e00600` | `dividends` (qualified) and `otherprop` (the rest) |
+| Lines 5 to 7, capital gain | Schedule D net gain plus line 7a | `p22250`, `p23250`, `e01100` | `stcg`, `ltcg` |
+| Lines 11 to 13, passive | Part I rents plus farm rent | `e02000`, which holds `e27200` | `otherprop` |
+
+`test_every_engine_gets_each_worksheet_1_amount_once` checks the sums on one
+return that has them all.
 
 ## Decision 4: farm rent is net investment income
 
@@ -195,50 +241,66 @@ recharacterized as nonpassive and the 469(c)(7) exception.
 
 ## The dependent gross-income test is an approximation
 
-The projections' head-of-household test for a dependent aged 19 to 23 counts
-the positive part of the dependent's farm rent, as it does for Part I rents.
-Pub. 501 (2025): "Gross receipts from rental property are gross income. Don’t
-deduct taxes, repairs, or other expenses to determine the gross income from
-rental property." The Case carries only the net amount, so the positive net
-amount stands in for gross rents. It understates them, and a dependent with a
-net loss can have gross rents over the limit.
+The Axiom and Tax-Calculator projections apply 26 USC 152(d)(1)(B) themselves
+when they decide head of household: the gross income of a dependent who is no
+longer a qualifying child must be "less than the exemption amount", $5,300 for
+2026 (Rev. Proc. 2025-32 section 4.23). Both count the positive part of the
+dependent's farm rent, as they do for Part I rents. Pub. 501 (2025): "Gross
+receipts from rental property are gross income. Don’t deduct taxes, repairs, or
+other expenses to determine the gross income from rental property." The Case
+carries only the net amount, so the positive net amount stands in for gross
+rents. It understates them, and a dependent with a net loss can have gross
+rents over the limit.
 
 ## Known departures
 
 | Departure | Side | Record |
 |---|---|---|
-| PolicyEngine leaves farm rent out of the EITC investment-income test, so its credit survives above $12,200 | PolicyEngine | PolicyEngine/policyengine-us#9635; Axiom encoding debt TheAxiomFoundation/rulespec-us#1416 |
-| PolicyEngine leaves farm rent out of net investment income | PolicyEngine | PolicyEngine/policyengine-us#10075 (moot on the Axiom lanes while §1411 is stripped) |
-| The pinned PolicyEngine counts a dependent's amounts on the filers' return: a dependent's farm rent adds to the filers' QBID, and `loss_ald` sums a dependent's loss and positive income | pinned PolicyEngine | PolicyEngine/policyengine-us#9646 for `loss_ald` (closed 2026-10-03); PolicyEngine `main` sums the QBID over filers only |
-| PolicyEngine and Tax-Calculator test the $400 minimum against all QBI; the bridge leaves farm rent out of the active amount. Single, farm rent 17,500 only: bridge QBID 280, PolicyEngine and Tax-Calculator 400 | convention (Decision 1) | this page |
-| The bridge and the pinned PolicyEngine floor each person's QBI at zero before summing; Tax-Calculator and PolicyEngine `main` net the head's and spouse's amounts. Joint, farm rent +5,000 and −2,000: bridge and pinned PolicyEngine QBID 1,000, Tax-Calculator 600 | bridge and pinned PolicyEngine | axiom-oracles#618 (also covers dependents' Schedule C income and Part I rents, which the bridge still counts in the filers' QBI) |
+| The pinned PolicyEngine leaves farm rent out of the EITC investment-income test, so its credit survives above $12,200 | pinned PolicyEngine | PolicyEngine/policyengine-us#9635, fixed on its `main` by #9889 (2026-10-12); Axiom encoding debt TheAxiomFoundation/rulespec-us#1416 |
+| The pinned PolicyEngine leaves farm rent out of net investment income | pinned PolicyEngine | PolicyEngine/policyengine-us#10075, fixed on `main` by #10076 (2026-11-05); moot on the Axiom lanes while §1411 is stripped |
+| The pinned PolicyEngine counts a dependent's amounts on the filers' return: a dependent's farm rent adds to the filers' QBID, and `loss_ald` sums a dependent's loss and positive income | pinned PolicyEngine | PolicyEngine/policyengine-us#9646, fixed on `main` by #9647, and #9574 (2026-09-28) for the QBID |
+| The pinned PolicyEngine floors each person's QBI at zero before summing; the bridge, Tax-Calculator and PolicyEngine `main` net the head's and spouse's amounts. Joint, farm rent +5,000 and −2,000: pinned PolicyEngine QBID 1,000, the others 600 | pinned PolicyEngine | PolicyEngine/policyengine-us#9574; axiom-oracles#618 made the same fix in the bridge |
+| The pinned PolicyEngine and Tax-Calculator test the $400 minimum against all QBI; the bridge leaves farm rent out of the active amount. Single, farm rent 17,500 only: bridge QBID 280, the other two 400 | convention (Decision 1) | this page; PolicyEngine `main` leaves farm rent out too since #12786 (2026-12-22) |
+| The pinned PolicyEngine applies a 2026 §461(l) threshold of 305,000; the bridge and Tax-Calculator apply the 256,000 of Rev. Proc. 2025-32 section 4.31 | pinned PolicyEngine | axiom-oracles#611 made the bridge's change |
 | TAXSIM grants no QBID on `otherprop` | TAXSIM | `docs/taxsim-oracle-playbook.md`, "no rental in the QBI base" |
 | TAXSIM reduces the childless EITC dollar for dollar above the investment-income limit instead of denying it | TAXSIM | disposition class `taxsim-2026-eitc-investment-limit-vintage` |
-| Tax-Calculator applies the 2026 §461(l) threshold of 256,000; the bridge and the pinned PolicyEngine apply 305,000 | bridge and pinned PolicyEngine | axiom-oracles#611 |
-| TAXSIM pays no EITC when AGI falls below zero, as a farm loss can make it | TAXSIM | axiom-oracles#692; [Suite A/B](#suite-ab), unit 111331 |
+| TAXSIM cannot floor Worksheet 1 line 13 on its own: `otherprop` is one column for Part I rents, farm rent and non-qualified dividends, so a rental or farm loss offsets those dividends in its investment-income test. Non-qualified dividends 13,000 and a farm loss of 1,000: `otherprop` 12,000, Worksheet 1 13,000 | TAXSIM | this page and `docs/taxsim-oracle-playbook.md`; read from the projection, not measured |
+| TAXSIM pays no EITC when AGI falls below zero, as a farm loss can make it | TAXSIM | axiom-oracles#692; [Suite A/B](#suite-ab-october-2026), unit 111331 |
 | TAXSIM can report a standard deduction of 0 and deduct a smaller itemized amount | TAXSIM | axiom-oracles#689 |
 
-Engine runs on 2026-10-10 produced every figure in the first eight rows
-(PolicyEngine-US 1.764.6, Tax-Calculator 6.7.1, TAXSIM-35 2.30.0, and the
-Axiom engine pinned by `comparisons/fiit-taxsim-ecps.yaml`); the tests below
-rerun them. The last two come from replays of the pinned TAXSIM binary in the
-suite A/B.
+"Pinned PolicyEngine" is PolicyEngine-US 1.764.6 (`uv.lock`); the Case tax
+suites install 1.752.2, whose farm-rent formulas are the same. The figures
+for PolicyEngine, Tax-Calculator 6.7.1 and TAXSIM-35 2.30.0 were measured on
+2026-10-10. The bridge's 600 on the joint return and its 256,000 threshold
+follow from its rules as they stand now: `tests/test_farm_rent_case_surface.py`
+computes them without the engine, and `tests/test_farm_rent_cross_engine.py`
+reruns every engine. The two zero-AGI and standard-deduction rows come from
+replays of the pinned TAXSIM binary in the suite A/B.
 
-## Suite A/B
+## Suite A/B, October 2026
 
-The three Case tax suites ran twice on their pinned stack (PolicyEngine-US
-1.752.2, policyengine 4.18.9, policyengine-core 3.28.0, policyengine-taxsim
-2.30.0, the Axiom engine at `0c39023e`, rulespec-us at `ca2d424f`):
+**Every number in this section was measured in October 2026, on the code at
+`f4fef6fb7`, and describes that code.** Main has since changed results that
+these tables rest on: #664 (2026-12-18) moved the bridge to the 2026 values of
+the §461(l) threshold, the Social Security base and the dependent gross-income
+limit, netted QBI over the filers and restored `employee_fica`; #615 changed
+how dividends reach the engines and added Form 1040 line 7a. The tables show
+which units farm rent moved and why. They are not the lanes' current results,
+and the refresh in "Landing the dispositions" replaces them.
+
+Three of the five suites that load tax-unit Cases from Microcosm US ran twice
+on their pinned stack (PolicyEngine-US 1.752.2, policyengine 4.18.9,
+policyengine-core 3.28.0, policyengine-taxsim 2.30.0, the Axiom engine at
+`0c39023e`, rulespec-us at `ca2d424f`):
+
 - once at `db2777c54`, the head of #608, without farm rent;
 - once at `f4fef6fb7`, with it.
 
-This change's code is the same at the PR head. The merges of main since then
-changed only a docstring beside it. A unit counts as having farm rent when its
-TAXSIM `otherprop` or Tax-Calculator `e27200` differs between the runs. Both
-read the filers' farm rent only; a dependent's farm rent reaches only the
-head-of-household gross-income test. The last column counts moved rows on
-every other unit, so it would also catch a result moved by a dependent's
-farm rent alone.
+A unit counts as having farm rent when its TAXSIM `otherprop` or
+Tax-Calculator `e27200` differs between the runs. Both read the filers' farm
+rent only; a dependent's farm rent reaches only the head-of-household
+gross-income test. The last column counts moved rows on every other unit, so it
+would also catch a result moved by a dependent's farm rent alone.
 
 | Suite | Units | With farm rent (a loss) | Mismatch rows, before → after | Moved rows on units without farm rent |
 |---|---|---|---|---|
@@ -246,15 +308,18 @@ farm rent alone.
 | `co-tax-intersection-taxsim` | 1,201 | 9 (3) | 3,030 → 3,041 | 0 |
 | `taxcalc-fiit-ecps` | 31 | 0 | 20 → 20 | 0 |
 
+`co-state-income-tax-ecps` and `co-state-income-tax-taxsim` load the same
+Colorado tax units for state liability alone and were not run. Neither was the
+state income tax campaign, whose TAXSIM leg now takes farm rent.
+
 No engine value moved on a unit without farm rent. The tables below round
 values to the cent, so a product of a rounded farm rent can differ by a cent
 from a difference of rounded values (137698: 0.2106 × 65.25212 = 13.7421
-= 1,730.3557 − 1,716.6136). In both runs both TAXSIM
-lanes have no Axiom `employee_fica` value on any unit (axiom-oracles#612).
-Farm rent moves no FICA row, because Form 4835 income is not
-self-employment income. Replaying each unit's persisted `taxsim_input` row
-on its own through the pinned binary reproduced every TAXSIM value cited
-below.
+= 1,730.3557 − 1,716.6136). In both runs both TAXSIM lanes have no Axiom
+`employee_fica` value on any unit (axiom-oracles#612, fixed since by #664).
+Farm rent moves no FICA row, because Form 4835 income is not self-employment
+income. Replaying each unit's persisted `taxsim_input` row on its own through
+the pinned binary reproduced every TAXSIM value cited below.
 
 ### National lane
 
@@ -354,14 +419,13 @@ has no Axiom side.
 
 Each `dispositions/<suite>.yaml` binds its suite's committed full report: the
 row digests and counts in `selector_binding`, and `pinned` values. The
-committed TAXSIM-lane reports predate farm rent, and the zero-unexplained
-ratchet blocks a refresh while #612 leaves `employee_fica` missing on every
-unit; #664 plans the fix. So the entries above land with that refresh, not in
-this change. At the refresh, in one commit with the refreshed report:
+committed TAXSIM-lane reports predate farm rent, #664 and #615, so the entries
+above land with the next refresh, not in this change. At the refresh, in one
+commit with the refreshed report:
 
-1. Re-derive the arithmetic on the refreshed report. #664 also changes the
-   bridge's §461(l) threshold (#611) and its QBI aggregation (#618), either of
-   which can move 58339, 136208 and 160988.
+1. Re-derive every row on the refreshed report. #664's threshold and QBI
+   aggregation can move 58339, 136208 and 160988, and #615 moves any unit with
+   dividends or line 7a.
 2. Settle #689 before routing 62306, 6565 and 139776 into
    `taxsim-auto-itemized-standard-deduction-zeroed`: that class's mechanism
    says TAXSIM itemizes when its deductions beat the standard deduction, and
@@ -385,17 +449,22 @@ this change. At the refresh, in one commit with the refreshed report:
   invariants (a filer's farm rent moves exactly its Axiom inputs, the TAXSIM
   `otherprop` column and the Tax-Calculator `e02000`/`e27200` pair, by exactly
   the stated amounts; `e27200` is always inside `e02000`; a dependent's farm
-  rent moves only its own input and the filing-status inputs).
+  rent moves only its own input and the filing-status inputs), and the bridge's
+  rules on worked returns.
 - `tests/test_eitc_investment_income_worksheet1.py`: Worksheet 1 by hand, and
-  a differential against the Populace bridge's projection.
+  a differential against the Microcosm bridge's projection.
+- `tests/test_populace_us_population.py` and
+  `tests/bridges/test_state_tax_populace_runner.py`: the loader and the state
+  TAXSIM leg stop on a dataset without the column.
 - `tests/test_axiom_farm_rent_engine.py`: worked examples from the forms on
   the pinned Axiom engine, including that a dependent's farm rent changes
   nothing on the filers' return.
 - `tests/test_farm_rent_cross_engine.py`: the same households through Axiom,
   PolicyEngine, Tax-Calculator and TAXSIM, plus a seeded differential of
-  Axiom against PolicyEngine AGI. Departures that are another engine's or the
-  bridge's known gap are strict xfails naming their record, so each flips when
-  it is fixed.
+  Axiom against PolicyEngine AGI. Another engine's known gap is a strict xfail
+  that names its record, so it flips when the pin takes the fix.
 
-The last two need the pinned engine checkout and the engine extras, so they
-skip on CI.
+The Axiom engine module and the Axiom and TAXSIM legs of the last one need a
+host with the pinned engine checkout and the TAXSIM binary, so they skip on
+CI. CI's `investment-income-live` job runs its PolicyEngine and Tax-Calculator
+legs.

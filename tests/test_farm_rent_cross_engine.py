@@ -2,9 +2,12 @@
 and TAXSIM.
 
 Each engine runs once per module on one batch of Cases and skips when it is
-not installed (CI's test job installs none of them; the Axiom leg also needs
-the pinned engine checkout, see tests/test_axiom_farm_rent_engine.py, whose
-docstring derives every amount used here from the IRS forms).
+not installed. CI's investment-income-live job installs the locked
+PolicyEngine-US and Tax-Calculator and turns those two skips into failures;
+TAXSIM and the Axiom engine run only on a host that has them. The Axiom leg
+also needs the pinned engine checkout: see
+tests/test_axiom_farm_rent_engine.py, whose docstring derives the amounts used
+here from the IRS forms.
 
 Where an engine departs from the forms, the test pins the departure and names
 its record instead of asserting agreement:
@@ -12,7 +15,8 @@ its record instead of asserting agreement:
 - PolicyEngine-US 1.764.6 leaves farm rent out of the 26 USC 32(i)
   investment-income test (PolicyEngine/policyengine-us#9635; Axiom side
   TheAxiomFoundation/rulespec-us#1416), so its credit survives one dollar
-  over the limit. Marked strict xfail: it flips when PolicyEngine fixes it.
+  over the limit. PolicyEngine main has the fix; the strict xfail flips when
+  the pin takes it.
 - TAXSIM takes farm rent in otherprop, "rent not eligible for QBI
   deduction", so it grants no QBID on it (docs/taxsim-oracle-playbook.md),
   and above the 2026 investment-income limit it reduces the childless credit
@@ -22,15 +26,19 @@ its record instead of asserting agreement:
   deduction and lets a dependent's loss reduce the filers' AGI
   (PolicyEngine/policyengine-us#9646 for the loss; PolicyEngine main sums
   filers only). Marked strict xfail.
-- PolicyEngine and Tax-Calculator test the 26 USC 199A(i) $400 minimum
-  against all QBI. The bridge leaves Form 4835 rent out of the active amount
-  (docs/case-farm-rent-income.md), so it differs from both on a farm-rent-only
-  filer whose regular deduction is under $400.
-- The bridge and the pinned PolicyEngine floor each spouse's QBI before
-  summing; Tax-Calculator nets the joint return (axiom-oracles#618).
+- The pinned PolicyEngine and Tax-Calculator test the 26 USC 199A(i) $400
+  minimum against all QBI. The bridge leaves Form 4835 rent out of the active
+  amount (docs/case-farm-rent-income.md), so it differs from both on a
+  farm-rent-only filer whose regular deduction is under $400.
+- The pinned PolicyEngine floors each spouse's QBI before summing; the bridge
+  and Tax-Calculator net the joint return.
+- The pinned PolicyEngine caps business losses at 305,000 for 2026, the 2024
+  amount. The bridge uses the 256,000 of Rev. Proc. 2025-32 section 4.31.
 """
 
 from __future__ import annotations
+
+import os
 
 import pytest
 
@@ -39,8 +47,10 @@ from axiom_oracles.adapters.axiom.tax_projection import (
     attach_axiom_tax_itemization_choice_to_case,
 )
 from axiom_oracles.core.case import Case, Concepts, Entity
-from tests.test_axiom_farm_rent_engine import BRIDGE_461L_THRESHOLD, _pinned_engine
+from tests.test_axiom_farm_rent_engine import _pinned_engine
 
+# Set by CI's investment-income-live job (tests/test_investment_income_live_engines.py).
+REQUIRE_LIVE = os.environ.get("AXIOM_ORACLES_REQUIRE_INVESTMENT_INCOME_LIVE") == "1"
 W = Concepts.YEARLY_EARNED_INCOME
 F = Concepts.FARM_RENT_INCOME
 R = Concepts.RENTAL_INCOME
@@ -102,6 +112,15 @@ def _cases():
     ]
 
 
+def _import_or_skip(module):
+    try:
+        return __import__(module)
+    except ImportError:
+        if REQUIRE_LIVE:
+            pytest.fail(f"{module} must be installed when live tests are required")
+        pytest.skip(f"{module} is not installed")
+
+
 def _values(results, names):
     values = {}
     for result in results:
@@ -149,7 +168,7 @@ def axiom():
 
 @pytest.fixture(scope="module")
 def policyengine():
-    pytest.importorskip("policyengine_us")
+    _import_or_skip("policyengine_us")
     from axiom_oracles.adapters.policyengine import PolicyEngineRunner
 
     names = {
@@ -162,7 +181,7 @@ def policyengine():
 
 @pytest.fixture(scope="module")
 def taxcalc():
-    pytest.importorskip("taxcalc")
+    _import_or_skip("taxcalc")
     from axiom_oracles.adapters.taxcalc.projection import attach_taxcalc_inputs
     from axiom_oracles.adapters.taxcalc.runner import TaxCalcPackageRunner
 
@@ -253,37 +272,42 @@ def test_policyengine_keeps_a_dependents_loss_off_the_filers_return(
     assert policyengine["child-farm-loss"]["agi"] == pytest.approx(60_000)
 
 
-def test_the_199a_i_minimum_on_farm_rent_alone(
-    axiom, policyengine, taxcalc, taxsim
-) -> None:
+@pytest.mark.parametrize(
+    ("engine", "qbid"),
+    [("axiom", 280), ("policyengine", 400), ("taxcalc", 400), ("taxsim", 0)],
+)
+def test_the_199a_i_minimum_on_farm_rent_alone(request, engine, qbid) -> None:
     """Single, farm rent 17,500: taxable income before the deduction is
     17,500 - 16,100 = 1,400, so the regular deduction is 280. The bridge
     stops there (Form 4835 rent is not active QBI); PolicyEngine and
     Tax-Calculator raise it to the $400 minimum; TAXSIM grants none."""
-    assert axiom["minimum-farm-rent-only"]["qbid"] == pytest.approx(280)
-    assert policyengine["minimum-farm-rent-only"]["qbid"] == pytest.approx(400)
-    assert taxcalc["minimum-farm-rent-only"]["qbid"] == pytest.approx(400)
-    assert taxsim["minimum-farm-rent-only"]["qbid"] == 0
-
-
-def test_joint_qbi_aggregation_differs_between_engines(
-    axiom, policyengine, taxcalc
-) -> None:
-    """Joint, farm rent +5,000 and -2,000: Tax-Calculator nets the return
-    (0.20 x 3,000 = 600); the bridge and the pinned PolicyEngine floor each
-    spouse first (0.20 x 5,000 = 1,000). axiom-oracles#618."""
-    assert taxcalc["joint-split"]["qbid"] == pytest.approx(600)
-    assert axiom["joint-split"]["qbid"] == pytest.approx(1_000)
-    assert policyengine["joint-split"]["qbid"] == pytest.approx(1_000)
-
-
-@pytest.mark.parametrize("engine", ("axiom", "policyengine"))
-def test_axiom_and_policyengine_apply_461l_to_farm_rent_alike(request, engine) -> None:
-    """Both engines run the same 2026 threshold (the bridge parameter mirrors
-    PolicyEngine's), so the allowance arithmetic must agree exactly."""
     values = request.getfixturevalue(engine)
-    income_allowed = min(350_000, 50_000 + BRIDGE_461L_THRESHOLD)
-    loss_allowed = min(350_000, BRIDGE_461L_THRESHOLD)
+    assert values["minimum-farm-rent-only"]["qbid"] == pytest.approx(qbid)
+
+
+@pytest.mark.parametrize(
+    ("engine", "qbid"), [("axiom", 600), ("taxcalc", 600), ("policyengine", 1_000)]
+)
+def test_joint_qbi_nets_the_spouses_except_in_the_pinned_policyengine(
+    request, engine, qbid
+) -> None:
+    """Joint, farm rent +5,000 and -2,000: the bridge and Tax-Calculator net
+    the return (0.20 x 3,000 = 600); the pinned PolicyEngine floors each spouse
+    first (0.20 x 5,000 = 1,000)."""
+    values = request.getfixturevalue(engine)
+    assert values["joint-split"]["qbid"] == pytest.approx(qbid)
+
+
+@pytest.mark.parametrize(
+    ("engine", "threshold"), [("axiom", 256_000), ("policyengine", 305_000)]
+)
+def test_axiom_and_policyengine_apply_461l_to_farm_rent(
+    request, engine, threshold
+) -> None:
+    """The same allowance arithmetic, each at its own 2026 threshold."""
+    values = request.getfixturevalue(engine)
+    income_allowed = min(350_000, 50_000 + threshold)
+    loss_allowed = min(350_000, threshold)
     assert values["ebl-farm-rent-income"]["agi"] == pytest.approx(
         400_000 + 50_000 - income_allowed
     )
@@ -325,12 +349,11 @@ def test_taxsim_reduces_rather_than_denies_over_the_limit(taxsim) -> None:
 
 # ---------------------------------------------------------------------------
 # Differential: the bridge's AGI legs mirror PolicyEngine's (gross-income
-# positive parts, 461(l) loss_ald at the same threshold), so on seeded random
-# filer-only households mixing farm rent with Part I rents, Schedule C income
-# and interest, AGI must agree. Wages stay at most 30,000 and Schedule C at
-# most 150,000, so no person straddles the OASDI wage base, where the bridge's
-# pinned 186,000 departs from PolicyEngine's 184,500 (an unrelated $93
-# difference in the SE-tax deduction).
+# positive parts, loss_ald), so on seeded random filer-only households mixing
+# farm rent with Part I rents, Schedule C income and interest, AGI must agree.
+# A person's losses reach at most 120,000 + 50,000 + 80,000 = 250,000, so no
+# return reaches the bridge's 461(l) threshold (256,000, 512,000 joint), which
+# differs from the pinned PolicyEngine's.
 # ---------------------------------------------------------------------------
 
 
@@ -356,9 +379,9 @@ def _differential_cases(count=60, seed=566):
                         ),
                         Concepts.PERSON_AGE: rng.randint(25, 64),
                         W: amount(0, 30_000, 0.3),
-                        F: amount(-200_000, 200_000, 0.1),
-                        R: amount(-80_000, 80_000, 0.4),
-                        SE: amount(-150_000, 150_000, 0.5),
+                        F: amount(-120_000, 120_000, 0.1),
+                        R: amount(-50_000, 50_000, 0.4),
+                        SE: amount(-80_000, 80_000, 0.5),
                         Concepts.INTEREST_INCOME: amount(0, 30_000, 0.5),
                     },
                 )

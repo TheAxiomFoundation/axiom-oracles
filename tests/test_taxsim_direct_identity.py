@@ -17,6 +17,7 @@ from hypothesis import strategies as st
 
 from axiom_oracles.adapters.taxsim import TaxsimIdentityError, pins
 from axiom_oracles.bridges import state_tax_populace_runner as bridge
+from axiom_oracles.populations.populace_us import TAX_UNIT_STORED_INPUTS
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="uses a POSIX shell script")
 
@@ -36,7 +37,7 @@ def _write_binary(
     path.chmod(0o755)
 
 
-@pytest.fixture(params=["grid", "populace"])
+@pytest.fixture(params=["grid", "microcosm"])
 def direct_call(request, monkeypatch, tmp_path):
     """Exercise each caller through an upstream-compatible runner interface."""
     binary = tmp_path / "executed-taxsim"
@@ -84,6 +85,8 @@ def direct_call(request, monkeypatch, tmp_path):
     else:
 
         class Simulation:
+            input_variables = TAX_UNIT_STORED_INPUTS
+
             def __init__(self, dataset):
                 self.rows = dataset
 
