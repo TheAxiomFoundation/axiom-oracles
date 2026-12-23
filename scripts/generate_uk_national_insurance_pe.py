@@ -833,12 +833,13 @@ def _concept_rows() -> list[dict]:
 
 def _aggregate_rows(report_cases: list[dict]) -> list[dict]:
     aggregates = []
-    for concept, _ in CONCEPTS.values():
+    for key, (concept, _) in CONCEPTS.items():
         rows = [r for r in report_cases if r["concept"] == concept]
         matched = sum(r["axiom_vs_policyengine"]["match"] for r in rows)
         aggregates.append(
             {
                 "concept": concept,
+                "description": CONCEPT_DESCRIPTIONS[key],
                 "comparison": "amount",
                 "comparison_count": len(rows),
                 "match_count": matched,

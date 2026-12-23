@@ -921,7 +921,7 @@ const SUITE_OVERRIDES = {
   "uk-national-insurance-pe": {
     family: "uk_national_insurance",
     jurisdiction: "UK",
-    label: "UK National Insurance 2026-27 to 2030-31",
+    label: "UK National Insurance",
     region: "uk",
     kind: "household",
     order: 325,

@@ -4,6 +4,7 @@
       "comparison": "amount",
       "comparison_count": 40,
       "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "description": "Class 1 primary contributions at the main rate",
       "match_count": 40,
       "match_rate": 100.0,
       "mismatch_count": 0
@@ -12,6 +13,7 @@
       "comparison": "amount",
       "comparison_count": 40,
       "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "description": "Class 1 primary contributions at the additional rate",
       "match_count": 40,
       "match_rate": 100.0,
       "mismatch_count": 0
@@ -20,6 +22,7 @@
       "comparison": "amount",
       "comparison_count": 44,
       "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "description": "Class 4 contributions at the main rate",
       "match_count": 44,
       "match_rate": 100.0,
       "mismatch_count": 0
@@ -28,6 +31,7 @@
       "comparison": "amount",
       "comparison_count": 48,
       "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "description": "Class 4 annual maximum (regulation 100)",
       "match_count": 48,
       "match_rate": 100.0,
       "mismatch_count": 0
@@ -36,6 +40,7 @@
       "comparison": "amount",
       "comparison_count": 48,
       "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "description": "Class 4 contributions after the annual maximum",
       "match_count": 48,
       "match_rate": 100.0,
       "mismatch_count": 0
@@ -44,6 +49,7 @@
       "comparison": "amount",
       "comparison_count": 40,
       "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "description": "Class 2 contributions payable",
       "match_count": 40,
       "match_rate": 100.0,
       "mismatch_count": 0
@@ -5658,7 +5664,7 @@
       "version": "0.1.0",
       "working_tree": "clean"
     },
-    "generated_at": "2026-12-23T18:29:49Z",
+    "generated_at": "2026-12-23T18:36:23Z",
     "generated_by": "scripts/run_comparison.py::uk-national-insurance-pe",
     "oracle": {
       "name": "policyengine",
