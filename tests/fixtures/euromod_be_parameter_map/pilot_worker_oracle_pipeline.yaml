@@ -1,0 +1,47 @@
+# Synthetic values exercise version selection and formula evaluation.
+format: rulespec/v1
+module:
+  source_verification:
+    corpus_citation_path: be/example/article/1
+rules:
+  - name: belgium_pit_pilot_article_289ter1_work_bonus_a_rate
+    kind: parameter
+    dtype: Rate
+    metadata:
+      proof:
+        atoms:
+          - path: versions[0].formula
+            source:
+              corpus_citation_path: be/example/article/2
+          - path: versions[1].formula
+            source:
+              corpus_citation_path: be/example/article/3
+    versions:
+      - effective_from: '2024-12-01'
+        effective_to: '2025-06-30'
+        formula: '1 / 7'
+      - effective_from: '2025-07-01'
+        formula: '2 / 7'
+      - effective_from: '2026-01-01'
+        formula: '3 / 7'
+  - name: belgium_pit_pilot_article_289ter1_work_bonus_b_rate
+    kind: parameter
+    dtype: Rate
+    versions:
+      - effective_from: '2025-01-01'
+        formula: '0.125'
+  - name: belgium_pit_pilot_article_289ter1_work_bonus_credit_ceiling
+    kind: parameter
+    dtype: Money
+    unit: EUR
+    versions:
+      - effective_from: '2025-01-01'
+        formula: '80 * belgium_pit_pilot_article_289ter1_work_bonus_b_rate'
+  - name: belgium_pit_pilot_article_289ter1_low_wage_work_bonus_credit
+    kind: derived
+    dtype: Money
+    period: Year
+    unit: EUR
+    versions:
+      - effective_from: '2025-01-01'
+        formula: 'synthetic_income * belgium_pit_pilot_article_289ter1_work_bonus_a_rate'

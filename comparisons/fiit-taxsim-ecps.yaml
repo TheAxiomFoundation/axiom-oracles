@@ -3,21 +3,11 @@
 # TAXSIM's national federal lane, scoped to the concepts that carry real
 # national signal today:
 #
-# - The itemization-dependent federal concepts (liability, taxable income,
-#   tax before credits, AMT) are EXCLUDED: the oracle-bridge's generated
-#   state-income-tax leg implements Colorado only, and
-#   _prepare_cases_for_engines filters those concepts to CO households
-#   (smoke-verified 2026-08-23: a national sample prepared 0 cases). They
-#   stay covered by co-tax-intersection-taxsim until the state bridge grows
-#   beyond Colorado — that upstream extension is the unlock for a truly
-#   national liability lane.
-# - CTC and CDCC are EXCLUDED on signal grounds, not capability: the pinned
-#   2.30.0 binary's 2026 law year lacks the child-credit machinery (CTC
-#   collapses to the $500 ODC path, CDCC returns zero), so every row with
-#   children would be the documented NBER gap and childless rows are
-#   trivially zero — no information about Axiom either way. They remain
-#   graded in the CO intersection lane where the gap classes are enrolled,
-#   and become nationally gradable when a pinned binary models them.
+# - Liability, taxable income, tax before credits, AMT, CTC and CDCC need
+#   Colorado state tax for Axiom's itemization choice. The comparison stops
+#   and counts unsupported cases if any selected case lacks Colorado scope.
+#   co-tax-intersection-taxsim selects Colorado explicitly for these outputs.
+#   The pinned 2.30.0 binary also has known 2026 CTC and CDCC gaps.
 # - EITC is INCLUDED: childless EITC is fully modeled at 2026 and carries
 #   real signal; EITC-with-children rows surface as the standing
 #   NBER-gap fingerprint class and were enrolled before publication.
@@ -34,7 +24,7 @@ title: Federal income tax — Axiom vs TAXSIM (national)
 description: >-
   Compares the composed oracle-bridge program's itemization-independent
   federal concepts — standard deduction, EITC, and employee-side FICA+SECA
-  — against NBER TAXSIM-35 over the national certified Populace US
+  — against NBER TAXSIM-35 over the national certified Microcosm US
   population at the 2026 law year. The itemization-dependent concepts stay
   Colorado-scoped in co-tax-intersection-taxsim until the state-income-tax
   bridge grows beyond Colorado.

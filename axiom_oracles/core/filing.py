@@ -1,4 +1,4 @@
-"""Married-filing-separately facts, read one way for every projection.
+"""Tax-unit roles and separate-filing facts shared by Case projections.
 
 The TAXSIM, Axiom and PolicyEngine projections each need to know whether a
 Case is one spouse's separate return and, if so, whether the spouses lived
@@ -12,7 +12,76 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from .case import Case, Concepts
+from .case import Case, Concepts, Entity
+
+
+_TAX_ROLE_NAMES = {
+    "head": "HeadOfHousehold",
+    "headofhousehold": "HeadOfHousehold",
+    "spouse": "Spouse",
+    "child": "Child",
+    "dependent": "Dependent",
+}
+
+
+def canonical_tax_roles(people: list[Entity], *, case_id: int | str) -> list[str] | None:
+    """Return one canonical role per person, or None for a Case without roles."""
+    roles = [person.fact(Concepts.TAX_UNIT_RELATION) for person in people]
+    if not any(roles):
+        return None
+    names = []
+    for person, role in zip(people, roles, strict=True):
+        if not role:
+            raise RuntimeError(
+                f"Case {case_id!r} supplies tax-unit roles for only some people "
+                f"(missing role for {person.entity_id!r})."
+            )
+        name = _TAX_ROLE_NAMES.get(str(role).strip().lower())
+        if name is None:
+            raise RuntimeError(f"Case {case_id!r} has unknown tax-unit role {role!r}.")
+        names.append(name)
+    return names
+
+
+def recorded_tax_roles(
+    people: list[Entity], *, case_id: int | str
+) -> tuple[list[Entity], list[Entity]] | None:
+    """A household can contain several heads, one per recorded tax unit."""
+    roles = canonical_tax_roles(people, case_id=case_id)
+    if roles is None:
+        return None
+    heads, spouses = [], []
+    for person, name in zip(people, roles, strict=True):
+        if name == "HeadOfHousehold":
+            heads.append(person)
+        elif name == "Spouse":
+            spouses.append(person)
+    return heads, spouses
+
+
+def recorded_tax_filers(
+    people: list[Entity], *, case_id: int | str
+) -> tuple[Entity, Entity | None] | None:
+    """Require one return for adapters that project a single tax unit."""
+    roles = recorded_tax_roles(people, case_id=case_id)
+    if roles is None:
+        return None
+    heads, spouses = roles
+    if len(heads) != 1 or len(spouses) > 1:
+        raise RuntimeError(
+            f"Case {case_id!r} needs one tax-unit head and at most one spouse "
+            f"for a single return, got {len(heads)} heads and {len(spouses)} spouses."
+        )
+    return heads[0], spouses[0] if spouses else None
+
+
+def permanently_disabled(person: Entity) -> bool:
+    """Use the specific disability fact when available on the Case."""
+    return bool(
+        person.fact(
+            Concepts.PERMANENTLY_AND_TOTALLY_DISABLED, person.fact(Concepts.DISABLED, False)
+        )
+    )
 
 
 @dataclass(frozen=True)

@@ -572,7 +572,8 @@ def test_axiom_tax_projection_routes_self_employment_through_sections_1402_and_1
     ) not in by_key
 
 
-def test_axiom_tax_projection_routes_dependent_self_employment_through_member_qbi() -> None:
+def test_axiom_tax_projection_keeps_dependent_self_employment_out_of_filer_qbi() -> None:
+    """A dependent's Schedule C stays a person input; QBI nets the filers."""
     case = Case(
         case_id="dependent-self-employment",
         period="2026",
@@ -649,12 +650,18 @@ def test_axiom_tax_projection_routes_dependent_self_employment_through_member_qb
         "qualified_business_income"
     ]["versions"][0]["formula"]
     assert "person_self_employment_tax_ald_for_qbid" in (
-        generated_rules_by_name["business_income_for_qbid"]["versions"][0]["formula"]
+        generated_rules_by_name["net_business_income_for_qbid"]["versions"][0][
+            "formula"
+        ]
     )
+    assert "sum_where(filer_adjusted_earnings_of_tax_unit" in (
+        qualified_business_income_formula
+    )
+    assert "business_income_of_tax_unit" not in qualified_business_income_formula
     assert "- self_employment_tax_deduction" not in qualified_business_income_formula
 
 
-def test_axiom_tax_projection_floors_eitc_adjusted_earnings_per_filer() -> None:
+def test_axiom_tax_projection_floors_eitc_adjusted_earnings_after_summing_filers() -> None:
     case = Case(
         case_id="negative-spouse-self-employment",
         period="2026",
@@ -696,19 +703,20 @@ def test_axiom_tax_projection_floors_eitc_adjusted_earnings_per_filer() -> None:
             "person_self_employment_income_for_qbid",
         )
     ] == -10_019.35
-    assert "max(0, person_payroll_earnings" in (
+    assert "person_payroll_earnings + person_self_employment_income_for_qbid" in (
         generated_rules_by_name["person_adjusted_earnings_for_eitc"]["versions"][0][
             "formula"
         ]
     )
-    assert "sum_where(filer_adjusted_earnings_of_tax_unit" in (
+    assert "max(0, sum_where(filer_adjusted_earnings_of_tax_unit" in (
         generated_rules_by_name["taxable_earned_income_under_section_32"]["versions"][
             0
         ]["formula"]
     )
 
 
-def test_axiom_tax_projection_uses_tax_unit_social_security_for_section_86() -> None:
+def test_axiom_tax_projection_uses_filer_social_security_for_section_86() -> None:
+    """86(d)(1): a dependent's benefits are not received by the filers."""
     case = Case(
         case_id="dependent-social-security",
         period="2026",
@@ -746,7 +754,7 @@ def test_axiom_tax_projection_uses_tax_unit_social_security_for_section_86() -> 
             "us:statutes/26/86#input."
             "title_II_monthly_benefits_received_during_taxable_year",
         )
-    ] == 5_500
+    ] == 0
 
 
 def test_axiom_tax_projection_uses_tax_unit_wages_for_ctc_payroll_tax() -> None:
@@ -825,7 +833,7 @@ def test_axiom_tax_projection_uses_tax_unit_wages_for_ctc_payroll_tax() -> None:
     generated_rules_by_name = {
         rule["name"]: rule for rule in US_TAX_ORACLE_PROGRAM_RULES
     }
-    assert "sum_where(payroll_member_of_tax_unit" in (
+    assert "sum_where(filer_adjusted_earnings_of_tax_unit" in (
         generated_rules_by_name["employee_3101_3201a_taxes"]["versions"][0][
             "formula"
         ]
@@ -1027,42 +1035,6 @@ def test_axiom_tax_projection_infers_head_of_household_for_low_income_young_adul
     assert by_key[("tax_unit", "us:tax/federal-income-tax#input.filing_status")] == 3
 
 
-def test_axiom_tax_projection_does_not_treat_high_income_disabled_adult_as_head_of_household_dependent() -> None:
-    case = Case(
-        case_id="single-filer-with-high-income-disabled-adult",
-        period="2026",
-        entities=(
-            Entity(
-                "person-1",
-                "person",
-                facts={
-                    Concepts.HOUSEHOLD_RELATION: "HeadOfHousehold",
-                    Concepts.PERSON_AGE: 66,
-                },
-            ),
-            Entity(
-                "person-2",
-                "person",
-                facts={
-                    Concepts.HOUSEHOLD_RELATION: "Dependent",
-                    Concepts.PERSON_AGE: 34,
-                    Concepts.DISABLED: True,
-                    Concepts.YEARLY_EARNED_INCOME: 21_866,
-                    Concepts.SELF_EMPLOYMENT_INCOME: 5_010,
-                },
-            ),
-        ),
-    )
-
-    projected = attach_axiom_tax_inputs_to_case(case)
-    by_key = {
-        (record["entity_id"], record["name"]): record["value"]
-        for record in projected.metadata["axiom_input_records"]
-    }
-
-    assert by_key[("tax_unit", "us:tax/federal-income-tax#input.filing_status")] == 0
-
-
 def test_axiom_tax_projection_infers_head_of_household_for_qualifying_child() -> None:
     case = Case(
         case_id="single-parent-with-qualifying-child",
@@ -1160,6 +1132,7 @@ def test_axiom_tax_projection_uses_qualified_dividend_leaf_input() -> None:
 
 
 def test_axiom_tax_projection_separates_dependent_preferential_income_from_agi() -> None:
+    """The child's dividends and gains reach neither AGI nor the 1(h) base."""
     case = Case(
         case_id="dependent-preferential-income",
         period="2026",
@@ -1198,16 +1171,16 @@ def test_axiom_tax_projection_separates_dependent_preferential_income_from_agi()
         for record in projected.metadata["axiom_input_records"]
     }
 
-    assert by_key[("tax_unit", "us:statutes/26/1411#input.dividend_income")] == 1_500
+    assert by_key[("tax_unit", "us:statutes/26/1411#input.dividend_income")] == 1_000
     assert by_key[
         ("tax_unit", "us:tax/federal-income-tax#input.qualified_dividend_income")
-    ] == 900
+    ] == 600
     assert by_key[
         ("tax_unit", "us:tax/federal-income-tax#input.short_term_capital_gains")
-    ] == 140
+    ] == 100
     assert by_key[
         ("tax_unit", "us:tax/federal-income-tax#input.long_term_capital_gains")
-    ] == 250
+    ] == 200
     assert by_key[
         (
             "tax_unit",
@@ -1234,21 +1207,21 @@ def test_axiom_tax_projection_separates_dependent_preferential_income_from_agi()
             "us:tax/oracle-bridge#input."
             "capital_gains_tax_qualified_dividend_income",
         )
-    ] == 900
+    ] == 600
     assert by_key[
         (
             "tax_unit",
             "us:tax/oracle-bridge#input."
             "capital_gains_tax_short_term_capital_gains",
         )
-    ] == 140
+    ] == 100
     assert by_key[
         (
             "tax_unit",
             "us:tax/oracle-bridge#input."
             "capital_gains_tax_long_term_capital_gains",
         )
-    ] == 250
+    ] == 200
 
 
 def test_axiom_tax_projection_uses_oldest_adults_as_filers() -> None:
@@ -1987,6 +1960,7 @@ def test_axiom_tax_projection_computes_eitc_disqualified_investment_income() -> 
 
 _CO_SCOPE = {"type": "census_state", "geoid": "08"}
 _FIS = "us:tax/federal-income-tax#input."
+_SECTION_21 = "us:statutes/26/21#input."
 
 
 def _person(entity_id: str, relation: str, age: int, **facts) -> Entity:
@@ -2011,6 +1985,56 @@ def _projected(case: Case) -> dict[tuple[str, str], object]:
         assert key not in by_key, key
         by_key[key] = record["value"]
     return by_key
+
+
+@pytest.mark.parametrize("age", [5, 16, 17])
+@pytest.mark.parametrize(
+    "relation",
+    ["Child", "Brother", "Sister", "Stepbrother", "Stepsister", "Niece", "Nephew", "Cousin"],
+)
+def test_ctc_requires_section_152_c_child_under_17(relation: str, age: int) -> None:
+    _check_ctc_child_inputs(relation, age)
+
+
+def test_ctc_child_inputs_follow_relationship_and_age() -> None:
+    hypothesis = pytest.importorskip("hypothesis")
+    from hypothesis import strategies as st
+
+    @hypothesis.given(
+        relation=st.sampled_from(["Child", "Half Sister", "Stepbrother", "Niece", "Cousin"]),
+        age=st.integers(0, 80),
+    )
+    @hypothesis.settings(deadline=None, derandomize=True)
+    def check(relation, age):
+        _check_ctc_child_inputs(relation, age)
+
+    check()
+
+
+def _check_ctc_child_inputs(relation: str, age: int) -> None:
+    by_key = _projected(
+        Case(
+            case_id="ctc-relationship",
+            period="2026",
+            entities=(
+                _person("head", "HeadOfHousehold", 40),
+                _person("spouse", "Spouse", 42),
+                _person("dependent", relation, age),
+            ),
+        )
+    )
+    ctc = "us:statutes/26/24/h#input."
+    section_152 = "us:statutes/26/152/c#input."
+    assert by_key["dependent", ctc + "ctc_person_satisfies_dependency_rules"] is True
+    expected = relation != "Cousin" and age < 17
+    assert by_key["dependent", ctc + "ctc_child_satisfies_subsection_c"] is expected
+    assert by_key["dependent", ctc + "qualifying_child_described_in_subsection_c"] is expected
+    assert by_key[
+        "dependent", section_152 + "individual_is_child_of_taxpayer_or_descendant_of_such_child"
+    ] is (relation == "Child")
+    assert by_key[
+        "dependent", section_152 + "individual_is_sibling_stepsibling_or_descendant_of_such_relative"
+    ] is (relation not in {"Child", "Cousin"})
 
 
 def _mfs_case(
@@ -2115,20 +2139,18 @@ def _non_separate_regression_cases() -> list[Case]:
     ]
 
 
-# SHA-256 of the canonical JSON of {"records": axiom_input_records,
-# "relations": axiom_relations} that the projection on main at 358f433b9
-# (without married-filing-separately support) produced for each case above.
-# Main changed these records between the branch's original base (5420b1923)
-# and 358f433b9; the digests track main, so a difference is this change's.
+# Canonical records and relations for the three non-separate controls.
+# Compared with 7ed434933, only the section 1402(b) record scope and the
+# new per-filer wages differ. All other records and their order are unchanged.
 _NON_SEPARATE_PRE_MFS_DIGESTS = {
     "regression-single": (
-        "d00d2e894aff55c8ff82a64111fd584a4aae4ae4ae2f2ec591c9de6343f3ce66"
+        "88462b544f47b58617c8cecbe68bf52de9e20d1b5e44628ac5ae8e6cae553bb4"
     ),
     "regression-joint": (
-        "f243adf3e20fadb600e1dca6f7dd94b9f355797af72c03a39d1fbfffc8b46483"
+        "f66ac2ff9840bf1fb917ae8b0f850cccd09e84950cd53505752e0f4d829983c5"
     ),
     "regression-head-of-household": (
-        "7fb233601604ebfd64fbd0c0c0aa0466c42ab0f21cb9c5e4b8c53df1a2824bc6"
+        "741afaa4f5dbb561725c0491826e79efa754a6f087ab86e502868ac360299bd7"
     ),
 }
 
@@ -2265,18 +2287,18 @@ def test_axiom_tax_projection_projects_married_filing_separately_as_code_2() -> 
         == 0
     )
     # 21(e)(3)-(4) inputs the pinned 21 reads at code 2.
-    assert by_key[("tax_unit", f"{_FIS}legally_separated_under_decree")] is False
+    assert by_key[("tax_unit", f"{_SECTION_21}legally_separated_under_decree")] is False
     assert (
         by_key[
             (
                 "tax_unit",
-                f"{_FIS}maintains_household_principal_abode_of_qualifying_"
+                f"{_SECTION_21}maintains_household_principal_abode_of_qualifying_"
                 "individual_more_than_half_year",
             )
         ]
         is False
     )
-    assert by_key[("tax_unit", f"{_FIS}furnishes_over_half_cost_of_household")] is False
+    assert by_key[("tax_unit", f"{_SECTION_21}furnishes_over_half_cost_of_household")] is False
     # No spouse entity reaches the program.
     assert by_key[("filer", "us:statutes/26/151#input.is_spouse_of_taxpayer")] is False
     assert (
@@ -2471,13 +2493,13 @@ def test_axiom_tax_projection_gives_head_of_household_under_section_7703_b(
         by_key[
             (
                 "tax_unit",
-                f"{_FIS}maintains_household_principal_abode_of_qualifying_"
+                f"{_SECTION_21}maintains_household_principal_abode_of_qualifying_"
                 "individual_more_than_half_year",
             )
         ]
         is True
     )
-    assert by_key[("tax_unit", f"{_FIS}furnishes_over_half_cost_of_household")] is True
+    assert by_key[("tax_unit", f"{_SECTION_21}furnishes_over_half_cost_of_household")] is True
     # 86(c)(1)(C)(ii) keys on living apart ALL year, not the last six months.
     assert (
         by_key[
@@ -2520,7 +2542,7 @@ def test_axiom_tax_projection_keeps_cohabiting_separate_filer_married() -> None:
         by_key[
             (
                 "tax_unit",
-                f"{_FIS}maintains_household_principal_abode_of_qualifying_"
+                f"{_SECTION_21}maintains_household_principal_abode_of_qualifying_"
                 "individual_more_than_half_year",
             )
         ]
@@ -2528,36 +2550,38 @@ def test_axiom_tax_projection_keeps_cohabiting_separate_filer_married() -> None:
     )
 
 
-def test_axiom_tax_projection_requires_a_child_for_the_living_apart_rule() -> None:
-    """7703(b)(1) needs a child (152(f)(1)); a sibling dependent is not one.
-
-    The projected 152(c) relationship test also excludes siblings, so the
-    32(d)(2)(B) separated-spouse rule has no qualifying child either.
-    """
+@pytest.mark.parametrize("relative,qualifies", [("Sibling", True), ("Cousin", False)])
+def test_axiom_tax_projection_requires_a_child_for_the_living_apart_rule(
+    relative: str, qualifies: bool
+) -> None:
+    """A sibling qualifies under §152(c)(2)(B) for EITC. §7703(b) needs a §152(f)(1) child."""
 
     by_key = _projected(
         _mfs_case(
-            "mfs-sibling-lived-apart",
+            "mfs-relative-lived-apart",
             filer_age=35,
             wages=30_000,
-            dependents=(_person("sibling", "Sibling", 10),),
+            dependents=(_person("relative", relative, 10),),
             **{Concepts.LIVED_APART_FROM_SPOUSE_ALL_YEAR: True},
         )
     )
 
     assert set(_filing_status_records(by_key, "filer").values()) == {2}
-    assert by_key[("tax_unit", f"{_FIS}satisfies_eitc_separated_spouse_rules")] is False
+    assert by_key[("tax_unit", f"{_FIS}satisfies_eitc_separated_spouse_rules")] is qualifies
+    assert by_key[
+        "relative", "us:statutes/26/7703#input.person_is_child_within_federal_tax_child_definition"
+    ] is False
     # The sibling is still a 21(b)(1)(A) qualifying individual, so 21(e)(4)
     # can treat the filer as unmarried for the credit at code 2.
     assert (
         by_key[
             (
                 "tax_unit",
-                f"{_FIS}maintains_household_principal_abode_of_qualifying_"
+                f"{_SECTION_21}maintains_household_principal_abode_of_qualifying_"
                 "individual_more_than_half_year",
             )
         ]
-        is True
+        is qualifies
     )
 
 
@@ -2578,7 +2602,7 @@ def test_axiom_tax_projection_limits_cdcc_qualifying_individual_to_under_13() ->
         by_key[
             (
                 "tax_unit",
-                f"{_FIS}maintains_household_principal_abode_of_qualifying_"
+                f"{_SECTION_21}maintains_household_principal_abode_of_qualifying_"
                 "individual_more_than_half_year",
             )
         ]

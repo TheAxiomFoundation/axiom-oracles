@@ -65,18 +65,15 @@ So on the Case: DIVIDEND_INCOME is line 3b and includes QUALIFIED_DIVIDEND_INCOM
 (line 3a); NON_SCHEDULE_D_CAPITAL_GAIN_DISTRIBUTIONS is line 7a on the
 no-Schedule-D path, a long-term gain disjoint from the Schedule D concepts.
 
-Invariants (property-tested, derandomized), for Cases whose relations name
-the head and spouse (the engines' own fallbacks for picking filers when they
-do not are older and differ):
+Invariants (property-tested, derandomized), for Cases that record tax-unit
+roles or whose household relations name the head and spouse (the engines' own
+fallbacks for picking filers when a Case does neither are older and differ):
 
 1. Every engine projection sees the same filer line 3b, line 3a and line 7a,
    decoded from its own input representation (PolicyEngine person inputs,
-   TAXSIM dividends/otherprop/ltcg, Tax-Calculator e00600/e00650/e01100, the
-   Axiom bridge inputs, the Axiom benefit mapping), including on Cases that
-   violate line 3a <= line 3b or carry negative amounts. This change leaves
-   one older exception alone: the Axiom bridge's qualified-dividend and Schedule D
-   leaves sum every tax-unit member, dependents included, as PolicyEngine
-   does (PolicyEngine/policyengine-us#9869). Line 7a does not.
+   TAXSIM dividends/otherprop/ltcg, Tax-Calculator e00600/e00650/e01100, every
+   Axiom bridge, 1(h) and 1411 input, the Axiom benefit mapping), including on
+   Cases that violate line 3a <= line 3b or carry negative amounts.
 2. In every view 0 <= qualified <= ordinary, and each person's three
    PolicyEngine dividend inputs are that person's line 3b, line 3a and the
    difference, read straight off the facts.
@@ -87,17 +84,19 @@ do not are older and differ):
    qualified inputs (+d) and their non-qualified complements (-d); each
    engine's total going into AGI stays the same.
 5. A dependent's dividends, line 7a and Schedule D amounts never reach the
-   filers' TAXSIM row, Tax-Calculator row, or the Axiom filer sums.
+   filers' TAXSIM row, Tax-Calculator row, or any Axiom tax-unit input.
 6. The Schedule D fold (per return: the filers together, each dependent
    alone) conserves long-term gain plus line 7a, is idempotent, and leaves
    no return with both line 7a and Schedule D amounts. Every projection
    applies it itself: a Case and the same Case folded in advance reach each
-   engine as identical inputs. A return is the head and the spouse the Case
-   names, as the producer folds each tax unit; on a household Case, which
-   names no spouse, every other adult files alone, so no projection moves
-   one adult's line 7a because another adult files Schedule D.
+   engine as identical inputs. A return is the head and spouse the Case
+   records for one tax unit, as the producer folds each tax unit; a Case
+   without recorded roles gives its return by household relation, and an
+   adult it names as neither head nor spouse files alone. So one adult's
+   Schedule D never moves another return's line 7a.
 7. No benefit income list sums QUALIFIED_DIVIDEND_INCOME beside
-   DIVIDEND_INCOME (that would count line 3a twice).
+   DIVIDEND_INCOME (that would count line 3a twice), and no module but the
+   shared one combines the two facts.
 
 Not modelled: Exception 1's second condition. Form 1099-DIV boxes 2b, 2c and
 2d (unrecaptured section 1250 gain, section 1202 gain, collectibles gain)
@@ -111,6 +110,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from bridge_formula import reader_for_case
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -128,6 +128,7 @@ from axiom_oracles.adapters.policyengine.runner import (
 from axiom_oracles.adapters.taxcalc.projection import taxcalc_input_for_case
 from axiom_oracles.adapters.taxsim.projection import taxsim_input_for_case
 from axiom_oracles.core.case import Case, Concepts, Entity
+from axiom_oracles.core import investment_income
 from axiom_oracles.core.investment_income import (
     Dividends,
     fold_capital_gain_distributions_into_schedule_d,
@@ -138,6 +139,7 @@ from axiom_oracles.core.investment_income import (
     sum_dividends,
     with_schedule_d_fold,
 )
+from axiom_oracles.populations.populace_us import _person_entity, _PersonRow
 
 PROPERTY_SETTINGS = settings(max_examples=300, deadline=None, derandomize=True)
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -288,6 +290,23 @@ def test_with_schedule_d_fold_keeps_entities_it_does_not_change() -> None:
     assert folded[2].facts[CGD] == 300
     # The fold leaves the input entities as they were.
     assert head.facts[CGD] == 2_000 and LTCG not in head.facts
+
+
+def test_with_schedule_d_fold_folds_each_return_on_its_own() -> None:
+    parent = _person("parent", "HeadOfHousehold", 50, **{CGD: 2_000})
+    partner = _person("partner", "Spouse", 49, **{LTCG: 500})
+    son = _person("son", "Other", 22, **{CGD: 700})
+    lodger = _person("lodger", "Other", 60, **{STCG: -400, CGD: 100})
+    people = [son, parent, lodger, partner]
+
+    folded = with_schedule_d_fold(people, [parent, partner], (son, None))
+    by_id = {person.entity_id: person.facts for person in folded}
+    assert [person.entity_id for person in folded] == [p.entity_id for p in people]
+    assert (by_id["parent"][LTCG], by_id["partner"][LTCG]) == (2_000, 500)
+    assert CGD not in by_id["parent"]
+    assert by_id["son"][CGD] == 700 and LTCG not in by_id["son"]
+    # Named on no return, so the lodger files alone.
+    assert by_id["lodger"][LTCG] == 100 and CGD not in by_id["lodger"]
 
 
 # ---------------------------------------------------------------------------
@@ -459,17 +478,16 @@ def test_worked_household_axiom_inputs() -> None:
         records[("tax_unit", "us:statutes/26/1/h#input.long_term_capital_gains")]
         == 2_000
     )
-    # The older qualified-dividend leaves still sum every member, as
-    # PolicyEngine's add(tax_unit, ...) does (policyengine-us#9869).
+    # So is line 3a: the child's 700 is on no 1(h) input either.
     assert (
         records[
             ("tax_unit", f"{BRIDGE}#input.capital_gains_tax_qualified_dividend_income")
         ]
-        == 3_700
+        == 3_000
     )
     assert (
         records[("tax_unit", "us:statutes/26/1/h#input.qualified_dividend_income")]
-        == 3_700
+        == 3_000
     )
     assert records[("person-1", f"{BRIDGE}#input.person_dividend_income")] == 5_000
     assert (
@@ -520,12 +538,9 @@ def test_axiom_bridge_takes_line_7a_as_an_input_wherever_gains_flow() -> None:
         ]
     )
     # The worksheet lines already read it. Line 9 adds line 7a to the
-    # Schedule D term, as Tax-Calculator's dwks9 does: counted once, and a
-    # dependent's Schedule D gain in the every-member leaves (#619) stays in
-    # line 9 beside the filers' line 7a, as it stays in the 1(h) long-term
-    # gain input. PolicyEngine's dwks09 instead drops the Schedule D term
-    # whenever line 7a is positive; the two agree on every return the fold
-    # leaves, which never has both.
+    # Schedule D term, as Tax-Calculator's dwks9 does. PolicyEngine's dwks09
+    # instead drops the Schedule D term whenever line 7a is positive; the two
+    # agree on every return the fold leaves, which never has both.
     for line in ("capital_gains_worksheet_line_9", "capital_gains_worksheet_line_10"):
         assert "non_sch_d_capital_gains" in formulas[line]
     assert formulas["capital_gains_worksheet_line_9"] == (
@@ -537,11 +552,54 @@ def test_axiom_bridge_takes_line_7a_as_an_input_wherever_gains_flow() -> None:
     assert "person_non_sch_d_capital_gains" in formulas["person_agi_for_co_withholding"]
 
 
+def _worksheet_lines(case):
+    reader = reader_for_case(
+        attach_axiom_tax_inputs_to_case(case), US_TAX_ORACLE_PROGRAM_RULES
+    )
+    return tuple(
+        reader.value(f"capital_gains_worksheet_line_{line}") for line in (9, 10)
+    )
+
+
+def test_worksheet_lines_9_and_10_read_the_return_alone() -> None:
+    # Line 9 is the filers' long-term gain, here line 7a's 2,000; line 10
+    # adds the 3,000 of line 3a. The child's 700 and 300 are in neither.
+    assert _worksheet_lines(WORKED) == (2_000, 5_000)
+    # Nor is a dependent's Schedule D gain or loss.
+    head = WORKED.entities[0]
+    for amount in (1_000, -1_000):
+        child = _person("person-2", "Child", 10, **{LTCG: amount})
+        assert _worksheet_lines(_case(head, child)) == (2_000, 5_000)
+
+
+def test_worksheet_line_9_keeps_a_gain_beside_another_adults_line_7a() -> None:
+    """A Case that names no spouse and records no roles: the bridge pairs the
+    two adults, whose returns the fold keeps apart. Line 9 is 2,000 of line
+    7a + min(1,000 + 3,000, 1,000) = 3,000. Taking line 7a in place of the
+    Schedule D term, as PolicyEngine's dwks09 does, would give 2,000 and
+    leave line 9 1,000 short of the 1(h) long-term gain input."""
+    case = _case(
+        WORKED.entities[0], _person("person-2", "Other", 38, **{LTCG: 1_000})
+    )
+    assert _worksheet_lines(case) == (3_000, 6_000)
+    records = _axiom_records(case)
+    assert (
+        records[("tax_unit", "us:statutes/26/1/h#input.long_term_capital_gains")]
+        == 3_000
+    )
+
+
 @pytest.fixture(scope="module")
 def benefit_program(tmp_path_factory) -> Path:
     """A compiled program with one slot the mapping fills from the income
     lists: `snap_gross_monthly_income` (earned income, benefits, rent,
     dividends and interest, summed over people, monthly)."""
+    return _benefit_program(
+        tmp_path_factory.mktemp("benefit"), "snap_gross_monthly_income"
+    )
+
+
+def _benefit_program(folder: Path, slot: str) -> Path:
     compiled = {
         "program": {
             "derived": [
@@ -553,7 +611,7 @@ def benefit_program(tmp_path_factory) -> Path:
                         "items": [
                             {
                                 "kind": "input",
-                                "name": "us:test/benefit#input.snap_gross_monthly_income",
+                                "name": f"us:test/benefit#input.{slot}",
                             }
                         ],
                     },
@@ -561,17 +619,19 @@ def benefit_program(tmp_path_factory) -> Path:
             ]
         }
     }
-    path = tmp_path_factory.mktemp("benefit") / "benefit.compiled.json"
+    path = folder / "benefit.compiled.json"
     path.write_text(json.dumps(compiled))
     return path
 
 
-def _benefit_gross_monthly_income(case, compiled_path) -> float:
+def _benefit_gross_monthly_income(
+    case, compiled_path, slot="snap_gross_monthly_income"
+) -> float:
     [projected] = attach_generic_inputs([case], compiled_program_path=compiled_path)
     [record] = [
         item
         for item in projected.metadata["axiom_input_records"]
-        if item["name"].endswith("#input.snap_gross_monthly_income")
+        if item["name"].endswith(f"#input.{slot}")
     ]
     return float(record["value"]["value"])
 
@@ -582,6 +642,15 @@ def test_worked_household_benefit_mapping_reads_line_3b_once(benefit_program) ->
     assert _benefit_gross_monthly_income(WORKED, benefit_program) == pytest.approx(
         66_700 / 12, abs=0.01
     )
+
+
+def test_arizona_unearned_income_reads_line_3b_once(tmp_path) -> None:
+    # Arizona's nutrition assistance slot: rent 1,000 + line 3b (5,000 + the
+    # child's 700), monthly; line 3a is not added again.
+    slot = "countable_monthly_unearned_income"
+    assert _benefit_gross_monthly_income(
+        WORKED, _benefit_program(tmp_path, slot), slot
+    ) == pytest.approx(6_700 / 12, abs=0.01)
 
 
 def test_benefit_mapping_reads_a_qualified_only_row_as_line_3b(benefit_program) -> None:
@@ -652,10 +721,10 @@ def test_mixed_return_nets_distributions_on_schedule_d_in_every_engine() -> None
     )
 
 
-# A household Case, as populations/populace_us builds one: person 0 is the
-# head and every other adult is "Other", so the Case names no spouse. The head's
-# 22-year-old child heads their own tax unit and has a capital loss on their
-# own Schedule D; the head's return has only line 7a.
+# A household Case that records no tax units: person 0 is the head and every
+# other adult is "Other", so it names no spouse. The head's 22-year-old child
+# has a capital loss on their own Schedule D; the head's return has only line
+# 7a.
 HOUSEHOLD = _case(
     _person(
         "person-1",
@@ -676,7 +745,7 @@ def test_household_fold_never_joins_returns_the_case_does_not_name() -> None:
     # PolicyEngine and the Axiom bridge price the two adults as one tax unit
     # (with no spouse named, _tax_filers pairs the two oldest adults), but
     # the fold follows the returns the Case names, so the head's line 7a
-    # stays line 7a, as the producer, which folds each tax unit, left it.
+    # stays line 7a.
     rows = _policyengine_rows(HOUSEHOLD)
     assert rows["person-1"]["non_sch_d_capital_gains"] == 2_000
     assert rows["person-1"]["long_term_capital_gains"] == 0
@@ -700,6 +769,136 @@ def test_household_fold_never_joins_returns_the_case_does_not_name() -> None:
     taxcalc = taxcalc_input_for_case(HOUSEHOLD)
     assert (taxcalc["e01100"], taxcalc["p23250"]) == (2_000, 0)
     assert taxsim_input_for_case(HOUSEHOLD)["ltcg"] == 2_000
+
+
+def _recorded(entity_id, relation, age, unit, role, **facts):
+    """A person as the household producer writes one: the household relation
+    names no spouse, and the tax unit and role say who files with whom."""
+    return _person(
+        entity_id,
+        relation,
+        age,
+        **{
+            Concepts.TAX_UNIT_ID: unit,
+            Concepts.TAX_UNIT_RELATION: role,
+            **facts,
+        },
+    )
+
+
+# The same household with its two tax units recorded, plus the head's spouse,
+# whom the household relation calls "Other", with a gain on Schedule D.
+TWO_UNITS = _case(
+    _recorded(
+        "person-1",
+        "HeadOfHousehold",
+        50,
+        1,
+        "HeadOfHousehold",
+        **{Concepts.YEARLY_EARNED_INCOME: 40_000, CGD: 2_000},
+    ),
+    _recorded(
+        "person-2",
+        "Other",
+        22,
+        2,
+        "HeadOfHousehold",
+        **{Concepts.YEARLY_EARNED_INCOME: 15_000, CGD: 300},
+    ),
+    _recorded("person-3", "Other", 48, 1, "Spouse", **{LTCG: 500}),
+)
+
+
+def test_recorded_tax_units_each_fold_as_one_return() -> None:
+    """The spouses share Schedule D, so the head's 2,000 goes there; the
+    other unit's 300 stays on its own line 7a. PolicyEngine prices both
+    units, and the fold leaves its grouping and filer flags alone."""
+    situation = PolicyEngineRunner()._build_situation_from_case(TWO_UNITS)
+    lines = {
+        person_id: (
+            inputs["non_sch_d_capital_gains"][2026],
+            inputs["long_term_capital_gains"][2026],
+        )
+        for person_id, inputs in situation["people"].items()
+    }
+    assert lines == {
+        "person-1": (0, 2_000),
+        "person-2": (300, 0),
+        "person-3": (0, 500),
+    }
+    assert [unit["members"] for unit in situation["tax_units"].values()] == [
+        ["person-1", "person-3"],
+        ["person-2"],
+    ]
+    assert {
+        person_id: (
+            inputs["is_tax_unit_head"][2026],
+            inputs["is_tax_unit_spouse"][2026],
+        )
+        for person_id, inputs in situation["people"].items()
+    } == {
+        "person-1": (True, False),
+        "person-2": (True, False),
+        "person-3": (False, True),
+    }
+
+    # The other three price one return, so they refuse two heads.
+    for project in (_axiom_records, taxsim_input_for_case, taxcalc_input_for_case):
+        with pytest.raises(RuntimeError, match="needs one tax-unit head"):
+            project(TWO_UNITS)
+
+
+@pytest.mark.parametrize(
+    ("other_role", "line_7a", "long_term"),
+    [("Spouse", 0, 2_500), ("Dependent", 2_000, 0)],
+)
+def test_the_recorded_return_decides_the_fold_in_every_engine(
+    other_role, line_7a, long_term
+) -> None:
+    """Person 1, the household's first person, has a gain on Schedule D and
+    is the filer's spouse or an adult dependent. Only a spouse's Schedule D
+    moves the filer's line 7a. The household relations are the same in both
+    Cases, so an engine that read them would treat both alike."""
+    case = _case(
+        _recorded("person-1", "HeadOfHousehold", 70, 1, other_role, **{LTCG: 500}),
+        _recorded(
+            "person-2",
+            "Other",
+            45,
+            1,
+            "HeadOfHousehold",
+            **{Concepts.YEARLY_EARNED_INCOME: 40_000, CGD: 2_000},
+        ),
+    )
+    head = _policyengine_rows(case)["person-2"]
+    assert head["non_sch_d_capital_gains"] == line_7a
+    assert head["long_term_capital_gains"] == (2_000 if long_term else 0)
+
+    taxcalc = taxcalc_input_for_case(case)
+    assert (taxcalc["e01100"], taxcalc["p23250"]) == (line_7a, long_term)
+    assert taxsim_input_for_case(case)["ltcg"] == line_7a + long_term
+    assert _axiom_filer_view(case) == {
+        "ordinary": 0,
+        "line_7a": line_7a,
+        "schedule_d_long_term": long_term,
+    }
+
+
+def test_a_loss_that_cancels_line_7a_still_files_schedule_d() -> None:
+    """The head's 1,000 of line 7a and 1,000 long-term loss sum to zero on
+    Schedule D. The return still files one, so the spouse's 500 goes there
+    too, and folding the result again moves nothing."""
+    head = _recorded(
+        "person-1", "HeadOfHousehold", 50, 1, "HeadOfHousehold", **{CGD: 1_000, LTCG: -1_000}
+    )
+    spouse = _recorded("person-2", "Other", 48, 1, "Spouse", **{CGD: 500})
+    case = _case(head, spouse)
+    folded = _case(*with_schedule_d_fold(case.entities, case.entities))
+    for each in (case, folded):
+        taxcalc = taxcalc_input_for_case(each)
+        assert (taxcalc["e01100"], taxcalc["p23250"]) == (0, 500)
+        assert _axiom_filer_view(each)["line_7a"] == 0
+        assert _policyengine_view(each, each.entities)["line_7a"] == 0
 
 
 # ---------------------------------------------------------------------------
@@ -743,9 +942,9 @@ def _tax_unit_cases(draw):
 
 @st.composite
 def _household_cases(draw):
-    """Household-shaped Cases: a head, sometimes a named spouse, and adults
-    the Case names only as "Other" (populace_us household Cases name no
-    spouse at all), younger or older than the head, beside children."""
+    """Household-shaped Cases without recorded roles: a head, sometimes a
+    named spouse, and adults the Case names only as "Other", younger or older
+    than the head, beside children."""
     people = [_person("person-1", "HeadOfHousehold", 45, **draw(_income_facts()))]
     if draw(st.booleans()):
         people.append(_person("person-2", "Spouse", 43, **draw(_income_facts())))
@@ -760,43 +959,73 @@ def _household_cases(draw):
 
 
 @st.composite
-def _producer_household_cases(draw):
-    """Household Cases as populations/populace_us builds them: each tax unit
-    folded per return first (its head and spouse together, each dependent
-    alone), then person 0 named the head, anyone under 18 "Child" and every
-    other adult "Other", whatever tax unit they belong to."""
-    size = draw(st.integers(min_value=1, max_value=5))
-    rows = [draw(_income_facts()) for _ in range(size)]
-    ages = [draw(st.integers(min_value=18, max_value=80))] + [
-        draw(st.integers(min_value=0, max_value=80)) for _ in range(size - 1)
-    ]
-    tax_units = [0] + [draw(st.integers(min_value=0, max_value=2)) for _ in ages[1:]]
-    for unit in sorted(set(tax_units)):
-        members = [index for index, owner in enumerate(tax_units) if owner == unit]
-        filers = 2 if len(members) > 1 and draw(st.booleans()) else 1
-        fold_tax_unit_returns(
-            [rows[index] for index in members[:filers]],
-            [rows[index] for index in members[filers:]],
-        )
+def _recorded_household_cases(draw, *, max_units=3, folded=False):
+    """Household Cases with the facts populations/populace_us records (built
+    by its own ``_person_entity``): tax units of a head, sometimes a spouse,
+    and dependents of any age, with the people in any order. ``folded``
+    applies the producer's fold to each unit first."""
+    rows = []
+    for unit in range(draw(st.integers(1, max_units))):
+        roles = ["head"]
+        roles += ["spouse"] * draw(st.integers(0, 1))
+        roles += ["dependent"] * draw(st.integers(0, 2))
+        incomes = [draw(_income_facts()) for _ in roles]
+        if folded:
+            filers = sum(role != "dependent" for role in roles)
+            fold_tax_unit_returns(incomes[:filers], incomes[filers:])
+        for role, income in zip(roles, incomes, strict=True):
+            rows.append(
+                _PersonRow(
+                    person_id=len(rows) + 1,
+                    tax_unit_id=unit + 1,
+                    is_tax_unit_head=role == "head",
+                    is_tax_unit_spouse=role == "spouse",
+                    is_tax_unit_dependent=role == "dependent",
+                    age=draw(st.integers(0 if role == "dependent" else 18, 80)),
+                    yearly_earned_income=income.pop(Concepts.YEARLY_EARNED_INCOME, 0),
+                    pregnant=False,
+                    disabled=False,
+                    blind=False,
+                    veteran=False,
+                    benefits_medicaid=False,
+                    non_wage_income=income,
+                )
+            )
+    rows = draw(st.permutations(rows))
     return _case(
         *(
-            _person(
-                f"person-{index + 1}",
-                "HeadOfHousehold" if index == 0 else "Child" if age < 18 else "Other",
-                age,
-                **rows[index],
-            )
-            for index, age in enumerate(ages)
+            _person_entity(row, index, case_unit="household")
+            for index, row in enumerate(rows)
         )
     )
 
 
-def _folded_by_named_returns(case):
+def _recorded_returns(case):
+    """The Case's returns by its recorded facts, stated without the library:
+    each tax unit's head and spouse, then each dependent alone."""
+    units = {}
+    for person in case.entities:
+        units.setdefault(person.fact(Concepts.TAX_UNIT_ID), []).append(person)
+    returns = []
+    for members in units.values():
+        filers = [
+            person
+            for person in members
+            if person.fact(Concepts.TAX_UNIT_RELATION) in {"HeadOfHousehold", "Spouse"}
+        ]
+        returns += [filers] + [[p] for p in members if p not in filers]
+    return returns
+
+
+def _named_returns(case):
+    """The head and the spouse a Case without recorded roles names share a
+    return; everyone else, adult or child, files alone."""
+    return [_filers(case)] + [[person] for person in _dependents(case)]
+
+
+def _folded(returns):
     """Each person's (line 7a, Schedule D long-term gain) after line 7's
-    Exception 1, stated without the library: a return is the head and the
-    spouse the Case names; everyone else, adult or child, files alone."""
-    filers = _filers(case)
-    returns = [filers] + [[person] for person in _dependents(case)]
+    Exception 1, stated without the library."""
     folded = {}
     for people in returns:
         files_schedule_d = any(_number(p, STCG) or _number(p, LTCG) for p in people)
@@ -836,36 +1065,29 @@ def test_property_every_engine_sees_the_same_filer_lines(case) -> None:
 
 @PROPERTY_SETTINGS
 @given(case=_tax_unit_cases())
-def test_property_member_sums_agree_where_engines_sum_every_member(case) -> None:
-    people = list(case.entities)
-    # The filers share a return; each dependent's gains are on their own.
-    returns = [_return_lines(_filers(case))] + [
-        _return_lines([dependent]) for dependent in _dependents(case)
-    ]
-    total = {key: sum(lines[key] for lines in returns) for key in returns[0]}
-    filer_line_7a = returns[0]["line_7a"]
-    pe = _policyengine_view(case, people)
-    assert pe == _approx(total)
+def test_property_axiom_rate_and_1411_inputs_are_the_filers_lines(case) -> None:
+    filers = _return_lines(_filers(case))
     records = _axiom_records(case)
-    # Line 7a reaches the Axiom bridge for the filers only.
-    assert records[
-        ("tax_unit", f"{BRIDGE}#input.non_sch_d_capital_gains")
-    ] == pytest.approx(filer_line_7a)
-    assert records[
-        ("tax_unit", f"{BRIDGE}#input.capital_gains_tax_long_term_capital_gains")
-    ] == pytest.approx(total["schedule_d_long_term"])
-    assert records[
-        ("tax_unit", f"{BRIDGE}#input.capital_gains_tax_qualified_dividend_income")
-    ] == pytest.approx(total["qualified"])
-    assert records[
-        ("tax_unit", "us:statutes/26/1411#input.dividend_income")
-    ] == pytest.approx(total["ordinary"])
-    # 26 USC 1222(3) long-term gain for the encoded 1(h) module: the
-    # Schedule D leaf (every member, as before) plus the filers' line 7a.
-    assert records[
-        ("tax_unit", "us:statutes/26/1/h#input.long_term_capital_gains")
-    ] == pytest.approx(total["schedule_d_long_term"] + filer_line_7a)
-    for person in people:
+    expected = {
+        f"{BRIDGE}#input.non_sch_d_capital_gains": filers["line_7a"],
+        f"{BRIDGE}#input.capital_gains_tax_long_term_capital_gains": filers[
+            "schedule_d_long_term"
+        ],
+        f"{BRIDGE}#input.capital_gains_tax_qualified_dividend_income": filers[
+            "qualified"
+        ],
+        "us:statutes/26/1411#input.dividend_income": filers["ordinary"],
+        "us:statutes/26/1/h#input.qualified_dividend_income": filers["qualified"],
+        # 26 USC 1222(3) long-term gain for the encoded 1(h) module: the
+        # Schedule D leaf plus line 7a.
+        "us:statutes/26/1/h#input.long_term_capital_gains": filers[
+            "schedule_d_long_term"
+        ]
+        + filers["line_7a"],
+    }
+    assert {name: records[("tax_unit", name)] for name in expected} == _approx(expected)
+    # Each person's own leaves, which the AGI rules sum over the filers.
+    for person in case.entities:
         assert records[
             (person.entity_id, f"{BRIDGE}#input.person_dividend_income")
         ] == pytest.approx(_return_lines([person])["ordinary"])
@@ -1030,7 +1252,8 @@ def test_property_dependent_income_never_reaches_filer_rows(case, child) -> None
         taxcalc_input_for_case(without_child), taxcalc_input_for_case(with_child)
     )
     assert not taxcalc
-    assert _axiom_filer_view(without_child) == _axiom_filer_view(with_child)
+    axiom = _changed(_axiom_records(without_child), _axiom_records(with_child))
+    assert {entity_id for entity_id, _ in axiom} <= {"extra-child"}
 
 
 @PROPERTY_SETTINGS
@@ -1091,13 +1314,10 @@ def test_property_fold_conserves_and_is_idempotent(members) -> None:
     assert members == once
 
 
-@PROPERTY_SETTINGS
-@given(case=_household_cases())
-def test_property_fold_joins_only_the_returns_the_case_names(case) -> None:
-    """Every projection folds per return the Case names, whichever pair of
-    adults an engine then prices as filers: each person's line 7a and
-    long-term gain are those of _folded_by_named_returns."""
-    expected = _folded_by_named_returns(case)
+def _assert_projected_gains(case, returns) -> None:
+    """Every projection that prices this one return folds by ``returns``,
+    whose first entry is the filers'."""
+    expected = _folded(returns)
     rows = _policyengine_rows(case)
     records = _axiom_records(case)
     for person in case.entities:
@@ -1115,58 +1335,101 @@ def test_property_fold_joins_only_the_returns_the_case_names(case) -> None:
                 (person.entity_id, f"{BRIDGE}#input.person_long_term_capital_gains")
             ],
         ) == (pytest.approx(line_7a), pytest.approx(long_term))
-    filers = _filers(case)
+    filers = [expected[person.entity_id] for person in returns[0]]
     taxcalc = taxcalc_input_for_case(case)
-    assert taxcalc["e01100"] == pytest.approx(
-        sum(expected[p.entity_id][0] for p in filers)
-    )
-    assert taxcalc["p23250"] == pytest.approx(
-        sum(expected[p.entity_id][1] for p in filers)
-    )
+    assert taxcalc["e01100"] == pytest.approx(sum(line for line, _ in filers))
+    assert taxcalc["p23250"] == pytest.approx(sum(gain for _, gain in filers))
     assert taxsim_input_for_case(case)["ltcg"] == pytest.approx(
-        sum(sum(expected[p.entity_id]) for p in filers)
+        sum(line + gain for line, gain in filers)
     )
 
 
 @PROPERTY_SETTINGS
-@given(case=_producer_household_cases())
+@given(case=_household_cases())
+def test_property_fold_joins_only_the_returns_the_case_names(case) -> None:
+    """Without recorded roles, whichever pair of adults an engine then prices
+    as filers, each person's line 7a and long-term gain follow the head and
+    spouse the Case names."""
+    _assert_projected_gains(case, _named_returns(case))
+
+
+@PROPERTY_SETTINGS
+@given(case=_recorded_household_cases(max_units=1))
+def test_property_every_engine_folds_the_recorded_return(case) -> None:
+    """One recorded tax unit, its people in any order: every engine folds and
+    prices the recorded head and spouse."""
+    returns = _recorded_returns(case)
+    _assert_projected_gains(case, returns)
+    reference = _return_lines(returns[0])
+    assert _policyengine_view(case, returns[0]) == _approx(reference)
+    assert _taxcalc_view(case) == _approx(reference)
+    axiom = _axiom_filer_view(case)
+    assert axiom == _approx({key: reference[key] for key in axiom})
+
+
+@PROPERTY_SETTINGS
+@given(case=_recorded_household_cases())
+def test_property_policyengine_folds_each_recorded_tax_unit(case) -> None:
+    """Several tax units: each person's amounts follow their own return, and
+    the fold changes neither the tax units nor their filers."""
+    expected = _folded(_recorded_returns(case))
+    situation = PolicyEngineRunner()._build_situation_from_case(case)
+    for person in case.entities:
+        inputs = situation["people"][person.entity_id]
+        line_7a, long_term = expected[person.entity_id]
+        assert inputs["non_sch_d_capital_gains"][2026] == pytest.approx(line_7a)
+        assert inputs["long_term_capital_gains"][2026] == pytest.approx(long_term)
+        role = person.fact(Concepts.TAX_UNIT_RELATION)
+        assert inputs["is_tax_unit_head"][2026] is (role == "HeadOfHousehold")
+        assert inputs["is_tax_unit_spouse"][2026] is (role == "Spouse")
+    units = {}
+    for person in case.entities:
+        units.setdefault(person.fact(Concepts.TAX_UNIT_ID), []).append(person.entity_id)
+    assert [unit["members"] for unit in situation["tax_units"].values()] == list(
+        units.values()
+    )
+
+
+@PROPERTY_SETTINGS
+@given(case=_recorded_household_cases(folded=True))
 def test_property_projection_fold_changes_no_producer_household_case(case) -> None:
-    """The producer folds each tax unit, and a household Case names no
-    spouse, so each projection folds every person alone: a finer split of
-    returns already folded, which finds nothing left to move."""
+    """The producer folds the returns it records, so a projection that folds
+    the same returns finds nothing left to move."""
     assert _policyengine_rows(case) == {
         person.entity_id: _person_income_inputs(person) for person in case.entities
     }
-    records = _axiom_records(case)
-    for person in case.entities:
-        assert records[
-            (person.entity_id, f"{BRIDGE}#input.person_non_sch_d_capital_gains")
-        ] == pytest.approx(max(0.0, _number(person, CGD)))
-        assert records[
-            (person.entity_id, f"{BRIDGE}#input.person_long_term_capital_gains")
-        ] == pytest.approx(_number(person, LTCG))
-    head = case.entities[0]
-    taxcalc = taxcalc_input_for_case(case)
-    assert (taxcalc["e01100"], taxcalc["p23250"]) == (
-        pytest.approx(max(0.0, _number(head, CGD))),
-        pytest.approx(_number(head, LTCG)),
-    )
+    if len({person.fact(Concepts.TAX_UNIT_ID) for person in case.entities}) == 1:
+        filers = _recorded_returns(case)[0]
+        taxcalc = taxcalc_input_for_case(case)
+        assert (taxcalc["e01100"], taxcalc["p23250"]) == (
+            pytest.approx(sum(max(0.0, _number(p, CGD)) for p in filers)),
+            pytest.approx(sum(_number(p, LTCG) for p in filers)),
+        )
 
 
 @PROPERTY_SETTINGS
-@given(case=st.one_of(_tax_unit_cases(), _household_cases()))
+@given(
+    case=st.one_of(
+        _tax_unit_cases(), _household_cases(), _recorded_household_cases(max_units=1)
+    )
+)
 def test_property_projections_fold_schedule_d_themselves(case) -> None:
     """A Case and the same Case folded in advance reach every engine as
     identical inputs: the Schedule D fold is part of each projection, not a
     courtesy of the producer."""
-    folded = _case(*with_schedule_d_fold(case.entities, _filers(case)))
+
+    def returns(each):
+        recorded = each.entities[0].fact(Concepts.TAX_UNIT_RELATION)
+        return _recorded_returns(each) if recorded else _named_returns(each)
+
+    folded = _case(*with_schedule_d_fold(case.entities, returns(case)[0]))
 
     assert taxsim_input_for_case(folded) == taxsim_input_for_case(case)
     assert taxcalc_input_for_case(folded) == taxcalc_input_for_case(case)
     assert _axiom_records(folded) == _axiom_records(case)
     assert _policyengine_rows(folded) == _policyengine_rows(case)
     # And the folded Case never carries both paths on one return.
-    for people in ([*_filers(folded)], *([d] for d in _dependents(folded))):
+    for people in returns(folded):
         files_schedule_d = any(_number(p, STCG) or _number(p, LTCG) for p in people)
         assert not (files_schedule_d and any(_number(p, CGD) > 0 for p in people))
 
@@ -1182,27 +1445,32 @@ def test_sum_dividends_adds_people() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _from_facts_lists(node):
+def _income_lists(node):
+    """Every (match, fact names) list in the table, a ``net`` entry's facts
+    included."""
     if isinstance(node, dict):
         source = node.get("source")
-        if isinstance(source, dict) and "from_facts" in source:
-            yield (
-                node.get("match"),
-                [
-                    entry["fact"] if isinstance(entry, dict) else entry
-                    for entry in source["from_facts"]
-                ],
-            )
+        if isinstance(source, dict):
+            for key in ("from_facts", "zero_facts", "unearned_facts"):
+                if key not in source:
+                    continue
+                facts = []
+                for entry in source[key]:
+                    if isinstance(entry, dict) and "net" in entry:
+                        facts.extend(entry["net"])
+                    else:
+                        facts.append(entry["fact"] if isinstance(entry, dict) else entry)
+                yield node.get("match"), facts
         for value in node.values():
-            yield from _from_facts_lists(value)
+            yield from _income_lists(value)
     elif isinstance(node, list):
         for item in node:
-            yield from _from_facts_lists(item)
+            yield from _income_lists(item)
 
 
 def test_no_benefit_income_list_counts_qualified_dividends_twice() -> None:
     table = yaml.safe_load(MAPPING_YAML.read_text())
-    lists = list(_from_facts_lists(table))
+    lists = list(_income_lists(table))
     assert any("DIVIDEND_INCOME" in facts for _, facts in lists)
     offenders = [
         match
@@ -1210,3 +1478,30 @@ def test_no_benefit_income_list_counts_qualified_dividends_twice() -> None:
         if "QUALIFIED_DIVIDEND_INCOME" in facts and "DIVIDEND_INCOME" in facts
     ]
     assert not offenders, offenders
+
+
+def test_one_module_combines_the_two_dividend_facts() -> None:
+    """A reader that adds the two facts, or takes the larger, disagrees with
+    core/investment_income on some Case. The other modules named here write
+    the facts or name PolicyEngine's variable for one."""
+    package = REPO_ROOT / "axiom_oracles"
+    assert {
+        path.relative_to(package).as_posix()
+        for path in package.rglob("*.py")
+        if "QUALIFIED_DIVIDEND_INCOME" in path.read_text(encoding="utf-8")
+    } == {
+        "core/case.py",
+        "core/investment_income.py",
+        "populations/populace_us.py",
+        "bridges/state_tax_populace_runner.py",
+        "adapters/policyengine/runner.py",
+    }
+    for module in ("axiom/tax_projection", "taxcalc/projection", "policyengine/runner"):
+        source = (package / "adapters" / f"{module}.py").read_text(encoding="utf-8")
+        assert "from ...core.investment_income import" in source
+    from axiom_oracles.adapters.axiom import tax_projection
+    from axiom_oracles.adapters.policyengine import runner
+    from axiom_oracles.adapters.taxcalc import projection as taxcalc
+
+    for reader in (tax_projection, runner, taxcalc):
+        assert reader.person_dividends is investment_income.person_dividends

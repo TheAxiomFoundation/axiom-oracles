@@ -179,24 +179,30 @@ def fold_tax_unit_returns(
 
 def with_schedule_d_fold(
     people: Iterable[Entity],
-    filers: Iterable[Entity | None],
+    *returns: Iterable[Entity | None],
 ) -> list[Entity]:
-    """A tax unit's people with line 7a folded onto Schedule D, per return.
+    """A Case's people with line 7a folded onto Schedule D, per return.
 
-    Every tax projection prices a Case's people as one tax unit and starts
-    from this list, so every engine prices a Case whose filers carry both
-    line 7a and Schedule D amounts (which Exception 1 rules out) the same
-    way. ``filers`` are the head and spouse among ``people`` (it skips
-    ``None`` entries). It returns the entities as they are when it folds
-    nothing.
+    Every tax projection starts from this list, so every engine prices a Case
+    whose filers carry both line 7a and Schedule D amounts (which Exception 1
+    rules out) the same way. Each of ``returns`` is one return's filers, the
+    head and spouse among ``people`` (it skips ``None`` entries); a household
+    Case has one per tax unit. Everyone else files alone. It returns the
+    entities as they are when it folds nothing.
     """
 
     people = list(people)
-    filer_ids = {id(person) for person in filers if person is not None}
     facts = [dict(person.facts) for person in people]
-    folded = fold_tax_unit_returns(
-        [f for person, f in zip(people, facts, strict=True) if id(person) in filer_ids],
-        [f for person, f in zip(people, facts, strict=True) if id(person) not in filer_ids],
+    filings = [
+        {id(person) for person in filers if person is not None} for filers in returns
+    ]
+    filers_ids = {person_id for filing in filings for person_id in filing}
+    filings += [{id(person)} for person in people if id(person) not in filers_ids]
+    folded = sum(
+        fold_capital_gain_distributions_into_schedule_d(
+            [f for person, f in zip(people, facts, strict=True) if id(person) in filing]
+        )
+        for filing in filings
     )
     if not folded:
         return people

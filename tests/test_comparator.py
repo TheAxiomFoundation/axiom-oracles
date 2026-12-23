@@ -223,3 +223,136 @@ def test_same_engine_diagnostics_are_additive_bounded_and_leave_sources_unchange
     else:
         assert comparison.relation_binding_diagnostics == {}
     assert (left.raw, right.raw) == before
+
+
+@settings(deadline=None)
+@given(st.booleans(), st.booleans(), st.booleans())
+def test_snap_direct_calls(mapping_old, requested_old, compared_old):
+    from dataclasses import replace
+
+    from axiom_oracles.cli import _case_output_concepts, _filter_comparisons_for_case_outputs
+    from axiom_oracles.comparison.report import build_comparison_report
+    from axiom_oracles.core.case import Case, Concepts
+
+    old = "us:statutes/7/2014/u#snap_benefit"
+    current = Concepts.SNAP_BENEFIT
+    requested = old if requested_old else current
+    mapping = ProgramMapping(
+        standard=old if mapping_old else current, description="SNAP", category="food",
+        comparison="amount", targets={"axiom": "snap_benefit", "policyengine": "snap_normal_allotment"},
+    )
+    comparator = Comparator([mapping])
+    left = [EngineResult("axiom", 1, {"snap_benefit": 1})]
+    right = [EngineResult("policyengine", 1, {"snap_normal_allotment": 1})]
+    [item] = comparator.compare(left, right, outputs_by_case={1: [requested]})
+    assert item.match_count == 1
+    if compared_old:
+        item = replace(item, comparisons=[replace(item.comparisons[0], variable=old)])
+    case = Case(case_id=1, period="2026-01", outputs=(requested,))
+    kwargs = dict(suite_name="snap", population="test", locales=set(), scope=None,
+                  mappings=[mapping], comparisons=[item])
+    report = build_comparison_report(cases=[case], **kwargs)
+    assert report["summary"]["match_count"] == 1
+    assert [row["concept"] for row in report["aggregates"]] == [current]
+    assert {row["concept"] for row in report["observed_outputs"]} == {current}
+    assert _case_output_concepts([case]) == {current}
+    assert _filter_comparisons_for_case_outputs([case], [item]) == [item]
+
+
+@pytest.mark.parametrize("outputs", [
+    ("us:statutes/7/2014/u#snap_benefit",),
+    ("us:statutes/7/2014/u#snap_benefit", "us:programs/snap#benefit"),
+])
+def test_snap_report_requests(outputs):
+    from contextlib import nullcontext
+
+    from axiom_oracles.comparison.report import build_comparison_report
+    from axiom_oracles.comparison.mappings import mappings_by_concept
+    from axiom_oracles.core.case import Case
+
+    mapping = mappings_by_concept()[outputs[0]]
+    left = [EngineResult("axiom", 1, {"snap_benefit": 1})]
+    right = [EngineResult("policyengine", 1, {"snap_normal_allotment": 1})]
+    comparator = Comparator([mapping])
+    if len(outputs) > 1:
+        with pytest.raises(ValueError, match="Duplicate requested output concepts"):
+            comparator.compare(left, right, outputs_by_case={1: outputs})
+    with (pytest.raises(ValueError, match="Duplicate requested output concepts")
+          if len(outputs) > 1 else nullcontext()):
+        report = build_comparison_report(
+            suite_name="snap", population="test", locales=set(), scope=None,
+            cases=[Case(case_id=1, period="2026-01", outputs=outputs)],
+            mappings=[mapping], comparisons=comparator.compare(left, right),
+        )
+        assert report["summary"]["match_count"] == 1
+
+
+def test_snap_aliases_stay_in_one_engine_batch(monkeypatch):
+    from axiom_oracles.adapters.policyengine.runner import PolicyEngineRunner
+    from axiom_oracles.core.case import Case, Concepts
+
+    cases = [Case(i, "2026-01", outputs=(concept,)) for i, concept in enumerate(
+        ["us:statutes/7/2014/o#snap_eligible", Concepts.SNAP_ELIGIBLE]
+    )]
+    runner = PolicyEngineRunner()
+    monkeypatch.setattr(runner, "run_case", lambda *args: pytest.fail("split batch"))
+    monkeypatch.setattr(runner, "_run_case_batch", lambda batch, names: [(len(batch), names)])
+    assert runner.run_cases(cases) == [(2, ["is_snap_eligible"])]
+
+
+def test_snap_alias_selections():
+    from axiom_oracles.comparison.mappings import comparable_mappings
+    from axiom_oracles.core.case import Concepts
+    from scripts.run_comparison import _concept_args
+
+    old = "us:statutes/7/2014/o#snap_eligible"
+    current = Concepts.SNAP_ELIGIBLE
+    assert _concept_args({"concepts": [old], "concept": current}) == ["--concept", current]
+    targets = {"axiom": "a", "policyengine": "p"}
+    parent = ProgramMapping("parent", "Parent", "food", targets, components=(old,))
+    child = ProgramMapping(current, "Child", "food", targets, parent="parent")
+    assert comparable_mappings("axiom", "policyengine", [parent, child],
+                               include_components=True) == [parent, child]
+
+
+@pytest.mark.parametrize("select", [False, True])
+def test_snap_registry_rejects_alias_target_conflicts(select):
+    from axiom_oracles.comparison.mappings import comparable_mappings, mappings_by_concept
+
+    first = ProgramMapping(
+        "us:statutes/7/2014/o#snap_eligible", "SNAP", "food",
+        {"axiom": "snap_eligible", "policyengine": "is_snap_eligible"},
+    )
+    other = ProgramMapping(
+        "us:programs/snap#eligible", "SNAP", "food",
+        {"axiom": "snap_eligible", "policyengine": "unrelated"},
+    )
+    with pytest.raises(ValueError, match="conflicting"):
+        if select:
+            comparable_mappings("axiom", "policyengine", [first, other])
+        else:
+            mappings_by_concept([first, other])
+
+
+@pytest.mark.parametrize("select", [False, True])
+@given(st.booleans(), st.sampled_from([
+    {"tolerance": 7}, {"relative_tolerance": 0.5}, {"comparison": "eligibility"},
+]))
+def test_snap_registry_rejects_alias_comparison_conflicts(select, reverse, change):
+    from dataclasses import replace
+
+    from axiom_oracles.comparison.mappings import comparable_mappings, mappings_by_concept
+    from axiom_oracles.core.case import Concepts
+
+    first = ProgramMapping(
+        "us:statutes/7/2014/u#snap_benefit", "SNAP", "food",
+        {"axiom": "snap_benefit", "policyengine": "snap_normal_allotment"},
+        comparison="amount",
+    )
+    other = replace(first, standard=Concepts.SNAP_BENEFIT, **change)
+    mappings = [other, first] if reverse else [first, other]
+    with pytest.raises(ValueError, match="conflicting"):
+        if select:
+            comparable_mappings("axiom", "policyengine", mappings)
+        else:
+            mappings_by_concept(mappings)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python
-"""Trace NC resident-core Populace mismatches to PolicyEngine's components.
+"""Trace NC resident-core Microcosm mismatches to PolicyEngine's components.
 
-For every compared North Carolina TaxUnit in a state-tax Populace campaign
+For every compared North Carolina TaxUnit in a state-tax Microcosm campaign
 report, recompute the section 105-153.5 deduction from PolicyEngine's own
 component values two ways:
 
@@ -52,6 +52,11 @@ MORTGAGE_AND_PROPERTY_TAX_CAP = 20000.0
 
 
 def main() -> int:
+    from axiom_oracles.bridges.tax_unit_roles import (
+        dataset_year,
+        populace_us_microsimulation,
+    )
+
     campaign_path = Path(sys.argv[1])
     out_path = Path(sys.argv[2])
     campaign = json.loads(campaign_path.read_text())
@@ -70,10 +75,10 @@ def main() -> int:
         identity, contract=load_state_tax_populace_contract()
     )
     if identity.get("revision") != campaign["dataset_identity"]["revision"]:
-        raise SystemExit("Populace revision differs from the campaign report")
-    from policyengine_us import Microsimulation
-
-    sim = Microsimulation(dataset=dataset)
+        raise SystemExit("Microcosm revision differs from the campaign report")
+    sim = populace_us_microsimulation(
+        dataset, data_year=dataset_year(dataset, 2024), year=YEAR
+    )
 
     def tax_unit(variable: str) -> np.ndarray:
         return np.asarray(sim.calculate(variable, period=YEAR).values, dtype=float)

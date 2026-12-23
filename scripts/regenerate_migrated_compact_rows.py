@@ -25,6 +25,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from axiom_oracles.core.case import canonical_concept_id  # noqa: E402
 from axiom_oracles.evidence import (  # noqa: E402
     build_chunk_index,
     dashboard_delta,
@@ -125,7 +126,7 @@ def _report_markers(report: dict) -> dict[tuple[str, str], str | None]:
         if not isinstance(row, dict):
             raise ValueError(f"report mismatches[{index}] must be an object")
         case_id = _case_id(row, "case_id")
-        concept = row.get("concept")
+        concept = canonical_concept_id(row.get("concept"))
         if not isinstance(concept, str) or not concept:
             raise ValueError(
                 f"report mismatches[{index}].concept must be a non-empty string"
@@ -173,7 +174,7 @@ def project_dispositions(
             if not isinstance(raw_mismatches, list):
                 raise ValueError(f"{name} row {row_index}.m must be an array")
             matched_concepts = {
-                verdict.get("c")
+                canonical_concept_id(verdict.get("c"))
                 for verdict in raw_matches or []
                 if isinstance(verdict, dict)
             }
@@ -185,7 +186,7 @@ def project_dispositions(
                         f"{name} row {row_index}.m[{mismatch_index}] must be an object"
                     )
                 mismatch = dict(source_mismatch)
-                concept = mismatch.get("c")
+                concept = canonical_concept_id(mismatch.get("c"))
                 if not isinstance(concept, str) or not concept:
                     raise ValueError(
                         f"{name} row {row_index}.m[{mismatch_index}].c "

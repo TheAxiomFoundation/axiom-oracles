@@ -21,11 +21,13 @@ from .adapters.axiom import (
     US_TAX_ORACLE_IMPORTS,
     US_TAX_ORACLE_PROGRAM_RULES,
     US_SNAP_CO_COMPILED_ARTIFACT_PATH,
+    US_SNAP_CO_COMPILED_ARTIFACT_SHA256,
     attach_axiom_snap_co_inputs,
     attach_axiom_tax_inputs,
     attach_axiom_tax_itemization_choice,
 )
 from .adapters.euromod import EuromodPlatformRunner
+from .adapters.euromod.runner import parse_constant_overrides
 from .adapters.policyengine import PolicyEngineRunner, PolicyEngineTaxsimRunner
 from .adapters.prd import PrdPackageRunner
 from .adapters.taxcalc import TaxCalcPackageRunner, attach_taxcalc_inputs
@@ -39,6 +41,7 @@ from .comparison.mappings import (
     comparison_scope_for_targets,
     engine_targets_for_concepts,
     load_program_mappings,
+    mappings_by_concept,
 )
 from .comparison.report import (
     FULL_CASE_INPUT_LIMIT,
@@ -50,7 +53,7 @@ from .conformance.compositions import (
     load_composition,
     rulespec_imports_for_concepts,
 )
-from .core.case import Case, Concepts
+from .core.case import Case, Concepts, canonical_concept_id
 from .core.engine import EngineAdapter
 from .core.geography import GeographyScope, scope_contains, scope_intersection
 from .populations import load_populace_us_cases
@@ -93,18 +96,22 @@ MAX_CONSOLE_MISMATCHES = 50
 EUROMOD_TO_AXIOM_INPUT_BRIDGE_METADATA_KEY = "euromod_to_axiom_input_bridge"
 
 _SNAP_CONCEPTS = frozenset({Concepts.SNAP_BENEFIT, Concepts.SNAP_ELIGIBLE})
+# Checked against the compiled election dependencies in test_axiom_itemization_selection.
 _STATE_TAX_DEPENDENT_FEDERAL_TAX_CONCEPTS = frozenset(
     {
         Concepts.FEDERAL_INCOME_TAX,
         Concepts.TAXABLE_INCOME,
         Concepts.TAX_BEFORE_CREDITS,
+        Concepts.CTC,
+        Concepts.CDCC,
+        Concepts.NONREFUNDABLE_CREDITS,
         Concepts.AMT,
     }
 )
 
 
 def _wants_snap(concept_ids: tuple[str, ...]) -> bool:
-    return any(c in _SNAP_CONCEPTS for c in concept_ids)
+    return any(canonical_concept_id(c) in _SNAP_CONCEPTS for c in concept_ids)
 
 
 def _wants_tax(concept_ids: tuple[str, ...]) -> bool:
@@ -193,7 +200,7 @@ def _attach_axiom_outputs(
     """
 
     compared = set(engine_targets_for_concepts(list(concept_ids), "axiom"))
-    compared.update(concept_ids)
+    compared.update(map(canonical_concept_id, concept_ids))
     by_id = {result.household_id: result for result in axiom_results}
     out = []
     for case in cases:
@@ -202,7 +209,7 @@ def _attach_axiom_outputs(
         aggregation_applied = None
         if result is not None:
             for name, value in (result.values or {}).items():
-                if name in compared:
+                if canonical_concept_id(name) in compared:
                     continue
                 if isinstance(value, (int, float, bool)):
                     extras[name] = value
@@ -275,6 +282,12 @@ def coverage_check(compiled_program: Path, target: str) -> None:
 )
 @click.option("--axiom-engine-binary", type=click.Path(path_type=Path, exists=True))
 @click.option("--axiom-compiled-program", type=click.Path(path_type=Path, exists=True))
+@click.option(
+    "--axiom-compiled-program-sha256",
+    type=str,
+    default=None,
+    envvar="AXIOM_COMPILED_PROGRAM_SHA256",
+)
 @click.option("--jurisdiction-fips", type=str, default=None)
 def sanity_check(
     fixtures_file: Path,
@@ -282,6 +295,7 @@ def sanity_check(
     right: str,
     axiom_engine_binary: Path | None,
     axiom_compiled_program: Path | None,
+    axiom_compiled_program_sha256: str | None,
     jurisdiction_fips: str | None,
 ) -> None:
     """Run a comparison's sanity fixtures and verify expected per-engine outcomes.
@@ -306,7 +320,14 @@ def sanity_check(
         click.echo("No fixtures to run.", err=True)
         sys.exit(2)
 
+    fixture_ids: set[str] = set()
+    for fixture in fixtures:
+        if fixture.id in fixture_ids:
+            raise click.ClickException(f"Duplicate fixture id {fixture.id!r}")
+        fixture_ids.add(fixture.id)
+
     cases = [fixture_to_case(f, concept=concept, period=period) for f in fixtures]
+    case_ids = {case.case_id for case in cases}
     concept_ids = (concept,)
 
     left_runner = _build_runner(
@@ -316,6 +337,7 @@ def sanity_check(
         None,
         concept_ids,
         axiom_compiled_program=axiom_compiled_program,
+        axiom_compiled_program_sha256=axiom_compiled_program_sha256,
         axiom_engine_binary=axiom_engine_binary,
         paired_engine=right,
     )
@@ -326,6 +348,7 @@ def sanity_check(
         None,
         concept_ids,
         axiom_compiled_program=axiom_compiled_program,
+        axiom_compiled_program_sha256=axiom_compiled_program_sha256,
         axiom_engine_binary=axiom_engine_binary,
         paired_engine=left,
     )
@@ -341,13 +364,24 @@ def sanity_check(
     except RuntimeError as exc:
         raise click.ClickException(str(exc)) from exc
 
+    prepared_ids: set[int | str] = set()
+    for case in prepared:
+        if case.case_id not in case_ids:
+            raise click.ClickException(f"Unknown prepared case id {case.case_id!r}")
+        if case.case_id in prepared_ids:
+            raise click.ClickException(f"Duplicate prepared case id {case.case_id!r}")
+        prepared_ids.add(case.case_id)
+
     left_results = left_runner.run_cases(prepared, list(concept_ids))
     right_results = right_runner.run_cases(prepared, list(concept_ids))
 
+    mapping = mappings_by_concept().get(concept)
     summary = SanitySummary(concept=concept, period=period)
     by_left = {r.household_id: r for r in left_results}
     by_right = {r.household_id: r for r in right_results}
-    for fixture, case in zip(fixtures, prepared, strict=False):
+    # Preparation can filter or reorder cases. Keep the original fixture order.
+    for fixture, case in zip(fixtures, cases, strict=True):
+        filtered = case.case_id not in prepared_ids
         for engine_name, results_by_id in ((left, by_left), (right, by_right)):
             # Fixtures declare which engines they assert against; missing
             # entries mean "this fixture doesn't have a confident expected
@@ -356,7 +390,7 @@ def sanity_check(
                 continue
             expected = bool(fixture.expected[engine_name])
             engine_result = results_by_id.get(case.case_id)
-            if engine_result is None:
+            if filtered or engine_result is None:
                 summary.results.append(
                     SanityResult(
                         fixture_id=fixture.id,
@@ -364,23 +398,32 @@ def sanity_check(
                         expected=expected,
                         actual=None,
                         matched=False,
-                        error="no result returned",
+                        error=(
+                            "case was filtered out before the engines ran "
+                            f"(state: {case.fact(Concepts.STATE_CODE)})"
+                            if filtered
+                            else "no result returned"
+                        ),
                     )
                 )
                 continue
-            # Engines key their output dicts differently — axiom uses bare
-            # derived names (`snap_eligible`), PolicyEngine uses its
-            # variable names (`is_snap_eligible`), and some emit the full
-            # concept ID. Look up by the concept ID first, then by the
-            # fragment after `#`, then by any non-None value.
+            # A configured output remains authoritative even when its
+            # judgment is unknown. A trace entry cannot stand in for it.
             values = engine_result.values
-            fragment = concept.rsplit("#", 1)[-1]
-            actual = values.get(concept)
-            if actual is None:
-                actual = values.get(fragment)
-            if actual is None:
-                non_none = [v for v in values.values() if v is not None]
-                actual = non_none[0] if len(non_none) == 1 else None
+            target = mapping.target_for_engine(engine_name) if mapping else None
+            if isinstance(target, str) and target in values:
+                actual = values[target]
+            else:
+                actual = next(
+                    (value for key, value in values.items()
+                     if canonical_concept_id(key) == concept and value is not None),
+                    None,
+                )
+                if actual is None:
+                    actual = values.get(concept.rsplit("#", 1)[-1])
+                if actual is None:
+                    non_none = [v for v in values.values() if v is not None]
+                    actual = non_none[0] if len(non_none) == 1 else None
             err = "; ".join(engine_result.errors or ()) or None
             # An engine that returns None (couldn't compute) is a hard
             # failure for a sanity check — it means the engine pipeline
@@ -402,6 +445,12 @@ def sanity_check(
             )
 
     print_summary(summary)
+    if not summary.results:
+        click.echo(
+            "Nothing was checked: no fixture expects a result from these engines.",
+            err=True,
+        )
+        sys.exit(2)
     sys.exit(0 if summary.passed else 1)
 
 
@@ -478,7 +527,7 @@ def sanity_check(
     help=(
         "Override the population dataset (path, hf:// URL, or populace:// "
         "dataset-repo reference). Defaults to the certified populace-us "
-        "artifact; NYC scopes keep their dedicated file until populace "
+        "artifact; NYC scopes keep their dedicated file until Microcosm "
         "grows place geography."
     ),
 )
@@ -599,12 +648,21 @@ def sanity_check(
     ),
 )
 @click.option(
+    "--axiom-compiled-program-sha256",
+    default=None,
+    envvar="AXIOM_COMPILED_PROGRAM_SHA256",
+    help=(
+        "Expected 64-hex SHA-256 of --axiom-compiled-program. Verified before "
+        "parsing or executing the supplied compiled artifact."
+    ),
+)
+@click.option(
     "--jurisdiction-fips",
     default=None,
     help=(
-        "Two-digit FIPS prefix used to filter ECPS households for this "
-        "comparison (e.g. `06` for California, `08` for Colorado). When "
-        "unset, the harness applies its legacy Colorado-only SNAP filter. "
+        "Two-digit state FIPS code. For Axiom itemization concepts, select "
+        "Colorado (08) when loading enhanced-cps or synthetic cases. SNAP "
+        "filters households after sampling and defaults to Colorado. "
         "With --population taxsim-csv it narrows the load to that state's "
         "rows (state-0 rows drop out)."
     ),
@@ -615,9 +673,7 @@ def sanity_check(
     default=None,
     help=(
         "Persist every case's raw input records and matched values in the "
-        "report. Defaults by loaded-case count, which overcounts for suites "
-        "whose jurisdiction filter runs inside the bridge (state tax) — pass "
-        "the flag explicitly for those."
+        "report. Defaults by selected case count."
     ),
 )
 @click.option(
@@ -668,6 +724,7 @@ def compare(
     axiom_entity_id: str,
     axiom_batch_size: int,
     axiom_compiled_program: Path | None,
+    axiom_compiled_program_sha256: str | None,
     jurisdiction_fips: str | None,
     include_case_inputs: bool | None,
     case_shard: str | None,
@@ -677,6 +734,8 @@ def compare(
     json_output: bool,
 ) -> None:
     """Compare two executable program systems over a validation population."""
+
+    concepts = tuple(map(canonical_concept_id, concepts))
 
     if left == right:
         raise click.ClickException("Choose two different systems to compare.")
@@ -709,6 +768,13 @@ def compare(
         ):
             _require_taxsim_law_year(period, taxsim_pin_profile)
         comparison_scope = comparison_scope_for_targets(left, right)
+        if (
+            population in ("enhanced-cps", "synthetic")
+            and "axiom" in (left, right)
+            and axiom_program is None
+            and _needs_axiom_tax_itemization_choice(concepts)
+        ):
+            comparison_scope = _jurisdiction_load_scope(comparison_scope, jurisdiction_fips)
         suite_name = _resolve_suite_name(suite, left, right)
         _echo_resolved_axiom_composition(
             report_suite or suite_name, {left, right}, axiom_program
@@ -744,7 +810,7 @@ def compare(
                     )
                 except RuntimeError as exc:
                     raise click.ClickException(str(exc)) from exc
-                return _populace_us_case_unit((), (), mappings=population_mappings)
+                return _microcosm_us_case_unit((), (), mappings=population_mappings)
 
         cases, dataset_identity = _load_population(
             population=population,
@@ -822,7 +888,9 @@ def compare(
                 replace(
                     case,
                     outputs=tuple(
-                        output for output in case.outputs if output in selected
+                        output
+                        for output in map(canonical_concept_id, case.outputs)
+                        if output in selected
                     ),
                 )
                 for case in cases
@@ -851,6 +919,13 @@ def compare(
                 err=True,
             )
 
+        # Check the complete selection before executing even the first batch.
+        if "axiom" in (left, right) and axiom_program is None:
+            try:
+                _require_itemization_scope(cases, concept_ids)
+            except RuntimeError as exc:
+                raise click.ClickException(str(exc)) from exc
+
         # Resolved once: small suites (or an explicit flag) persist full
         # evidence — raw input records AND the axiom engine's complete
         # output surface per case.
@@ -868,6 +943,7 @@ def compare(
             concept_ids,
             axiom_program=axiom_program,
             axiom_compiled_program=axiom_compiled_program,
+            axiom_compiled_program_sha256=axiom_compiled_program_sha256,
             axiom_engine_binary=axiom_engine_binary,
             axiom_entity_id=axiom_entity_id,
             axiom_batch_size=axiom_batch_size,
@@ -883,6 +959,7 @@ def compare(
             concept_ids,
             axiom_program=axiom_program,
             axiom_compiled_program=axiom_compiled_program,
+            axiom_compiled_program_sha256=axiom_compiled_program_sha256,
             axiom_engine_binary=axiom_engine_binary,
             axiom_entity_id=axiom_entity_id,
             axiom_batch_size=axiom_batch_size,
@@ -903,11 +980,6 @@ def compare(
                 case_rows_path=Path(report_dir) / "cases.jsonl"
                 if stream_case_rows
                 else None,
-                # Small suites persist full evidence: raw input records and
-                # matched values, so a report alone reproduces the run. The
-                # loaded-case count overstates suites whose jurisdiction
-                # filter runs inside the bridge (state tax slices), so an
-                # explicit --include-case-inputs wins over the heuristic.
                 include_inputs=full_evidence,
                 dataset_identity=dataset_identity,
             )
@@ -1028,16 +1100,29 @@ def accessnyc() -> None:
     type=click.Path(exists=True, dir_okay=False, path_type=Path),
     help="Optional newline-delimited S2R code file, used instead of dataset-url.",
 )
+@click.option(
+    "--dataset-codes-sha256",
+    default=None,
+    help=(
+        "Required 64-character SHA-256 hex digest for --dataset-codes-file or "
+        "--dataset-url payload (verified before parsing)."
+    ),
+)
 @click.option("--json-output", "--json", is_flag=True, help="Emit JSON.")
 def audit(
     rules_dir: Path,
     dataset_url: str,
     dataset_codes_file: Path | None,
+    dataset_codes_sha256: str | None,
     json_output: bool,
 ) -> None:
     """Run static checks over ACCESS NYC Drools rules."""
 
-    dataset_codes = _load_dataset_codes(dataset_url, dataset_codes_file)
+    dataset_codes = _load_dataset_codes(
+        dataset_url,
+        dataset_codes_file,
+        expected_sha256=dataset_codes_sha256,
+    )
     findings = audit_accessnyc_rules(rules_dir, dataset_codes=dataset_codes)
 
     if json_output:
@@ -1063,26 +1148,95 @@ def audit(
             click.echo(f"  details: {json.dumps(finding.details, sort_keys=True)}")
 
 
+def _normalize_dataset_codes_sha256(expected_sha256: str | None) -> str:
+    if expected_sha256 is None:
+        raise click.ClickException(
+            "ACCESS NYC dataset codes require --dataset-codes-sha256 "
+            "(64 lowercase hex characters); refusing unpinned input."
+        )
+    normalized = expected_sha256.strip().lower()
+    if len(normalized) != 64 or any(ch not in "0123456789abcdef" for ch in normalized):
+        raise click.ClickException(
+            f"Invalid --dataset-codes-sha256 {expected_sha256!r}: "
+            "expected 64 hexadecimal characters."
+        )
+    return normalized
+
+
+def _read_regular_dataset_codes_bytes(path: Path) -> bytes:
+    import errno
+    import stat
+
+    o_nofollow = getattr(os, "O_NOFOLLOW", None)
+    if o_nofollow is None:
+        raise click.ClickException(
+            "Platform does not support os.O_NOFOLLOW; refusing to open "
+            f"dataset codes file {path} without symlink protection."
+        )
+    flags = os.O_RDONLY | o_nofollow | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise click.ClickException(
+                f"Refusing symlink for dataset codes file: {path}"
+            ) from exc
+        raise click.ClickException(f"Unable to open dataset codes file {path}: {exc}") from exc
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise click.ClickException(
+                f"Refusing non-regular dataset codes file: {path}"
+            )
+        with os.fdopen(fd, "rb") as handle:
+            fd = -1
+            return handle.read()
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
 def _load_dataset_codes(
     dataset_url: str,
     dataset_codes_file: Path | None,
+    *,
+    expected_sha256: str | None = None,
 ) -> set[str] | None:
+    if not dataset_codes_file and not dataset_url:
+        return None
+
+    import hashlib
+
+    expected = _normalize_dataset_codes_sha256(expected_sha256)
+
     if dataset_codes_file:
+        raw = _read_regular_dataset_codes_bytes(dataset_codes_file)
+        actual = hashlib.sha256(raw).hexdigest()
+        if actual != expected:
+            raise click.ClickException(
+                f"Dataset codes file {dataset_codes_file} failed sha256 check: "
+                f"expected {expected}, got {actual}."
+            )
         return {
             line.strip()
-            for line in dataset_codes_file.read_text().splitlines()
+            for line in raw.decode("utf-8").splitlines()
             if line.strip()
         }
-    if not dataset_url:
-        return None
 
     import requests
 
     response = requests.get(dataset_url, timeout=60)
     response.raise_for_status()
+    raw = response.content
+    actual = hashlib.sha256(raw).hexdigest()
+    if actual != expected:
+        raise click.ClickException(
+            f"Dataset codes payload from {dataset_url} failed sha256 check: "
+            f"expected {expected}, got {actual}."
+        )
     return {
         item["program_code"]
-        for item in response.json()
+        for item in json.loads(raw.decode("utf-8"))
         if item.get("program_code", "").startswith("S2R")
     }
 
@@ -1103,7 +1257,7 @@ def _case_locales(cases: list[Case]) -> set[str]:
 
 def _case_output_concepts(cases: list[Case]) -> set[str]:
     return {
-        output
+        canonical_concept_id(output)
         for case in cases
         for output in case.outputs
         if isinstance(output, str) and output
@@ -1124,7 +1278,7 @@ def _filter_comparisons_for_case_outputs(
     behavior.
     """
 
-    outputs_by_id = {case.case_id: set(case.outputs) for case in cases}
+    outputs_by_id = {case.case_id: set(map(canonical_concept_id, case.outputs)) for case in cases}
     filtered: list[HouseholdComparison] = []
     for comparison in comparisons:
         declared = outputs_by_id.get(comparison.household_id)
@@ -1425,7 +1579,7 @@ def _load_population_cases(
             period=period,
             sample_size=sample_size or None,
             dataset=ecps_dataset,
-            case_unit=_populace_us_case_unit(categories, concepts),
+            case_unit=_microcosm_us_case_unit(categories, concepts),
             case_unit_selector=case_unit_selector,
         )
     if population == "synthetic":
@@ -1456,7 +1610,7 @@ def _load_taxsim_csv_population(
             f"${TAXSIM_CSV_ENV_VAR})."
         )
     try:
-        load_scope = _taxsim_csv_load_scope(scope, jurisdiction_fips)
+        load_scope = _jurisdiction_load_scope(scope, jurisdiction_fips)
         data = read_taxsim_csv(
             path,
             period=period,
@@ -1470,7 +1624,7 @@ def _load_taxsim_csv_population(
     return selection.cases, {**data.identity, "selection": selection.summary}
 
 
-def _taxsim_csv_load_scope(
+def _jurisdiction_load_scope(
     scope: GeographyScope | None,
     jurisdiction_fips: str | None,
 ) -> GeographyScope | None:
@@ -1480,13 +1634,12 @@ def _taxsim_csv_load_scope(
     try:
         state = GeographyScope(type="census_state", geoid=jurisdiction_fips)
     except ValueError as exc:
-        raise TaxsimCsvError(
-            f"--jurisdiction-fips must be a two-digit state FIPS code for "
-            f"--population taxsim-csv; got {jurisdiction_fips!r}."
+        raise click.ClickException(
+            f"--jurisdiction-fips must be a two-digit state FIPS code, got {jurisdiction_fips!r}."
         ) from exc
     narrowed = scope_intersection(scope, state)
     if narrowed is None:
-        raise TaxsimCsvError(
+        raise click.ClickException(
             f"--jurisdiction-fips {jurisdiction_fips} lies outside the "
             f"comparison scope {scope.as_dict() if scope else None}."
         )
@@ -1524,13 +1677,14 @@ def _check_taxsim_csv_options(
         )
 
 
-def _populace_us_case_unit(
+def _microcosm_us_case_unit(
     categories: tuple[str, ...],
     concepts: tuple[str, ...],
     *,
     mappings: list[ProgramMapping] | None = None,
 ) -> CaseUnit:
     if mappings is None:
+        concepts = tuple(map(canonical_concept_id, concepts))
         mappings = (
             [
                 mapping
@@ -1560,6 +1714,18 @@ def _filter_cases_for_scope(
     ]
 
 
+def _require_itemization_scope(cases: list[Case], concept_ids: tuple[str, ...]) -> None:
+    if not _needs_axiom_tax_itemization_choice(concept_ids):
+        return
+    unsupported = sum(not _is_co_household(case) for case in cases)
+    if unsupported:
+        raise RuntimeError(
+            "Axiom itemization requires Colorado state tax for the SALT deduction. "
+            f"{unsupported} of {len(cases)} cases lack Colorado scope. "
+            "Select only Colorado cases or omit itemization-dependent concepts."
+        )
+
+
 def _prepare_cases_for_engines(
     cases: list[Case],
     engines: set[str],
@@ -1575,20 +1741,14 @@ def _prepare_cases_for_engines(
     if "taxcalc" in engines:
         prepared = attach_taxcalc_inputs(prepared)
     if "axiom" in engines and axiom_program is None and _wants_tax(concept_ids):
-        if _needs_axiom_tax_itemization_choice(concept_ids):
-            # The generated state-income-tax bridge currently implements
-            # Colorado. Federal taxable-income and liability comparisons also
-            # need the encoded state tax for SALT/itemization resolution.
-            prepared = [case for case in prepared if _is_co_household(case)]
+        _require_itemization_scope(prepared, concept_ids)
         prepared = attach_axiom_tax_inputs(prepared)
-        if engines & {"policyengine", "taxsim"} and _needs_axiom_tax_itemization_choice(
-            concept_ids
-        ):
+        if _needs_axiom_tax_itemization_choice(concept_ids):
+            # One election per tax unit on every lane: the candidate with the
+            # lower federal income tax (26 USC 63(e)), whatever concepts the
+            # lane compares, so a state-only lane reports the state tax of
+            # the election the federal lanes select.
             prepared = attach_axiom_tax_itemization_choice(prepared)
-            if set(concept_ids) == {Concepts.STATE_INCOME_TAX}:
-                prepared = [
-                    _select_axiom_state_income_tax_candidate(case) for case in prepared
-                ]
     if "axiom" in engines and _wants_snap(concept_ids):
         # Two paths:
         # - Generic: a compiled program + jurisdiction FIPS were provided.
@@ -1647,15 +1807,6 @@ def _household_in_jurisdiction(case: Case, fips_prefix: str) -> bool:
 def _is_co_household(case: Case) -> bool:
     """Legacy Colorado-only filter; kept for the CO-specific SNAP path."""
     return _household_in_jurisdiction(case, "08")
-
-
-def _select_axiom_state_income_tax_candidate(case: Case) -> Case:
-    metadata = dict(case.metadata)
-    metadata["axiom_result_selection"] = {
-        "strategy": "min",
-        "output": "us:tax/oracle-bridge#state_income_tax",
-    }
-    return replace(case, metadata=metadata)
 
 
 def _require_taxsim_law_year(period: str, profile: str | None = None) -> None:
@@ -1728,6 +1879,7 @@ def _build_runner(
     *,
     axiom_program: Path | None = None,
     axiom_compiled_program: Path | None = None,
+    axiom_compiled_program_sha256: str | None = None,
     axiom_engine_binary: Path | None = None,
     axiom_entity_id: str = "tax_unit",
     axiom_batch_size: int = 5_000,
@@ -1766,10 +1918,13 @@ def _build_runner(
         wants_snap = _wants_snap(concept_ids) and axiom_program is None
         if axiom_compiled_program is not None:
             compiled_artifact = axiom_compiled_program
+            compiled_artifact_sha = axiom_compiled_program_sha256
+        elif wants_snap:
+            compiled_artifact = US_SNAP_CO_COMPILED_ARTIFACT_PATH
+            compiled_artifact_sha = US_SNAP_CO_COMPILED_ARTIFACT_SHA256
         else:
-            compiled_artifact = (
-                US_SNAP_CO_COMPILED_ARTIFACT_PATH if wants_snap else None
-            )
+            compiled_artifact = None
+            compiled_artifact_sha = None
         program_imports = ()
         generated_program_target = None
         program_rules = ()
@@ -1790,6 +1945,7 @@ def _build_runner(
         return AxiomRulesRunner(
             program_path=axiom_program,
             compiled_artifact_path=compiled_artifact,
+            compiled_artifact_sha256=compiled_artifact_sha,
             binary_path=axiom_engine_binary,
             default_entity_id="household" if wants_snap else axiom_entity_id,
             default_entity="Household" if wants_snap else "TaxUnit",
@@ -1851,30 +2007,10 @@ def _build_runner(
 def _parse_euromod_constant_overrides(
     raw: str | None,
 ) -> tuple[tuple[str, str, str], ...]:
-    """Parse ``$name=value`` pairs, comma-separated; ``$name@group=value``
-    targets a grouped constant (e.g. an uprating factor's year group)."""
-    if not raw:
-        return ()
-    overrides: list[tuple[str, str, str]] = []
-    for entry in raw.split(","):
-        if not entry.strip():
-            continue
-        if "=" not in entry:
-            raise click.ClickException(
-                "EUROMOD_CONSTANT_OVERRIDES entries must be name=value pairs "
-                "(name@group=value for grouped constants)."
-            )
-        name, value = entry.split("=", 1)
-        name = name.strip()
-        group = ""
-        if "@" in name:
-            name, group = name.split("@", 1)
-        if not name:
-            raise click.ClickException(
-                "EUROMOD_CONSTANT_OVERRIDES entries need a constant name."
-            )
-        overrides.append((name, group.strip(), value.strip()))
-    return tuple(overrides)
+    try:
+        return parse_constant_overrides(raw)
+    except ValueError as error:
+        raise click.ClickException(str(error)) from error
 
 
 def _parse_euromod_extra_columns(raw: str | None) -> tuple[str, ...]:

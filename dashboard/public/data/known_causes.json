@@ -215,27 +215,59 @@
   },
   {
    "concept": "us:tax/federal-income-tax#eitc",
-   "description": "All 172 remaining federal mismatches (of 299,993 compared values) are EITC: 113 `eitc_earned_income` and 59 `eitc_reduction`, every one a joint return. Axiom's live RuleSpec still shapes 26 USC 1402(a), 1402(b), and 32(c)(2) around aggregate tax-unit self-employment inputs, while PE computes the SE-tax deduction per filer and sums non-dependent filers, which changes the OASDI wage-cap interaction. All other federal surfaces (CTC, standard deduction, tax before credits, capital gains, CDCC, AOTC, capped credits, OASDI/Medicare) match 100%.",
+   "description": "For tax year 2026, we compare 962,709 earned income tax credit values, 11 for each of 87,519 tax units. Axiom and PolicyEngine-US 1.729.0 disagree on 17,424 of them, in 11,902 tax units. We classify 16,331 disagreements as bridge artifacts because the bridge gives Axiom different inputs from those PolicyEngine uses. Of those, 7,627 come from how the bridge treats self-employment losses and the self-employment tax deduction. Another 4,618 come from partnership self-employment earnings that PolicyEngine counts as zero, and 4,086 from stored dividend totals that disagree with their components. We classify the other 1,093 as PolicyEngine gaps, 890 in its investment-income calculation and 203 in its age test for filers without a qualifying child.",
    "drivers": [
     {
-     "description": "Every Axiom `eitc_earned_income` residual value matches an aggregate Section 1402(b)/164(f) model; the per-filer OASDI cap is what PE applies differently.",
+     "description": "The bridge builds Axiom's self-employment input under 26 USC 32(c)(2) from each filer's self-employment profits and losses and supplies wages separately. It floors each filer's amount at zero and deducts a flat 0.07064775 of it, one-half of 15.3% of 92.35%. PolicyEngine-US 1.729.0 sums wages and self-employment profits and losses across the non-dependents and subtracts half of each person's self-employment tax. It floors only the resulting earned income at zero, so a self-employment loss can offset wages. It sets a person's self-employment tax to zero when net earnings fall below $400. At $400 or more, it applies the Social Security rate to net earnings up to the contribution base less the person's Social Security taxable wages. It applies the regular Medicare rate to all the net earnings.",
      "evidence": [
-      "45 of the 113 earned-income residual tax units have PE's Social Security SE taxable income capped below Medicare SE income for at least one filer.",
-      "Max absolute diff: $11,439.03 (eitc_earned_income), $2,409.04 (eitc_reduction)."
+      "We classify 7,627 rows across 5,719 tax units as bridge artifacts, with 5,719 in `eitc_earned_income`, 1,248 in `eitc_reduction` and 660 in `eitc_phased_in`.",
+      "For the re-run in reports/fiit-ecps-eitc-attribution-2026-10-14.json, we use PolicyEngine's age test and investment income for Axiom and set partnership self-employment earnings to zero. With those inputs fixed, we clear 3,556 rows by giving Axiom PolicyEngine's self-employment tax deduction alone. We clear 971 by dropping the bridge's per-filer floor alone, so self-employment losses reduce the filers' other earnings. We clear the other 3,100 with both changes together.",
+      "We track replacing the bridge's flat deduction and settling its treatment of self-employment losses in axiom-oracles#640."
      ],
-     "label": "Person-level SE tax chain collapsed to the tax unit"
+     "label": "Self-employment input to 26 USC 32(c)(2)"
     },
     {
-     "description": "Replacing the encoded earned-income chain with PE's helper would hide the entity-shape boundary. Encoder guardrails block new unit-scope formulas composing the stale 1402(a) imports; the staged person-scoped re-encode of 1402(a)/(b), 164(f), and 32(c)(2) has not yet landed.",
+     "description": "The pinned Microcosm US artifact stores K-1 partnership self-employment earnings as `partnership_se_income`. PolicyEngine-US 1.729.0 reads them from `partnership_self_employment_net_earnings`, which the artifact lacks, so PolicyEngine counts $0 of them while the bridge feeds Axiom the stored amount.",
      "evidence": [
-      "A no-manual 26 USC 1402(a) rerun deferred on unresolved exception branches; a narrower 1402(a)(12) rerun failed validation and was not applied."
+      "We classify 4,618 rows across 3,181 tax units as bridge artifacts, with 3,164 in `eitc_earned_income`, 1,275 in `eitc_phased_in` and 179 in `eitc_reduction`.",
+      "When we give Axiom $0 of partnership self-employment earnings in the re-run, the engines agree on all 4,618 rows.",
+      "For example, the bridge deducts its flat 0.07064775 share from $126,691.93 of partnership self-employment earnings for `ecps-tax_unit_154343`. Axiom counts $117,741.43 of earned income and PolicyEngine counts $0.",
+      "The PolicyEngine developers renamed `partnership_se_income` to `partnership_self_employment_net_earnings` in PolicyEngine-US #8614 and requested the matching Microcosm US artifact column in PolicyEngine/microcosm#35."
      ],
-     "label": "Kept visible pending person-scoped re-encode"
+     "label": "Partnership self-employment earnings PolicyEngine counts as zero"
+    },
+    {
+     "description": "The pinned Microcosm US artifact stores `dividend_income` beside its qualified and non-qualified components, and in these tax units the stored total disagrees with their sum. PolicyEngine reads the stored total into its EITC investment income, and the bridge sums the components into Axiom's 26 USC 32(i)(2) input.",
+     "evidence": [
+      "We classify 4,086 rows across 2,589 tax units as bridge artifacts, with 2,589 in `eitc_investment_income_eligible` and 1,497 in `eitc_eligible`.",
+      "In the re-run, we hold the age, partnership and self-employment changes fixed and give Axiom the stored dividend total. The engines then agree on all 4,086 rows.",
+      "For example, both engines count $11,261.71 of interest, capital gains and rental income for `ecps-tax_unit_100004`. The bridge adds $420.20 from the qualified and non-qualified dividend components, so Axiom counts $11,681.91, below the $12,200 limit. PolicyEngine adds the $5,000 stored dividend total and counts $16,261.71, above the limit."
+     ],
+     "label": "Stored dividend total versus its components"
+    },
+    {
+     "description": "We trace these rows to four points where PolicyEngine-US 1.729.0 computes EITC investment income under 26 USC 32(i)(2) differently from the bridge. PolicyEngine leaves out farm rental income and capital gain distributions reported without Schedule D, nets rental losses against other investment income and sums every tax-unit member's amounts. The bridge counts both kinds of income and floors net passive income at zero, following Pub. 596 Worksheet 1. It sums only the filers' amounts and has no input for the Form 8814 amounts a parent enters on Worksheet 1 after electing to report a child's income.",
+     "evidence": [
+      "We classify 890 rows across 582 tax units as PolicyEngine gaps, with 582 in `eitc_investment_income_eligible` and 308 in `eitc_eligible`.",
+      "In the re-run, we hold the age, partnership and self-employment changes fixed. For each of the 890 rows, we find at least one minimal combination of changes that clears the row and includes a change to one of the four investment-income points. On that baseline, we also clear 171 of them by giving Axiom the stored dividend total alone.",
+      "For example, Axiom counts $24,108.76 of investment income for `ecps-tax_unit_101289`, $1,923.04 of interest plus $22,185.72 of farm rent, while PolicyEngine leaves out the farm rent and counts $1,923.04.",
+      "In PolicyEngine-US #9572 (issue #9567), the PolicyEngine developers floored net passive income at zero and added capital gain distributions to investment income. They limited the investment-income test to the non-dependents' amounts in #9883 and added farm rental income in #9889 (issue #9635). We record the missing Axiom rule for the 26 USC 32(i)(2) aggregate as rulespec-us#1416."
+     ],
+     "label": "PolicyEngine-US 1.729.0 investment-income definition"
+    },
+    {
+     "description": "Under 26 USC 32(c)(1)(A)(ii)(II), a filer without a qualifying child meets the age test by reaching 25, but not 65, before the close of the tax year. A married filer meets it if either spouse does. PolicyEngine-US 1.729.0 applies the age window to every member of the tax unit, including dependents, and the bridge tests the filers' ages for Axiom. In all 120 tax units, PolicyEngine counts no qualifying children, every filer has reached 65 and a dependent's age falls between 25 and 64.",
+     "evidence": [
+      "We classify 203 rows across 120 tax units as PolicyEngine gaps, with 120 in `eitc_demographic_eligible` and 83 in `eitc_eligible`.",
+      "In the re-run, we test every tax-unit member's age for Axiom, as PolicyEngine does, and the engines agree on 192 rows. We clear the other 11 by also giving Axiom PolicyEngine's investment income.",
+      "From release 1.779.8, PolicyEngine tests only non-dependents' ages (PolicyEngine-US #9132). We record the missing Axiom rule for whose ages count as rulespec-us#1776."
+     ],
+     "label": "PolicyEngine counts dependents' ages for filers without a qualifying child"
     }
    ],
    "fix_owner": "rulespec-us",
    "kind": "amount_difference",
-   "label": "Joint-return self-employment deduction entity shape",
+   "label": "Bridge input differences and two PolicyEngine gaps",
    "suite": "fiit-ecps"
   },
   {
@@ -481,16 +513,16 @@
   },
   {
    "concept": "be:statutes/family_benefits/child_benefit_base_2025#belgium_child_benefit_wallonia_2025_annual_amount_with_social_supplement",
-   "description": "The six older-child residuals are the open JRC EUROMOD BE_2025 transition issue: age-0 new-system Wallonia Article 13 cases match exactly, but pre-2020 children receive an extra annualized 2025-indexed Article 13 supplement in EUROMOD. These residual amounts use the applied 2025 RuleSpec surface in be/statutes/family_benefits/child_benefit_base_2025.yaml and the AVIQ 2025 amount table: 31.09 EUR/month for the middle-income supplement and 68.39 EUR/month for the low-income supplement. The raw Walloon Decree Article 13 statutory amounts remain 25 and 55 EUR/month in be-wal/statutes/family_benefits/amounts.yaml before indexation. Walloon Articles 120, 123, and 128 keep pre-2020 LGAF amounts and bar cumulation with decree supplements.",
+   "description": "By our reading, EUROMOD BE_2025 adds the 2025-indexed Walloon Decree Article 13 social supplement to the transition amounts for pre-2020 children, which Walloon Articles 120, 123 and 128 rule out; EUROMOD's maintainers have not yet confirmed this reading. Age-0 new-system cases match exactly. Each of the six older-child residuals equals the indexed monthly supplement times 12: 68.39 EUR (low income) or 31.09 EUR (middle income) a month from the AVIQ 2025 amount table, against statutory bases of 55 and 25 EUR before indexation.",
    "fix_owner": "euromod-upstream",
    "issue_url": "https://github.com/ec-jrc/JRC-EUROMOD-software-source-code/issues/9",
    "kind": "amount_difference",
-   "label": "EUROMOD cumulates indexed Wallonia Article 13 supplement on pre-2020 children",
+   "label": "Our reading, not yet confirmed by EUROMOD's maintainers: indexed Article 13 supplement on pre-2020 Walloon children",
    "suite": "be-family-child-benefit-wallonia-social-supplement"
   },
   {
    "concept": "be:statutes/family_benefits/child_benefit_base_2025#belgium_family_benefits_child_benefit_base_2025_annual_amount",
-   "description": "The four German-speaking Community base child-benefit residuals are filed upstream: BE_2025 bch_be returns zero for drgn1=4, while source-backed RuleSpec returns the statutory DG amount of 1,946.55 EUR/year in each entitled one-child case. Brussels, Flanders, and Wallonia base cases still match exactly, so the mismatch is isolated to the missing drgn1=4 bch_be branch.",
+   "description": "This comparison coded the four German-speaking Community cases drgn1=4, a value EUROMOD's data codebook never assigns for Belgium and that BE_2025's family-benefit policies bch_be and bchba_be never test. The J2.0 codebook derives drgn1 from the SILC NUTS-1 code db040 (BE1 to 1, BE2 to 2, BE3 to 3), BE_2025's own conditions name 1 Brussels, 2 Flanders and 3 Wallonia, and its child-benefit conditions test only those three values, so EUROMOD returned 0. Axiom pays the Community decree amount of 1,946.55 EUR a year in each entitled one-child case. BE_2025 holds no child-benefit rules of the Community's own. EUROMOD's Belgian parameter file gives the Walloon arrondissements codes in the 300 series and codes the German-speaking part of the Verviers arrondissement 335, though no BE_2025 policy uses these codes. Issue 8 first read drgn1=4 as EUROMOD's code for the Community. Our 17 November 2026 comment there corrects that and asks whether BE_2025 means to model the Community's own family benefits. Brussels, Flanders and Wallonia base cases match within the comparison's tolerance (1 EUR or 0.1 percent, whichever is larger).",
    "engines": {
     "left": "euromod",
     "right": "axiom"
@@ -498,12 +530,12 @@
    "fix_owner": "euromod-upstream",
    "issue_url": "https://github.com/ec-jrc/JRC-EUROMOD-software-source-code/issues/8",
    "kind": "amount_difference",
-   "label": "EUROMOD BE_2025 has no DG child-benefit branch",
+   "label": "Region code outside EUROMOD's Belgian coding (German-speaking Community)",
    "suite": "be-family-child-benefit-base"
   },
   {
    "concept": "be:statutes/family_benefits/birth_allowance#belgium_family_benefits_birth_allowance_amount",
-   "description": "The German-speaking Community newborn residual is filed upstream: BE_2025 bchba_be returns zero for drgn1=4, while source-backed RuleSpec returns the official DG birth premium of 1,376.16 EUR. The same suite still matches Brussels, Flanders, and Wallonia exactly; the mismatch is isolated to the missing drgn1=4 bchba_be branch.",
+   "description": "This comparison coded the German-speaking Community newborn drgn1=4, a value EUROMOD's data codebook never assigns for Belgium and that BE_2025's family-benefit policies bch_be and bchba_be never test. The J2.0 codebook derives drgn1 from the SILC NUTS-1 code db040 (BE1 to 1, BE2 to 2, BE3 to 3), BE_2025's own conditions name 1 Brussels, 2 Flanders and 3 Wallonia, and its birth-allowance conditions test only those three values, so EUROMOD returned 0. Axiom returns the Community's birth premium of 1,376.16 EUR. BE_2025 holds no birth-allowance rules of the Community's own. EUROMOD's Belgian parameter file gives the Walloon arrondissements codes in the 300 series and codes the German-speaking part of the Verviers arrondissement 335, though no BE_2025 policy uses these codes. Issue 13 first read drgn1=4 as EUROMOD's code for the Community. Our 17 November 2026 comment there corrects that, and we closed the issue. Brussels, Flanders and Wallonia newborn cases match within the comparison's tolerance (1 EUR or 0.1 percent, whichever is larger).",
    "engines": {
     "left": "euromod",
     "right": "axiom"
@@ -511,7 +543,7 @@
    "fix_owner": "euromod-upstream",
    "issue_url": "https://github.com/ec-jrc/JRC-EUROMOD-software-source-code/issues/13",
    "kind": "amount_difference",
-   "label": "EUROMOD BE_2025 has no DG birth-allowance branch",
+   "label": "Region code outside EUROMOD's Belgian coding (German-speaking Community)",
    "suite": "be-family-birth-allowance"
   },
   {

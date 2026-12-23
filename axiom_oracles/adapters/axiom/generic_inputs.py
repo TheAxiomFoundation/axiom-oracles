@@ -33,8 +33,9 @@ from pathlib import Path
 from typing import Any, Callable
 
 from axiom_oracles.bridges.relation_binding import RelationBinder
-
-from ...core.investment_income import normalized_investment_income_facts
+from axiom_oracles.core.case import Concepts
+from axiom_oracles.core.filing import canonical_tax_roles
+from axiom_oracles.core.investment_income import normalized_investment_income_facts
 
 
 # Projection keys these entity scopes by the household id. This is an adapter
@@ -509,6 +510,7 @@ def attach_generic_inputs(
             for entity in case.entities
             if str(entity.kind).lower().replace("_", "-") == "person"
         ]
+        roles = canonical_tax_roles(people, case_id=case.case_id)
         person_ids = [f"member-{i}" for i, _ in enumerate(people)]
         # Build facts dicts so the generic resolver can look up values by
         # unqualified input name. The household-level dict includes the case's
@@ -520,6 +522,9 @@ def attach_generic_inputs(
         person_facts = [
             normalized_investment_income_facts(person.facts) for person in people
         ]
+        if roles is not None:
+            for facts, role in zip(person_facts, roles, strict=True):
+                facts[Concepts.TAX_UNIT_RELATION] = role
         # Person-scope transforms sometimes need the rest of the household
         # (e.g. SSI eligible-spouse detection). Expose each person's
         # co-members under a hidden key, mirroring the case-level

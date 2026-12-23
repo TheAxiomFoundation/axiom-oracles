@@ -66,8 +66,10 @@ runner:
     left: axiom
     right: taxsim
     population: enhanced-cps
-    # 0 = full population: sampling happens before the Colorado preparation
-    # filter, so a small national sample can leave zero Colorado units.
+    jurisdiction_fips: "08"
+    # Keep ordinary evidence even when the state slice is small.
+    include_case_inputs: false
+    # Load all Colorado units. The loader samples nationally before scoping.
     sample_size: 0
     period: "2026"
     suite: co-tax-intersection-taxsim

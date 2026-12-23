@@ -335,7 +335,7 @@ def test_case_artifact_check_fails_closed_on_incomplete_canonical_list(tmp_path)
 
 def test_served_delta_parity_accepts_either_faithful_convention():
     """PR #475 CI: two served-delta sign conventions coexist on main — this
-    emitter writes right-minus-left (dashboard_delta) while the populace
+    emitter writes right-minus-left (dashboard_delta) while Microcosm
     campaign artifacts (AL/MA/NC/SC/TN SNAP) serve the report's stored
     left-minus-right `difference`. The parity check must accept either
     (both are faithful projections of the same (l, x)) and reject anything
@@ -557,7 +557,7 @@ def test_household_hides_delta_for_finite_failed_snap_comparison(tmp_path):
     [case] = json.loads(path.read_text())
     assert case["m"] == [
         {
-            "c": "us:statutes/7/2014/u#snap_benefit",
+            "c": "us:programs/snap#benefit",
             "l": 100.0,
             "x": 200.0,
             "d": 100.0,
@@ -714,3 +714,76 @@ console.log(JSON.stringify(rows.map((m) => ({
         check=True, timeout=30,
     )
     assert all(row["before"] == row["after"] for row in json.loads(result.stdout))
+
+
+OLD = "us:statutes/7/2014/u#snap_benefit"
+CURRENT = "us:programs/snap#benefit"
+
+
+@settings(deadline=None)
+@given(st.booleans(), st.booleans())
+def test_snap_explanations_survive_refresh(reverse, mismatch_only):
+    module = _load_module()
+    source, refresh = (OLD, CURRENT) if reverse else (CURRENT, OLD)
+    row = dict(case_id="case", concept=source, left=1, right=2)
+    note = {"disposition": "upstream_engine_gap"}
+    lookup = module.explained_lookup({"mismatches": [dict(row, concept=refresh, disposition=note)]})
+    case = {"case_id": "case", "mismatches": [row]}
+    if mismatch_only:
+        [compact] = module.mismatch_only_rows(case, lookup)
+    else:
+        compact = module.compact_case(case, lookup)
+    [mismatch] = compact["m"]
+    assert mismatch["c"] == source
+    assert mismatch["e"] == "upstream_engine_gap"
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_snap_compact_parity_across_refresh(tmp_path, reverse):
+    module = _load_module()
+    report, rows = _canonical_report(), _served_rows()
+    source, refresh = (OLD, CURRENT) if reverse else (CURRENT, OLD)
+    report["mismatches"][0]["concept"] = source
+    rows[0]["m"][0]["c"] = refresh
+    config = _write_fixture(module, tmp_path, report=report, rows=rows,
+                            index_updates={"mismatch_concepts": sorted(["eligibility", refresh])})
+    assert module.check_suite_artifacts("test-suite", config)[0] == []
+
+
+def test_snap_colorado_projection():
+    from scripts.regenerate_migrated_compact_rows import project_dispositions
+
+    report = _canonical_report()
+    report["mismatches"][0]["concept"] = CURRENT
+    rows = _served_rows()
+    rows[0]["m"][0]["c"] = OLD
+    del rows[0]["m"][0]["e"]
+    [(_, projected)] = project_dispositions(report, [("chunk-0.json", rows)])
+    assert projected[0]["m"][0]["e"] == "bridge_artifact"
+    assert projected[0]["m"][0]["c"] == OLD
+
+
+def test_snap_california_compact_parity():
+    from scripts import reconcile_ca_snap_423_dispositions as ca
+
+    row = dict(case_id="case", concept=CURRENT, left=1, right=2, kind="amount_difference")
+    case = dict(case_id="case", match_rate=0, mismatches=[row], metadata={"household_summary": {"ages": [30]}})
+    compact = dict(id="case", r=0, h={"a": [30], "n": 1, "e": None},
+                   m=[{"c": OLD, "l": 1, "x": 2, "d": None}])
+    ca._validate_compact_rows(
+        report={"case_count": 1}, report_by_identity={ca._identity(row): row},
+        cases_by_id={"case": case}, rows=[compact],
+        index=dict(suite=ca.SUITE, count=1, total_cases=1, mismatch_concepts=[OLD]),
+    )
+
+
+def test_snap_census_groups_aliases_under_first_label(tmp_path, monkeypatch):
+    from scripts import exercise_census as census
+
+    report = {"cases": [{"v": [{"c": OLD, "l": 1}]}, {"v": [{"c": CURRENT, "l": 2}]}]}
+    path = tmp_path / "report.json"
+    path.write_text(json.dumps(report))
+    monkeypatch.setattr(census, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(census, "CASES_DIR", tmp_path)
+    row = census._census_suite("fixture", report, path)
+    assert row["verdict_concepts"] == {OLD: {"distinct_left_values": 2}}

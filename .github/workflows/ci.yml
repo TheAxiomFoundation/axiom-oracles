@@ -88,7 +88,7 @@ jobs:
       - name: Validate per-rule verification KPI data
         run: uv run scripts/check_rule_verification.py
 
-      - name: Validate state-tax Populace projection contract
+      - name: Validate state-tax Microcosm projection contract
         run: uv run scripts/check_state_tax_populace_contract.py
 
       - name: Validate mismatch dispositions
@@ -393,6 +393,9 @@ jobs:
   # 2.11.4 by bump 60a4805573a6) and gives the state child support election
   # the opposite sense. This job installs a policyengine-us with the fix and
   # turns any skip into a failure.
+  # It also runs the constructor tax-unit role tests (axiom-oracles#633):
+  # 2.15.13 predates PolicyEngine/policyengine-us#9617, so they take the
+  # input path there; policyengine-roles-native below runs the native path.
   policyengine-live:
     runs-on: ubuntu-latest
     steps:
@@ -409,12 +412,50 @@ jobs:
       - name: Install package with a policyengine-us that has #9586
         run: |
           uv sync --extra dev
-          uv pip install "policyengine-us==2.15.13"
+          # PyPI dropped this version from its index. Verify the original wheel.
+          pin=$(uv run --no-sync python -m axiom_oracles.pinned_artifacts "policyengine-us==2.15.13")
+          core_pin=$(uv run --no-sync python -m axiom_oracles.pinned_artifacts "policyengine-core==3.49.8")
+          uv pip install "$pin" "$core_pin"
 
       - name: PolicyEngine live adapter tests
         env:
           AXIOM_ORACLES_REQUIRE_POLICYENGINE_LIVE: "1"
-        run: uv run --no-sync pytest -q tests/bridges/test_snap_child_support_adapters.py
+          AXIOM_ORACLES_EXPECT_ROLE_PATH: inputs
+        run: >-
+          uv run --no-sync pytest -q
+          tests/bridges/test_snap_child_support_adapters.py
+          tests/test_tax_exempt_interest_policyengine_live.py
+          tests/test_source_tax_unit_roles_live.py
+
+  # The same role tests under a policyengine-us with
+  # PolicyEngine/policyengine-us#9617 (first in 2.34.0), which reads
+  # tax_unit_role_input itself. The expectations are the ones the input path
+  # above meets, so the two paths are checked against each other.
+  policyengine-roles-native:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install a policyengine-us that has #9617
+        run: |
+          uv sync --extra dev
+          # Install the commit released as 2.42.7 with a pinned policyengine-core wheel.
+          core_pin=$(uv run --no-sync python -m axiom_oracles.pinned_artifacts "policyengine-core==3.49.8")
+          uv pip install "policyengine-us @ git+https://github.com/PolicyEngine/policyengine-us@f4539bc050400372ac2a4a8634b7df70c9a960bf" "$core_pin"
+
+      - name: Constructor tax-unit role tests, native path
+        env:
+          AXIOM_ORACLES_REQUIRE_POLICYENGINE_LIVE: "1"
+          AXIOM_ORACLES_EXPECT_ROLE_PATH: native
+        run: uv run --no-sync pytest -q tests/test_source_tax_unit_roles_live.py
 
   # The dividend and Form 1040 line 7a tests price hand-worked returns
   # through PolicyEngine-US and Tax-Calculator and skip when either is
@@ -462,7 +503,8 @@ jobs:
       - name: Install exact PolicyEngine US oracle revision
         run: |
           uv sync --extra dev
-          uv pip install "policyengine-us @ git+https://github.com/PolicyEngine/policyengine-us@d89439134c1bac8add0c8261c8a075c33c39401a"
+          core_pin=$(uv run --no-sync python -m axiom_oracles.pinned_artifacts "policyengine-core==3.49.8")
+          uv pip install "policyengine-us @ git+https://github.com/PolicyEngine/policyengine-us@d89439134c1bac8add0c8261c8a075c33c39401a" "$core_pin"
 
       - name: Check FY2026 SNAP income boundaries against live PolicyEngine
         env:
@@ -497,8 +539,10 @@ jobs:
 
       - name: Dashboard tests
         run: |
+          node scripts/test-snap-concept-ids.mjs
           bun scripts/test-case-agreement.mjs
           bun scripts/test-oracle-attribution.mjs
+          bun scripts/test-disposition-display.mjs
           bun test ./scripts/test-comparison-counts.mjs ./scripts/test-disclosures.mjs ./scripts/test-uncompared-rollups.mjs
 
       - name: Build dashboard

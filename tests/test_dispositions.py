@@ -17,6 +17,7 @@ from axiom_oracles.comparison.dispositions import (
     dispositioned_rollup,
     evaluate_arithmetic,
     load_dispositions,
+    selection_binding,
     validate_dispositions,
 )
 from axiom_oracles.comparison.mappings import ProgramMapping
@@ -102,6 +103,32 @@ def test_merge_rejects_invalid_summary_shape(raw) -> None:
     report["summary"] = raw
     with pytest.raises(ValueError, match="summary must be an object"):
         apply_dispositions(report, _document([_entry()]))
+
+
+@pytest.mark.parametrize(
+    "entry_id, report_id",
+    [
+        ("us:statutes/7/2014/u#snap_benefit", "us:programs/snap#benefit"),
+        ("us:programs/snap#eligible", "us:statutes/7/2014/o#snap_eligible"),
+    ],
+)
+def test_snap_dispositions_match_across_id_change(entry_id, report_id):
+    report = _build_report()
+    [row] = report["mismatches"]
+    row["concept"] = report_id
+    original = {**row, "concept": entry_id}
+    binding = selection_binding([original])
+    entry = _entry(concept=entry_id, selector_binding=binding)
+    merged = apply_dispositions(report, _document([entry]))
+    [matched] = merged["mismatches"]
+    assert matched["disposition"]["id"] == entry["id"]
+    assert matched["concept"] == report_id
+    assert selection_binding([original], signature=True) == selection_binding(
+        [row], signature=True
+    )
+    row["left"] += 1
+    [changed] = apply_dispositions(report, _document([entry]))["mismatches"]
+    assert "disposition" not in changed
 
 
 def test_merge_accepts_integral_float_counts() -> None:
@@ -1183,8 +1210,8 @@ def test_selector_cache_sees_an_edited_selector() -> None:
     assert not _entry_selects_row(plain, {"case_id": "c1", "concept": "us:test#income_tax"})
 
 
-def test_serialize_like_keeps_the_populace_projector_indent(tmp_path: Path) -> None:
-    """The Populace projector writes sorted indent-1 JSON; a merge keeps it."""
+def test_serialize_like_keeps_the_microcosm_projector_indent(tmp_path: Path) -> None:
+    """The Microcosm projector writes sorted indent-1 JSON; a merge keeps it."""
 
     module = _load_script_module()
     original = {"suite": "nc-income-tax-populace", "summary": {"match_count": 1}}

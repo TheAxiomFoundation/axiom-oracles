@@ -66,7 +66,7 @@ STATUTE_CASES = [
 
 
 # ---------------------------------------------------------------------------
-# Populace bridge: project_eitc_tax_unit_inputs with explicit role flags.
+# Microcosm bridge: project_eitc_tax_unit_inputs with explicit role flags.
 # ---------------------------------------------------------------------------
 
 
@@ -115,10 +115,12 @@ def test_bridge_dependent_listed_first_does_not_count():
 # One filer list. The age test, investment income and the identification test
 # all read tax_unit_filers, so the three inputs always describe one return.
 # Rows with PolicyEngine role flags use them: the bridge passes through
-# PolicyEngine's filing status for that unit, and PolicyEngine-US 1.764.6
-# derives the flags by age (axiom-oracles#633 moves filers and filing status
-# to the constructor's roles together). Rows without flags take the
-# constructor's tax_unit_role_input.
+# PolicyEngine's filing status for that unit. The Microcosm loaders set those
+# flags from the constructor's roles (axiom-oracles#633,
+# tests/test_source_tax_unit_roles.py), so on Microcosm rows flags and roles
+# agree; these tests also give flags that disagree with the roles, as
+# PolicyEngine-US 1.764.6's age ranking did before #633, to pin the flags-first
+# rule. Rows without flags take the constructor's tax_unit_role_input.
 
 
 def _source_person(age, role, *, pe_head=False, pe_spouse=False, flags=True, **facts):
@@ -176,16 +178,16 @@ def test_bridge_age_test_uses_source_roles_without_flags(persons, expected):
     )
 
 
-def _unit_57137(*, flags):
-    """Populace unit 57137's shape: source DEPENDENT 85, HEAD 65, SPOUSE 64.
+def _couple_with_an_older_dependent(*, flags):
+    """A made-up unit: source DEPENDENT 90, HEAD 65, SPOUSE 64.
 
-    PolicyEngine-US 1.764.6's flags head the unit with 85 and make 65 the
-    spouse. The dependent has 13,000 of interest; the source spouse has no
-    valid SSN.
+    The flags are the ones PolicyEngine-US 1.764.6's age ranking gave before
+    axiom-oracles#633: they head the unit with 90 and make 65 the spouse. The
+    dependent has 10,000 of interest; the source spouse has no valid SSN.
     """
     return [
         _source_person(
-            85, "DEPENDENT", pe_head=True, flags=flags, taxable_interest_income=13_000
+            90, "DEPENDENT", pe_head=True, flags=flags, taxable_interest_income=10_000
         ),
         _source_person(65, "HEAD", pe_spouse=True, flags=flags),
         _source_person(64, "SPOUSE", flags=flags, ssn_card_type="OTHER"),
@@ -199,12 +201,12 @@ def _unit_57137(*, flags):
             True,
             {
                 AGE_INPUT: False,
-                "eitc_relevant_investment_income": 13_000,
+                "eitc_relevant_investment_income": 10_000,
                 "taxpayer_includes_required_social_security_number_on_return": True,
             },
-            id="pe-flags-filers-85-and-65",
-            # clause (II) over 85 and 65 fails; Worksheet 1 line 1 is the
-            # 85-year-old filer's 13,000; both filers have valid SSNs
+            id="pe-flags-filers-90-and-65",
+            # clause (II) over 90 and 65 fails; Worksheet 1 line 1 is the
+            # 90-year-old filer's 10,000; both filers have valid SSNs
         ),
         pytest.param(
             False,
@@ -223,7 +225,7 @@ def _unit_57137(*, flags):
 )
 def test_bridge_eitc_inputs_describe_one_return(flags, expected):
     row = {"filing_status": "JOINT", "adjusted_gross_income": 10_000}
-    projected = project_eitc_tax_unit_inputs(row=row, persons=_unit_57137(flags=flags))
+    projected = project_eitc_tax_unit_inputs(row=row, persons=_couple_with_an_older_dependent(flags=flags))
     assert {name: projected[name] for name in expected} == expected
     assert (
         projected["spouse_includes_required_social_security_number_on_return"]
@@ -319,11 +321,12 @@ def test_property_case_surface_agrees_with_the_bridge(head, spouse, dependents):
 
 @st.composite
 def flagged_units(draw, *, head_required=True):
-    """Rows as the Populace loader delivers them: PolicyEngine flags (at most
-    one head and one spouse) beside arbitrary constructor roles, SSNs and
-    interest, in any order. With ``head_required=False`` the flags may name
-    no head, which PolicyEngine-US 1.764.6 produces when no member is
-    ``~is_child`` (its head is the oldest such member)."""
+    """Rows with PolicyEngine flags (at most one head and one spouse) beside
+    arbitrary constructor roles, SSNs and interest, in any order: the shapes
+    the loader delivered before axiom-oracles#633 made the flags follow the
+    roles. With ``head_required=False`` the flags may name no head, which
+    PolicyEngine-US 1.764.6 produces when no member is ``~is_child`` (its
+    head is the oldest such member)."""
     size = draw(st.integers(min_value=1, max_value=5))
     unit_ages = draw(st.lists(ages, min_size=size, max_size=size))
     indices = st.integers(min_value=0, max_value=size - 1)
@@ -367,16 +370,17 @@ def test_property_bridge_eitc_inputs_share_one_filer_list(unit):
 
 @PROPERTY_SETTINGS
 @given(unit=flagged_units())
-def test_property_populace_case_loader_agrees_with_the_bridge(unit):
+def test_property_microcosm_case_loader_agrees_with_the_bridge(unit):
     """The production Case path (populace_us._person_entity over the same
     PolicyEngine flags) projects the same age input as the bridge.
 
-    The rows follow PolicyEngine-US 1.764.6's role formulas: one head
-    whenever some member is ``~is_child`` (the oldest such member), and
-    ``is_tax_unit_dependent = ~head & ~spouse``, so the loader never emits its
-    "Other" relation. A dataset or PolicyEngine version that supplied
-    non-dependent non-filers would need its own differential: the Case
-    surface's ``_tax_filers`` promotes an "Other" adult to spouse."""
+    The flags name one head whenever some member is ``~is_child``, and
+    ``is_tax_unit_dependent = ~head & ~spouse`` (PolicyEngine-US's formula in
+    1.764.6 and 2.42.7), so the loader never emits its "Other" relation. A dataset
+    or PolicyEngine version that supplied non-dependent non-filers would need
+    its own differential: the Case surface's ``_tax_filers`` promotes an
+    "Other" adult to spouse. tests/test_source_tax_unit_roles.py checks the
+    two surfaces agree when the flags come from the constructor's roles."""
     persons, head, spouse = unit
     rows = [
         _PersonRow(
@@ -401,7 +405,7 @@ def test_property_populace_case_loader_agrees_with_the_bridge(unit):
         for index, row in enumerate(rows)
     )
     projected = attach_axiom_tax_inputs_to_case(
-        Case(case_id="populace-loader", period="2026", entities=entities)
+        Case(case_id="microcosm-loader", period="2026", entities=entities)
     )
     by_key = {
         (record["entity_id"], record["name"]): record["value"]

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Print the artifact figures docs/case-investment-income.md cites.
 
-Reads the person table of the certified Populace US 2024 artifact, which the
+Reads the person table of the certified Microcosm US 2024 artifact, which the
 population loader resolves and checks against its sha256 pin, and prints raw
 2024 values, unweighted, as JSON. It runs no PolicyEngine simulation.
 
@@ -11,13 +11,9 @@ population loader resolves and checks against its sha256 pin, and prints raw
   against the qualified and non-qualified split the loader reads instead.
 - ``schedule_d_fold``: the loader's fold, per return (a tax unit's head and
   spouse together, each other member alone).
-- ``household_cases``: household Cases (person 0 the head, anyone under 18
-  "Child", every other adult "Other", in artifact row order, as
-  ``populations/populace_us.py`` builds them) where the two oldest adults,
-  whom PolicyEngine and the Axiom bridge price as filers when a Case names
-  no spouse, pair one person's line 7a with another's Schedule D amount, and
-  where pricing the household as one tax unit puts the filers' line 7a beside
-  a positive Schedule D term on the worksheet.
+- ``household_cases``: after the fold, households where one tax unit has
+  line 7a and another a Schedule D amount. A household Case records its tax
+  units, and each engine projection folds each unit on its own.
 
     uv run python scripts/probe_case_investment_income.py [out.json]
 """
@@ -32,7 +28,7 @@ import pandas as pd
 from axiom_oracles.populations.populace_us import (
     POPULACE_PINS,
     POPULACE_US_DATASET,
-    _resolve_populace_dataset,
+    _resolve_microcosm_dataset,
 )
 
 COLUMNS = (
@@ -49,8 +45,6 @@ PERSON_COLUMNS = (
     "person_tax_unit_id",
     "person_household_id",
     "tax_unit_role_input",
-    "age",
-    "employment_income",
 )
 
 
@@ -101,8 +95,6 @@ def _fold(person: pd.DataFrame) -> pd.DataFrame:
     return person.assign(
         schedule_d=schedule_d,
         line_7a=distributions.where(~files_schedule_d, 0.0),
-        long_term_after_fold=person["long_term_capital_gains"]
-        + distributions.where(files_schedule_d, 0.0),
         folded=(distributions > 0) & files_schedule_d,
     )
 
@@ -133,53 +125,21 @@ def _schedule_d_fold(person: pd.DataFrame) -> dict[str, object]:
     }
 
 
-def _household_cases(person: pd.DataFrame) -> dict[str, object]:
-    with_line_7a = person["line_7a"] > 0
-    households = person.loc[with_line_7a, "person_household_id"].unique()
-    beside = paired = both_on_worksheet = 0
-    paired_line_7a = 0.0
-    for _, people in person[person["person_household_id"].isin(households)].groupby(
-        "person_household_id", sort=False
-    ):
-        line_7a_units = set(people.loc[people["line_7a"] > 0, "person_tax_unit_id"])
-        if (
-            people["schedule_d"] & ~people["person_tax_unit_id"].isin(line_7a_units)
-        ).any():
-            beside += 1
-        # runner._tax_filers: adults by age, then earned income, descending;
-        # a stable sort keeps row order on ties.
-        pair = (
-            people[people["age"] >= 18]
-            .sort_values(
-                ["age", "employment_income", "row"],
-                ascending=[False, False, True],
-            )
-            .head(2)
-        )
-        if (
-            len(pair) == 2
-            and pair["schedule_d"].any()
-            and (pair["line_7a"] > 0).any()
-            and pair["person_tax_unit_id"].nunique() == 2
-        ):
-            paired += 1
-            paired_line_7a += float(pair["line_7a"].sum())
-        # The bridge's worksheet term for the household as one tax unit:
-        # net_capital_gains and the capital_gains_tax_* leaves sum every member.
-        long_term = float(people["long_term_after_fold"].sum())
-        qualified = float(people["qualified_dividend_income"].clip(lower=0).sum())
-        short_term = float(people["short_term_capital_gains"].sum())
-        schedule_d_term = max(0.0, min(long_term + qualified, long_term + short_term))
-        if (pair["line_7a"] > 0).any() and schedule_d_term > 0:
-            both_on_worksheet += 1
+def _household_cases(person: pd.DataFrame) -> dict[str, int]:
+    line_7a_units = set(person.loc[person["line_7a"] > 0, "person_tax_unit_id"])
+    in_line_7a_unit = person["person_tax_unit_id"].isin(line_7a_units)
+    with_line_7a = set(person.loc[person["line_7a"] > 0, "person_household_id"])
+    beside = person.loc[
+        person["schedule_d"]
+        & ~in_line_7a_unit
+        & person["person_household_id"].isin(with_line_7a),
+        "person_household_id",
+    ]
     return {
         "households": int(person["person_household_id"].nunique()),
-        "households_with_line_7a": int(len(households)),
-        "households_with_line_7a_beside_another_tax_units_schedule_d": beside,
-        "households_whose_two_oldest_adults_pair_line_7a_with_schedule_d": paired,
-        "line_7a_on_those_pairs": paired_line_7a,
-        "households_whose_worksheet_has_line_7a_and_a_schedule_d_term": (
-            both_on_worksheet
+        "households_with_line_7a": len(with_line_7a),
+        "households_with_line_7a_beside_another_tax_units_schedule_d": int(
+            beside.nunique()
         ),
     }
 
@@ -187,16 +147,13 @@ def _household_cases(person: pd.DataFrame) -> dict[str, object]:
 def main(argv: list[str]) -> int:
     reference = POPULACE_US_DATASET.removeprefix("populace://")
     repo_id, _, filename = reference.rpartition("/")
-    path = _resolve_populace_dataset(POPULACE_US_DATASET)
+    path = _resolve_microcosm_dataset(POPULACE_US_DATASET)
     with pd.HDFStore(path, mode="r") as store:
         person = store["/person"][list(PERSON_COLUMNS)].copy()
     person = person.assign(
         role=person["tax_unit_role_input"].astype(str),
         row=range(len(person)),
-        **{
-            column: person[column].astype(float)
-            for column in (*COLUMNS, "age", "employment_income")
-        },
+        **{column: person[column].astype(float) for column in COLUMNS},
     )
     person = _fold(person)
     figures = {

@@ -44,3 +44,20 @@ export function caseUncompared(c) {
 export function caseUnexplainedCount(c) {
   return caseDisagreements(c).filter((m) => !m.e).length;
 }
+
+const snapConcepts = new Map([
+  ["us:statutes/7/2014/u#snap_benefit", "us:programs/snap#benefit"],
+  ["us:statutes/7/2014/o#snap_eligible", "us:programs/snap#eligible"],
+]);
+
+export function canonicalConceptId(id) {
+  return snapConcepts.get(id) ?? id;
+}
+
+/** Normalize freshly decoded records before joining independently published files. */
+export function normalizeSnapConcepts(rows, key = "concept") {
+  if (!Array.isArray(rows)) return;
+  for (const row of rows) {
+    if (typeof row?.[key] === "string") row[key] = canonicalConceptId(row[key]);
+  }
+}

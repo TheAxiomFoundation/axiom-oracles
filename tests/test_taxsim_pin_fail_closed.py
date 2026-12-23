@@ -325,9 +325,11 @@ CSV_FIXTURE = Path(__file__).parent / "fixtures" / "taxsim_csv" / "cps_household
 
 
 def _csv_cases(period: str | None = None) -> list[Case]:
+    import hashlib
     from axiom_oracles.populations.taxsim_csv import read_taxsim_csv
 
-    data = read_taxsim_csv(CSV_FIXTURE, period=period)
+    sha = hashlib.sha256(CSV_FIXTURE.read_bytes()).hexdigest()
+    data = read_taxsim_csv(CSV_FIXTURE, period=period, expected_sha256=sha)
     return data.select(scope=None, sample_size=None).cases
 
 

@@ -28,6 +28,12 @@ DATA_BRANCH = "oracle-data"
 DATA_REF = f"refs/heads/{DATA_BRANCH}"
 MAIN_REF = "refs/heads/main"
 MANIFEST_PATH = "dashboard/public/data/manifest.json"
+WITHDRAWN_REPORT = "axiom-policyengine-uk-tax-benefits-efrs.json"
+WITHDRAWN_REPORT_PATH = f"dashboard/public/data/{WITHDRAWN_REPORT}"
+WITHDRAWN_PATHS = (
+    WITHDRAWN_REPORT_PATH,
+    "dashboard/public/data/cases/uk-tax-benefits-efrs/",
+)
 SNAPSHOT_PATH = "dashboard/public/data/snapshot.json"
 SNAPSHOT_SCHEMA = "axiom.oracle_data_snapshot.v1"
 # Reader scope: only generated outputs of the publication chain. The publisher
@@ -171,7 +177,7 @@ def _regenerated_aggregates() -> tuple[str, ...]:
 
 
 def _manifest_union(
-    root: Path, source: str, data: str, *, prefer_data: bool
+    root: Path, source: str, data: str, *, prefer_data: bool, withdraw_report: bool
 ) -> bytes | None:
     identities = [
         _tree_identities(root, ref, [MANIFEST_PATH])[MANIFEST_PATH]
@@ -202,7 +208,11 @@ def _manifest_union(
             ) from exc
         documents.append(doc)
     preferred, other = documents[::-1] if prefer_data else documents
-    preferred["reports"] = list(dict.fromkeys(preferred["reports"] + other["reports"]))
+    preferred["reports"] = [
+        name
+        for name in dict.fromkeys(preferred["reports"] + other["reports"])
+        if not withdraw_report or name != WITHDRAWN_REPORT
+    ]
     return (json.dumps(preferred, indent=2) + "\n").encode()
 
 
@@ -245,7 +255,12 @@ def _merge_tree(
                 + "; keep reviewed main reports and follow "
                 "comparisons/README.md#recovering-source-data-conflicts"
             )
-    manifest = _manifest_union(root, source, data, prefer_data=prefer_data)
+    # Start excluding the data branch's stale copy once reviewed source removes it.
+    source_report = _tree_identities(root, source, [WITHDRAWN_REPORT_PATH])
+    withdraw_report = source_report[WITHDRAWN_REPORT_PATH]["oid"] is None
+    manifest = _manifest_union(
+        root, source, data, prefer_data=prefer_data, withdraw_report=withdraw_report
+    )
     merged = {
         path: identity
         for path, identity in _tree_identities(root, tree, list(DATA_PATHS)).items()
@@ -307,6 +322,16 @@ def _merge_tree(
             if source_files[path]["oid"] is None:
                 reviewed[path] = data_files[path]
         reviewed.update(_tree_identities(root, source, sorted(paths)))
+    # A stale data branch can reintroduce these paths as additions even when
+    # its merge base already contains the withdrawal.
+    if withdraw_report:
+        reviewed.update(
+            {
+                path: {"mode": None, "oid": None}
+                for path in merged.keys() | conflicts.keys()
+                if _in_scope(path, WITHDRAWN_PATHS)
+            }
+        )
     if not conflicts and manifest is None and not reviewed:
         return tree
     # Resolve in a private index: a refused merge never touches HEAD, the real
@@ -334,7 +359,7 @@ def _merge_tree(
             updates.append(f"{mode} {oid}\t{path}\0".encode())
         if manifest is not None:
             # The manifest is freshly assembled metadata, never a line merge;
-            # retain report names from both sides for the regeneration chain.
+            # retain report additions from both sides for the regeneration chain.
             oid = (
                 _git(root, "hash-object", "-w", "--stdin", input=manifest)
                 .stdout.decode()

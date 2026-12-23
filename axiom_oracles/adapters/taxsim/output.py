@@ -85,6 +85,13 @@ def parse_taxsim_stdout(text: str, *, id_column: str = "taxsimid") -> TaxsimStdo
     for index, line in enumerate(lines):
         fields = _split(line)
         if fields and fields[0] == id_column:
+            seen: set[str] = set()
+            for column in fields:
+                if column in seen:
+                    raise TaxsimOutputError(
+                        f"TAXSIM stdout line {index + 1} has duplicate column {column!r}"
+                    )
+                seen.add(column)
             header = tuple(fields)
             header_index = index
             break

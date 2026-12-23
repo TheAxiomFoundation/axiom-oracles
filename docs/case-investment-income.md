@@ -66,28 +66,29 @@ dividends above ordinary dividends.
 
 Whose amounts each engine sums:
 
-- TAXSIM, Tax-Calculator and the Axiom AGI leaves sum the filers (head and
-  spouse). So does every Axiom line 7a input: a dependent's distributions
-  belong to the dependent's own return, in AGI and in the 1(h) base alike.
-- The Axiom bridge's qualified-dividend and Schedule D leaves
-  (`capital_gains_tax_*`, the 1(h) qualified-dividend input) sum every
-  tax-unit member, dependents included, as PolicyEngine-US 1.764.6's
-  `add(tax_unit, ...)` does. PolicyEngine/policyengine-us#9869 reported that
-  sum as wrong for the filer's 1(h) base, PolicyEngine-US 2.35.2 moved its
-  worksheet to the head and spouse, and axiom-oracles#619 tracks moving the
-  bridge's leaves to the filers. PolicyEngine-US 1.764.6 also sums
-  `non_sch_d_capital_gains` over every member.
-- The engines pick the filers from the Case's relations. When a Case names
-  no spouse, PolicyEngine and the Axiom bridge fall back to the two oldest
-  adults while TAXSIM and Tax-Calculator take only named relations, so
-  "the same filers" holds for Cases whose relations name the head and
+- TAXSIM, Tax-Calculator and the Axiom tax bridge sum the filers (head and
+  spouse): line 3b, line 3a, line 7a and the Schedule D amounts, in AGI, the
+  1(h) base and the 1411 inputs alike. A dependent's amounts belong to the
+  dependent's own return.
+- PolicyEngine takes each person's amounts and sums them itself.
+  PolicyEngine-US 1.764.6 sums qualified dividends, line 7a and Schedule D
+  gains over every member of the tax unit for the 1(h) worksheet.
+  PolicyEngine/policyengine-us#9869 reported that sum as wrong for the
+  filers' 1(h) base, and PolicyEngine-US 2.35.2 moved its worksheet to the
+  head and spouse.
+- The filers are the head and spouse the Case records for the tax unit
+  (`Concepts.TAX_UNIT_RELATION`, `core/filing.py`). A Case without recorded
+  roles gives them by household relation. When such a Case also names no
+  spouse, PolicyEngine and the Axiom bridge fall back to the two oldest
+  adults while TAXSIM and Tax-Calculator take only named relations, so "the
+  same filers" holds for Cases that record roles or name the head and
   spouse. The Schedule D fold below never uses that fallback.
 
 No projection models Exception 1's second condition: Form 1099-DIV boxes
 2b, 2c and 2d have no Case concept, so every projection treats a return as
 meeting it.
 
-## What the Populace producer loads
+## What the Microcosm producer loads
 
 `populations/populace_us.py` builds line 3b as `qualified_dividend_income +
 non_qualified_dividend_income` and line 3a as `qualified_dividend_income`,
@@ -95,7 +96,7 @@ and fails closed if PolicyEngine cannot calculate either.
 
 It does not read the artifact's stored `dividend_income` column.
 PolicyEngine-US defines `dividend_income` as an alias of
-`ordinary_dividend_income`, the sum above. The pinned Populace US 2024
+`ordinary_dividend_income`, the sum above. The pinned Microcosm US 2024
 artifact also stores a legacy column under that name, and a stored value
 overrides the alias; PolicyEngine/microcosm#24 lists it among the
 formula-owned columns the artifact should not store. In the pinned artifact
@@ -120,10 +121,14 @@ no dividends for them.
 The loader reads line 7a, fail closed, on both case units, like the Schedule
 D gains: both report one kind of income, and the fold below must give a
 person the same dividend and capital-gain facts on a household Case and on a
-tax-unit Case. No Axiom benefit income list
-(`axiom_oracles/data/populace_input_mapping.yaml`) reads capital gains of
-either kind, while PolicyEngine's `medicaid_magi` starts from AGI, so the two
-engines' benefit inputs differ on Schedule D gains and line 7a alike.
+tax-unit Case.
+
+The Axiom benefit income lists
+(`axiom_oracles/data/populace_input_mapping.yaml`) that count dividends count
+line 3b once. The SSI lists count none: 42 USC 1382a(b)(23) excludes dividend
+income from countable resources. No list reads capital gains of either kind,
+while PolicyEngine's `medicaid_magi` starts from AGI, so the two engines'
+benefit inputs differ on Schedule D gains and line 7a alike.
 
 ## Schedule D fold
 
@@ -135,48 +140,43 @@ the line 7a fact. A tax unit's filers (head and spouse) make one return; a
 dependent's gains belong to the dependent's own return, so a child's capital
 loss never moves the parents' line 7a.
 
-The head and the spouse the Case names file one return; everyone else files
-alone. On a tax-unit Case they match the tax unit's filers. A household Case
-names no spouse (the producer makes person 0 the head, anyone under 18 a
-"Child" and every other adult "Other"), so there every adult files alone,
-and an adult child's capital loss never moves the head's line 7a.
-PolicyEngine and the Axiom bridge price such a household as one tax unit,
-pairing the two oldest adults, while the fold keeps to the returns the Case
-names.
+The head and spouse the Case records for a tax unit file one return, and
+everyone else files alone. The producer records tax units and roles on
+household Cases too, so an adult child who heads their own tax unit keeps
+their capital loss on their own return. A Case without recorded roles gives
+its one return by household relation: the head and a named spouse. An adult it
+calls neither files alone, even where PolicyEngine and the Axiom bridge then
+price the two oldest adults as a couple.
 
 The same function applies the fold twice:
 
-- The Populace producer folds each tax unit (`fold_tax_unit_returns`), on
-  either case unit, and records how many people it folded in
+- The producer folds each tax unit (`fold_tax_unit_returns`), on either case
+  unit, and records how many people it folded in
   `metadata["capital_gain_distributions_folded_into_schedule_d"]`, so the
   Case itself holds coherent returns. In the pinned artifact 3,086 persons
   carry line 7a, one per tax unit; 23 of them also carry a Schedule D
   amount on the same row (14 a capital loss), and the fold moves their
   line 7a, which leaves 3,063 tax units with line 7a.
-- Every tax projection folds the people it prices
-  (`with_schedule_d_fold`), so every engine prices a hand-built or future
-  Case that carries both paths identically. On a Case the producer
-  built it moves nothing: a tax-unit Case names the returns the producer
-  folded, and a household Case splits them further, into one person each.
-  TAXSIM needs no fold: its `ltcg` column takes Schedule D long-term gain
-  plus line 7a on either path.
-
-Grouping the projection fold by the two oldest adults instead would move
-line 7a onto Schedule D on 70 household Cases of the pinned artifact
-(unweighted, all states), where the two oldest adults head different tax
-units, one with line 7a and the other with a Schedule D amount. In all, 144
-households have line 7a beside another tax unit's Schedule D amount.
+- Every projection that has a line 7a input folds the people it prices
+  (`with_schedule_d_fold`), so every engine prices a hand-built Case that
+  carries both paths identically. On a Case the producer built it moves
+  nothing, since it folds the returns the producer recorded. PolicyEngine
+  prices every recorded tax unit of a household Case, and its projection folds
+  each one; the other engines price one return and refuse a Case that records
+  several heads. TAXSIM needs no fold: its `ltcg` column takes Schedule D
+  long-term gain plus line 7a on either path.
 
 The state-tax campaign's TAXSIM leg (`bridges/state_tax_populace_runner.py`)
 reads the same dividend and line 7a sources as the loader.
 
 ## Engine differences to expect
 
-- **PolicyEngine-US 1.752.2**, which the Case suites pin, predates
-  PolicyEngine/policyengine-us#8839 (issue #8828): `non_sch_d_capital_gains`
-  enters its capital gains worksheet but not gross income or net investment
-  income. On a unit with line 7a its AGI falls short by that amount. The issue
-  closed on 2026-07-05; 1.764.6 has the fix and reproduces the worked
+- **PolicyEngine-US 1.752.2** predates PolicyEngine/policyengine-us#8839
+  (issue #8828): `non_sch_d_capital_gains` enters its capital gains worksheet
+  but not gross income or net investment income, so on a unit with line 7a its
+  AGI falls short by that amount. `scripts/run_comparison.py` installs that
+  version for a Case suite that names none, such as `taxcalc-fiit-ecps`. The
+  issue closed on 2026-07-05; 1.764.6 has the fix and reproduces the worked
   returns in `tests/test_investment_income_live_engines.py` to the cent.
 - **Tax-Calculator 6.7.1** counts `e01100` in AGI and in the capital gains
   worksheet, but leaves it out of its EITC investment income, its net
@@ -196,27 +196,20 @@ reads the same dividend and line 7a sources as the loader.
     reduces the credit dollar for dollar above the limit instead of
     disallowing it.
 - **Schedule D worksheet line 9.** PolicyEngine-US 1.764.6's `dwks09`
-  sums `non_sch_d_capital_gains` over every member and takes that sum in
-  place of the Schedule D term whenever the sum exceeds zero. Tax-Calculator
-  6.7.1's `dwks9` adds `e01100` to the Schedule D term ("The two cases are
-  mutually exclusive, so the sum captures both"), and so does the Axiom
-  bridge's `capital_gains_worksheet_line_9`. The forms agree on a return
-  without both, which the fold leaves on every return. They differ only
-  where a sum over people the fold treats as separate returns puts one
-  person's line 7a beside another's Schedule D amount: the bridge's
-  every-member `capital_gains_tax_*` leaves (a dependent's gain beside the
-  filers' line 7a), PolicyEngine's `add(tax_unit, ...)`, and a household
-  that PolicyEngine or the bridge prices as one tax unit. There the bridge
-  also disagrees with itself on a loss: line 9 floors the Schedule D term at
-  zero and then adds line 7a, while the 26 USC 1(h) long-term gain input adds
-  line 7a to the every-member gain as it stands. A dependent's 1,000
-  long-term loss beside the filer's 2,000 of line 7a leaves line 9 at 2,000
-  and takes 1,000 off the 1(h) net capital gain (axiom-oracles#619 tracks the
-  every-member leaves). In the pinned artifact every line 7a and Schedule
-  D amount sits on a tax-unit head row, so no tax-unit Case has both; 71
-  household Cases do once the household prices as one tax unit. Within
-  the bridge, line 9 reaches only worksheet lines 10, 13, 14 and 19 and the
-  Form 6251 Part III capital gain lines.
+  takes `non_sch_d_capital_gains` in place of the Schedule D term whenever it
+  exceeds zero. Tax-Calculator 6.7.1's `dwks9` adds `e01100` to the Schedule D
+  term ("The two cases are mutually exclusive, so the sum captures both"), and
+  so does the Axiom bridge's `capital_gains_worksheet_line_9`. The forms agree
+  on a return without both, which the fold leaves on every return. They differ
+  where an engine prices two returns as one: PolicyEngine-US 1.764.6's sum
+  over every member, which puts a dependent's gain beside the filers' line 7a,
+  and a Case that records no roles and names no spouse, where PolicyEngine and
+  the bridge pair two adults. There the bridge counts both amounts, as its
+  26 USC 1(h) long-term gain input does. In the pinned artifact every line 7a
+  and Schedule D amount sits on a tax-unit head row, so no Case the producer
+  builds reaches either difference. Within the bridge, line 9 reaches only
+  worksheet lines 10, 13, 14 and 19 and the Form 6251 Part III capital gain
+  lines.
 - **Axiom** leaves 26 USC 1411 out of the composed program
   (axiom-encode#1213). The bridge's 1411 net-gain rule includes line 7a
   (Form 8960 line 5a) but stays inert while the composed program leaves

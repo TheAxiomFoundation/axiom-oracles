@@ -5735,20 +5735,20 @@ def test_compare_outputs_no_longer_classifies_policyengine_savings_credit_bug():
             "person_ids": [],
             "benunits": [
                 {
-                    "benunit_id": 79791,
-                    "savings_credit": 4022.257080078125,
-                    "standard_minimum_guarantee": 18889.0,
-                    "minimum_guarantee": 27838.2,
+                    "benunit_id": 5,
+                    "savings_credit": 1500.0,
+                    "standard_minimum_guarantee": 12000.0,
+                    "minimum_guarantee": 15000.0,
                 }
             ],
-            "benunit_ids": [79791],
+            "benunit_ids": [5],
         },
         axiom_outputs_by_surface={
             "state-pension-credit-savings-credit": [
                 {
                     "outputs": {
                         f"{STATE_PENSION_CREDIT_SECTION_3_BASE}#savings_credit": decimal_output(
-                            1045.2
+                            500.0
                         )
                     }
                 }
@@ -5759,7 +5759,7 @@ def test_compare_outputs_no_longer_classifies_policyengine_savings_credit_bug():
     )
 
     assert len(report.mismatches) == 1
-    assert report.mismatches[0].entity_id == "benunit_79791"
+    assert report.mismatches[0].entity_id == "benunit_5"
     assert report.oracle_divergences == []
 
 
