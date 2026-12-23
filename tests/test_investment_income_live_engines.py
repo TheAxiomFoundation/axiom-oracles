@@ -65,7 +65,8 @@ Known engine differences this module records rather than hides:
 
 - PolicyEngine-US before PolicyEngine/policyengine-us#9788 (2026-10-06) caps
   the spouses' net losses at 3,000 before they meet the other's gain, so its
-  AGI on those two returns is 67,000 and 59,000. Strict expected failures.
+  AGI on those two returns is 67,000 and 59,000. The tests pin its amounts,
+  so they fail when the locked version has the fix.
 - TAXSIM-35 at law year 2026 gives 5,410.10 on the line 7a return, 67.40
   short of the worksheet, and the same on the Schedule D version, so the
   tests assert only its AGI, taxable income and that equivalence for those
@@ -189,9 +190,17 @@ WORKED = {
     "all-qualified": (48_900, 5_020),
     "none-qualified": (48_900, 5_620),
 }
+# (AGI, taxable income, tax before credits)
 WORKED_JOINT = {
-    "joint-gain-and-loss": (29_800, 2_840),
-    "joint-line-7a-and-loss": (24_800, 2_480),
+    "joint-gain-and-loss": (62_000, 29_800, 2_840),
+    "joint-line-7a-and-loss": (57_000, 24_800, 2_480),
+}
+# The locked PolicyEngine-US caps one spouse's loss at 3,000 before it meets the
+# other's gain (PolicyEngine/policyengine-us#9788), so 5,000 and 2,000 more is
+# income. Drop this when the locked version has the fix.
+LOCKED_POLICYENGINE_JOINT = {
+    "joint-gain-and-loss": (67_000, 34_800, 3_440),
+    "joint-line-7a-and-loss": (59_000, 26_800, 2_720),
 }
 # AGI: wages 60,000 + line 3b 5,000 (+ the 2,000 of line 7a or Schedule D gain).
 WORKED_AGI = {
@@ -361,47 +370,42 @@ def test_engine_reproduces_the_worksheet(engine, case_id, request) -> None:
 
 
 @pytest.mark.parametrize(
-    "engine",
+    ("engine", "amounts"),
     [
-        "taxcalc_values",
-        pytest.param(
-            "policyengine_values",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=AssertionError,
-                reason=(
-                    "the locked PolicyEngine-US caps one spouse's loss at 3,000 "
-                    "before the other's gain (PolicyEngine/policyengine-us#9788)"
-                ),
-            ),
-        ),
+        ("taxcalc_values", WORKED_JOINT),
+        ("policyengine_values", LOCKED_POLICYENGINE_JOINT),
     ],
+    ids=["taxcalc", "locked-policyengine"],
 )
 @pytest.mark.parametrize("case_id", sorted(WORKED_JOINT))
-def test_engine_nets_the_spouses_on_one_schedule_d(engine, case_id, request) -> None:
+def test_joint_returns_net_the_spouses_except_in_the_locked_policyengine(
+    engine, amounts, case_id, request
+) -> None:
     values = request.getfixturevalue(engine)[case_id]
-    taxable_income, tax = WORKED_JOINT[case_id]
-    assert values[Concepts.TAXABLE_INCOME] == pytest.approx(taxable_income, abs=0.01)
-    assert values[Concepts.TAX_BEFORE_CREDITS] == pytest.approx(tax, abs=0.01)
+    concepts = (Concepts.AGI, Concepts.TAXABLE_INCOME, Concepts.TAX_BEFORE_CREDITS)
+    assert [values[concept] for concept in concepts] == pytest.approx(
+        amounts[case_id], abs=0.01
+    )
 
 
 @pytest.mark.parametrize(
-    ("case_id", "agi", "preferential"),
-    [("joint-gain-and-loss", 62_000, 2_000), ("joint-line-7a-and-loss", 57_000, 0)],
+    ("case_id", "preferential"),
+    [("joint-gain-and-loss", 2_000), ("joint-line-7a-and-loss", 0)],
 )
 def test_axiom_nets_the_spouses_on_one_schedule_d(
-    axiom_rule_values, case_id, agi, preferential
+    axiom_rule_values, case_id, preferential
 ) -> None:
     values = axiom_rule_values[case_id]
-    assert values[AXIOM_AGI] == pytest.approx(agi)
+    assert values[AXIOM_AGI] == pytest.approx(WORKED_JOINT[case_id][0])
     assert values[AXIOM_WORKSHEET_LINE_9] == pytest.approx(preferential)
     assert values[AXIOM_NET_CAPITAL_GAIN] == pytest.approx(preferential)
 
 
 @pytest.mark.parametrize("case_id", sorted(WORKED_JOINT))
 def test_taxsim_nets_the_spouses_on_one_schedule_d(taxsim_values, case_id) -> None:
-    assert taxsim_values[case_id][Concepts.TAXABLE_INCOME] == pytest.approx(
-        WORKED_JOINT[case_id][0], abs=0.01
+    values = taxsim_values[case_id]
+    assert (values[Concepts.AGI], values[Concepts.TAXABLE_INCOME]) == pytest.approx(
+        WORKED_JOINT[case_id][:2], abs=0.01
     )
 
 

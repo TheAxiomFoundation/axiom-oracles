@@ -220,9 +220,9 @@ def with_schedule_d_fold(
 ) -> list[Entity]:
     """A Case's people with line 7a folded onto Schedule D, per return.
 
-    Every tax projection starts from this list, so every engine prices a Case
-    whose filers carry both line 7a and Schedule D amounts (which Exception 1
-    rules out) the same way. Each of ``returns`` is one return's filers, the
+    Every tax projection starts from this list, so every engine gets the same
+    amounts for a Case whose filers carry both line 7a and Schedule D amounts
+    (which Exception 1 rules out). Each of ``returns`` is one return's filers, the
     head and spouse among ``people`` (it skips ``None`` entries); a household
     Case has one per tax unit. Everyone else files alone. It returns the
     entities as they are when it folds nothing.

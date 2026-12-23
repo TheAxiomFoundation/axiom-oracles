@@ -3971,8 +3971,8 @@ def _tax_unit_input_records(
     # 26 USC 1222(3) long-term capital gain for the encoded 1(h) module: a
     # capital gain dividend "shall be treated by the shareholders as a gain
     # from the sale or exchange of a capital asset held for more than 1 year"
-    # (852(b)(3)(B)), so line 7a joins Schedule D's long-term gain there. The
-    # bridge's own worksheet rules keep the two apart, as PolicyEngine does.
+    # (852(b)(3)(B)), so line 7a joins Schedule D's long-term gain there, as
+    # it does in the bridge's own worksheet line 9.
     section_1222_long_term_capital_gains = (
         capital_gains_tax_long_capital_gains + non_sch_d_capital_gains
     )

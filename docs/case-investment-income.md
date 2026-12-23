@@ -162,8 +162,8 @@ The same function applies the fold twice:
   amount on the same row (14 a capital loss), and the fold moves their
   line 7a, which leaves 3,063 tax units with line 7a.
 - Every projection that has a line 7a input folds the people it prices
-  (`with_schedule_d_fold`), so every engine prices a hand-built Case that
-  carries both paths identically. On a Case the producer built it moves
+  (`with_schedule_d_fold`), so every engine gets the same amounts for a
+  hand-built Case that carries both paths. On a Case the producer built it moves
   nothing, since it folds the returns the producer recorded. PolicyEngine
   prices every recorded tax unit of a household Case, and its projection folds
   each one; the other engines price one return and refuse a Case that records
@@ -200,18 +200,19 @@ long-term amounts, so they net the same way.
   loss above $3,000 never meets the other's gain. The Axiom bridge,
   Tax-Calculator and TAXSIM net the two. With wages of 60,000, one spouse's
   long-term gain of 10,000 and the other's long-term loss of 8,000, AGI is
-  67,000 in both of those PolicyEngine versions and 62,000 on the form. A
-  strict expected failure in `tests/test_investment_income_live_engines.py`
-  flips when the locked version has the fix. In the pinned artifact every
-  Schedule D and line 7a amount sits on a tax-unit head row, so no Case the
-  producer builds reaches this.
+  67,000 in both of those PolicyEngine versions and 62,000 on the form.
+  `tests/test_investment_income_live_engines.py` pins the locked version's
+  amounts, so it fails when that version has the fix. In the pinned artifact
+  every Schedule D and line 7a amount sits on a tax-unit head row, so no Case
+  the producer builds reaches this.
 - **PolicyEngine-US 1.752.2** predates PolicyEngine/policyengine-us#8839
   (issue #8828): `non_sch_d_capital_gains` enters its capital gains worksheet
   but not gross income or net investment income, so on a unit with line 7a its
   AGI falls short by that amount. `scripts/run_comparison.py` installs that
   version for a Case suite that names none, such as `taxcalc-fiit-ecps`. The
   issue closed on 2026-07-05; 1.764.6 has the fix and reproduces the worked
-  returns in `tests/test_investment_income_live_engines.py` to the cent.
+  returns with one filer in `tests/test_investment_income_live_engines.py` to
+  the cent.
 - **Tax-Calculator 6.7.1** counts `e01100` in AGI and in the capital gains
   worksheet, but leaves it out of its EITC investment income, its net
   investment income and its QBI income limit. PSLmodels/Tax-Calculator#3181
@@ -243,12 +244,12 @@ long-term amounts, so they net the same way.
   term ("The two cases are mutually exclusive, so the sum captures both"). The
   Axiom bridge's `capital_gains_worksheet_line_9` counts line 7a as Schedule D
   line 13 does, so a loss nets against it. All three agree on a return without
-  both, which the fold leaves on every return. They differ
-  where an engine prices two returns as one: PolicyEngine-US 1.764.6's sum
-  over every member, which puts a dependent's gain beside the filers' line 7a,
-  and a Case that records no roles and names no spouse, where PolicyEngine and
-  the bridge pair two adults. There the bridge nets both amounts, as its
-  26 USC 1(h) long-term gain input does. In the pinned artifact every line 7a
+  both, which the fold leaves on every return. They differ where an engine
+  prices two returns as one: PolicyEngine-US 1.764.6's sum over every member,
+  which puts a dependent's gain beside the filers' line 7a, and a Case that
+  records no roles and names no spouse, where PolicyEngine and the bridge pair
+  two adults. There the bridge nets both amounts, as its 26 USC 1(h) long-term
+  gain input does. In the pinned artifact every line 7a
   and Schedule D amount sits on a tax-unit head row, so no Case the producer
   builds reaches either difference. Within the bridge, line 9 reaches only
   worksheet lines 10, 13, 14 and 19 and the Form 6251 Part III capital gain
