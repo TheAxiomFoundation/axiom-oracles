@@ -10,6 +10,7 @@ from ...core.filing import recorded_tax_filers, separate_filing
 from ...core.investment_income import (
     sum_dividends,
     sum_non_schedule_d_capital_gain_distributions,
+    sum_schedule_d_gains,
 )
 
 
@@ -265,6 +266,10 @@ def taxsim_input_for_case(
     # that TAXSIM models at the tax-unit level rather than per-spouse.
     earners = [head] + ([spouse] if spouse is not None else [])
     dividends = sum_dividends(earners)
+    short_term_gains, long_term_gains = sum_schedule_d_gains(earners)
+    # A dependent's gains reach no column, but one that is not finite stops
+    # this projection as it stops the other three, whose fold reads everyone.
+    sum_schedule_d_gains(dependents)
 
     row: dict[str, Any] = {
         "taxsimid": taxsimid if taxsimid is not None else case.case_id,
@@ -304,7 +309,7 @@ def taxsim_input_for_case(
         # under metadata["taxsim_unprojected_inputs"]
         # (docs/taxsim-oracle-playbook.md).
         "intrec": _sum_fact(earners, Concepts.INTEREST_INCOME),
-        "stcg": _sum_fact(earners, Concepts.SHORT_TERM_CAPITAL_GAINS),
+        "stcg": short_term_gains,
         # ltcg is "Long Term Capital Gains or losses". Form 1040 line 7a
         # capital gain distributions reported without Schedule D are
         # long-term gains (26 USC 852(b)(3)(B)) and TAXSIM-35 has no column
@@ -313,7 +318,7 @@ def taxsim_input_for_case(
         # The sum comes out the same whether or not the fold moved the
         # distributions onto Schedule D
         # (core/investment_income.with_schedule_d_fold).
-        "ltcg": _sum_fact(earners, Concepts.LONG_TERM_CAPITAL_GAINS)
+        "ltcg": long_term_gains
         + sum_non_schedule_d_capital_gain_distributions(earners),
         "pensions": _sum_fact(earners, Concepts.PENSION_INCOME),
         # Rental/royalty income flows through TAXSIM's other-property

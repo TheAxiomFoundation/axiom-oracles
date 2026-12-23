@@ -23,6 +23,7 @@ from axiom_oracles.bridges.state_tax_populace_runner import (
     select_ready_tax_units,
     validate_campaign_dataset_identity,
 )
+from axiom_oracles.populations.populace_us import POPULACE_STORED_INPUTS
 
 _UT_PREFIX = (
     "us-ut:policies/income_tax/"
@@ -3804,6 +3805,8 @@ def test_taxsim_person_table_mirrors_the_microcosm_tax_unit_loader() -> None:
 
 def test_calculate_taxsim_targets_projects_and_grades_ready_units() -> None:
     class FakeSimulation:
+        input_variables = POPULACE_STORED_INPUTS
+
         def __init__(self, dataset):
             assert dataset == "dataset"
 
@@ -3897,12 +3900,17 @@ def test_state_taxsim_comparison_persists_dropped_input_metadata(tmp_path) -> No
     assert report["taxsim_mismatch_count"] == 1
 
 
-def _taxsim_row_for_investment_income(**person_overrides):
+def _taxsim_row_for_investment_income(
+    *, stored=POPULACE_STORED_INPUTS, **person_overrides
+):
     """The TAXSIM row the campaign projects for one joint tax unit with a
-    child, plus the PolicyEngine variables it calculated."""
+    child, plus the PolicyEngine variables it calculated. ``stored`` names the
+    inputs the dataset stores."""
     calculated: list[str] = []
 
     class FakeSimulation:
+        input_variables = stored
+
         def __init__(self, dataset):
             assert dataset == "dataset"
 
@@ -3988,8 +3996,31 @@ def test_calculate_taxsim_targets_adds_line_7a_to_schedule_d_gain() -> None:
     assert row["stcg"] == -500.0
 
 
+@pytest.mark.parametrize(
+    "missing",
+    [
+        "qualified_dividend_income",
+        "non_qualified_dividend_income",
+        "non_sch_d_capital_gains",
+        "tax_exempt_interest_income",
+    ],
+)
+def test_calculate_taxsim_targets_stops_when_the_dataset_stores_no_column(
+    missing,
+) -> None:
+    """PolicyEngine returns zeros for an input the dataset does not store, as
+    this fake does, so the leg must stop on the missing column itself."""
+    stored = [name for name in POPULACE_STORED_INPUTS if name != missing]
+    with pytest.raises(
+        StateTaxPopulationRoutingError, match=f"no column for '{missing}'"
+    ):
+        _taxsim_row_for_investment_income(stored=stored)
+
+
 def test_calculate_taxsim_targets_skips_unmapped_jurisdictions() -> None:
     class FakeSimulation:
+        input_variables = POPULACE_STORED_INPUTS
+
         def __init__(self, dataset):
             pass
 

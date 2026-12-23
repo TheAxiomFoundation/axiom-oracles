@@ -1356,18 +1356,26 @@ US_TAX_ORACLE_PROGRAM_RULES = (
         dtype="Money",
         unit="USD",
         source=(
-            "Oracle comparison bridge matching PolicyEngine Schedule D worksheet "
-            "line 9, with line 7a added to the Schedule D term as in "
-            "Tax-Calculator's dwks9"
+            "Oracle comparison bridge for Schedule D worksheet line 9: line 7 "
+            "less line 8, without qualified dividends, as in PolicyEngine's "
+            "dwks09 since PolicyEngine/policyengine-us#9573. The bridge adds "
+            "Form 1040 line 7a to line 7, as Tax-Calculator's dwks9 does."
         ),
-        # PolicyEngine's dwks09 takes line 7a instead of the Schedule D term
-        # whenever line 7a exceeds zero. The two agree on every return without
-        # both, which the Schedule D fold guarantees for the head and the
-        # spouse a Case records or names. They differ only on a Case that
-        # does neither, where _tax_filers pairs two adults the fold treats as
-        # separate returns: one adult's line 7a can sit beside the other's
-        # Schedule D gain. Adding keeps that gain in line 9, as the 1(h)
-        # long-term gain input below keeps it.
+        # Line 7 is the smaller of the net long-term gain and the net gain, and
+        # qualified dividends enter on line 10. PolicyEngine's dwks09 also
+        # counted them here until PolicyEngine/policyengine-us#9573
+        # (2026-09-23), so older versions, 1.752.2 and 1.764.6 included, count
+        # them twice beside a short-term gain.
+        #
+        # PolicyEngine-US 1.764.6's dwks09 takes line 7a instead of the
+        # Schedule D term whenever line 7a exceeds zero. That gives the same
+        # line 9 on a return without both, and the Schedule D fold leaves no
+        # return with both for the head and the spouse a Case records or
+        # names. It matters only on a Case that does neither, where
+        # _tax_filers pairs two adults the fold treats as separate returns:
+        # one adult's line 7a can sit beside the other's Schedule D gain.
+        # Adding keeps that gain in line 9, as the 1(h) long-term gain input
+        # below keeps it.
         formula=(
             "max("
             "0, "
@@ -1375,8 +1383,7 @@ US_TAX_ORACLE_PROGRAM_RULES = (
             "+ max("
             "0, "
             "min("
-            "capital_gains_tax_long_term_capital_gains "
-            "+ capital_gains_tax_qualified_dividend_income, "
+            "capital_gains_tax_long_term_capital_gains, "
             "net_capital_gains"
             ")"
             ") "

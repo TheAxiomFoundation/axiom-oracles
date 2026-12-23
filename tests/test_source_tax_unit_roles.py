@@ -84,6 +84,7 @@ from axiom_oracles.bridges.tax_unit_roles import (
 )
 from axiom_oracles.core.case import Case, Concepts, Entity
 from axiom_oracles.populations.populace_us import (
+    POPULACE_STORED_INPUTS,
     PopulaceUsCaseLoader,
     _person_entity,
     _PersonRow,
@@ -681,6 +682,8 @@ def test_the_bridge_loader_applies_the_roles_before_policyengine_calculates(
 
 class CaseLoaderSimulation(AgeRankedSimulation):
     """The variables PopulaceUsCaseLoader reads, over one household."""
+
+    input_variables = POPULACE_STORED_INPUTS
 
     def calculate(self, variable, period, map_to=None):
         if variable in {"is_tax_unit_head", "is_tax_unit_spouse", "is_tax_unit_dependent", "person_id"}:

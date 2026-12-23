@@ -23,7 +23,10 @@ from urllib.parse import urlparse
 
 from axiom_oracles.engine_identity import engine_receipt
 
-from ..populations.populace_us import POPULACE_DIVIDEND_VARIABLES
+from ..populations.populace_us import (
+    POPULACE_DIVIDEND_VARIABLES,
+    require_stored_inputs,
+)
 from .tax_unit_roles import dataset_year, populace_us_microsimulation
 from .state_tax_populace import (
     ALLOWED_DERIVED_PE_BOUNDARIES,
@@ -1899,10 +1902,16 @@ def calculate_taxsim_targets(
             "match certified person_tax_unit_id"
         )
 
+    # PolicyEngine returns zeros for an input the dataset does not store. For
+    # the dividend, line 7a and tax-exempt interest columns this check stops
+    # the leg, as it stops the Case loader. The other variables have no such
+    # check: a dataset without their columns still reads as zeros.
+    require_stored_inputs(sim, error=StateTaxPopulationRoutingError)
+
     def _person_array(variable: str) -> list[Any]:
-        # Fail closed: a variable that cannot be calculated (renamed or
-        # removed on a policyengine-us upgrade, missing dataset input) must
-        # stop the leg, not silently zero an input for the whole population.
+        # Fail closed: a variable that PolicyEngine cannot calculate (renamed
+        # or removed on a policyengine-us upgrade) must stop the leg, not
+        # silently zero an input for the whole population.
         try:
             values = _array_values(sim.calculate(variable, period=year))
         except Exception as exc:

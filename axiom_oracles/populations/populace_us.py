@@ -709,9 +709,11 @@ class PopulaceUsCaseLoader:
             )
             for concept, pe_variable in _PERSON_NON_WAGE_VARIABLES.items()
         }
-        # These sources fail closed: a renamed or missing variable must stop
-        # the load, not zero the concept. Form 1040 lines 3b and 3a come from
-        # the artifact's PUF dividend split; see POPULACE_DIVIDEND_VARIABLES.
+        # These sources fail closed: a renamed variable or a column that the
+        # dataset does not store must stop the load, not zero the concept. Form
+        # 1040 lines 3b and 3a come from the artifact's PUF dividend split; see
+        # POPULACE_DIVIDEND_VARIABLES.
+        require_stored_inputs(sim)
         qualified, non_qualified = (
             _calculate_values(
                 sim,
@@ -853,6 +855,14 @@ POPULACE_DIVIDEND_VARIABLES = (
     "non_qualified_dividend_income",
 )
 
+#: Person inputs that a dataset must store (:func:`require_stored_inputs`). The
+#: Case loader and the state campaign's TAXSIM leg both read them. The
+#: certified artifact stores all four.
+POPULACE_STORED_INPUTS = (
+    *POPULACE_DIVIDEND_VARIABLES,
+    *_STRICT_PERSON_NON_WAGE_VARIABLES.values(),
+)
+
 #: Case metadata key recording how many of the Case's people had their Form
 #: 1040 line 7a capital gain distributions moved onto Schedule D (long-term
 #: capital gains) because their return also carries Schedule D amounts.
@@ -981,6 +991,20 @@ def _calculate_values(
             f"{size} people"
         )
     return values
+
+
+def require_stored_inputs(sim, *, error: type[Exception] = RuntimeError) -> None:
+    """Raise ``error`` unless the dataset stores all :data:`POPULACE_STORED_INPUTS`.
+
+    PolicyEngine returns zeros, not an error, for an input that the dataset does
+    not store, so a successful ``calculate`` cannot show the gap.
+    ``input_variables`` names the inputs that the simulation read from its
+    dataset.
+    """
+    stored = set(sim.input_variables)
+    missing = [variable for variable in POPULACE_STORED_INPUTS if variable not in stored]
+    if missing:
+        raise error("The dataset stores no column for " + ", ".join(map(repr, missing)))
 
 
 def _values(value) -> list[Any]:

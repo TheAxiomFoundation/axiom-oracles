@@ -91,8 +91,12 @@ meeting it.
 ## What the Microcosm producer loads
 
 `populations/populace_us.py` builds line 3b as `qualified_dividend_income +
-non_qualified_dividend_income` and line 3a as `qualified_dividend_income`,
-and fails closed if PolicyEngine cannot calculate either.
+non_qualified_dividend_income` and line 3a as `qualified_dividend_income`.
+PolicyEngine returns zeros, not an error, for an input that the dataset does
+not store, so the loader first checks that the dataset stores both columns,
+line 7a's `non_sch_d_capital_gains` and `tax_exempt_interest_income`, and
+stops if one is missing. It also stops if PolicyEngine cannot calculate one of
+them.
 
 It does not read the artifact's stored `dividend_income` column.
 PolicyEngine-US defines `dividend_income` as an alias of
@@ -118,10 +122,9 @@ legacy column also has amounts on 4,969 spouse rows and 142 dependent rows,
 and 11,760 persons carry it with no split at all ($59.0M); the Case carries
 no dividends for them.
 
-The loader reads line 7a, fail closed, on both case units, like the Schedule
-D gains: both report one kind of income, and the fold below must give a
-person the same dividend and capital-gain facts on a household Case and on a
-tax-unit Case.
+The loader reads line 7a on both case units, like the Schedule D gains: both
+report one kind of income, and the fold below must give a person the same
+dividend and capital-gain facts on a household Case and on a tax-unit Case.
 
 The Axiom benefit income lists
 (`axiom_oracles/data/populace_input_mapping.yaml`) that count dividends count
@@ -167,7 +170,8 @@ The same function applies the fold twice:
   long-term gain plus line 7a on either path.
 
 The state-tax campaign's TAXSIM leg (`bridges/state_tax_populace_runner.py`)
-reads the same dividend and line 7a sources as the loader.
+reads the same dividend and line 7a sources as the loader and stops on the
+same missing columns.
 
 ## Engine differences to expect
 
@@ -195,11 +199,19 @@ reads the same dividend and line 7a sources as the loader.
     `dividends`, `otherprop` and `ltcg` alike, so it covers every Case line; but it
     reduces the credit dollar for dollar above the limit instead of
     disallowing it.
-- **Schedule D worksheet line 9.** PolicyEngine-US 1.764.6's `dwks09`
+- **Schedule D worksheet line 9, qualified dividends.** Line 9 is line 7 less
+  line 8, and the qualified dividends enter on line 10. The Axiom bridge's
+  `capital_gains_worksheet_line_9` follows that, and so does PolicyEngine's
+  `dwks09` since PolicyEngine/policyengine-us#9573 (2026-09-23). Older
+  versions, 1.752.2 and 1.764.6 included, add the qualified dividends to the
+  long-term gain before the cap at the net gain. On a return with a net
+  short-term gain and qualified dividends, their line 9 is too high by up to
+  the smaller of the two, and line 10 counts that amount again.
+- **Schedule D worksheet line 9, line 7a.** PolicyEngine-US 1.764.6's `dwks09`
   takes `non_sch_d_capital_gains` in place of the Schedule D term whenever it
   exceeds zero. Tax-Calculator 6.7.1's `dwks9` adds `e01100` to the Schedule D
   term ("The two cases are mutually exclusive, so the sum captures both"), and
-  so does the Axiom bridge's `capital_gains_worksheet_line_9`. The forms agree
+  so does the Axiom bridge's `capital_gains_worksheet_line_9`. The two agree
   on a return without both, which the fold leaves on every return. They differ
   where an engine prices two returns as one: PolicyEngine-US 1.764.6's sum
   over every member, which puts a dependent's gain beside the filers' line 7a,

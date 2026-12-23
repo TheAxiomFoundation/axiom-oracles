@@ -260,6 +260,8 @@ def test_normalized_facts_keep_absent_facts_absent() -> None:
     ],
 )
 def test_fold_applies_form_1040_line_7_exception_1(members, folded, expected) -> None:
+    # The fold changes the facts it is given; pytest shares the parameters.
+    members = [dict(member) for member in members]
     assert fold_capital_gain_distributions_into_schedule_d(members) == folded
     assert members == expected
 
@@ -271,6 +273,13 @@ def test_a_dependents_schedule_d_does_not_move_the_filers_line_7a() -> None:
     assert fold_tax_unit_returns(filers, [child]) == 1
     assert filers == [{CGD: 2_000}, {CGD: 100}]
     assert child == {STCG: -400, LTCG: 300}
+
+
+def test_each_dependent_files_alone() -> None:
+    # One child's Schedule D gain never moves the other child's line 7a.
+    children = [{CGD: 300}, {LTCG: 400}]
+    assert fold_tax_unit_returns([{CGD: 2_000}], children) == 0
+    assert children == [{CGD: 300}, {LTCG: 400}]
 
 
 def test_with_schedule_d_fold_keeps_entities_it_does_not_change() -> None:
@@ -538,15 +547,15 @@ def test_axiom_bridge_takes_line_7a_as_an_input_wherever_gains_flow() -> None:
         ]
     )
     # The worksheet lines already read it. Line 9 adds line 7a to the
-    # Schedule D term, as Tax-Calculator's dwks9 does. PolicyEngine's dwks09
-    # instead drops the Schedule D term whenever line 7a is positive; the two
-    # agree on every return the fold leaves, which never has both.
+    # Schedule D term, as Tax-Calculator's dwks9 does. PolicyEngine-US
+    # 1.764.6's dwks09 instead drops the Schedule D term whenever line 7a is
+    # positive; that gives the same line 9 on every return the fold leaves,
+    # which never has both. Qualified dividends are on line 10, not line 9.
     for line in ("capital_gains_worksheet_line_9", "capital_gains_worksheet_line_10"):
         assert "non_sch_d_capital_gains" in formulas[line]
     assert formulas["capital_gains_worksheet_line_9"] == (
         "max(0, non_sch_d_capital_gains + max(0, min("
-        "capital_gains_tax_long_term_capital_gains "
-        "+ capital_gains_tax_qualified_dividend_income, net_capital_gains)) "
+        "capital_gains_tax_long_term_capital_gains, net_capital_gains)) "
         "- min(0, investment_income_form_4952))"
     )
     assert "person_non_sch_d_capital_gains" in formulas["person_agi_for_co_withholding"]
@@ -572,12 +581,27 @@ def test_worksheet_lines_9_and_10_read_the_return_alone() -> None:
         assert _worksheet_lines(_case(head, child)) == (2_000, 5_000)
 
 
+@pytest.mark.parametrize(
+    ("short_term", "long_term", "line_9"),
+    [(5_000, 0, 0), (5_000, 1_000, 1_000), (-400, 1_000, 600), (5_000, -1_000, 0)],
+)
+def test_worksheet_line_9_leaves_out_qualified_dividends(
+    short_term, long_term, line_9
+) -> None:
+    # Line 7 is the smaller of the net long-term gain and the net gain, and
+    # line 9 is line 7 less line 8 (zero here). Line 10 adds line 3a's 3,000,
+    # so counting it in line 9 too would tax a short-term gain as long-term.
+    facts = {DIV: 3_000, QDIV: 3_000, STCG: short_term, LTCG: long_term}
+    case = _case(_person("person-1", "HeadOfHousehold", 45, **facts))
+    assert _worksheet_lines(case) == (line_9, line_9 + 3_000)
+
+
 def test_worksheet_line_9_keeps_a_gain_beside_another_adults_line_7a() -> None:
     """A Case that names no spouse and records no roles: the bridge pairs the
     two adults, whose returns the fold keeps apart. Line 9 is 2,000 of line
-    7a + min(1,000 + 3,000, 1,000) = 3,000. Taking line 7a in place of the
-    Schedule D term, as PolicyEngine's dwks09 does, would give 2,000 and
-    leave line 9 1,000 short of the 1(h) long-term gain input."""
+    7a + the 1,000 of long-term gain = 3,000. Taking line 7a in place of the
+    Schedule D term, as PolicyEngine-US 1.764.6's dwks09 does, would give
+    2,000 and leave line 9 1,000 short of the 1(h) long-term gain input."""
     case = _case(
         WORKED.entities[0], _person("person-2", "Other", 38, **{LTCG: 1_000})
     )
@@ -719,6 +743,80 @@ def test_mixed_return_nets_distributions_on_schedule_d_in_every_engine() -> None
         ]
         == 0
     )
+
+
+def test_policyengine_dataset_rows_fold_schedule_d() -> None:
+    """The batch path builds its person rows itself, so it needs the fold as
+    much as the situation and the household calculator do."""
+    rows = PolicyEngineRunner()._policyengine_dataset_rows([MIXED], [])[0]
+    assert [
+        (row["long_term_capital_gains"], row["non_sch_d_capital_gains"]) for row in rows
+    ] == [(-3_000, 0), (500, 0), (0, 300)]
+
+
+@pytest.mark.parametrize(("line_7a", "qualifies"), [(2_000, True), (4_000, False)])
+def test_line_7a_is_a_dependents_gross_income(line_7a, qualifies) -> None:
+    """26 USC 152(d)(1)(B): a 20-year-old whose gross income reaches the
+    exemption amount (5,300 for 2026) does not make the parent a head of
+    household. Wages of 3,000 stay below it, so line 7a decides."""
+    case = _case(
+        _person(
+            "person-1", "HeadOfHousehold", 45, **{Concepts.YEARLY_EARNED_INCOME: 40_000}
+        ),
+        _person(
+            "person-2",
+            "Dependent",
+            20,
+            **{Concepts.YEARLY_EARNED_INCOME: 3_000, CGD: line_7a},
+        ),
+    )
+    # Tax-Calculator's MARS: 4 head of household, 1 single.
+    assert taxcalc_input_for_case(case)["MARS"] == (4 if qualifies else 1)
+    # The Axiom filing status: 3 head of household, 0 single.
+    status = _axiom_records(case)[
+        ("tax_unit", "us:statutes/26/1401#input.filing_status")
+    ]
+    assert status == (3 if qualifies else 0)
+
+
+def test_colorado_withholding_counts_a_filer_whose_income_is_line_7a() -> None:
+    case = _case(
+        _person(
+            "person-1", "HeadOfHousehold", 45, **{Concepts.YEARLY_EARNED_INCOME: 40_000}
+        ),
+        _person("person-2", "Spouse", 44, **{CGD: 500}),
+    )
+    reader = reader_for_case(
+        attach_axiom_tax_inputs_to_case(case), US_TAX_ORACLE_PROGRAM_RULES
+    )
+    assert reader.value("co_withholding_filer_count") == 2
+
+
+@pytest.mark.parametrize("index", [0, 1, 2], ids=["head", "spouse", "child"])
+@pytest.mark.parametrize("gain", [STCG, LTCG])
+@pytest.mark.parametrize(
+    "project",
+    [
+        taxsim_input_for_case,
+        taxcalc_input_for_case,
+        _axiom_records,
+        _policyengine_rows,
+    ],
+)
+def test_every_projection_refuses_a_gain_that_is_not_finite(
+    project, gain, index
+) -> None:
+    # Everyone has gains, so a reader that stops at the first one misses it.
+    people = [
+        _person(f"person-{number}", relation, age, **{STCG: 100, LTCG: 100})
+        for number, (relation, age) in enumerate(
+            [("HeadOfHousehold", 44), ("Spouse", 42), ("Child", 11)], start=1
+        )
+    ]
+    project(_case(*people))
+    people[index].facts[gain] = float("nan")
+    with pytest.raises(ValueError, match="must be finite"):
+        project(_case(*people))
 
 
 # A household Case that records no tax units: person 0 is the head and every
@@ -1468,9 +1566,50 @@ def _income_lists(node):
             yield from _income_lists(item)
 
 
-def test_no_benefit_income_list_counts_qualified_dividends_twice() -> None:
-    table = yaml.safe_load(MAPPING_YAML.read_text())
-    lists = list(_income_lists(table))
+@pytest.fixture(scope="module")
+def income_lists():
+    return list(_income_lists(yaml.safe_load(MAPPING_YAML.read_text())))
+
+
+@pytest.mark.parametrize(
+    "slot",
+    [
+        "countable_monthly_unearned_income",
+        "snap_total_monthly_unearned_income",
+        "snap_gross_monthly_income",
+        "snap_monthly_household_income",
+        "unearned_income",
+        "gross_monthly_income",
+        "countable_unearned_income_after_exclusions_and_disregards",
+        "household_income_as_fraction_of_fpl",
+        "countable_unearned_income",
+        "unearned_income_received",
+        "countable_gross_unearned_income_after_disregards",
+        "countable_income_for_basic_cash_assistance",
+        "ca_countable_other_unearned_income",
+        "unearned_income_in_budget_month",
+        "unit_receives_no_income_other_than_mfip",
+        "unit_receives_unearned_income_only",
+        "unit_has_earned_income_only",
+        "caretaker_relative_family_unearned_income",
+        "gross_countable_income",
+        "assistance_unit_included_income",
+        "gross_income",
+    ],
+)
+def test_benefit_income_list_counts_line_3b_once(income_lists, slot) -> None:
+    facts = [
+        fact
+        for match, names in income_lists
+        if match["value"] == slot
+        for fact in names
+    ]
+    assert facts.count("DIVIDEND_INCOME") == 1
+    assert "QUALIFIED_DIVIDEND_INCOME" not in facts
+
+
+def test_no_benefit_income_list_counts_qualified_dividends_twice(income_lists) -> None:
+    lists = income_lists
     assert any("DIVIDEND_INCOME" in facts for _, facts in lists)
     offenders = [
         match

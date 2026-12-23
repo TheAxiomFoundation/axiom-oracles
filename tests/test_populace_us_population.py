@@ -670,6 +670,30 @@ def test_loader_fails_closed_when_an_investment_variable_is_missing(
         _load(case_unit, drop=(missing,))
 
 
+@pytest.mark.parametrize("case_unit", ["tax_unit", "household"])
+@pytest.mark.parametrize(
+    "missing",
+    [
+        "qualified_dividend_income",
+        "non_qualified_dividend_income",
+        "non_sch_d_capital_gains",
+        "tax_exempt_interest_income",
+    ],
+)
+def test_loader_stops_when_the_dataset_stores_no_column(missing, case_unit) -> None:
+    # PolicyEngine defines the variable, so it returns zeros for a column the
+    # dataset lacks; only the simulation's stored inputs show the gap.
+    def factory(dataset):
+        sim = FakeMicrosimulation(dataset, person_overrides={missing: [0, 0, 0]})
+        sim.input_variables = [name for name in sim.person_data if name != missing]
+        return sim
+
+    with pytest.raises(RuntimeError, match=f"no column for '{missing}'"):
+        load_populace_us_cases(
+            period="2026", case_unit=case_unit, microsimulation_factory=factory
+        )
+
+
 def test_loader_dividend_sources_are_policyengine_inputs() -> None:
     policyengine_us = pytest.importorskip("policyengine_us")
     variables = policyengine_us.system.system.variables
@@ -952,6 +976,9 @@ class FakeMicrosimulation:
             "tax_exempt_interest_income": [2_500.0, 0.0, 700.0],
         }
         self.person_data.update(person_overrides or {})
+        # The person columns PolicyEngine read from the dataset. ``drop`` takes
+        # a variable from PolicyEngine, not from the dataset.
+        self.input_variables = list(self.person_data)
         for variable in drop:
             del self.person_data[variable]
 

@@ -108,6 +108,19 @@ def sum_non_schedule_d_capital_gain_distributions(
     return sum(person_non_schedule_d_capital_gain_distributions(p) for p in people)
 
 
+def sum_schedule_d_gains(
+    people: Iterable[Entity | Mapping[str, Any]],
+) -> tuple[float, float]:
+    """The people's Schedule D net short- and long-term gain or loss, without
+    line 7a. A gain that is not finite raises ``ValueError``."""
+
+    people = list(people)
+    return (
+        sum(_fact(person, Concepts.SHORT_TERM_CAPITAL_GAINS) for person in people),
+        sum(_fact(person, Concepts.LONG_TERM_CAPITAL_GAINS) for person in people),
+    )
+
+
 def normalized_investment_income_facts(facts: Mapping[str, Any]) -> dict[str, Any]:
     """A copy of person facts with the dividend and line 7a facts normalized.
 
@@ -144,12 +157,16 @@ def fold_capital_gain_distributions_into_schedule_d(
     """
 
     members = list(members)
-    files_schedule_d = any(
-        _fact(member, Concepts.SHORT_TERM_CAPITAL_GAINS)
-        or _fact(member, Concepts.LONG_TERM_CAPITAL_GAINS)
+    # A list, so that it reads every gain: one that is not finite always raises.
+    schedule_d_amounts = [
+        _fact(member, concept)
         for member in members
-    )
-    if not files_schedule_d:
+        for concept in (
+            Concepts.SHORT_TERM_CAPITAL_GAINS,
+            Concepts.LONG_TERM_CAPITAL_GAINS,
+        )
+    ]
+    if not any(schedule_d_amounts):
         return 0
     folded = 0
     for member in members:
