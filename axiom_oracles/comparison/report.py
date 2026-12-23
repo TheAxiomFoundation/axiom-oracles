@@ -152,6 +152,7 @@ class ComparisonReportAccumulator:
         self._output_rows: list[dict] = []
         self._mismatch_rows: list[dict] = []
         self._error_rows: list[dict] = []
+        self._undetermined_rows: list[dict] = []
         self._left_engine: str | None = None
         self._right_engine: str | None = None
         self._seen_case_ids: set[int | str] = set()
@@ -284,6 +285,7 @@ class ComparisonReportAccumulator:
             _mismatch_rows(comparisons, cases_by_id, self._mappings_by_id)
         )
         self._error_rows.extend(_error_rows(comparisons))
+        self._undetermined_rows.extend(_undetermined_rows(comparisons))
         self._append_case_rows(
             _case_rows(
                 comparisons,
@@ -334,6 +336,9 @@ class ComparisonReportAccumulator:
         # errors keep their exact pre-existing summary shape.
         if engine_error_count:
             summary["engine_error_count"] = engine_error_count
+        # The same rule: absent when every engine gave every value.
+        if self._undetermined_rows:
+            summary["undetermined_count"] = len(self._undetermined_rows)
         report = {
             **({"provenance": {
                 "relation_binding_diagnostics": self._relation_binding_diagnostics,
@@ -363,6 +368,8 @@ class ComparisonReportAccumulator:
             "attestation": self._attestation(),
             "mismatches": list(self._mismatch_rows),
             "errors": list(self._error_rows),
+            **({"undetermined": list(self._undetermined_rows)}
+               if self._undetermined_rows else {}),
             "cases": self._stored_case_rows() if include_cases else [],
         }
         if self.engine_identity:
@@ -538,6 +545,9 @@ def _mismatch_rows(
                 row["facts"] = dict(facts)
             if error is not None:
                 row["error"] = error
+            undetermined = _undetermined_record(item, mismatch)
+            if undetermined is not None:
+                row["undetermined"] = undetermined
             rows.append(row)
     return rows
 
@@ -623,6 +633,60 @@ def _error_rows(comparisons: list[HouseholdComparison]) -> list[dict]:
     return rows
 
 
+def _undetermined_sides(
+    item: HouseholdComparison, comparison: VariableComparison
+) -> list[tuple[str, str, tuple[tuple[str, str], ...]]]:
+    return [
+        (side, engine, outputs)
+        for side, engine, outputs in (
+            ("left", item.left_engine, comparison.left_undetermined),
+            ("right", item.right_engine, comparison.right_undetermined),
+        )
+        if outputs
+    ]
+
+
+def _undetermined_record(
+    item: HouseholdComparison, comparison: VariableComparison
+) -> dict | None:
+    """``row["undetermined"]``: the outputs an engine left without a value, and why.
+
+    Shaped like ``row["error"]``: the left side comes first, and the right side
+    rides along under ``other_side`` when both have one. The row keeps its
+    ``missing_*`` kind, so a reader that knows no reason still counts it as
+    missing. Only this row has no value; an engine error covers the whole case.
+    """
+
+    records = [
+        {"engine": engine, "side": side, "outputs": dict(outputs)}
+        for side, engine, outputs in _undetermined_sides(item, comparison)
+    ]
+    if not records:
+        return None
+    record: dict[str, Any] = records[0]
+    if len(records) > 1:
+        record["other_side"] = records[1]
+    return record
+
+
+def _undetermined_rows(comparisons: list[HouseholdComparison]) -> list[dict]:
+    """One row for each output an engine left without a value in a comparison."""
+    return [
+        {
+            "case_id": item.household_id,
+            "side": side,
+            "engine": engine,
+            "concept": comparison.variable,
+            "output": output,
+            "reason": reason,
+        }
+        for item in comparisons
+        for comparison in item.comparisons
+        for side, engine, outputs in _undetermined_sides(item, comparison)
+        for output, reason in outputs
+    ]
+
+
 def _case_rows(
     comparisons: list[HouseholdComparison],
     cases_by_id: dict[int | str, Case],
@@ -653,6 +717,7 @@ def _case_rows(
                     engine_error=item.has_engine_errors,
                     facts=facts,
                     error=error,
+                    undetermined=_undetermined_record(item, mismatch),
                 )
                 for mismatch in item.mismatches()
             ],
@@ -680,6 +745,7 @@ def _case_mismatch_row(
     engine_error: bool = False,
     facts: Mapping | None = None,
     error: dict | None = None,
+    undetermined: dict | None = None,
 ) -> dict:
     mapping = mappings_by_id.get(mismatch.variable)
     row = {
@@ -697,6 +763,8 @@ def _case_mismatch_row(
         row["facts"] = dict(facts)
     if error is not None:
         row["error"] = error
+    if undetermined is not None:
+        row["undetermined"] = undetermined
     return row
 
 

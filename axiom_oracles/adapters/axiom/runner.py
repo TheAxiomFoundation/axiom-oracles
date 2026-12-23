@@ -265,9 +265,11 @@ class AxiomRulesRunner(EngineAdapter):
             output_aliases=output_aliases,
         )
         results = [_remap_output_aliases(result, output_aliases) for result in results]
-        if not missing_outputs:
-            return results
-        # Added last: candidate selection skips a candidate with errors.
+        held_outputs = [
+            output for output in output_targets if output not in missing_outputs
+        ]
+        # Added last: candidate selection skips a candidate with errors, and
+        # both reasons are about the names the caller asked for.
         explained = []
         for case, result in zip(cases, results, strict=True):
             wanted = list(output_targets)
@@ -280,7 +282,13 @@ class AxiomRulesRunner(EngineAdapter):
                 for output in dict.fromkeys(wanted)
                 if output in missing_outputs
             ]
-            explained.append(replace(result, errors=(*result.errors, *errors)))
+            explained.append(
+                replace(
+                    result,
+                    errors=(*result.errors, *errors),
+                    undetermined=_undetermined_outputs(held_outputs, result),
+                )
+            )
         return explained
 
     def run_households(
@@ -1354,6 +1362,32 @@ def _missing_outputs(
                 f"`{output}`, so no module it imports defines it"
             )
     return missing
+
+
+def _undetermined_outputs(
+    outputs: list[str],
+    result: EngineResult,
+) -> dict[str, str]:
+    """The outputs the engine ran and gave no value, and why.
+
+    The program holds each of them. When the engine or this adapter reported an
+    error, that error is the reason every value is missing, so there is nothing
+    to add.
+    """
+
+    if result.errors:
+        return {}
+    undetermined: dict[str, str] = {}
+    for output in outputs:
+        if result.values.get(output) is not None:
+            continue
+        undetermined[output] = (
+            f"the Axiom engine ran requested output `{output}` and left it undetermined"
+            if output in result.values
+            else f"the Axiom engine's answer gives requested output `{output}` no "
+            "value for the queried entity"
+        )
+    return undetermined
 
 
 def _result_selection_outputs(cases: list[Case]) -> list[str]:
