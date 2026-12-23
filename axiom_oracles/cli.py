@@ -579,7 +579,10 @@ def sanity_check(
     "--concept",
     "concepts",
     multiple=True,
-    help="Concept ID to compare. Defaults to the mapped intersection for both engines.",
+    help=(
+        "Concept ID to compare. Defaults to the mapped intersection for both "
+        "engines, without the outputs that the Axiom program cannot answer."
+    ),
 )
 @click.option(
     "--category",
@@ -812,13 +815,12 @@ def compare(
         def resolve_mappings(
             mapping_locales: set[str], named: set[str]
         ) -> list[ProgramMapping]:
-            """The outputs to compare. ``named`` are the user's or the suite's own.
+            """The outputs to compare, given those the user or the suite ``named``.
 
-            When something was named, those outputs are all there is, apart from
-            components. Everything else is inferred from the concept map, which
-            does not know the Axiom program. So the program is asked, and an
-            inferred output it cannot answer is left out. A named one stays, and
-            is an error on every case (axiom-oracles#760).
+            A named output stays whatever the program holds: one it lacks is an
+            error on every case. Any other output is inferred from the concept
+            map, which does not know the program. So the program is asked, and
+            an inferred output it cannot answer is left out (axiom-oracles#760).
             """
             nonlocal axiom_runner, outputs_left_out
             mappings = comparable_mappings(
