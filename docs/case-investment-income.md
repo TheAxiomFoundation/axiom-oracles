@@ -174,8 +174,37 @@ The state-tax campaign's TAXSIM leg (`bridges/state_tax_populace_runner.py`)
 reads the same dividend and line 7a sources as the loader and stops on the
 same missing columns.
 
+## A joint return nets both spouses
+
+A couple files one Schedule D. 26 CFR 1.1211-1(b)(6)(iii): "In the case of a
+joint return, the limitation under section 1211(b) and this paragraph,
+relating to the allowance of losses from sales or exchanges of capital assets,
+is to be computed and the net capital loss determined with respect to the
+combined taxable income and the combined capital gains and losses of the
+spouses."
+
+The Axiom bridge puts each filer's net gain and line 7a in gross income. Its
+`limited_capital_loss` then deducts the filers' net losses up to those gains
+plus the 26 USC 1211(b) limit ($3,000, or $1,500 for a separate return). The
+two add up to Form 1040 line 7a: Schedule D line 16, or line 21 when line 16
+is a loss. The preferential rates start from the filers' sums of short- and
+long-term amounts, so they net the same way.
+`tests/test_axiom_joint_capital_netting.py` checks both against the form.
+
 ## Engine differences to expect
 
+- **One spouse's loss against the other's gain.** PolicyEngine-US before
+  PolicyEngine/policyengine-us#9788 (2026-10-06), 1.752.2 and 1.764.6
+  included, adds each person's net gain to gross income and caps the sum of
+  the net losses at the limit. So on a joint return the part of one spouse's
+  loss above $3,000 never meets the other's gain. The Axiom bridge,
+  Tax-Calculator and TAXSIM net the two. With wages of 60,000, one spouse's
+  long-term gain of 10,000 and the other's long-term loss of 8,000, AGI is
+  67,000 in both of those PolicyEngine versions and 62,000 on the form. A
+  strict expected failure in `tests/test_investment_income_live_engines.py`
+  flips when the locked version has the fix. In the pinned artifact every
+  Schedule D and line 7a amount sits on a tax-unit head row, so no Case the
+  producer builds reaches this.
 - **PolicyEngine-US 1.752.2** predates PolicyEngine/policyengine-us#8839
   (issue #8828): `non_sch_d_capital_gains` enters its capital gains worksheet
   but not gross income or net investment income, so on a unit with line 7a its
@@ -211,13 +240,14 @@ same missing columns.
 - **Schedule D worksheet line 9, line 7a.** PolicyEngine-US 1.764.6's `dwks09`
   takes `non_sch_d_capital_gains` in place of the Schedule D term whenever it
   exceeds zero. Tax-Calculator 6.7.1's `dwks9` adds `e01100` to the Schedule D
-  term ("The two cases are mutually exclusive, so the sum captures both"), and
-  so does the Axiom bridge's `capital_gains_worksheet_line_9`. The two agree
-  on a return without both, which the fold leaves on every return. They differ
+  term ("The two cases are mutually exclusive, so the sum captures both"). The
+  Axiom bridge's `capital_gains_worksheet_line_9` counts line 7a as Schedule D
+  line 13 does, so a loss nets against it. All three agree on a return without
+  both, which the fold leaves on every return. They differ
   where an engine prices two returns as one: PolicyEngine-US 1.764.6's sum
   over every member, which puts a dependent's gain beside the filers' line 7a,
   and a Case that records no roles and names no spouse, where PolicyEngine and
-  the bridge pair two adults. There the bridge counts both amounts, as its
+  the bridge pair two adults. There the bridge nets both amounts, as its
   26 USC 1(h) long-term gain input does. In the pinned artifact every line 7a
   and Schedule D amount sits on a tax-unit head row, so no Case the producer
   builds reaches either difference. Within the bridge, line 9 reaches only

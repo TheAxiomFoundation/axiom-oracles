@@ -48,8 +48,24 @@ With all 5,000 qualified: line 5 = 43,900; tax = 1,240 + 12% x 31,500 =
 5,020. With none qualified: tax = 1,240 + 12% x 36,500 = 5,620. Line 3b is
 5,000 in all three, so AGI and taxable income never move with the split.
 
+Joint returns with one spouse's loss against the other's gain (#764), wages
+60,000. Table 1 (joint): "Not over $24,800: 10% of the taxable income; Over
+$24,800 but not over $100,800: $2,480 plus 12% of the excess over $24,800";
+standard deduction $32,200; maximum zero rate amount $98,900. Schedule D
+(Form 1040) for 2026 combines both spouses' amounts:
+
+    long-term gain 10,000, loss 8,000: line 15 = line 16 = 2,000 = line 7a
+        AGI 62,000; taxable income 29,800, of which 2,000 takes the 0% rate
+        tax = 2,480 + 12% x (27,800 - 24,800) = 2,840
+    line 7a 2,000, long-term loss 5,000: the distributions go on line 13, so
+        line 15 = line 16 = -3,000 = line 21 = line 7a
+        AGI 57,000; taxable income 24,800; tax = 2,480
+
 Known engine differences this module records rather than hides:
 
+- PolicyEngine-US before PolicyEngine/policyengine-us#9788 (2026-10-06) caps
+  the spouses' net losses at 3,000 before they meet the other's gain, so its
+  AGI on those two returns is 67,000 and 59,000. Strict expected failures.
 - TAXSIM-35 at law year 2026 gives 5,410.10 on the line 7a return, 67.40
   short of the worksheet, and the same on the Schedule D version, so the
   tests assert only its AGI, taxable income and that equivalence for those
@@ -138,6 +154,13 @@ def _parent(**facts):
     )
 
 
+def _joint(head, spouse):
+    return (
+        _person("person-1", "HeadOfHousehold", 45, **{WAGES: 60_000, **head}),
+        _person("person-2", "Spouse", 44, **spouse),
+    )
+
+
 HOUSEHOLDS = {
     "line-7a": _single(**{DIV: 5_000, QDIV: 3_000, CGD: 2_000}),
     "schedule-d": _single(**{DIV: 5_000, QDIV: 3_000, LTCG: 2_000}),
@@ -154,6 +177,8 @@ HOUSEHOLDS = {
         *_single(**{DIV: 5_000, QDIV: 3_000, CGD: 2_000}),
         _person("person-2", "Child", 10, **{LTCG: 1_000}),
     ),
+    "joint-gain-and-loss": _joint({LTCG: 10_000}, {LTCG: -8_000}),
+    "joint-line-7a-and-loss": _joint({CGD: 2_000}, {LTCG: -5_000}),
 }
 
 # (taxable income, tax before credits), worked in the module docstring.
@@ -163,6 +188,10 @@ WORKED = {
     "no-gain": (48_900, 5_260),
     "all-qualified": (48_900, 5_020),
     "none-qualified": (48_900, 5_620),
+}
+WORKED_JOINT = {
+    "joint-gain-and-loss": (29_800, 2_840),
+    "joint-line-7a-and-loss": (24_800, 2_480),
 }
 # AGI: wages 60,000 + line 3b 5,000 (+ the 2,000 of line 7a or Schedule D gain).
 WORKED_AGI = {
@@ -329,6 +358,51 @@ def test_engine_reproduces_the_worksheet(engine, case_id, request) -> None:
     taxable_income, tax = WORKED[case_id]
     assert values[Concepts.TAXABLE_INCOME] == pytest.approx(taxable_income, abs=0.01)
     assert values[Concepts.TAX_BEFORE_CREDITS] == pytest.approx(tax, abs=0.01)
+
+
+@pytest.mark.parametrize(
+    "engine",
+    [
+        "taxcalc_values",
+        pytest.param(
+            "policyengine_values",
+            marks=pytest.mark.xfail(
+                strict=True,
+                raises=AssertionError,
+                reason=(
+                    "the locked PolicyEngine-US caps one spouse's loss at 3,000 "
+                    "before the other's gain (PolicyEngine/policyengine-us#9788)"
+                ),
+            ),
+        ),
+    ],
+)
+@pytest.mark.parametrize("case_id", sorted(WORKED_JOINT))
+def test_engine_nets_the_spouses_on_one_schedule_d(engine, case_id, request) -> None:
+    values = request.getfixturevalue(engine)[case_id]
+    taxable_income, tax = WORKED_JOINT[case_id]
+    assert values[Concepts.TAXABLE_INCOME] == pytest.approx(taxable_income, abs=0.01)
+    assert values[Concepts.TAX_BEFORE_CREDITS] == pytest.approx(tax, abs=0.01)
+
+
+@pytest.mark.parametrize(
+    ("case_id", "agi", "preferential"),
+    [("joint-gain-and-loss", 62_000, 2_000), ("joint-line-7a-and-loss", 57_000, 0)],
+)
+def test_axiom_nets_the_spouses_on_one_schedule_d(
+    axiom_rule_values, case_id, agi, preferential
+) -> None:
+    values = axiom_rule_values[case_id]
+    assert values[AXIOM_AGI] == pytest.approx(agi)
+    assert values[AXIOM_WORKSHEET_LINE_9] == pytest.approx(preferential)
+    assert values[AXIOM_NET_CAPITAL_GAIN] == pytest.approx(preferential)
+
+
+@pytest.mark.parametrize("case_id", sorted(WORKED_JOINT))
+def test_taxsim_nets_the_spouses_on_one_schedule_d(taxsim_values, case_id) -> None:
+    assert taxsim_values[case_id][Concepts.TAXABLE_INCOME] == pytest.approx(
+        WORKED_JOINT[case_id][0], abs=0.01
+    )
 
 
 @pytest.mark.parametrize(
