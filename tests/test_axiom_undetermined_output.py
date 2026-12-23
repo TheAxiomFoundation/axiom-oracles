@@ -541,17 +541,40 @@ def test_an_engine_without_values_is_not_called_always_false(left, right, codes)
 
 @pytest.mark.parametrize("concept", [Concepts.SNAP_ELIGIBLE, "us:test#eligible"])
 @pytest.mark.parametrize(
-    ("second", "codes"), [([None], ["no_values"]), ([True], [])]
+    ("first", "second", "engines"),
+    [
+        (([None], [True]), ([None], [True]), ["left"]),
+        (([None], [True]), ([True], [True]), []),
+        (([None], [None]), ([None], [True]), ["left"]),
+        (([None], [None]), ([True], [None]), ["right"]),
+        (([None], [None]), ([True], [True]), []),
+        (([True], [True]), ([None], [True]), []),
+    ],
 )
-def test_merged_shards_raise_the_alarm_only_when_it_holds(concept, second, codes):
-    """It speaks for every case, so one value in another shard disproves it.
-    Merging recomputes the SNAP alarms and keeps the first shard's otherwise."""
-    _codes, first = _flags([None], [True], concept)
-    _codes, other = _flags(second, [True], concept)
+def test_merged_shards_raise_the_alarm_only_where_it_holds(
+    concept, first, second, engines
+):
+    """It speaks for every case, so one value in another shard disproves it for
+    that engine. Merging recomputes the SNAP alarms and keeps the first shard's
+    for every other concept."""
+    shards = [_flags(*sides, concept)[1] for sides in (first, second)]
 
-    [merged] = _script("merge_shard_reports").merge([first, other])["aggregates"]
+    [merged] = _script("merge_shard_reports").merge(shards)["aggregates"]
 
-    assert [f["code"] for f in merged["quality_flags"] if f["code"] == "no_values"] == codes
+    alarms = [f for f in merged["quality_flags"] if f["code"] == "no_values"]
+    assert [f["message"].partition(" engine in any case")[0] for f in alarms] == [
+        f"No value from the {engine}" for engine in engines
+    ]
+
+
+@pytest.mark.parametrize("concept", [Concepts.SNAP_ELIGIBLE, "us:test#eligible"])
+def test_merged_shards_keep_every_other_alarm(concept):
+    codes, first = _flags([False], [True], concept)
+    _codes, second = _flags([False], [True], concept)
+
+    [merged] = _script("merge_shard_reports").merge([first, second])["aggregates"]
+
+    assert codes and [flag["code"] for flag in merged["quality_flags"]] == codes
 
 
 def test_undetermined_outputs_are_not_attested_or_counted_as_errors(tmp_path):
