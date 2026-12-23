@@ -1365,7 +1365,7 @@ def _echo_outputs_left_out(outputs_left_out: dict, total: int) -> None:
         click.echo(f"  {row['concept']}", err=True)
     click.echo(
         "Name outputs with --concept to ask for them. That can select another "
-        "program. An output that program lacks is an error on every case.",
+        "program. If that program lacks one too, it is an error on every case.",
         err=True,
     )
 
