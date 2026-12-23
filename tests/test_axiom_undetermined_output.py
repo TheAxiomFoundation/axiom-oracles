@@ -487,27 +487,28 @@ def test_a_missing_value_without_a_reason_gets_none():
     assert "undetermined_count" not in report["summary"]
 
 
-def _flags(left, right, concept="us:test#eligible"):
-    """The alarms of one eligibility concept, given each side's values."""
-    mapping = replace(MAPPINGS[0], standard=concept)
-    sides = []
-    for engine, name, values in (
-        ("axiom", ELIGIBLE, left),
-        ("policyengine", "eligible", right),
-    ):
-        sides.append(
-            [
-                EngineResult(
-                    engine,
-                    index,
-                    {name: value},
-                    undetermined={name: "open"} if value is None else {},
-                )
-                for index, value in enumerate(values)
-            ]
+def _eligibility_report(pairs, concept="us:test#eligible", start=0):
+    """A report on one eligibility concept, given both engines' values."""
+    cases = [_case(start + index) for index in range(len(pairs))]
+    sides = [
+        [
+            EngineResult(
+                engine,
+                case.case_id,
+                {name: values[side]},
+                undetermined={name: "open"} if values[side] is None else {},
+            )
+            for case, values in zip(cases, pairs, strict=True)
+        ]
+        for side, (engine, name) in enumerate(
+            (("axiom", ELIGIBLE), ("policyengine", "eligible"))
         )
-    cases = [_case(index) for index in range(len(left))]
-    report = _report(cases, *sides, [mapping])
+    ]
+    return _report(cases, *sides, [replace(MAPPINGS[0], standard=concept)])
+
+
+def _flags(left, right):
+    report = _eligibility_report(list(zip(left, right, strict=True)))
     return [flag["code"] for flag in report["aggregates"][0]["quality_flags"]], report
 
 
@@ -539,42 +540,32 @@ def test_an_engine_without_values_is_not_called_always_false(left, right, codes)
         assert f"No value from the {' and '.join(silent)} engine" in flag["message"]
 
 
+THREE = st.sampled_from([None, True, False])
+SHARDS = st.lists(st.tuples(THREE, THREE), min_size=1, max_size=3)
+
+
 @pytest.mark.parametrize("concept", [Concepts.SNAP_ELIGIBLE, "us:test#eligible"])
-@pytest.mark.parametrize(
-    ("first", "second", "engines"),
-    [
-        (([None], [True]), ([None], [True]), ["left"]),
-        (([None], [True]), ([True], [True]), []),
-        (([None], [None]), ([None], [True]), ["left"]),
-        (([None], [None]), ([True], [None]), ["right"]),
-        (([None], [None]), ([True], [True]), []),
-        (([True], [True]), ([None], [True]), []),
-    ],
-)
-def test_merged_shards_raise_the_alarm_only_where_it_holds(
-    concept, first, second, engines
-):
-    """It speaks for every case, so one value in another shard disproves it for
-    that engine. Merging recomputes the SNAP alarms and keeps the first shard's
-    for every other concept."""
-    shards = [_flags(*sides, concept)[1] for sides in (first, second)]
-
-    [merged] = _script("merge_shard_reports").merge(shards)["aggregates"]
-
-    alarms = [f for f in merged["quality_flags"] if f["code"] == "no_values"]
-    assert [f["message"].partition(" engine in any case")[0] for f in alarms] == [
-        f"No value from the {engine}" for engine in engines
+@settings(max_examples=60, deadline=None)
+@given(first=SHARDS, second=SHARDS)
+# One engine gave no value in the first shard, and False in the second one.
+@example([(None, True)], [(False, True)])
+# Neither gave one in the first shard, and one did in the second.
+@example([(None, None)], [(None, True)])
+@example([(None, True)], [(True, True)])
+@example([(True, True)], [(None, True)])
+@example([(False, True)], [(False, True)])
+def test_merged_shards_have_the_alarms_of_the_whole_run(concept, first, second):
+    """An alarm speaks for every case. Merging kept the first shard's rates and
+    alarms for every eligibility concept outside SNAP."""
+    whole = _eligibility_report(first + second, concept)
+    shards = [
+        _eligibility_report(first, concept),
+        _eligibility_report(second, concept, start=len(first)),
     ]
 
+    merged = _script("merge_shard_reports").merge(shards)
 
-@pytest.mark.parametrize("concept", [Concepts.SNAP_ELIGIBLE, "us:test#eligible"])
-def test_merged_shards_keep_every_other_alarm(concept):
-    codes, first = _flags([False], [True], concept)
-    _codes, second = _flags([False], [True], concept)
-
-    [merged] = _script("merge_shard_reports").merge([first, second])["aggregates"]
-
-    assert codes and [flag["code"] for flag in merged["quality_flags"]] == codes
+    assert merged["aggregates"] == whole["aggregates"]
 
 
 def test_undetermined_outputs_are_not_attested_or_counted_as_errors(tmp_path):
@@ -675,10 +666,7 @@ def test_the_console_shows_the_reason(shards, capsys, with_cases):
     printed = capsys.readouterr().out
     assert f"Eligible{':' if with_cases else ''} None != True" in printed
     assert f"None != True ({_undetermined(ELIGIBLE)})" in printed
-    assert (
-        "Without a value: 1 output(s), although the engine gave no error; the "
-        "mismatch rows say why"
-    ) in printed
+    assert "Without a value: 1 output(s); the mismatch rows say why\n" in printed
 
 
 def test_the_console_shows_both_reasons(capsys):

@@ -2474,8 +2474,8 @@ def _echo_comparison_report(report: dict) -> None:
         )
     if summary.get("undetermined_count"):
         click.echo(
-            f"Without a value: {summary['undetermined_count']} output(s), although "
-            "the engine gave no error; the mismatch rows say why"
+            f"Without a value: {summary['undetermined_count']} output(s); the "
+            "mismatch rows say why"
         )
     if not summary["mismatch_count"]:
         return

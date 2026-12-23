@@ -88,7 +88,7 @@ def _concept_row(row: dict, field: str) -> dict:
     return result
 
 
-def _merge_snap_metrics(bucket: dict, aggregate: dict) -> None:
+def _merge_rates(bucket: dict, aggregate: dict) -> None:
     # The Colorado adapter also publishes denominator aliases and percentages.
     for key in ("compared", "matched", "missing_both_count", "left_weighted_sum",
                 "right_weighted_sum", "weighted_difference", "left_positive_weight",
@@ -224,14 +224,13 @@ def merge(shards: list[dict]) -> dict:
                     bucket[key] = (bucket.get(key) or 0) + (
                         aggregate.get(key) or 0
                     )
-            if concept in (Concepts.SNAP_BENEFIT, Concepts.SNAP_ELIGIBLE):
-                _merge_snap_metrics(bucket, aggregate)
-    for bucket in buckets.values():
-        # Only the SNAP rows recompute their alarms above. This alarm speaks
-        # for every case, so a value in another shard takes its side off it.
-        if any(f.get("code") == "no_values" for f in bucket.get("quality_flags") or []):
-            sides = _sides_without_values(bucket)
-            bucket["quality_flags"] = _quality_flags(0, 0, no_values=sides)
+            # An alarm speaks for every case, so the first shard's can't stand
+            # for them all. It comes from the rates, which need the sums.
+            if (
+                concept in (Concepts.SNAP_BENEFIT, Concepts.SNAP_ELIGIBLE)
+                or "quality_flags" in bucket
+            ):
+                _merge_rates(bucket, aggregate)
     merged["aggregates"] = list(buckets.values())
     engine_identity = _merge_engine_identity(shards)
     _require_binaries_for_rows(
