@@ -40,6 +40,7 @@ from axiom_oracles import provenance
 from axiom_oracles.provenance import (
     RUN_KINDS,
     describe_rulespec_tree,
+    repository_relative_paths,
     rulespec_provenance,
     unclean_rulespecs,
     worktree_state,
@@ -772,8 +773,8 @@ _ENTRY = st.fixed_dictionaries(
     optional={
         "dirty": st.sampled_from([True, False, None]),
         "diff_sha256": st.just("e" * 64),
-        "sha_toplevel": st.sampled_from([None, "", "relative", "/repo/a", "/repo/b", 1]),
-        "worktree_toplevel": st.sampled_from([None, "", "relative", "/repo/a", "/repo/b", 1]),
+        "sha_toplevel": st.sampled_from([None, "", ".", "relative", "/repo/a", "/repo/b", 1]),
+        "worktree_toplevel": st.sampled_from([None, "", ".", "relative", "/repo/a", "/repo/b", 1]),
     },
 )
 
@@ -787,7 +788,10 @@ def _expected_unclean_rulespecs(entries, *, require_recorded=False):
         roots = [entry.get("sha_toplevel"), entry.get("worktree_toplevel")]
         identity_recorded = any(key in entry for key in ("sha_toplevel", "worktree_toplevel"))
         identity_valid = not identity_recorded or (
-            all(isinstance(root, str) and root.startswith("/") for root in roots)
+            all(
+                isinstance(root, str) and (root == "." or root.startswith("/"))
+                for root in roots
+            )
             and roots[0] == roots[1]
         )
         state_valid = (
@@ -802,6 +806,7 @@ def _expected_unclean_rulespecs(entries, *, require_recorded=False):
 @given(st.lists(_ENTRY, max_size=6))
 @example(entries=[{"repo": "a/r1", "sha": _SHA, "dirty": True}, {"repo": "a/r2", "sha": _SHA, "dirty": None}])
 @example(entries=[{"repo": "a/r1", "sha": _SHA, "dirty": False, "sha_toplevel": "/repo/a", "worktree_toplevel": "/repo/b"}])
+@example(entries=[{"repo": "a/r1", "sha": _SHA, "dirty": False, "sha_toplevel": ".", "worktree_toplevel": "/repo/a"}])
 def test_unclean_rulespecs_properties(entries):
     lenient = unclean_rulespecs(entries)
     strict = unclean_rulespecs(entries, require_recorded=True)
@@ -813,6 +818,48 @@ def test_unclean_rulespecs_properties(entries):
         assert all(entry.get("sha") for entry in result)
         positions = [next(i for i, entry in enumerate(entries) if entry is found) for found in result]
         assert positions == sorted(positions)
+
+
+# --- repository_relative_paths ----------------------------------------------
+
+
+@settings(deadline=None)
+@given(st.lists(_ENTRY, min_size=1, max_size=5))
+@example(entries=[{"repo": "a/r1", "sha": _SHA, "dirty": False, "sha_toplevel": "/repo/a", "worktree_toplevel": "/repo/a"}])
+@example(entries=[{"repo": "a/r1", "sha": _SHA, "dirty": False, "sha_toplevel": "/repo/a", "worktree_toplevel": "/repo/b"}])
+def test_relative_roots_never_change_which_trees_are_clean(entries):
+    relative = repository_relative_paths({"rulespecs": entries}, engine_root="/engine")["rulespecs"]
+    for require_recorded in (False, True):
+        verdicts = [
+            [bool(unclean_rulespecs([e], require_recorded=require_recorded)) for e in rows]
+            for rows in (entries, relative)
+        ]
+        assert verdicts[0] == verdicts[1]
+    roots = ("sha_toplevel", "worktree_toplevel")
+    for before, after in zip(entries, relative, strict=True):
+        pair = [before.get(key) for key in roots]
+        if pair[0] == pair[1] and str(pair[0]).startswith("/"):
+            assert [after[key] for key in roots] == [".", "."]
+        else:
+            # Roots that differ keep the evidence that they differ.
+            assert after == before
+
+
+def test_relative_paths_put_the_engine_under_its_own_checkout(tmp_path):
+    binary = tmp_path / "engine" / "target" / "release" / "axiom-rules-engine"
+    engine = {"binary": str(binary), "binary_path": str(binary), "commit": _SHA, "version": None}
+    block = {"run_kind": "manual", "engine": engine}
+
+    relative = repository_relative_paths(block, engine_root=tmp_path / "engine")
+
+    path = "target/release/axiom-rules-engine"
+    assert relative == {
+        "run_kind": "manual",
+        "engine": {"binary": path, "binary_path": path, "commit": _SHA, "version": None},
+    }
+    assert block["engine"]["binary"] == str(binary), "the run's own block keeps its paths"
+    with pytest.raises(ValueError):
+        repository_relative_paths(block, engine_root=tmp_path / "elsewhere")
 
 
 def test_describe_rulespec_tree_names_the_state():
@@ -998,6 +1045,89 @@ def test_main_publishes_a_non_manual_run_on_a_clean_tree(
         }
     ]
     assert "WARNING" not in capsys.readouterr().err
+
+
+def test_main_publishes_a_pinned_uk_grid_with_repository_relative_paths(
+    run_comparison, tmp_path, monkeypatch
+):
+    """The real pinned UK runner, with only the engine build and the generator
+    faked: neither published copy names a folder on this computer."""
+    rulespec = _repo(tmp_path / "work" / "rulespec-uk")
+    engine = tmp_path / "engine"
+    binary = engine / "target" / "release" / "axiom-rules-engine"
+    binary.parent.mkdir(parents=True)
+    binary.write_bytes(b"engine")
+    receipt = {
+        "repository": "TheAxiomFoundation/axiom-rules-engine",
+        "commit": "a" * 40,
+        "binary_sha256": hashlib.sha256(b"engine").hexdigest(),
+        "version": "0.1.0",
+        "source_status": "verified build receipt",
+        "working_tree": "clean",
+        "binary": str(binary),
+        "binary_path": str(binary),
+    }
+    repo_root = tmp_path / "repo"
+    dashboard = repo_root / "dashboard" / "public" / "data"
+    dashboard.mkdir(parents=True)
+    comparisons = tmp_path / "comparisons"
+    comparisons.mkdir()
+    (comparisons / "uk-national-insurance-pe.yaml").write_text(
+        json.dumps(
+            {
+                "name": "uk-national-insurance-pe",
+                "runner": {
+                    "type": "uk-national-insurance-pe-grid",
+                    "parameters": {
+                        "policyengine_uk_version": "2.106.1",
+                        "rulespec_roots": [str(rulespec)],
+                        "axiom_rules_repo": str(engine),
+                    },
+                },
+                "artifacts": {"report_basename": "uk-nics"},
+                "dashboard": {"filename": "uk-nics.json"},
+            }
+        )
+    )
+    generated = dashboard / "axiom-policyengine-uk-national-insurance.json"
+    monkeypatch.setattr(run_comparison, "REPO_ROOT", repo_root)
+    monkeypatch.setattr(run_comparison, "COMPARISONS_DIR", comparisons)
+    monkeypatch.setattr(run_comparison, "DASHBOARD_DATA_DIR", dashboard)
+    monkeypatch.setattr(run_comparison, "_ensure_engine_binary", lambda *_a, **_k: receipt)
+    real_run = subprocess.run
+
+    def generate(cmd, **kwargs):
+        if cmd[:2] != ["uv", "run"]:
+            return real_run(cmd, **kwargs)
+        assert "policyengine-uk==2.106.1" in cmd
+        generated.write_text(json.dumps({"summary": {"mismatch_count": 0}, "mismatches": []}))
+
+    monkeypatch.setattr(run_comparison.subprocess, "run", generate)
+    monkeypatch.setenv("AXIOM_ORACLES_RUN_KIND", "weekly")
+    output_dir = tmp_path / "reports"
+    monkeypatch.setattr(
+        "sys.argv",
+        ["run_comparison.py", "uk-national-insurance-pe", "--output-dir", str(output_dir)],
+    )
+
+    assert run_comparison.main() == 0
+
+    [report_path] = _published(output_dir)
+    for path in (report_path, dashboard / "uk-nics.json"):
+        text = path.read_text()
+        assert str(tmp_path) not in text
+        block = json.loads(text)["provenance"]
+        assert block["rulespecs"] == [
+            {
+                "repo": "TheAxiomFoundation/rulespec-uk", "sha": _head(rulespec), "dirty": False,
+                "sha_toplevel": ".", "worktree_toplevel": ".",
+            }
+        ]
+        assert block["engine"] == {
+            **receipt,
+            "binary": "target/release/axiom-rules-engine",
+            "binary_path": "target/release/axiom-rules-engine",
+        }
 
 
 def test_a_reemission_records_no_tree_state(run_comparison, tmp_path):
@@ -1201,8 +1331,8 @@ def test_selector_ignores_a_dirty_repo_outside_the_suites_map_entry(selector):
 _ROOT_IDENTITY = st.fixed_dictionaries(
     {},
     optional={
-        "sha_toplevel": st.sampled_from([None, "", "relative", "/repo/a", "/repo/b", 1]),
-        "worktree_toplevel": st.sampled_from([None, "", "relative", "/repo/a", "/repo/b", 1]),
+        "sha_toplevel": st.sampled_from([None, "", ".", "relative", "/repo/a", "/repo/b", 1]),
+        "worktree_toplevel": st.sampled_from([None, "", ".", "relative", "/repo/a", "/repo/b", 1]),
     },
 )
 
@@ -1213,14 +1343,15 @@ _ROOT_IDENTITY = st.fixed_dictionaries(
 @example(identity={"sha_toplevel": "/repo/a"})
 @example(identity={"sha_toplevel": "relative", "worktree_toplevel": "relative"})
 @example(identity={"sha_toplevel": None, "worktree_toplevel": None})
+@example(identity={"sha_toplevel": ".", "worktree_toplevel": "."})
+@example(identity={"sha_toplevel": ".", "worktree_toplevel": "/repo/a"})
 def test_selector_freshness_requires_matching_repository_identity(selector, identity):
     """Recorded clean roots must be valid and equal before a SHA proves fresh."""
     entry = {"repo": "o/rulespec-rw", "sha": _SHA, "dirty": False, **identity}
     valid_identity = not identity or (
         isinstance(identity.get("sha_toplevel"), str)
         and isinstance(identity.get("worktree_toplevel"), str)
-        and identity["sha_toplevel"].startswith("/")
-        and identity["worktree_toplevel"].startswith("/")
+        and (identity["sha_toplevel"] == "." or identity["sha_toplevel"].startswith("/"))
         and identity["sha_toplevel"] == identity["worktree_toplevel"]
     )
     affected_map = {"suites": [{"suite": "s1", "name": "s1", "repos": [entry["repo"]]}]}
