@@ -546,15 +546,17 @@ def test_axiom_bridge_takes_line_7a_as_an_input_wherever_gains_flow() -> None:
             "taxable_net_gain_from_dispositions_after_active_partnership_s_corporation_exception"
         ]
     )
-    # The worksheet lines already read it. Line 9 adds line 7a to the
-    # Schedule D term, as Tax-Calculator's dwks9 does. PolicyEngine-US
+    # 1211(b): a loss is deductible against line 7a too.
+    assert "non_sch_d_capital_gains_for_agi" in formulas["limited_capital_loss"]
+    # The worksheet lines already read it. Line 9 nets line 7a with the
+    # Schedule D amounts, as Schedule D line 13 does. PolicyEngine-US
     # 1.764.6's dwks09 instead drops the Schedule D term whenever line 7a is
     # positive; that gives the same line 9 on every return the fold leaves,
     # which never has both. Qualified dividends are on line 10, not line 9.
     for line in ("capital_gains_worksheet_line_9", "capital_gains_worksheet_line_10"):
         assert "non_sch_d_capital_gains" in formulas[line]
     assert formulas["capital_gains_worksheet_line_9"] == (
-        "max(0, non_sch_d_capital_gains + max(0, min("
+        "max(0, max(0, non_sch_d_capital_gains + min("
         "capital_gains_tax_long_term_capital_gains, net_capital_gains)) "
         "- min(0, investment_income_form_4952))"
     )
