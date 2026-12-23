@@ -551,7 +551,7 @@ def test_axiom_bridge_takes_line_7a_as_an_input_wherever_gains_flow() -> None:
     # The worksheet lines already read it. Line 9 nets line 7a with the
     # Schedule D amounts, as Schedule D line 13 does. PolicyEngine-US
     # 1.764.6's dwks09 instead drops the Schedule D term whenever line 7a is
-    # positive; that gives the same line 9 on every return the fold leaves,
+    # positive; that counts line 7a the same on every return the fold leaves,
     # which never has both. Qualified dividends are on line 10, not line 9.
     for line in ("capital_gains_worksheet_line_9", "capital_gains_worksheet_line_10"):
         assert "non_sch_d_capital_gains" in formulas[line]

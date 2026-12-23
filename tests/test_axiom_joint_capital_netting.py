@@ -250,8 +250,9 @@ def test_two_adults_the_bridge_prices_as_a_couple_share_one_schedule_d(
     pair, expected
 ) -> None:
     """With no spouse named and no roles recorded, the bridge pairs the two
-    adults, but the Schedule D fold keeps their returns apart. So line 7a's
-    distributions reach the rules beside the other adult's loss."""
+    adults as a joint return, right or wrong, but the Schedule D fold keeps
+    their returns apart. So line 7a's distributions reach the rules beside the
+    other adult's loss."""
     assert _schedule_d(*pair) == expected
     _assert_follows(_case(*pair, relation="Other"), expected)
 
@@ -386,7 +387,8 @@ def _engine_values(cases, outputs) -> list[dict]:
 
 
 def test_engine_taxes_two_couples_by_the_forms() -> None:
-    """Worked by hand at the 2026 joint amounts of Rev. Proc. 2025-32: standard
+    """Worked by hand, before the net investment income tax, which the program
+    leaves out, at the 2026 joint amounts of Rev. Proc. 2025-32: standard
     deduction 32,200; 10% to 24,800, 12% to 100,800, then 22%; gains at 0% to
     98,900, 15% to 613,700, then 20%; the alternative minimum tax exemption
     gone above 1,280,400, and its 26% rate up to 244,500.

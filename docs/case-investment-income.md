@@ -80,9 +80,10 @@ Whose amounts each engine sums:
   (`Concepts.TAX_UNIT_RELATION`, `core/filing.py`). A Case without recorded
   roles gives them by household relation. When such a Case also names no
   spouse, PolicyEngine and the Axiom bridge fall back to the two oldest
-  adults while TAXSIM and Tax-Calculator take only named relations, so "the
-  same filers" holds for Cases that record roles or name the head and
-  spouse. The Schedule D fold below never uses that fallback.
+  adults, leaving out relations that each lists as a dependent's, such as
+  "Child". TAXSIM and Tax-Calculator take only named relations. So "the same
+  filers" holds for Cases that record roles or name the head and spouse. The
+  Schedule D fold below never uses that fallback.
 
 No projection models Exception 1's second condition: Form 1099-DIV boxes
 2b, 2c and 2d have no Case concept, so every projection treats a return as
@@ -162,9 +163,9 @@ The same function applies the fold twice:
   amount on the same row (14 a capital loss), and the fold moves their
   line 7a, which leaves 3,063 tax units with line 7a.
 - Every projection that has a line 7a input folds the people it prices
-  (`with_schedule_d_fold`), so every engine gets the same amounts for a
-  hand-built Case that carries both paths. On a Case the producer built it moves
-  nothing, since it folds the returns the producer recorded. PolicyEngine
+  (`with_schedule_d_fold`), so they all fold a hand-built Case that carries
+  both paths the same way. On a Case the producer built it moves nothing,
+  since it folds the returns the producer recorded. PolicyEngine
   prices every recorded tax unit of a household Case, and its projection folds
   each one; the other engines price one return and refuse a Case that records
   several heads. TAXSIM needs no fold: its `ltcg` column takes Schedule D
@@ -185,11 +186,17 @@ spouses."
 
 The Axiom bridge puts each filer's net gain and line 7a in gross income. Its
 `limited_capital_loss` then deducts the filers' net losses up to those gains
-plus the 26 USC 1211(b) limit ($3,000, or $1,500 for a separate return). The
-two add up to Form 1040 line 7a: Schedule D line 16, or line 21 when line 16
-is a loss. The preferential rates start from the filers' sums of short- and
-long-term amounts, so they net the same way.
+plus the 26 USC 1211(b) limit ($3,000, or $1,500 if married filing
+separately). Together they come to Form 1040 line 7a: Schedule D line 16, or
+line 21 when line 16 is a loss. The preferential rates start from the filers'
+sums of short- and long-term amounts, so they net the same way.
 `tests/test_axiom_joint_capital_netting.py` checks both against the form.
+
+The bridge nets whoever it prices as a couple. That includes two adults whom
+it pairs because a Case records no roles, names no spouse and calls the second
+one "Other", "Parent" or the like. The law lets only "A husband and wife" make
+a joint return (26 USC 6013(a)). So for two adults who aren't married, record
+the roles if one is the other's dependent; otherwise give each a Case.
 
 ## Engine differences to expect
 
@@ -205,6 +212,14 @@ long-term amounts, so they net the same way.
   amounts, so it fails when that version has the fix. In the pinned artifact
   every Schedule D and line 7a amount sits on a tax-unit head row, so no Case
   the producer builds reaches this.
+- **The income limit on the QBI deduction.** 26 USC 199A(a)(2) subtracts net
+  capital gain from taxable income. The bridge's
+  `adjusted_net_capital_gain_for_qbid` ignores a short-term loss and lets a
+  long-term loss cancel qualified dividends, for one filer too
+  (axiom-oracles#772). PolicyEngine-US 1.752.2 and 1.764.6 subtract the
+  short-term loss and keep the dividends, as Form 8995 line 12 does. So on a
+  return with business income and a capital loss, the deduction and taxable
+  income can differ for this reason as well.
 - **PolicyEngine-US 1.752.2** predates PolicyEngine/policyengine-us#8839
   (issue #8828): `non_sch_d_capital_gains` enters its capital gains worksheet
   but not gross income or net investment income, so on a unit with line 7a its
@@ -243,17 +258,16 @@ long-term amounts, so they net the same way.
   exceeds zero. Tax-Calculator 6.7.1's `dwks9` adds `e01100` to the Schedule D
   term ("The two cases are mutually exclusive, so the sum captures both"). The
   Axiom bridge's `capital_gains_worksheet_line_9` counts line 7a as Schedule D
-  line 13 does, so a loss nets against it. All three agree on a return without
-  both, which the fold leaves on every return. They differ where an engine
-  prices two returns as one: PolicyEngine-US 1.764.6's sum over every member,
-  which puts a dependent's gain beside the filers' line 7a, and a Case that
-  records no roles and names no spouse, where PolicyEngine and the bridge pair
-  two adults. There the bridge nets both amounts, as its 26 USC 1(h) long-term
-  gain input does. In the pinned artifact every line 7a
-  and Schedule D amount sits on a tax-unit head row, so no Case the producer
-  builds reaches either difference. Within the bridge, line 9 reaches only
-  worksheet lines 10, 13, 14 and 19 and the Form 6251 Part III capital gain
-  lines.
+  line 13 does, so a loss nets against it. All three count line 7a alike on a
+  return without both, which the fold leaves on every return. They differ where
+  an engine prices two returns as one: PolicyEngine-US 1.764.6's sum over every
+  member, which puts a dependent's gain beside the filers' line 7a, and a Case
+  that records no roles and names no spouse, where PolicyEngine and the bridge
+  pair two adults. There the bridge nets both amounts, as its 26 USC 1(h)
+  long-term gain input does. In the pinned artifact every line 7a and Schedule
+  D amount sits on a tax-unit head row, so no Case the producer builds reaches
+  either difference. Within the bridge, line 9 reaches only worksheet lines 10,
+  13, 14 and 19 and the Form 6251 Part III capital gain lines.
 - **Axiom** leaves 26 USC 1411 out of the composed program
   (axiom-encode#1213). The bridge's 1411 net-gain rule includes line 7a
   (Form 8960 line 5a) but stays inert while the composed program leaves
