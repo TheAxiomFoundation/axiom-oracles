@@ -644,6 +644,15 @@ def test_the_console_shows_the_reason(shards, capsys, with_cases):
     assert "Undetermined: 1 output value(s)" in printed
 
 
+def test_the_console_shows_both_reasons(capsys):
+    left = EngineResult("axiom", "case", {}, undetermined={ELIGIBLE: "open here"})
+    right = EngineResult("policyengine", "case", {}, undetermined={"eligible": "there"})
+
+    cli._echo_comparison_report(_report([_case()], [left], [right], MAPPINGS[:1]))
+
+    assert "Eligible: None != None (open here; there)" in capsys.readouterr().out
+
+
 def test_the_console_reads_an_old_report_as_before(shards, capsys):
     """An old report has the missing value and none of the new keys."""
     old = json.loads(json.dumps(shards[1]))
