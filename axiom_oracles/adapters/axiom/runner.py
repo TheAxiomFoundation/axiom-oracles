@@ -65,14 +65,16 @@ FLOAT_ZERO_TOLERANCE = 1e-9
 
 @dataclass(frozen=True)
 class _CompiledProgram:
-    """One compile, kept while its runner lives and nothing it came from changes."""
+    """A program ready to run. Its user holds this object and not only the path."""
 
-    source: tuple[Any, ...]
     path: Path
+    source: tuple[Any, ...] = ()
     # None when the compiler reported success and wrote no file.
-    sha256: str | None
-    # Holds ``path``; deleted with this object.
-    directory: tempfile.TemporaryDirectory[str]
+    sha256: str | None = None
+    # The runner's own compile lives here and goes with the last reference, so
+    # a newer compile never takes the file from a call that is still running.
+    # None for a caller's artifact.
+    directory: tempfile.TemporaryDirectory[str] | None = None
 
 
 class AxiomRulesRunner(EngineAdapter):
@@ -103,7 +105,10 @@ class AxiomRulesRunner(EngineAdapter):
         batch_size: int = 5_000,
         subprocess_run: SubprocessRun = subprocess.run,
         require_verified_receipt: bool | None = None,
+        program_name: str = "compiled Axiom program",
     ) -> None:
+        # What messages about this runner's program call it.
+        self.program_name = program_name
         self.program_path = Path(program_path).expanduser() if program_path else None
         self.compiled_artifact_path = (
             Path(compiled_artifact_path).expanduser()
@@ -228,10 +233,10 @@ class AxiomRulesRunner(EngineAdapter):
         for index, case in enumerate(cases):
             groups.setdefault(explicit or tuple(case.outputs), []).append(index)
         results: dict[int, EngineResult] = {}
-        artifact_path = self._compiled_program()
+        program = self._compiled_program()
         for outputs, indices in groups.items():
             group = self._run_cases_for_outputs(
-                [cases[index] for index in indices], list(outputs), artifact_path
+                [cases[index] for index in indices], list(outputs), program.path
             )
             results.update(zip(indices, group, strict=True))
         return [results[index] for index in range(len(cases))]
@@ -249,11 +254,11 @@ class AxiomRulesRunner(EngineAdapter):
         outputs = list(
             dict.fromkeys(output for targets in requests.values() for output in targets)
         )
-        artifact_path = self._compiled_program()
+        program = self._compiled_program()
         missing = _missing_outputs(
             outputs,
-            _output_aliases_from_artifact(outputs, artifact_path),
-            artifact_path,
+            _output_aliases_from_artifact(outputs, program.path),
+            program.path,
         )
         return {
             variable: {output: missing[output] for output in targets if output in missing}
@@ -343,7 +348,7 @@ class AxiomRulesRunner(EngineAdapter):
             "metadata['axiom_inputs']; household projection is not implemented."
         )
 
-    def _compiled_program(self) -> Path:
+    def _compiled_program(self) -> _CompiledProgram:
         """The program to run: the caller's artifact, or this runner's one compile.
 
         A comparison calls the runner once per batch. The first call compiles,
@@ -354,23 +359,24 @@ class AxiomRulesRunner(EngineAdapter):
         """
 
         if self.compiled_artifact_path is not None:
-            return self._artifact_path(Path(), None)
+            return _CompiledProgram(self._artifact_path(Path(), None))
         source = self._program_source()
         kept = self._compiled
         if kept is not None and kept.source == source:
             if kept.sha256 is not None:
                 verify_artifact_sha256(kept.path, kept.sha256)
-            return kept.path
+            return kept
         directory = tempfile.TemporaryDirectory(prefix="axiom-oracles-")
         temp_path = Path(directory.name)
         path = self._artifact_path(temp_path, self._program_path(temp_path))
-        self._compiled = _CompiledProgram(
-            source=source,
+        compiled = _CompiledProgram(
             path=path,
+            source=source,
             sha256=artifact_sha256(path) if path.exists() else None,
             directory=directory,
         )
-        return path
+        self._compiled = compiled
+        return compiled
 
     def _program_source(self) -> tuple[Any, ...]:
         """What a compile starts from, to tell whether an earlier one still stands.

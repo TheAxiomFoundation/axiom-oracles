@@ -17,6 +17,8 @@ import hashlib
 import importlib.util
 import json
 import subprocess
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -69,9 +71,8 @@ def _inferred(*pair, categories=None):
 
 @pytest.fixture
 def population(monkeypatch):
-    """Two made-up Colorado households, each one tax unit, without a locale."""
+    """Two made-up households, each one tax unit, without a locale."""
     sim = FakeMicrosimulation("synthetic")
-    sim.household_data["state_fips"] = [8, 8]
     monkeypatch.setattr(
         PopulaceUsCaseLoader,
         "_build_microsimulation_and_dataset",
@@ -80,6 +81,7 @@ def population(monkeypatch):
     for name in ("AXIOM_RULESPEC_PROGRAM", "AXIOM_COMPILED_PROGRAM"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(cli, "_require_taxsim_law_year", lambda *args: None)
+    return sim
 
 
 @pytest.fixture
@@ -87,13 +89,14 @@ def compare(population, fake_rules_engine, monkeypatch, tmp_path):
     """Run ``compare`` with the stand-in engine and a peer that says 100."""
     build_runner = cli._build_runner
     execute = AxiomRulesRunner._execute_engine
-    commands, axiom_runners = [], []
+    commands, axiom_runners, built = [], [], []
 
     def counted(self, args, **kwargs):
         commands.append(args[1])
         return execute(self, args, **kwargs)
 
     def build(engine, *args, **kwargs):
+        built.append((engine, kwargs))
         if engine == "axiom":
             axiom_runners.append(build_runner(engine, *args, **kwargs))
             return axiom_runners[-1]
@@ -108,12 +111,15 @@ def compare(population, fake_rules_engine, monkeypatch, tmp_path):
     monkeypatch.setattr(cli, "_build_runner", build)
     output = tmp_path / "report.json"
 
-    def run(*arguments, program=TAX_PROGRAM):
+    def run(*arguments, program=TAX_PROGRAM, states=(8, 8)):
+        population.household_data["state_fips"] = list(states)
         rules = {rule.get("id") or rule["name"]: {"const": 100} for rule in program}
         binary = fake_rules_engine({"derived": list(program), "parameters": []}, rules)
-        commands.clear()
-        axiom_runners.clear()
-        output.unlink(missing_ok=True)
+        for seen in (commands, axiom_runners, built):
+            seen.clear()
+        requests = binary.with_name("requests.jsonl")
+        for path in (output, requests):
+            path.unlink(missing_ok=True)
         result = CliRunner().invoke(
             cli.cli,
             [
@@ -133,6 +139,13 @@ def compare(population, fake_rules_engine, monkeypatch, tmp_path):
             report=json.loads(output.read_text()) if output.exists() else None,
             commands=list(commands),
             axiom_runners=list(axiom_runners),
+            built=list(built),
+            # The entity each case is asked about, without its batch prefix.
+            entities={
+                query["entity_id"].split("::")[-1]
+                for request in (fake_rules_engine.requests() if requests.exists() else ())
+                for query in request["queries"]
+            },
         )
 
     return run
@@ -165,8 +178,10 @@ def test_a_run_that_names_nothing_compares_what_the_program_holds(compare, argum
     assert (summary["error_count"], summary["comparison_count"]) == (0, 4)
     assert "engine_error_count" not in summary
     assert (summary["match_count"], summary["mismatch_count"]) == (4, 0)
+    assert run.entities == {"tax_unit"}
     # The rest is in the report, by name, number and reason ...
     left_out = run.report["outputs_left_out"]
+    assert left_out["program"] == "generated federal tax program"
     assert left_out["count"] == len(lacking) == len(inferred) - 2
     assert [row["concept"] for row in left_out["concepts"]] == lacking
     for row in left_out["concepts"]:
@@ -177,9 +192,13 @@ def test_a_run_that_names_nothing_compares_what_the_program_holds(compare, argum
         }
     # ... and on the console.
     assert f"Left out {len(lacking)} of {len(inferred)} outputs" in run.stderr
+    assert "the generated federal tax program cannot answer them:" in run.stderr
     printed = [line.strip() for line in run.stderr.splitlines()]
     assert [line for line in printed if line in lacking] == lacking
-    assert f"Left out: {len(lacking)} output(s)" in run.stdout
+    assert (
+        f"Left out: {len(lacking)} output(s) that nobody named and the generated "
+        "federal tax program cannot answer"
+    ) in run.stdout
 
 
 def test_naming_a_left_out_output_gives_an_error_for_it(compare):
@@ -277,7 +296,10 @@ def test_nothing_left_to_compare_is_an_error_that_says_so(compare):
     assert run.exit_code == 1
     assert run.report is None
     assert "Left out 50 of 50 outputs" in run.stderr
-    assert "can answer none of the outputs these engines share" in run.stderr
+    assert (
+        "The generated federal tax program can answer none of the outputs these "
+        "engines share"
+    ) in run.stderr
     assert "run-compiled" not in run.commands
 
 
@@ -353,23 +375,217 @@ def _supplied(tmp_path, *outputs):
 
 
 def test_a_supplied_tax_program_is_compared_on_tax_units(compare, tmp_path):
-    """The program decides the final surface, and the surface decides the grain.
+    """The program decides the final surface, and the surface decides the grain
+    and the entity that is queried.
 
     Both engines map benefits as well as taxes, so the inferred list alone
-    would load households. This program holds only an income tax.
+    would load households and ask about each household. This program holds only
+    an income tax.
     """
     options = _supplied(tmp_path, "us:statutes/26/6401#income_tax")
 
-    run = compare("axiom", "policyengine", *options, program=TAX_PROGRAM)
+    unnamed = compare("axiom", "policyengine", *options)
+    named = compare("axiom", "policyengine", *options, "--concept", FEDERAL)
+
+    for run in (unnamed, named):
+        assert run.exit_code == 0, (run.stderr, run.exception)
+        assert [row["id"] for row in run.report["concepts"]] == [FEDERAL]
+        assert [case["case_id"] for case in run.report["cases"]] == [
+            "ecps-tax-unit-1001",
+            "ecps-tax-unit-2002",
+        ]
+        assert run.entities == {"tax_unit"}
+        assert "compile" not in run.commands
+    left_out = unnamed.report.pop("outputs_left_out")
+    assert left_out["count"] == 71
+    assert left_out["program"] == "supplied Axiom program supplied.compiled.json"
+    # Naming the one output it holds gives the very same report.
+    assert unnamed.report == named.report
+
+
+def test_a_supplied_program_is_asked_about_the_given_entity(compare, tmp_path):
+    options = _supplied(tmp_path, "us:statutes/26/6401#income_tax")
+
+    for arguments in (options, ()):
+        run = compare(
+            "axiom", "policyengine", *arguments, "--category", "tax",
+            "--axiom-entity-id", "my-unit",
+        )
+        assert run.exit_code == 0, (run.stderr, run.exception)
+        assert run.entities == {"my-unit"}
+
+
+OUTSIDE_COLORADO = "1 of 2 cases, which lie outside Colorado."
+
+
+@pytest.fixture
+def compare_snap(compare):
+    """``compare axiom policyengine`` on a household in Colorado and one in
+    California, with an engine that answers from the bundled SNAP program."""
+    bundled = json.loads(cli.US_SNAP_CO_COMPILED_ARTIFACT_PATH.read_text())
+
+    def run(*arguments):
+        return compare(
+            "axiom",
+            "policyengine",
+            *arguments,
+            program=bundled["program"]["derived"],
+            states=(8, 6),
+        )
+
+    return run
+
+
+def test_cases_outside_colorado_are_not_lost_in_silence(compare_snap):
+    """With nothing named, SNAP is in the list, so the bundled Colorado program
+    is asked and only Colorado households are compared. This run used to stop,
+    because the taxes in the list need Colorado cases as well."""
+    run = compare_snap()
 
     assert run.exit_code == 0, (run.stderr, run.exception)
-    assert [row["id"] for row in run.report["concepts"]] == [FEDERAL]
-    assert [case["case_id"] for case in run.report["cases"]] == [
-        "ecps-tax-unit-1001",
-        "ecps-tax-unit-2002",
+    assert [row["id"] for row in run.report["concepts"]] == [
+        Concepts.SNAP_BENEFIT,
+        Concepts.SNAP_ELIGIBLE,
     ]
-    assert run.report["outputs_left_out"]["count"] == 71
-    assert "compile" not in run.commands
+    assert run.report["outputs_left_out"]["program"] == "bundled Colorado SNAP program"
+    assert run.entities == {"household"}
+    assert [case["case_id"] for case in run.report["cases"]] == ["ecps-101"]
+    assert (run.report["case_count"], run.report["cases_left_out"]) == (1, 1)
+    assert f"Left out {OUTSIDE_COLORADO}" in run.stderr
+
+
+@pytest.mark.parametrize("named", [(), ("--concept", Concepts.SNAP_BENEFIT)])
+def test_the_state_the_user_gives_also_holds_when_nothing_is_named(compare_snap, named):
+    """It used to count only for outputs that --concept names. A run for
+    California would then compare the Colorado household."""
+    colorado = compare_snap("--jurisdiction-fips", "08", *named)
+
+    assert colorado.exit_code == 0, (colorado.stderr, colorado.exception)
+    assert [case["case_id"] for case in colorado.report["cases"]] == ["ecps-101"]
+    # The user chose the state, so the run itself left no case out.
+    assert "cases_left_out" not in colorado.report
+    assert "cases, which lie outside" not in colorado.stderr
+
+    california = compare_snap("--jurisdiction-fips", "06", *named)
+
+    assert (california.exit_code, california.report) == (1, None)
+    assert "Left out 1 of 1 cases, which lie outside Colorado." in california.stderr
+    assert "No cases remain after engine-specific" in california.stderr
+
+
+def test_a_state_without_cases_stops_the_run(compare_snap):
+    run = compare_snap("--jurisdiction-fips", "36")
+
+    assert (run.exit_code, run.report) == (1, None)
+    assert "No case lies in --jurisdiction-fips 36." in run.stderr
+
+
+def test_the_state_selects_the_cases_for_taxes_nobody_named(compare):
+    """The federal liability needs Colorado cases, and the run says so. With
+    nothing named, the option it asks for used to change nothing."""
+    whole = compare("axiom", "taxsim", states=(8, 6))
+    colorado = compare("axiom", "taxsim", "--jurisdiction-fips", "08", states=(8, 6))
+
+    assert (whole.exit_code, whole.report) == (1, None)
+    assert "1 of 2 cases lack Colorado scope" in whole.stderr
+    assert colorado.exit_code == 0, (colorado.stderr, colorado.exception)
+    assert [case["case_id"] for case in colorado.report["cases"]] == [
+        "ecps-tax-unit-1001"
+    ]
+    assert [row["id"] for row in colorado.report["concepts"]] == [FEDERAL, STATE]
+
+
+@pytest.mark.parametrize("arguments", [("policyengine", "taxsim"), ("taxsim", "policyengine")])
+def test_a_tax_run_without_axiom_keeps_every_state(compare, arguments):
+    """--jurisdiction-fips is about Axiom's itemization, not about taxes."""
+    run = compare(*arguments, "--jurisdiction-fips", "08", states=(8, 6))
+
+    assert run.exit_code == 0, (run.stderr, run.exception)
+    assert run.report["case_count"] == 2
+
+
+@pytest.mark.parametrize("fips", [(), ("--jurisdiction-fips", "08")])
+def test_a_supplied_yaml_tax_program_keeps_every_state(compare, tmp_path, fips):
+    """The caller's own program runs where the caller says it does."""
+    (tmp_path / "rules.yaml").write_text("format: rulespec/v1\n")
+
+    run = compare(
+        "axiom", "taxsim", "--axiom-program", str(tmp_path / "rules.yaml"), *fips,
+        states=(8, 6),
+    )
+
+    assert run.exit_code == 0, (run.stderr, run.exception)
+    assert run.report["case_count"] == 2
+
+
+def test_the_state_of_a_supplied_benefit_program_is_the_users_choice(compare, tmp_path):
+    """The state TANF and Medicaid comparisons select their households this way,
+    and their reports stay as they are."""
+    benefit = {
+        "id": "us-co:made/up#co_tanf_annual_benefit",
+        "name": "co_tanf_annual_benefit",
+    }
+
+    run = compare(
+        "axiom",
+        "policyengine",
+        *_supplied(tmp_path, benefit["id"]),
+        "--concept",
+        "us-co:policies/cdhs/colorado-works#co_tanf_benefit",
+        "--jurisdiction-fips",
+        "08",
+        program=(benefit,),
+        states=(8, 6),
+    )
+
+    assert run.exit_code == 0, (run.stderr, run.exception)
+    assert [case["case_id"] for case in run.report["cases"]] == ["ecps-101"]
+    assert "cases_left_out" not in run.report
+    assert "cases, which lie outside" not in run.stderr
+
+
+def test_a_run_that_loses_no_case_says_nothing_about_cases(compare):
+    run = compare("axiom", "taxsim")
+
+    assert "cases_left_out" not in run.report
+    assert "cases, which lie outside" not in run.stderr
+
+
+@pytest.mark.parametrize(
+    ("arguments", "program"),
+    [
+        (("--axiom-program", "rules.yaml"), "supplied Axiom program rules.yaml"),
+        # No concept of these is a tax or SNAP, so the program is made for them.
+        (("--category", "health"), "Axiom program generated for these outputs"),
+    ],
+)
+def test_the_program_that_was_asked_is_named(compare, tmp_path, arguments, program):
+    """Naming an output can select another program, so the reader has to know."""
+    (tmp_path / "rules.yaml").write_text("format: rulespec/v1\n")
+    arguments = [
+        str(tmp_path / part) if part.endswith(".yaml") else part for part in arguments
+    ]
+
+    run = compare("axiom", "policyengine", *arguments)
+
+    assert f"the {program} cannot answer them:" in run.stderr
+    assert str(tmp_path) not in run.stderr.split("cannot answer them:")[0]
+    assert "That can select another program." in run.stderr
+
+
+@pytest.mark.parametrize("named", [(), ("--concept", FEDERAL)], ids=["asked", "named"])
+def test_both_runners_get_the_options_of_the_command(compare, named):
+    run = compare(
+        "axiom", "policyengine", *(named or ("--category", "tax")),
+        "--axiom-entity-id", "my-unit", "--axiom-batch-size", "7",
+    )
+
+    assert run.exit_code == 0, (run.stderr, run.exception)
+    assert [engine for engine, _options in run.built] == ["axiom", "policyengine"]
+    for (_engine, options), peer in zip(run.built, ("policyengine", "axiom")):
+        assert options["paired_engine"] == peer
+        assert options["axiom_entity_id"] == "my-unit"
+        assert options["axiom_batch_size"] == 7
 
 
 def test_a_failed_compile_is_reported_before_any_case_runs(compare, monkeypatch):
@@ -575,6 +791,48 @@ def test_a_supplied_artifact_is_verified_on_every_call(kept, tmp_path):
     assert "compile" not in kept.commands
 
 
+def test_a_newer_compile_leaves_a_running_call_its_file(kept):
+    """Two calls at once, as from two threads: each compiles the program it saw,
+    and the first one's file must outlive the second one's compile."""
+    run = kept.runner._subprocess_run
+    seen = []
+
+    def overtaken(args, **kwargs):
+        if args[1] == "run-compiled" and not seen:
+            seen.append(Path(args[args.index("--artifact") + 1]))
+            kept.program.write_text("format: rulespec/v1\nimports: []\n")
+            kept.runner.run_cases(kept.case, [OUTPUT])
+            assert seen[0].exists()
+        return run(args, **kwargs)
+
+    kept.runner._subprocess_run = overtaken
+    [result] = kept.runner.run_cases(kept.case, [OUTPUT])
+
+    assert result.values == {OUTPUT: 1}
+    assert kept.commands.count("compile") == 2
+    # The overtaken compile goes once its own call has ended.
+    assert not seen[0].exists()
+
+
+def test_threads_can_share_a_runner(kept):
+    """No caller here does. It worked while every call compiled for itself."""
+    run, both = kept.runner._subprocess_run, threading.Barrier(2, timeout=30)
+
+    def together(args, **kwargs):
+        if "--output" in args:
+            both.wait()  # neither compile is done before the other has begun
+        return run(args, **kwargs)
+
+    kept.runner._subprocess_run = together
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        calls = [
+            pool.submit(kept.runner.run_cases, kept.case, [OUTPUT]) for _ in range(2)
+        ]
+        results = [call.result(timeout=60) for call in calls]
+
+    assert [result.values for [result] in results] == [{OUTPUT: 1}] * 2
+
+
 def test_the_kept_program_goes_with_its_runner(kept):
     kept.runner.run_cases(kept.case, [OUTPUT])
     [artifact] = kept.artifacts
@@ -605,7 +863,11 @@ def test_a_failed_compile_is_not_kept(kept):
 # --- the report and its readers --------------------------------------------
 
 
-LEFT_OUT = [{"concept": "us:x#a", "outputs": {"us:x#a": "the program lacks it"}}]
+LEFT_OUT = {
+    "program": "made-up program",
+    "count": 1,
+    "concepts": [{"concept": "us:x#a", "outputs": {"us:x#a": "the program lacks it"}}],
+}
 MAPPING = ProgramMapping(
     standard="us:test#tax",
     description="Tax",
@@ -615,7 +877,7 @@ MAPPING = ProgramMapping(
 )
 
 
-def _report(tmp_path, name, case_id, left_out=(), stream=False):
+def _report(tmp_path, name, case_id, left_out=None, stream=False, cases_left_out=0):
     accumulator = ComparisonReportAccumulator(
         suite_name="inferred",
         population="synthetic",
@@ -631,6 +893,7 @@ def _report(tmp_path, name, case_id, left_out=(), stream=False):
         [Case(case_id=case_id, period="2026")],
         Comparator([MAPPING]).compare(left, right),
     )
+    accumulator.cases_left_out = cases_left_out
     path = tmp_path / f"{name}.json"
     accumulator.write_json(path)
     written = json.loads(path.read_text())
@@ -639,11 +902,12 @@ def _report(tmp_path, name, case_id, left_out=(), stream=False):
 
 
 @pytest.mark.parametrize("stream", [True, False])
-def test_the_report_field_is_there_only_when_something_was_left_out(tmp_path, stream):
+def test_the_report_fields_are_there_only_when_something_was_left_out(tmp_path, stream):
     clean = _report(tmp_path, "clean", 1, stream=stream)
-    short = _report(tmp_path, "short", 1, LEFT_OUT, stream=stream)
+    short = _report(tmp_path, "short", 1, LEFT_OUT, stream=stream, cases_left_out=3)
 
-    assert short.pop("outputs_left_out") == {"count": 1, "concepts": LEFT_OUT}
+    assert short.pop("outputs_left_out") == LEFT_OUT
+    assert short.pop("cases_left_out") == 3
     assert short == clean
 
 
@@ -661,16 +925,27 @@ def test_shards_must_leave_out_the_same_outputs(tmp_path):
     old = _report(tmp_path, "old", 1)
     short = [_report(tmp_path, f"short-{i}", i, LEFT_OUT) for i in (2, 3)]
 
-    assert merge(short)["outputs_left_out"] == {"count": 1, "concepts": LEFT_OUT}
+    assert merge(short)["outputs_left_out"] == LEFT_OUT
     for shards in ([old, short[0]], [short[0], old]):
         with pytest.raises(SystemExit, match="shards disagree on outputs_left_out"):
             merge(shards)
 
 
+def test_merged_shards_add_up_the_cases_left_out(tmp_path):
+    merge = _script("merge_shard_reports").merge
+    reports = [
+        _report(tmp_path, f"shard-{i}", i, cases_left_out=dropped)
+        for i, dropped in enumerate((0, 2, 3))
+    ]
+
+    assert merge(reports)["cases_left_out"] == merge(reports[::-1])["cases_left_out"] == 5
+    assert "cases_left_out" not in merge(reports[:1])
+
+
 @pytest.mark.parametrize(
     ("field", "named"),
     [
-        ({"count": 1, "concepts": LEFT_OUT}, "us:x#a"),
+        (LEFT_OUT, "us:x#a"),
         # A field this script can't read is no reason to certify either.
         ("not an object", "unnamed"),
     ],

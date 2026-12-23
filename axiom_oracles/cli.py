@@ -580,8 +580,9 @@ def sanity_check(
     "concepts",
     multiple=True,
     help=(
-        "Concept ID to compare. Defaults to the mapped intersection for both "
-        "engines, without the outputs that the Axiom program cannot answer."
+        "Concept ID to compare. Defaults to the outputs the suite names, or "
+        "else to the mapped intersection for both engines, without those the "
+        "Axiom program cannot answer."
     ),
 )
 @click.option(
@@ -669,7 +670,8 @@ def sanity_check(
     help=(
         "Two-digit state FIPS code. For Axiom itemization concepts, select "
         "Colorado (08) when loading enhanced-cps or synthetic cases. SNAP "
-        "filters households after sampling and defaults to Colorado. "
+        "filters households after sampling and defaults to Colorado. Without "
+        "--concept, both filter after sampling. "
         "With --population taxsim-csv it narrows the load to that state's "
         "rows (state-0 rows drop out)."
     ),
@@ -775,19 +777,22 @@ def compare(
         ):
             _require_taxsim_law_year(period, taxsim_pin_profile)
         comparison_scope = comparison_scope_for_targets(left, right)
-        if (
-            population in ("enhanced-cps", "synthetic")
-            and "axiom" in (left, right)
-            and axiom_program is None
-            and _needs_axiom_tax_itemization_choice(concepts)
-        ):
+
+        def axiom_itemizes(concept_ids: tuple[str, ...]) -> bool:
+            return (
+                "axiom" in (left, right)
+                and axiom_program is None
+                and _needs_axiom_tax_itemization_choice(concept_ids)
+            )
+
+        if population in ("enhanced-cps", "synthetic") and axiom_itemizes(concepts):
             comparison_scope = _jurisdiction_load_scope(comparison_scope, jurisdiction_fips)
         suite_name = _resolve_suite_name(suite, left, right)
         _echo_resolved_axiom_composition(
             report_suite or suite_name, {left, right}, axiom_program
         )
         axiom_runner: EngineAdapter | None = None
-        outputs_left_out: list[dict] = []
+        outputs_left_out: dict | None = None
 
         def build_runner(
             engine: str,
@@ -832,7 +837,7 @@ def compare(
                 categories=set(categories) or None,
                 include_components=include_components,
             )
-            axiom_runner, outputs_left_out = None, []
+            axiom_runner, outputs_left_out = None, None
             try:
                 mappings = _filter_for_accessnyc_mode(
                     mappings,
@@ -851,21 +856,19 @@ def compare(
                     axiom_runner = build_runner(
                         "axiom", tuple(mapping.concept_id for mapping in mappings)
                     )
-                    outputs_left_out = _outputs_the_program_lacks(
-                        axiom_runner, inferred
-                    )
+                    outputs_left_out = _outputs_left_out(axiom_runner, inferred)
             except RuntimeError as exc:
                 raise click.ClickException(str(exc)) from exc
             if not outputs_left_out:
                 return mappings
             _echo_outputs_left_out(outputs_left_out, len(mappings))
-            lacking = {row["concept"] for row in outputs_left_out}
+            lacking = {row["concept"] for row in outputs_left_out["concepts"]}
             kept = [m for m in mappings if m.concept_id not in lacking]
             if not kept:
                 raise click.ClickException(
-                    "The compiled Axiom program can answer none of the outputs "
-                    "these engines share for those locales and filters, so there "
-                    "is nothing to compare."
+                    f"The {outputs_left_out['program']} can answer none of the "
+                    "outputs these engines share for those locales and filters, "
+                    "so there is nothing to compare."
                 )
             return kept
 
@@ -929,6 +932,20 @@ def compare(
             )
 
         concept_ids = tuple(mapping.concept_id for mapping in mappings)
+        if jurisdiction_fips and (
+            _wants_snap(concept_ids) or axiom_itemizes(concept_ids)
+        ):
+            # For outputs that --concept names this is done above. Whether any
+            # other output needs one state is known only now.
+            cases = [
+                case
+                for case in cases
+                if _household_in_jurisdiction(case, jurisdiction_fips)
+            ]
+            if not cases:
+                raise click.ClickException(
+                    f"No case lies in --jurisdiction-fips {jurisdiction_fips}."
+                )
         suite_declares_outputs = any(case.outputs for case in cases)
         if concepts or categories or include_components or not suite_declares_outputs:
             # An explicit CLI selection intentionally overrides the suite's
@@ -993,7 +1010,15 @@ def compare(
         )
 
         def runner_for(engine: str) -> EngineAdapter:
-            if engine != "axiom" or axiom_runner is None:
+            if (
+                engine != "axiom"
+                or axiom_runner is None
+                # A supplied artifact is queried for the entity its outputs
+                # need: a household for SNAP, else --axiom-entity-id. The
+                # outputs that are left decide it, not the ones asked about,
+                # and there is no compile to keep.
+                or axiom_compiled_program is not None
+            ):
                 return build_runner(engine, concept_ids, full_evidence=full_evidence)
             # Built to be asked, before the cases were counted.
             axiom_runner.record_all_outputs = full_evidence
@@ -1021,6 +1046,7 @@ def compare(
             total_batches = (
                 len(cases) + comparison_batch_size - 1
             ) // comparison_batch_size
+            cases_left_out = 0
             for batch_index, case_batch in enumerate(
                 _batched(cases, comparison_batch_size),
                 start=1,
@@ -1041,6 +1067,8 @@ def compare(
                     )
                 except RuntimeError as exc:
                     raise click.ClickException(str(exc)) from exc
+                if _wants_snap(concept_ids):
+                    cases_left_out += len(case_batch) - len(prepared_cases)
                 if not prepared_cases:
                     continue
                 try:
@@ -1086,10 +1114,18 @@ def compare(
                 del accumulator_cases, left_results, right_results
                 gc.collect()
 
+            if cases_left_out:
+                click.echo(
+                    f"Left out {cases_left_out} of {len(cases)} cases, which lie "
+                    "outside Colorado. Axiom's SNAP covers another state only with "
+                    "--axiom-compiled-program and --jurisdiction-fips.",
+                    err=True,
+                )
             if not accumulator.case_count:
                 raise click.ClickException(
                     "No cases remain after engine-specific preparation filters."
                 )
+            accumulator.cases_left_out = cases_left_out
 
             accumulator.engine_identity = _engine_identity(left_runner, right_runner)
             _echo_engine_identity(accumulator.engine_identity)
@@ -1299,30 +1335,37 @@ def _case_output_concepts(cases: list[Case]) -> set[str]:
     }
 
 
-def _outputs_the_program_lacks(
+def _outputs_left_out(
     axiom_runner: EngineAdapter, concept_ids: list[str]
-) -> list[dict]:
-    """The concepts the Axiom program cannot answer, as the report lists them."""
+) -> dict | None:
+    """The report's ``outputs_left_out``: what the Axiom program cannot answer."""
     if not isinstance(axiom_runner, AxiomRulesRunner):
-        return []
-    return [
-        {"concept": concept, "outputs": reasons}
-        for concept, reasons in axiom_runner.missing_outputs(concept_ids).items()
-    ]
+        return None
+    missing = axiom_runner.missing_outputs(concept_ids)
+    if not missing:
+        return None
+    return {
+        "program": axiom_runner.program_name,
+        "count": len(missing),
+        "concepts": [
+            {"concept": concept, "outputs": reasons}
+            for concept, reasons in missing.items()
+        ],
+    }
 
 
-def _echo_outputs_left_out(outputs_left_out: list[dict], total: int) -> None:
+def _echo_outputs_left_out(outputs_left_out: dict, total: int) -> None:
     click.echo(
-        f"Left out {len(outputs_left_out)} of {total} outputs. Neither --concept "
-        "nor the suite names them, and the compiled Axiom program cannot answer "
-        "them:",
+        f"Left out {outputs_left_out['count']} of {total} outputs. Neither "
+        "--concept nor the suite names them, and the "
+        f"{outputs_left_out['program']} cannot answer them:",
         err=True,
     )
-    for row in outputs_left_out:
+    for row in outputs_left_out["concepts"]:
         click.echo(f"  {row['concept']}", err=True)
     click.echo(
-        "Name one with --concept to compare it anyway; a missing output is then "
-        "an error on every case.",
+        "Name outputs with --concept to ask for them. That can select another "
+        "program. An output that program lacks is an error on every case.",
         err=True,
     )
 
@@ -1982,12 +2025,19 @@ def _build_runner(
         if axiom_compiled_program is not None:
             compiled_artifact = axiom_compiled_program
             compiled_artifact_sha = axiom_compiled_program_sha256
+            program_name = f"supplied Axiom program {axiom_compiled_program.name}"
         elif wants_snap:
             compiled_artifact = US_SNAP_CO_COMPILED_ARTIFACT_PATH
             compiled_artifact_sha = US_SNAP_CO_COMPILED_ARTIFACT_SHA256
+            program_name = "bundled Colorado SNAP program"
         else:
             compiled_artifact = None
             compiled_artifact_sha = None
+            program_name = (
+                f"supplied Axiom program {axiom_program.name}"
+                if axiom_program is not None
+                else "Axiom program generated for these outputs"
+            )
         program_imports = ()
         generated_program_target = None
         program_rules = ()
@@ -1997,6 +2047,7 @@ def _build_runner(
         # generic ECPS input records the artifact needs.
         if axiom_program is None and not wants_snap and axiom_compiled_program is None:
             if _wants_tax(concept_ids):
+                program_name = "generated federal tax program"
                 program_imports = _tax_oracle_imports_for_concepts(concept_ids)
                 generated_program_target = US_TAX_ORACLE_BRIDGE_TARGET
                 program_rules = _tax_oracle_program_rules_for_concepts(concept_ids)
@@ -2018,6 +2069,7 @@ def _build_runner(
             prune_unsupported_inputs=bool(program_imports),
             batch_size=axiom_batch_size,
             record_all_outputs=axiom_record_all_outputs,
+            program_name=program_name,
         )
     if engine == "taxsim":
         return TaxsimPackageRunner(pin_profile=taxsim_pin_profile)
@@ -2418,7 +2470,7 @@ def _echo_comparison_report(report: dict) -> None:
     if left_out:
         click.echo(
             f"Left out: {left_out['count']} output(s) that nobody named and the "
-            "compiled Axiom program cannot answer"
+            f"{left_out['program']} cannot answer"
         )
     if summary.get("undetermined_count"):
         click.echo(

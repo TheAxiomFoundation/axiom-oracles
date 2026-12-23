@@ -112,14 +112,18 @@ class ComparisonReportAccumulator:
         case_rows_path: Path | None = None,
         include_inputs: bool = False,
         dataset_identity: dict[str, Any] | None = None,
-        outputs_left_out: Sequence[Mapping[str, Any]] = (),
+        outputs_left_out: Mapping[str, Any] | None = None,
     ) -> None:
         self.include_inputs = include_inputs
         # Comparable concepts the run chose itself and then left out, because
-        # the Axiom program cannot answer them: one row for each, with its
-        # missing outputs and the reasons. Nothing else in the report names
-        # them, so it lists and counts them under ``outputs_left_out``.
-        self.outputs_left_out = [dict(row) for row in outputs_left_out]
+        # the Axiom program cannot answer them: the program, their number, and
+        # each one with its missing outputs and the reasons. Nothing else in
+        # the report names them. Written as ``outputs_left_out`` when present.
+        self.outputs_left_out = outputs_left_out
+        # Cases the caller dropped before the engines ran, because Axiom's SNAP
+        # defaults to one state. ``case_count`` doesn't count them. Written as
+        # ``cases_left_out`` when there are any.
+        self.cases_left_out = 0
         # File-level identity of the population's source dataset (e.g. the
         # taxsim-csv loader's sha256/rows/year override), emitted as the
         # report's top-level ``dataset_identity`` block when present.
@@ -386,10 +390,9 @@ class ComparisonReportAccumulator:
         if self.dataset_identity is not None:
             report["dataset_identity"] = self.dataset_identity
         if self.outputs_left_out:
-            report["outputs_left_out"] = {
-                "count": len(self.outputs_left_out),
-                "concepts": self.outputs_left_out,
-            }
+            report["outputs_left_out"] = dict(self.outputs_left_out)
+        if self.cases_left_out:
+            report["cases_left_out"] = self.cases_left_out
         return report
 
     def _attestation(self) -> dict:

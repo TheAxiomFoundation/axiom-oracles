@@ -156,11 +156,16 @@ def merge(shards: list[dict]) -> dict:
     merged["case_count"] = sum(int(s.get("case_count") or 0) for s in shards)
     for key in ("cases", "mismatches", "errors"):
         merged[key] = [row for shard in shards for row in shard.get(key) or []]
-    # Present only when some shard has one, like summary.undetermined_count.
+    # Present only when some shard has any, like summary.undetermined_count.
     undetermined = [row for shard in shards for row in shard.get("undetermined") or []]
-    merged.pop("undetermined", None)
-    if undetermined:
-        merged["undetermined"] = undetermined
+    cases_left_out = sum(int(shard.get("cases_left_out") or 0) for shard in shards)
+    for key, value in (
+        ("undetermined", undetermined),
+        ("cases_left_out", cases_left_out),
+    ):
+        merged.pop(key, None)
+        if value:
+            merged[key] = value
 
     summary = dict(first.get("summary") or {})
     for key in _SUM_SUMMARY:

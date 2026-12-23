@@ -407,13 +407,20 @@ to the NYC scope automatically.
 
 The concept map doesn't know which outputs an Axiom program holds. So when neither
 `--concept` nor the suite names an output, `compare` compiles the program and asks
-it before the first batch. It leaves out the outputs that the program can't answer,
-prints them, and lists them in the report under `outputs_left_out` with their
-number and the reason for each. This covers `--category` and `--include-components`
-too, because they name a group and not an output. An output that you or the suite
-name stays in: when the program lacks it, every case gets an engine error that says
-so. If the program can answer none of them, the run stops. A certificate doesn't
-accept a report that left outputs out.
+it before the first batch. It leaves out the outputs that the program can't answer
+and prints them. The report lists them under `outputs_left_out`, with the program
+that was asked, their number, and the reason for each. This covers `--category` and
+`--include-components` too, because they name a group and not an output. An output
+that you or the suite name stays in: when the program lacks it, every case gets an
+engine error that says so. If the program can answer none of them, the run stops. A
+certificate doesn't accept a report that left outputs out.
+
+The outputs also select the program, unless you supply one. SNAP selects the bundled
+Colorado SNAP program, a tax selects the generated federal tax program, and SNAP
+comes first when the list has both. So `compare axiom policyengine` with nothing
+named compares SNAP, and naming a tax gets you the tax program. SNAP covers Colorado
+households only, unless `--axiom-compiled-program` and `--jurisdiction-fips` give
+another state's program. The report counts the other households in `cases_left_out`.
 
 Parent concepts compare only the parent output unless `--include-components` is
 supplied. For example, `--concept us:tax/federal-income-tax#liability` compares
