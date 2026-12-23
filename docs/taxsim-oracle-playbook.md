@@ -250,6 +250,13 @@ them against the binary and law year in use before assigning a cause.
   Retain and investigate the unreconciled portion, including a mismatch
   larger than the explained effect. No automatic disposition follows from
   this key, and this rule makes no claim about other omitted income.
+- **Dividends and capital gain distributions**: the shared projection
+  sends Form 1040 line 3a to `dividends`, the rest of line 3b to
+  `otherprop` (TAXSIM-35 lists "non-qualified dividends" under that
+  column, its "Other property income subject to NIIT") and line 7a
+  distributions reported without Schedule D to `ltcg`; see
+  `docs/case-investment-income.md`. With §1411 out of the composed Axiom
+  program, the NIIT bullet above applies to this income too.
 - **Self-employment tax deduction.** An earlier TAXSIM probe reported
   that the binary included half of additional Medicare tax in the deduction.
   Section 164(f)(1) excludes it. Axiom uses the 2026 Social Security base

@@ -146,7 +146,7 @@ The 22 suite rows in [axiom-oracles#690](https://github.com/TheAxiomFoundation/a
 
 The 13,354-person audit of nonzero exempt interest (none negative), dividend overlap, row-level movements, rerun identity and dependency drift analysis are historical observations from those A/B runs. This checkout lacks the paired raw reports, cache harness and receipts needed to reproduce them. The counts predate the review corrections.
 
-The current mapping has 21 entries naming both dividend concepts, across 20 `from_facts` lists and one `zero_facts` list. Count entries after parsing the YAML so shared lists count once per use. This tally says nothing about overlap in the underlying population.
+The current mapping has 21 entries that count dividends, across 20 `from_facts` lists and one `zero_facts` list; each names `DIVIDEND_INCOME` alone, which already includes the qualified dividends ([axiom-oracles#463](https://github.com/TheAxiomFoundation/axiom-oracles/issues/463)). Count entries after parsing the YAML so shared lists count once per use. This tally says nothing about overlap in the underlying population.
 
 ## Tests
 

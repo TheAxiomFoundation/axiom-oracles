@@ -5,7 +5,14 @@ from dataclasses import replace
 from typing import Any
 
 from ...core.case import Case, Concepts, Entity
-from ...core.filing import permanently_disabled, person_dividends, recorded_tax_filers
+from ...core.filing import permanently_disabled, recorded_tax_filers
+from ...core.investment_income import (
+    person_dividends,
+    person_non_schedule_d_capital_gain_distributions,
+    sum_dividends,
+    sum_non_schedule_d_capital_gain_distributions,
+    with_schedule_d_fold,
+)
 from ...core.us_tax_parameters import QUALIFYING_RELATIVE_GROSS_INCOME_LIMIT_2026
 
 
@@ -84,9 +91,11 @@ def taxcalc_input_for_case(
             "Tax-Calculator projection requires at least one person entity."
         )
 
-    head, spouse = recorded_tax_filers(
-        people, case_id=case.case_id
-    ) or _household_filers(people)
+    # Line 7a joins Schedule D on a return that files one
+    # (core/investment_income); the fold leaves roles, relations and ages
+    # alone, so the filers are the same people before and after.
+    people = with_schedule_d_fold(people, _filers(people, case_id=case.case_id))
+    head, spouse = _filers(people, case_id=case.case_id)
     dependents = [
         person for person in people if person is not head and person is not spouse
     ]
@@ -105,14 +114,10 @@ def taxcalc_input_for_case(
         if spouse is not None
         else 0
     )
-    dividend_income = sum(person_dividends(person) for person in earners)
-    qualified_dividend_income = min(
-        dividend_income,
-        _sum_fact(
-            earners,
-            Concepts.QUALIFIED_DIVIDEND_INCOME,
-        ),
-    )
+    # Form 1040 lines 3b and 3a (core/investment_income): e00600 is
+    # "Ordinary dividends included in AGI" and e00650 "Qualified dividends
+    # included in ordinary dividends" (records_variables.json, 6.7.1).
+    dividends = sum_dividends(earners)
     pension_income = _sum_fact(earners, Concepts.PENSION_INCOME)
     rental_income = _sum_fact(earners, Concepts.RENTAL_INCOME)
 
@@ -147,10 +152,13 @@ def taxcalc_input_for_case(
         # Security modified AGI (ymod2) and to EITC investment income
         # (invinc), and to AGI only through taxable Social Security.
         "e00400": _sum_fact(earners, Concepts.TAX_EXEMPT_INTEREST_INCOME),
-        "e00600": dividend_income,
-        "e00650": qualified_dividend_income,
+        "e00600": dividends.ordinary,
+        "e00650": dividends.qualified,
         "p22250": _sum_fact(earners, Concepts.SHORT_TERM_CAPITAL_GAINS),
         "p23250": _sum_fact(earners, Concepts.LONG_TERM_CAPITAL_GAINS),
+        # "Capital gain distributions not reported on Sch D": Form 1040
+        # line 7a on the no-Schedule-D path.
+        "e01100": sum_non_schedule_d_capital_gain_distributions(earners),
         "e01500": pension_income,
         "e01700": pension_income,
         "e02000": rental_income,
@@ -170,6 +178,12 @@ def _people(case: Case) -> list[Entity]:
         for entity in case.entities
         if str(entity.kind).lower().replace("_", "-") == "person"
     ]
+
+
+def _filers(
+    people: list[Entity], *, case_id: int | str
+) -> tuple[Entity, Entity | None]:
+    return recorded_tax_filers(people, case_id=case_id) or _household_filers(people)
 
 
 def _household_filers(people: list[Entity]) -> tuple[Entity, Entity | None]:
@@ -237,10 +251,11 @@ def _dependent_gross_income(dependent: Entity) -> float:
     return (
         _number(dependent.fact(Concepts.YEARLY_EARNED_INCOME, 0))
         + max(0, _number(dependent.fact(Concepts.SELF_EMPLOYMENT_INCOME, 0)))
-        + person_dividends(dependent)
+        + person_dividends(dependent).ordinary
         + _number(dependent.fact(Concepts.INTEREST_INCOME, 0))
         + _number(dependent.fact(Concepts.SHORT_TERM_CAPITAL_GAINS, 0))
         + _number(dependent.fact(Concepts.LONG_TERM_CAPITAL_GAINS, 0))
+        + person_non_schedule_d_capital_gain_distributions(dependent)
         + _number(dependent.fact(Concepts.PENSION_INCOME, 0))
         + _number(dependent.fact(Concepts.UNEMPLOYMENT_INSURANCE_INCOME, 0))
         + max(0, _number(dependent.fact(Concepts.RENTAL_INCOME, 0)))

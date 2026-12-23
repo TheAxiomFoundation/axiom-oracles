@@ -11,6 +11,11 @@ from ...core.engine import EngineAdapter
 from ...core.case import Case, Concepts, Entity, canonical_concept_id
 from ...core.filing import SeparateFiling, recorded_tax_filers, separate_filing
 from ...core.geography import pe_inputs_for_scope
+from ...core.investment_income import (
+    person_dividends,
+    person_non_schedule_d_capital_gain_distributions,
+    with_schedule_d_fold,
+)
 from ...core.household import Household
 from ...core.results import EngineResult
 from ...comparison.mappings import engine_targets_for_concepts
@@ -46,6 +51,7 @@ _PERSON_INCOME_CONCEPT_TO_PE = {
     Concepts.TAX_EXEMPT_INTEREST_INCOME: "tax_exempt_interest_income",
     Concepts.SHORT_TERM_CAPITAL_GAINS: "short_term_capital_gains",
     Concepts.LONG_TERM_CAPITAL_GAINS: "long_term_capital_gains",
+    Concepts.NON_SCHEDULE_D_CAPITAL_GAIN_DISTRIBUTIONS: "non_sch_d_capital_gains",
     Concepts.PENSION_INCOME: "taxable_pension_income",
     Concepts.SSI_BENEFITS: "ssi",
     Concepts.SOCIAL_SECURITY_BENEFITS: "social_security",
@@ -539,7 +545,7 @@ class PolicyEngineRunner(EngineAdapter):
         year = int(str(case.period).split("-", 1)[0])
         people = {}
         person_names = []
-        person_entities = list(case.entities_of_kind("person"))
+        person_entities = _tax_unit_people(case, variables)
         # Keep household expenses on their original member, independently of
         # the recorded filers. The household calculator and dataset do likewise.
         head, _ = _tax_filers(person_entities)
@@ -619,7 +625,7 @@ class PolicyEngineRunner(EngineAdapter):
         variables: list[str] | None = None,
     ) -> dict[str, Any]:
         year = int(str(case.period).split("-", 1)[0])
-        person_entities = list(case.entities_of_kind("person"))
+        person_entities = _tax_unit_people(case, variables)
         head, _ = _tax_filers(person_entities)
         units, heads, spouses = _case_tax_units(case, person_entities, variables)
         head_separate_inputs, tax_unit_separate_inputs = _separate_filing_inputs(
@@ -1031,7 +1037,7 @@ class PolicyEngineRunner(EngineAdapter):
                 if value is not None:
                     spm_unit_row[pe_variable] = float(value)
             spm_unit_rows.append(spm_unit_row)
-            person_entities = list(case.entities_of_kind("person"))
+            person_entities = _tax_unit_people(case, variables)
             head, _ = _tax_filers(person_entities)
             units, heads, spouses = _case_tax_units(case, person_entities, variables)
             head_separate_inputs, tax_unit_separate_inputs = _separate_filing_inputs(
@@ -1222,19 +1228,27 @@ def _person_income_inputs(
     omit that input so PolicyEngine runs its formula (axiom-oracles#731).
     SNAP comparisons still pin SSI from the Case (axiom-oracles#436).
 
-    The legacy ``dividend_income`` input is PolicyEngine's ordinary-dividends
-    aggregation alias, and both the SNAP unearned-income and IRS gross-income
-    source lists read it — so it must carry the declared qualified dividends
-    too. ``qualified_dividend_income`` stays declared separately for rate
-    treatment.
+    Dividends and line 7a distributions are read through
+    core/investment_income, as every other projection reads them; callers
+    pass people from ``_tax_unit_people``.
+    ``Concepts.DIVIDEND_INCOME`` is Form 1040 line 3b and already includes
+    line 3a, so PolicyEngine's ``dividend_income`` (its alias for
+    ``ordinary_dividend_income`` = qualified + non-qualified, read by the
+    gross-income, net-investment-income and benefit unearned-income source
+    lists) gets line 3b, and the runner pins both leaves so the alias and
+    its parts agree.
     """
     inputs = {
         pe_variable: float(entity.fact(concept, 0) or 0)
         for concept, pe_variable in _PERSON_INCOME_CONCEPT_TO_PE.items()
     }
-    inputs["dividend_income"] = float(
-        entity.fact(Concepts.DIVIDEND_INCOME, 0) or 0
-    ) + float(entity.fact(Concepts.QUALIFIED_DIVIDEND_INCOME, 0) or 0)
+    dividends = person_dividends(entity)
+    inputs["dividend_income"] = dividends.ordinary
+    inputs["qualified_dividend_income"] = dividends.qualified
+    inputs["non_qualified_dividend_income"] = dividends.non_qualified
+    inputs["non_sch_d_capital_gains"] = (
+        person_non_schedule_d_capital_gain_distributions(entity)
+    )
     for pe_variable in requested or ():
         inputs.pop(pe_variable, None)
     return inputs
@@ -1552,6 +1566,35 @@ def _case_tax_units(
         if spouse is not None:
             spouses.append(spouse)
     return [names[p.fact(Concepts.TAX_UNIT_ID)] for p in people], heads, spouses
+
+
+def _tax_unit_people(
+    case: Case, variables: Sequence[str] | None = None
+) -> list[Entity]:
+    """The Case's people with line 7a folded onto Schedule D, per return
+    (core/investment_income).
+
+    A return is one tax unit's head and spouse as the Case records them, as
+    in the producer. A Case that records no roles gives its returns by
+    household relation: the head and the spouse it names file together.
+    ``_tax_filers``' fallback, which pairs the two oldest adults when the Case
+    names no spouse, decides how PolicyEngine prices the people, not which of
+    them share a return.
+    """
+    people = list(case.entities_of_kind("person"))
+    # First, so that a Case it refuses fails here with the same error.
+    units, _, _ = _case_tax_units(case, people, variables)
+    returns = []
+    for unit in dict.fromkeys(units):
+        members = [
+            person for person, name in zip(people, units, strict=True) if name == unit
+        ]
+        filers = recorded_tax_filers(members, case_id=case.case_id)
+        if filers is None:
+            head = _head(members)
+            filers = (head, _spouse(members, head))
+        returns.append(filers)
+    return with_schedule_d_fold(people, *returns)
 
 
 def _tax_filers(people: list[Entity]) -> tuple[Entity | None, Entity | None]:

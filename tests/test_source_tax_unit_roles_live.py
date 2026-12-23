@@ -61,7 +61,10 @@ from axiom_oracles.bridges.tax_unit_roles import (
 )
 from axiom_oracles.adapters.policyengine.runner import PolicyEngineRunner
 from axiom_oracles.core.case import Case, Concepts, Entity
-from axiom_oracles.populations.populace_us import PopulaceUsCaseLoader
+from axiom_oracles.populations.populace_us import (
+    POPULACE_STORED_INPUTS,
+    PopulaceUsCaseLoader,
+)
 
 REQUIRE_LIVE = os.environ.get("AXIOM_ORACLES_REQUIRE_POLICYENGINE_LIVE") == "1"
 # Set by each CI job to the path its policyengine-us must take.
@@ -144,6 +147,8 @@ def populace_dataset(pe, units):
                     "person_family_id": tax_unit_id,
                     "person_marital_unit_id": marital,
                     "tax_unit_role_input": role,
+                    # The Case loader stops unless the dataset stores these.
+                    **dict.fromkeys(POPULACE_STORED_INPUTS, 0.0),
                 }
             )
     return pe.Dataset(

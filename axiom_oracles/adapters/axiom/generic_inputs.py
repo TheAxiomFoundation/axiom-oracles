@@ -35,6 +35,7 @@ from typing import Any, Callable
 from axiom_oracles.bridges.relation_binding import RelationBinder
 from axiom_oracles.core.case import Concepts
 from axiom_oracles.core.filing import canonical_tax_roles
+from axiom_oracles.core.investment_income import normalized_investment_income_facts
 
 
 # Projection keys these entity scopes by the household id. This is an adapter
@@ -514,8 +515,13 @@ def attach_generic_inputs(
         # Build facts dicts so the generic resolver can look up values by
         # unqualified input name. The household-level dict includes the case's
         # own facts plus hidden keys for transforms that need people or
-        # metadata context.
-        person_facts = [dict(person.facts) for person in people]
+        # metadata context. Dividend and Form 1040 line 7a facts are
+        # normalized exactly as the tax projections read them
+        # (core/investment_income), so DIVIDEND_INCOME is line 3b, which
+        # already includes the qualified line 3a.
+        person_facts = [
+            normalized_investment_income_facts(person.facts) for person in people
+        ]
         if roles is not None:
             for facts, role in zip(person_facts, roles, strict=True):
                 facts[Concepts.TAX_UNIT_RELATION] = role

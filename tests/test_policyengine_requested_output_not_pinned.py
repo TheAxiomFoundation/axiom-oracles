@@ -26,7 +26,11 @@ from axiom_oracles.core.results import EngineResult
 YEAR = 2026
 
 PINNED_INCOME_VARIABLES = sorted(
-    {*runner_module._PERSON_INCOME_CONCEPT_TO_PE.values(), "dividend_income"}
+    {
+        *runner_module._PERSON_INCOME_CONCEPT_TO_PE.values(),
+        # Pinned from two Case facts, so it has no concept of its own.
+        "non_qualified_dividend_income",
+    }
 )
 
 
@@ -95,7 +99,10 @@ def test_requested_ssi_is_calculated_not_pinned_on_every_path() -> None:
             assert "ssi" not in inputs, (path, person_id)
         # Every other mapped income input stays pinned at the Case's value.
         assert people["head"]["social_security"] == 3_600.0, path
-        assert people["head"]["dividend_income"] == 150.0, path
+        # Form 1040 line 3b, which already includes the 50 of line 3a.
+        assert people["head"]["dividend_income"] == 100.0, path
+        assert people["head"]["qualified_dividend_income"] == 50.0, path
+        assert people["head"]["non_qualified_dividend_income"] == 50.0, path
         assert people["spouse"]["social_security"] == 0.0, path
 
 

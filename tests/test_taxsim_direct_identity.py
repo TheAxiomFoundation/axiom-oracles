@@ -17,6 +17,7 @@ from hypothesis import strategies as st
 
 from axiom_oracles.adapters.taxsim import TaxsimIdentityError, pins
 from axiom_oracles.bridges import state_tax_populace_runner as bridge
+from axiom_oracles.populations.populace_us import POPULACE_STORED_INPUTS
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="uses a POSIX shell script")
 
@@ -84,6 +85,8 @@ def direct_call(request, monkeypatch, tmp_path):
     else:
 
         class Simulation:
+            input_variables = POPULACE_STORED_INPUTS
+
             def __init__(self, dataset):
                 self.rows = dataset
 
