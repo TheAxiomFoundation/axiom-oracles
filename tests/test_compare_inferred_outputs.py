@@ -445,6 +445,17 @@ def test_a_program_for_households_and_tax_units_needs_a_group(compare, tmp_path)
         assert [row["id"] for row in run.report["concepts"]] == [concept]
         assert run.entities == {entity}
 
+    # Outputs that the user names are compared as before, with their components.
+    named = compare(
+        "axiom", "policyengine", *options, "--include-components",
+        "--concept", FEDERAL, "--concept", Concepts.SNAP_BENEFIT, program=program,
+    )
+    assert named.exit_code == 0, (named.stderr, named.exception)
+    assert {row["id"] for row in named.report["concepts"]} == {
+        FEDERAL,
+        Concepts.SNAP_BENEFIT,
+    }
+
 
 OUTSIDE_COLORADO = "1 of 2 cases, which lie outside Colorado."
 
@@ -619,6 +630,7 @@ def test_a_pair_without_axiom_keeps_every_state(compare, arguments):
 
     assert run.exit_code == 0, (run.stderr, run.exception)
     assert run.report["case_count"] == 2
+    assert "cases_left_out" not in run.report
 
 
 @pytest.mark.parametrize(
@@ -642,30 +654,41 @@ def test_a_supplied_yaml_program_runs_for_the_state_given(
 
     assert run.exit_code == 0, (run.stderr, run.exception)
     assert run.report["case_count"] == count
+    assert "cases_left_out" not in run.report
 
 
-def test_the_state_of_a_supplied_benefit_program_is_the_users_choice(compare, tmp_path):
-    """The state TANF and Medicaid comparisons select their households this way,
-    and their reports stay as they are."""
-    benefit = {
-        "id": "us-co:made/up#co_tanf_annual_benefit",
-        "name": "co_tanf_annual_benefit",
-    }
+@pytest.mark.parametrize("named", [True, False], ids=["named", "asked"])
+@pytest.mark.parametrize(
+    ("concept", "fips", "case_id"),
+    [
+        ("us-co:policies/cdhs/colorado-works#co_tanf_benefit", "08", "ecps-101"),
+        (Concepts.SNAP_BENEFIT, "06", "ecps-202"),
+    ],
+    ids=["colorado-tanf", "california-snap"],
+)
+def test_the_state_of_a_supplied_benefit_program_is_the_users_choice(
+    compare, tmp_path, concept, fips, case_id, named
+):
+    """The state comparisons of SNAP, TANF and Medicaid select their households
+    this way, and their reports stay as they are."""
+    [output] = engine_targets_for_concepts([concept], "axiom")
+    rule = {"id": f"us:made/up#{output.split('#')[-1]}", "name": output.split("#")[-1]}
 
     run = compare(
         "axiom",
         "policyengine",
-        *_supplied(tmp_path, benefit["id"]),
-        "--concept",
-        "us-co:policies/cdhs/colorado-works#co_tanf_benefit",
+        *_supplied(tmp_path, rule["id"]),
         "--jurisdiction-fips",
-        "08",
-        program=(benefit,),
+        fips,
+        *(("--concept", concept) if named else ()),
+        program=(rule,),
         states=(8, 6),
     )
 
     assert run.exit_code == 0, (run.stderr, run.exception)
-    assert [case["case_id"] for case in run.report["cases"]] == ["ecps-101"]
+    assert [row["id"] for row in run.report["concepts"]] == [concept]
+    assert [case["case_id"] for case in run.report["cases"]] == [case_id]
+    assert run.entities == {"household"}
     assert "cases_left_out" not in run.report
     assert "cases, which lie outside" not in run.stderr
 
