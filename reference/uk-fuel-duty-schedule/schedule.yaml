@@ -7,9 +7,9 @@
 # December 2026), keeps the 52.95p rate to 30 June 2027 and removes the steps to
 # 55.95p and 57.95p before then (superseded_by below). The periods stay as they
 # are because the uk-fuel-duty comparison pins a PolicyEngine-UK release that
-# predates that order and carries this same schedule: the comparison tests the
-# release against the law it was written to. Revise the periods and re-pin
-# PolicyEngine-UK together.
+# predates that order and holds these same rates to 31 March 2027: the comparison
+# tests the release against the law it was written to. Revise the periods and
+# re-pin PolicyEngine-UK together.
 #
 # The Hydrocarbon Oil Duties Act 1979 s.6(1A) standing rate is £0.5795 a litre
 # for both products. Since 23 March 2022 the liability has been reduced by
