@@ -58,6 +58,7 @@ from axiom_oracles.provenance import (  # noqa: E402
     _git_sha,
     _git_toplevel,
     _repository_mismatch,
+    repository_relative_paths,
 )
 
 # ---------------------------------------------------------------------------
@@ -719,6 +720,11 @@ def main() -> int:
         # map can diff its SHAs.
         provenance = _build_run_provenance(config, runner_type, staging)
         _guard_unclean_rulespec_trees(config["name"], provenance)
+        if config["runner"].get("_repository_relative_paths"):
+            provenance = repository_relative_paths(
+                provenance,
+                engine_root=config["runner"]["parameters"]["axiom_rules_repo"],
+            )
         compared_engines = {
             str(config["runner"]["parameters"].get("left", "")),
             str(config["runner"]["parameters"].get("right", "")),
@@ -4624,14 +4630,10 @@ def _run_uk_vat_grid(runner: dict, output: Path) -> None:
 
 
 def _run_uk_fuel_duty_grid(runner: dict, output: Path) -> None:
-    """Fuel duty dated-schedule grid, 2025 to 2028, under the pinned PolicyEngine-UK."""
+    """Fuel duty grid, fiscal years 2025-26 to 2028-29, under the pinned PolicyEngine-UK."""
     _run_pinned_uk_pe_grid(
         runner, "generate_uk_fuel_duty.py", "axiom-policyengine-uk-fuel-duty", output
     )
-
-
-# Fallback only: each pinned suite's comparison config names its release.
-PINNED_UK_GRID_PE_VERSION = "2.106.1"
 
 
 def _run_pinned_uk_pe_grid(
@@ -4650,11 +4652,14 @@ def _run_pinned_uk_pe_grid(
     ``axiom_rules_repo``, built or reused through the receipt helper so the
     report carries an executable-bound engine identity; the generator's engine
     calls write the execution journal the parent compares with that receipt.
+    The report is published with repository-relative checkout paths.
     Without a PolicyEngine-UK environment or a buildable engine, the committed
     dashboard report is reused and marked as a re-emit.
     """
     params = runner.get("parameters") or {}
-    version = str(params.get("policyengine_uk_version") or PINNED_UK_GRID_PE_VERSION)
+    # The default serves callers without a config; each suite's config names
+    # its release.
+    version = str(params.get("policyengine_uk_version", "2.106.1"))
     generator = REPO_ROOT / "scripts" / generator_basename
     committed = REPO_ROOT / "dashboard" / "public" / "data" / f"{report_basename}.json"
     env = {**os.environ, "POLICYENGINE_UK_VERSION": version}
@@ -4667,6 +4672,7 @@ def _run_pinned_uk_pe_grid(
         if rules_repo_ref:
             axiom_rules_repo = _resolve_path(str(rules_repo_ref), "axiom_rules_repo")
             params["axiom_rules_repo"] = str(axiom_rules_repo)
+            runner["_repository_relative_paths"] = True
             runner["_engine_receipt"] = _ensure_engine_binary(axiom_rules_repo, kind="release")
             env["AXIOM_RULES_ENGINE_BINARY"] = str(
                 axiom_rules_repo / "target" / "release" / "axiom-rules-engine"
