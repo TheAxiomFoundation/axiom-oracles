@@ -63,6 +63,10 @@ The current implementation includes:
 - generic `compare <left> <right>` CLI
 - thin package-runner adapters for TAXSIM and PRD
 - Axiom RuleSpec adapter backed by `axiom-rules`
+- `state-ui-grid` for synthetic unemployment insurance wage histories.
+  The [Utah grid](comparisons/ut-ui-grid.yaml) records PolicyEngine-US
+  observations while Axiom encoding is pending. Use `only: ut-ui-grid`
+  in a manual Oracle Comparisons workflow run.
 
 ## Install
 
@@ -304,8 +308,16 @@ rules and can compare active returned `S2R` codes to NYC's public benefits
 dataset.
 
 ```bash
+# Rules-only static audit (no external dataset fetch):
 axiom-oracles accessnyc audit \
-  --rules-dir /tmp/access-nyc-rules-review/accessnyc/rules
+  --rules-dir /tmp/access-nyc-rules-review/accessnyc/rules \
+  --dataset-url ""
+
+# Comparing against a SHA-256 pinned S2R dataset code list or URL:
+axiom-oracles accessnyc audit \
+  --rules-dir /tmp/access-nyc-rules-review/accessnyc/rules \
+  --dataset-codes-file /path/to/s2r-codes.txt \
+  --dataset-codes-sha256 <64-hex-sha256>
 ```
 
 JSON output:
@@ -313,6 +325,7 @@ JSON output:
 ```bash
 axiom-oracles accessnyc audit \
   --rules-dir /tmp/access-nyc-rules-review/accessnyc/rules \
+  --dataset-url "" \
   --json
 ```
 
@@ -789,10 +802,10 @@ the same concept can point at an Axiom legal output, a PolicyEngine variable, or
 an ACCESS NYC program code:
 
 ```yaml
-us:statutes/7/2014/o#snap_eligible:
+us:programs/snap#eligible:
   comparison: eligibility
   targets:
-    axiom: us:statutes/7/2014/o#snap_eligible
+    axiom: snap_eligible
     policyengine: is_snap_eligible
     accessnyc:
       code: S2R007

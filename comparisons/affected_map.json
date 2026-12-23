@@ -2014,6 +2014,14 @@
       "source": "comparisons/ut-snap-ecps.yaml"
     },
     {
+      "suite": "ut-ui-grid",
+      "name": "ut-ui-grid",
+      "report": "axiom-policyengine-ut-ui-grid.json",
+      "repos": [],
+      "source": "comparisons/ut-ui-grid.yaml",
+      "scheduled": false
+    },
+    {
       "suite": "va-income-tax-liability",
       "name": null,
       "report": "axiom-policyengine-taxsim-va-income-tax-liability.json",

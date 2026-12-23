@@ -23,6 +23,12 @@ from urllib.parse import urlparse
 
 from axiom_oracles.engine_identity import engine_receipt
 
+from ..populations.populace_us import (
+    POPULACE_DIVIDEND_VARIABLES,
+    TAX_UNIT_STORED_INPUTS,
+    require_stored_inputs,
+)
+from .tax_unit_roles import dataset_year, populace_us_microsimulation
 from .state_tax_populace import (
     ALLOWED_DERIVED_PE_BOUNDARIES,
     ALLOWED_MULTI_SOURCE_DERIVED_PE_BOUNDARIES,
@@ -910,13 +916,15 @@ def calculate_policyengine_targets(
     }
     if microsimulation_factory is None:
         try:
-            from policyengine_us import Microsimulation
+            import policyengine_us  # noqa: F401 - fail early without the extra
         except ImportError as exc:  # pragma: no cover - optional runtime dependency
             raise RuntimeError(
                 "Install the PolicyEngine extra to calculate state-tax targets."
             ) from exc
         def microsimulation_factory(source: Any) -> Any:
-            return Microsimulation(dataset=source)
+            return populace_us_microsimulation(
+                source, data_year=dataset_year(source, year), year=year
+            )
     sim = microsimulation_factory(dataset)
 
     targets: dict[str, dict[int | str, float]] = {}
@@ -1727,21 +1735,27 @@ def calculate_policyengine_targets(
 # reads) so the Microcosm TAXSIM leg feeds the binary the same input surface as
 # the Enhanced-CPS lanes (adapters/taxsim/projection.taxsim_input_for_case is
 # the single row-assembly authority for both);
-# tests/bridges/test_state_tax_populace_runner.py pins the mirror.
+# tests/bridges/test_state_tax_populace_runner.py pins the mirror. Dividends
+# come from the loader's POPULACE_DIVIDEND_VARIABLES (Form 1040 line 3b =
+# qualified + non-qualified, line 3a = qualified), not from this table. The
+# loader's Schedule D fold of line 7a capital gain distributions is not
+# applied: TAXSIM's ltcg takes Schedule D long-term gain plus line 7a either
+# way, so the row is the same.
 _TAXSIM_PERSON_NON_WAGE_VARIABLES: dict[str, str] = {
     "self_employment_income": "self_employment_income",
-    "dividend_income": "dividend_income",
-    "qualified_dividend_income": "qualified_dividend_income",
     "interest_income": "taxable_interest_income",
     # Carried for the mirror only: TAXSIM-35 has no tax-exempt-interest
     # column, so taxsim_input_for_case drops it.
     "tax_exempt_interest_income": "tax_exempt_interest_income",
+    "non_schedule_d_capital_gain_distributions": "non_sch_d_capital_gains",
     "short_term_capital_gains": "short_term_capital_gains",
     "long_term_capital_gains": "long_term_capital_gains",
     "pension_income": "taxable_pension_income",
     "social_security_benefits": "social_security",
     "unemployment_insurance_income": "unemployment_compensation",
     "rental_income": "rental_income",
+    # Schedule E line 40; taxsim_input_for_case routes it to otherprop.
+    "farm_rent_income": "farm_rent_income",
 }
 
 
@@ -1855,14 +1869,16 @@ def calculate_taxsim_targets(
 
     if microsimulation_factory is None:
         try:
-            from policyengine_us import Microsimulation
+            import policyengine_us  # noqa: F401 - fail early without the extra
         except ImportError as exc:  # pragma: no cover - optional runtime dependency
             raise RuntimeError(
                 "Install the PolicyEngine extra to calculate TAXSIM targets."
             ) from exc
 
         def microsimulation_factory(source: Any) -> Any:
-            return Microsimulation(dataset=source)
+            return populace_us_microsimulation(
+                source, data_year=dataset_year(source, year), year=year
+            )
 
     sim = microsimulation_factory(dataset)
 
@@ -1889,10 +1905,18 @@ def calculate_taxsim_targets(
             "match certified person_tax_unit_id"
         )
 
+    # PolicyEngine returns zeros for an input the dataset does not store. For
+    # the dividend, line 7a, tax-exempt interest and farm rent columns this
+    # check stops the leg, as it stops the Case loader. The other variables
+    # have no such check: a dataset without their columns still reads as zeros.
+    require_stored_inputs(
+        sim, TAX_UNIT_STORED_INPUTS, error=StateTaxPopulationRoutingError
+    )
+
     def _person_array(variable: str) -> list[Any]:
-        # Fail closed: a variable that cannot be calculated (renamed or
-        # removed on a policyengine-us upgrade, missing dataset input) must
-        # stop the leg, not silently zero an input for the whole population.
+        # Fail closed: a variable that PolicyEngine cannot calculate (renamed
+        # or removed on a policyengine-us upgrade) must stop the leg, not
+        # silently zero an input for the whole population.
         try:
             values = _array_values(sim.calculate(variable, period=year))
         except Exception as exc:
@@ -1915,6 +1939,9 @@ def calculate_taxsim_targets(
         concept_key: _person_array(pe_variable)
         for concept_key, pe_variable in _TAXSIM_PERSON_NON_WAGE_VARIABLES.items()
     }
+    qualified_dividends, non_qualified_dividends = (
+        _person_array(pe_variable) for pe_variable in POPULACE_DIVIDEND_VARIABLES
+    )
 
     # Concept keys are Concepts member names lowercased, so the module-level
     # variable table stays the single place a new income source is added.
@@ -1955,6 +1982,13 @@ def calculate_taxsim_targets(
                     non_wage[key][index],
                     label=_TAXSIM_PERSON_NON_WAGE_VARIABLES[key],
                 )
+            qualified = _finite_number(
+                qualified_dividends[index], label=POPULACE_DIVIDEND_VARIABLES[0]
+            )
+            facts[Concepts.QUALIFIED_DIVIDEND_INCOME] = qualified
+            facts[Concepts.DIVIDEND_INCOME] = qualified + _finite_number(
+                non_qualified_dividends[index], label=POPULACE_DIVIDEND_VARIABLES[1]
+            )
             entities.append(
                 Entity(
                     entity_id=str(person_ids[index]),
@@ -2106,14 +2140,16 @@ def calculate_policyengine_projection_inputs(
         )
     if microsimulation_factory is None:
         try:
-            from policyengine_us import Microsimulation
+            import policyengine_us  # noqa: F401 - fail early without the extra
         except ImportError as exc:  # pragma: no cover - optional runtime dependency
             raise RuntimeError(
                 "Install the PolicyEngine extra to calculate state-tax inputs."
             ) from exc
 
         def microsimulation_factory(source: Any) -> Any:
-            return Microsimulation(dataset=source)
+            return populace_us_microsimulation(
+                source, data_year=dataset_year(source, year), year=year
+            )
 
     sim = microsimulation_factory(dataset)
     for state in sorted(selected_states):

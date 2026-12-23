@@ -256,7 +256,11 @@ def test_ctc_h_filing_status_code_matches_policyengine_phaseout_threshold(
 
 
 def test_ctc_person_projection_marks_under_17_valid_ssn_child():
-    projected = project_ctc_person_inputs({"age": 16, "ssn_card_type": "CITIZEN"})
+    child = {"age": 16, "ssn_card_type": "CITIZEN"}
+    alone = project_ctc_person_inputs(child)
+    assert alone["ctc_child_satisfies_dependency_rules"] is False
+    _, context = project_tax_unit_person_contexts([{"age": 40}, child])
+    projected = project_ctc_person_inputs(child, context)
 
     assert projected["age"] == 16
     assert projected["ctc_child_satisfies_dependency_rules"] is True
@@ -266,7 +270,11 @@ def test_ctc_person_projection_marks_under_17_valid_ssn_child():
 
 
 def test_ctc_person_projection_marks_under_17_missing_ssn_child():
-    projected = project_ctc_person_inputs({"age": 9, "ssn_card_type": "NONE"})
+    child = {"age": 9, "ssn_card_type": "NONE"}
+    alone = project_ctc_person_inputs(child)
+    assert alone["ctc_child_satisfies_dependency_rules"] is False
+    _, context = project_tax_unit_person_contexts([{"age": 40}, child])
+    projected = project_ctc_person_inputs(child, context)
     subsection_h_projected = project_ctc_h_person_inputs(
         {"age": 9, "ssn_card_type": "NONE"}
     )
@@ -379,7 +387,7 @@ def test_tax_unit_person_contexts_handle_minor_only_tax_unit_without_filer_ssn()
     )
 
     assert context.is_tax_unit_dependent is True
-    assert context.qualifying_child_described_in_subsection_c is True
+    assert context.qualifying_child_described_in_subsection_c is False
     assert context.filer_has_valid_child_ctc_ssn is False
     assert projected["taxpayer_or_spouse_ssn_is_valid_for_subsection_h"] is False
 
@@ -756,7 +764,8 @@ def test_eitc_projection_identification_checks_the_fallback_filer(
         is expected
     )
     assert context.is_tax_unit_dependent is True
-    assert context.qualifying_child_under_section_152_c is True
+    # The fallback filer cannot be younger than themselves.
+    assert context.qualifying_child_under_section_152_c is False
 
 
 def test_eitc_projection_sends_self_employment_to_section_1402_not_earned_income():

@@ -477,3 +477,279 @@ def test_runner_never_journals_changed_executable(tmp_path, monkeypatch):
     with pytest.raises(EngineIdentityError, match="changed during execution"):
         runner._execute_engine([str(binary), "run-compiled"])
     assert not output.exists()
+
+
+def test_rejects_same_name_swap_engine_binary_with_stale_receipt(tmp_path):
+    """Equal-length replacement bytes with preserved mtime under a stale receipt fail before launch."""
+    import os
+
+    binary = tmp_path / "axiom-rules-engine"
+    original_bytes = b"original-engine-payload-v1"
+    binary.write_bytes(original_bytes)
+    _write_binding(binary)
+    orig_stat = binary.stat()
+
+    calls = []
+
+    def execute(args, **kwargs):
+        calls.append(args)
+        return subprocess.CompletedProcess(args, 0, stdout='{"results": []}', stderr="")
+
+    runner = AxiomRulesRunner(binary_path=binary, subprocess_run=execute)
+    runner._execute_engine([str(binary), "run-compiled"])
+    assert len(calls) == 1
+
+    # Same-name swap: equal length, preserved mtime, unchanged .provenance.json.
+    swapped_bytes = b"tampered-engine-payload-v9"
+    assert len(swapped_bytes) == len(original_bytes)
+    binary.write_bytes(swapped_bytes)
+    os.utime(binary, ns=(orig_stat.st_atime_ns, orig_stat.st_mtime_ns))
+
+    fresh_runner = AxiomRulesRunner(binary_path=binary, subprocess_run=execute)
+    with pytest.raises(EngineIdentityError, match="verified build receipt"):
+        fresh_runner._execute_engine([str(binary), "run-compiled"])
+    assert len(calls) == 1
+
+
+def test_runner_requires_verified_receipt_by_default_for_real_subprocess(tmp_path):
+    """Default subprocess_run refuses an unreceipted executable before launching it."""
+    binary = tmp_path / "axiom-rules-engine"
+    binary.write_text("#!/bin/sh\necho should-never-run\n")
+    binary.chmod(0o755)
+
+    runner = AxiomRulesRunner(binary_path=binary)
+    assert runner.require_verified_receipt is True
+    with pytest.raises(EngineIdentityError, match="verified build receipt"):
+        runner._execute_engine([str(binary), "--version"])
+
+
+def test_rejects_same_name_swap_supplied_compiled_artifact(tmp_path):
+    """Equal-length valid JSON swap under an unchanged artifact SHA-256 fails before parse or launch."""
+    import os
+
+    from axiom_oracles.engine_identity import artifact_sha256
+
+    binary = tmp_path / "axiom-rules-engine"
+    binary.write_bytes(b"receipted-engine")
+    _write_binding(binary)
+
+    artifact = tmp_path / "program.compiled.json"
+    original_json = b'{"program":{"derived":[{"id":"out","v":1}],"parameters":[]}}'
+    swapped_json = b'{"program":{"derived":[{"id":"out","v":9}],"parameters":[]}}'
+    assert len(original_json) == len(swapped_json)
+    artifact.write_bytes(original_json)
+    pinned_sha = artifact_sha256(artifact)
+    orig_stat = artifact.stat()
+
+    calls = []
+
+    def execute(args, **kwargs):
+        calls.append(args)
+        return subprocess.CompletedProcess(
+            args,
+            0,
+            stdout=json.dumps({"results": [{"outputs": {"out": {"kind": "scalar", "value": {"kind": "integer", "value": 1}}}}]}),
+            stderr="",
+        )
+
+    runner = AxiomRulesRunner(
+        compiled_artifact_path=artifact,
+        compiled_artifact_sha256=f"  {pinned_sha.upper()}  ",
+        binary_path=binary,
+        subprocess_run=execute,
+        require_verified_receipt=True,
+    )
+    [result] = runner.run_cases([Case(case_id="c1", period="2026")], ["out"])
+    assert result.errors == ()
+    assert len(calls) == 1
+
+    # Same-name swap: equal-length valid JSON with preserved mtime under unchanged pin.
+    artifact.write_bytes(swapped_json)
+    os.utime(artifact, ns=(orig_stat.st_atime_ns, orig_stat.st_mtime_ns))
+
+    with pytest.raises(EngineIdentityError, match="hash mismatch"):
+        runner.run_cases([Case(case_id="c1", period="2026")], ["out"])
+    assert len(calls) == 1
+
+    # Restore original, then mutate mid-execution inside subprocess_run.
+    artifact.write_bytes(original_json)
+    os.utime(artifact, ns=(orig_stat.st_atime_ns, orig_stat.st_mtime_ns))
+
+    def mutate_during_exec(args, **kwargs):
+        artifact.write_bytes(swapped_json)
+        os.utime(artifact, ns=(orig_stat.st_atime_ns, orig_stat.st_mtime_ns))
+        return execute(args, **kwargs)
+
+    mid_runner = AxiomRulesRunner(
+        compiled_artifact_path=artifact,
+        compiled_artifact_sha256=pinned_sha,
+        binary_path=binary,
+        subprocess_run=mutate_during_exec,
+        require_verified_receipt=True,
+    )
+    with pytest.raises(EngineIdentityError, match="hash mismatch"):
+        mid_runner.run_cases([Case(case_id="c1", period="2026")], ["out"])
+
+
+@pytest.mark.parametrize("bad_sha", ["", "   ", "deadbeef", "g" * 64])
+def test_runner_rejects_malformed_or_missing_compiled_artifact_sha(tmp_path, bad_sha):
+    artifact = tmp_path / "program.compiled.json"
+    artifact.write_text('{"program": {}}')
+    binary = tmp_path / "axiom-rules-engine"
+    binary.write_bytes(b"engine")
+    _write_binding(binary)
+
+    runner = AxiomRulesRunner(
+        compiled_artifact_path=artifact,
+        compiled_artifact_sha256=bad_sha,
+        binary_path=binary,
+        subprocess_run=lambda args, **kwargs: subprocess.CompletedProcess(args, 0),
+    )
+    with pytest.raises(EngineIdentityError, match="64-hex"):
+        runner._artifact_path(tmp_path, None)
+
+    unpinned = AxiomRulesRunner(
+        compiled_artifact_path=artifact,
+        binary_path=binary,
+        require_verified_receipt=True,
+        subprocess_run=lambda args, **kwargs: subprocess.CompletedProcess(args, 0),
+    )
+    with pytest.raises(EngineIdentityError, match="compiled_artifact_sha256"):
+        unpinned._artifact_path(tmp_path, None)
+
+
+def test_fixture_engine_rejects_same_name_swap_binary_and_artifact(
+    fake_rules_engine, tmp_path
+):
+    """rulespec_fixture_engine refuses both swapped binaries and swapped compiled artifacts."""
+    import os
+
+    from axiom_oracles import rulespec_fixture_engine as fe
+
+    module = "us:policies/demo"
+    output = f"{module}#holds"
+    program = {"derived": [{"id": output, "entity": "Person"}], "parameters": []}
+    binary = fake_rules_engine(program, {output: {"kind": "judgment", "outcome": "holds"}})
+    root = tmp_path / "rulespec-us"
+    source = root / "us" / "policies" / "demo.yaml"
+    source.parent.mkdir(parents=True)
+    source.write_text("format: rulespec/v1\n")
+
+    # 1. Compile cleanly, then swap the compiled artifact with equal-length valid JSON.
+    compiled = fe.compile_module(binary, module, [root], tmp_path / "out")
+    assert compiled.artifact_sha256 is not None
+    orig_bytes = compiled.artifact.read_bytes()
+    orig_stat = compiled.artifact.stat()
+    swapped = orig_bytes.replace(b'"Person"', b'"Entity"')
+    assert len(swapped) == len(orig_bytes)
+    assert swapped != orig_bytes
+    compiled.artifact.write_bytes(swapped)
+    os.utime(compiled.artifact, ns=(orig_stat.st_atime_ns, orig_stat.st_mtime_ns))
+
+    record = {
+        "name": "case-1",
+        "period": {"period_kind": "year", "start": "2026-01-01", "end": "2026-12-31"},
+        "input": {},
+    }
+    with pytest.raises(EngineIdentityError, match="hash mismatch"):
+        fe.evaluate_case(compiled, record, [output])
+
+    # 2. Swap the binary with equal-length bytes under unchanged .provenance.json.
+    bin_bytes = binary.read_bytes()
+    bin_stat = binary.stat()
+    tampered = bin_bytes[:-1] + (b"#" if bin_bytes[-1:] != b"#" else b" ")
+    assert len(tampered) == len(bin_bytes)
+    binary.write_bytes(tampered)
+    os.utime(binary, ns=(bin_stat.st_atime_ns, bin_stat.st_mtime_ns))
+
+    with pytest.raises(EngineIdentityError, match="verified build receipt"):
+        fe.compile_module(binary, module, [root], tmp_path / "out2")
+
+
+def test_bundled_co_snap_compiled_artifact_matches_pinned_sha256(tmp_path, monkeypatch):
+    import os
+
+    from axiom_oracles.adapters.axiom import (
+        US_SNAP_CO_COMPILED_ARTIFACT_PATH,
+        US_SNAP_CO_COMPILED_ARTIFACT_SHA256,
+        snap_co_projection,
+    )
+    from axiom_oracles.engine_identity import (
+        has_binding_receipt,
+        verify_artifact_sha256,
+    )
+
+    assert (
+        verify_artifact_sha256(
+            US_SNAP_CO_COMPILED_ARTIFACT_PATH,
+            US_SNAP_CO_COMPILED_ARTIFACT_SHA256,
+        )
+        == US_SNAP_CO_COMPILED_ARTIFACT_SHA256
+    )
+
+    # Swapping the bundled CO SNAP artifact fails closed before snap_co_projection parses it.
+    fake_artifact = tmp_path / "co-snap.compiled.json"
+    fake_artifact.write_bytes(b'{"program":{"derived":[],"parameters":[]}}')
+    monkeypatch.setattr(snap_co_projection, "US_SNAP_CO_COMPILED_ARTIFACT_PATH", fake_artifact)
+    snap_co_projection._compiled_reference_targets.cache_clear()
+    try:
+        with pytest.raises(EngineIdentityError, match="hash mismatch"):
+            snap_co_projection._compiled_reference_targets()
+    finally:
+        snap_co_projection._compiled_reference_targets.cache_clear()
+
+    # Dangling .provenance.json symlink counts as a present receipt and fails closed.
+    binary = tmp_path / "axiom-rules-engine"
+    binary.write_bytes(b"engine")
+    sidecar = engine_binding_receipt_path(binary)
+    os.symlink(tmp_path / "missing-target.json", sidecar)
+    assert has_binding_receipt(binary) is True
+    runner = AxiomRulesRunner(
+        binary_path=binary,
+        subprocess_run=lambda args, **kwargs: subprocess.CompletedProcess(args, 0),
+    )
+    with pytest.raises(EngineIdentityError, match="verified build receipt"):
+        runner._execute_engine([str(binary), "run-compiled"])
+
+
+def test_fixture_engine_rejects_unpinned_compiled_module_and_mid_exec_artifact_swap(
+    fake_rules_engine, tmp_path, monkeypatch
+):
+    """evaluate_case refuses unpinned CompiledModule and does not journal receipts on mid-exec swap."""
+    from axiom_oracles import rulespec_fixture_engine as fe
+
+    module = "us:policies/demo"
+    output = f"{module}#holds"
+    program = {"derived": [{"id": output, "entity": "Person"}], "parameters": []}
+    binary = fake_rules_engine(program, {output: {"kind": "judgment", "outcome": "holds"}})
+    root = tmp_path / "rulespec-us"
+    source = root / "us" / "policies" / "demo.yaml"
+    source.parent.mkdir(parents=True)
+    source.write_text("format: rulespec/v1\n")
+
+    compiled = fe.compile_module(binary, module, [root], tmp_path / "out")
+    unpinned = fe.CompiledModule(compiled.module_ref, compiled.artifact, compiled.binary, compiled.receipt)
+    record = {
+        "name": "case-1",
+        "period": {"period_kind": "year", "start": "2026-01-01", "end": "2026-12-31"},
+        "input": {},
+    }
+    with pytest.raises(EngineIdentityError, match="artifact_sha256"):
+        fe.evaluate_case(unpinned, record, [output])
+
+    # Mid-execution artifact swap must raise before journaling ENGINE_RECEIPT_OUTPUT_ENV.
+    journal = tmp_path / "receipt-journal.json"
+    monkeypatch.setenv(ENGINE_RECEIPT_OUTPUT_ENV, str(journal))
+
+    def mutate_artifact(args, **kwargs):
+        compiled.artifact.write_bytes(compiled.artifact.read_bytes().replace(b'"Person"', b'"Entity"'))
+        return subprocess.CompletedProcess(
+            args,
+            0,
+            stdout=json.dumps({"results": [{"outputs": {output: {"kind": "judgment", "outcome": "holds"}}}]}),
+            stderr="",
+        )
+
+    with pytest.raises(EngineIdentityError, match="hash mismatch"):
+        fe.evaluate_case(compiled, record, [output], run=mutate_artifact)
+    assert not journal.exists()

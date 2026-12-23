@@ -1466,7 +1466,7 @@ def test_weekly_discover_and_the_map_agree_on_what_the_bare_matrix_runs(tmp_path
     comparisons.yml's discover step (the weekly matrix) and
     generate_affected_map.ci_routing (the affected rerun's matrix). Run the
     discover step as written and compare: a suite is in the weekly matrix
-    exactly when its map entry keeps a name and has no lane."""
+    exactly when its map entry is scheduled, keeps a name and has no lane."""
     import os
     import subprocess
     import sys
@@ -1505,7 +1505,7 @@ def test_weekly_discover_and_the_map_agree_on_what_the_bare_matrix_runs(tmp_path
         if not (config.get("runner") or {}).get("type"):
             continue
         name, lane = gam.ci_routing(config)
-        if name is not None and lane is None:
+        if name is not None and lane is None and config.get("scheduled") is not False:
             bare.add(path.stem)
     assert weekly == bare
     assert {"ny-snap-qc", "tx-snap-qc"}.isdisjoint(weekly)

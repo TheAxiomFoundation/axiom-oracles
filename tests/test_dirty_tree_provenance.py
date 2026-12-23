@@ -1082,7 +1082,7 @@ def test_tax_runner_measures_its_clone_after_the_harness_ran(
     for name in ("axiom-encode", "axiom-rules-engine"):
         (tmp_path / name).mkdir()
     monkeypatch.setattr(run_comparison, "_ensure_engine_binary", lambda *_a, **_k: None)
-    monkeypatch.setattr(run_comparison, "_ensure_rulespec_us_checkout", lambda _remote: clone)
+    monkeypatch.setattr(run_comparison, "_ensure_rulespec_us_checkout", lambda _remote, *_a, **_k: clone)
     real_run = subprocess.run
 
     def fake_run(cmd, *args, **kwargs):

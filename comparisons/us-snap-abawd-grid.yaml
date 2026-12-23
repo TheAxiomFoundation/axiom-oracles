@@ -83,6 +83,7 @@ runner:
     policyengine_us_version: "1.767.3"
     policyengine_core_version: "3.30.3"
     rulespec_remote: https://github.com/TheAxiomFoundation/rulespec-us.git
+    allow_unpinned_rulespec: true
     rulespec_roots:
       - $HOME/TheAxiomFoundation/rulespec-us
 

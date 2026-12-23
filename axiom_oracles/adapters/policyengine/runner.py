@@ -1,14 +1,22 @@
 from __future__ import annotations
 
 import gc
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import replace
 from functools import lru_cache
+from types import SimpleNamespace
 from typing import Any
 
 from ...core.engine import EngineAdapter
-from ...core.case import Case, Concepts, Entity
-from ...core.filing import SeparateFiling, separate_filing
+from ...core.case import Case, Concepts, Entity, canonical_concept_id
+from ...core.filing import SeparateFiling, recorded_tax_filers, separate_filing
 from ...core.geography import pe_inputs_for_scope
+from ...core.investment_income import (
+    person_dividends,
+    person_farm_rent,
+    person_non_schedule_d_capital_gain_distributions,
+    with_schedule_d_fold,
+)
 from ...core.household import Household
 from ...core.results import EngineResult
 from ...comparison.mappings import engine_targets_for_concepts
@@ -44,11 +52,13 @@ _PERSON_INCOME_CONCEPT_TO_PE = {
     Concepts.TAX_EXEMPT_INTEREST_INCOME: "tax_exempt_interest_income",
     Concepts.SHORT_TERM_CAPITAL_GAINS: "short_term_capital_gains",
     Concepts.LONG_TERM_CAPITAL_GAINS: "long_term_capital_gains",
+    Concepts.NON_SCHEDULE_D_CAPITAL_GAIN_DISTRIBUTIONS: "non_sch_d_capital_gains",
     Concepts.PENSION_INCOME: "taxable_pension_income",
     Concepts.SSI_BENEFITS: "ssi",
     Concepts.SOCIAL_SECURITY_BENEFITS: "social_security",
     Concepts.UNEMPLOYMENT_INSURANCE_INCOME: "unemployment_compensation",
     Concepts.RENTAL_INCOME: "rental_income",
+    Concepts.FARM_RENT_INCOME: "farm_rent_income",
     Concepts.SELF_EMPLOYMENT_INCOME: "self_employment_income",
 }
 
@@ -65,6 +75,71 @@ _TAX_UNIT_CONCEPT_TO_PE = {
 
 _SPM_UNIT_CASE_CONCEPT_TO_PE = {
     Concepts.RENT_PAID: "housing_cost",
+}
+
+# The runner maps outputs to variable names but has no formula dependency
+# graph. These requests need an expense attributed to a person or return.
+_ITEMIZED_OUTPUTS = {
+    "itemized_taxable_income_deductions", "tax_unit_itemizes",  # deduction and election
+    "taxable_income", "income_tax_main_rates", "capital_gains_tax",  # tax base and rates
+    "income_tax_before_credits", "alternative_minimum_tax",  # liability before credits
+    "income_tax_capped_non_refundable_credits", "cdcc",  # limited by liability
+    "income_tax", "state_income_tax",  # final liability including itemization
+}
+_ITEMIZED_EXPENSE_CONCEPTS = frozenset({
+    Concepts.PROPERTY_TAX_PAID,
+    Concepts.MORTGAGE_INTEREST_PAID,
+    Concepts.ITEMIZED_DEDUCTIONS_OTHER,
+})
+_RETURN_EXPENSE_OUTPUTS = {
+    Concepts.PROPERTY_TAX_PAID: _ITEMIZED_OUTPUTS | {"real_estate_taxes"},  # SALT
+    Concepts.MORTGAGE_INTEREST_PAID: _ITEMIZED_OUTPUTS | {"deductible_mortgage_interest"},  # home interest
+    Concepts.ITEMIZED_DEDUCTIONS_OTHER: _ITEMIZED_OUTPUTS | {"misc_deduction"},  # other deductions
+    Concepts.RENT_PAID: {
+        "pre_subsidy_rent", "rent",  # person amounts
+        "ca_renter_credit", "ca_income_tax_before_refundable_credits",  # renter credit
+        "in_renters_deduction", "in_agi_tax",  # renter deduction
+        # Massachusetts deducts rent and uses it in the senior circuit breaker.
+        "ma_part_b_taxable_income_deductions", "ma_senior_circuit_breaker", "ma_income_tax",
+        "nj_potential_property_tax_deduction", "nj_main_income_tax",  # rent in lieu of property tax
+        "az_property_tax_credit", "az_income_tax", "state_income_tax",  # renter relief
+        # Rental contributions to state property tax credits and rebates.
+        "az_property_tax_credit_eligible", "dc_ptc", "me_property_tax_fairness_credit_countable_rent",
+        "mi_homestead_property_tax_credit_countable_property_tax", "mn_rent_constituting_property_taxes",
+        "mo_property_tax_credit", "nd_renters_refund", "nd_renters_refund_eligible",
+        "nm_property_tax_rebate", "ny_real_property_tax_credit",
+        "pa_property_tax_or_rent_rebate", "pa_property_tax_or_rent_rebate_eligible",
+        "ri_property_tax_credit", "ut_homeowner_renter_relief",
+        "ut_homeowner_renter_relief_pre_one_claimant_eligible",
+        "wi_homestead_property_tax", "wi_property_tax_credit_potential",
+        # Eligibility or amount of the return's renter credit.
+        "hi_tax_credit_for_low_income_household_renters_eligible", "vt_renter_credit",
+        "mt_elderly_homeowner_or_renter_credit", "mi_homestead_property_tax_credit_alternate_senior_amount",
+    },
+    Concepts.CHILDCARE_EXPENSES: {
+        "tax_unit_childcare_expenses", "cdcc_relevant_expenses",  # actual and eligible cost
+        "cdcc_potential", "cdcc", "capped_cdcc",  # credit before and after limits
+        # Credit totals and final liabilities include dependent care credits.
+        "income_tax_non_refundable_credits", "income_tax_capped_non_refundable_credits",
+        "income_tax", "state_income_tax",
+        "ca_cdcc", "ca_income_tax_before_refundable_credits",  # California care credit
+        "me_income_tax_before_refundable_credits", "ma_income_tax",  # care credits
+        "az_income_tax", "md_income_tax_before_credits",  # dependent care subtractions
+        # State credits use actual expenses or the federal credit calculated from them.
+        "ca_cdcc_relevant_expenses", "co_low_income_cdcc", "dc_cdcc_potential", "dc_kccatc",
+        "hi_dependent_care_benefits", "ia_cdcc", "la_refundable_cdcc", "ma_dependent_care_credit",
+        "mn_cdcc", "ne_cdcc_refundable", "ne_refundable_ctc_eligible_child", "nm_cdcc", "nm_cdcc_max_amount",
+        "ny_cdcc", "ny_cdcc_max", "nyc_cdcc_age_restricted_expenses",
+        "nyc_cdcc_share_qualifying_childcare_expenses", "oh_cdcc_potential",
+        "ok_child_care_child_tax_credit", "or_cdcc_relevant_expenses", "pa_cdcc",
+        "sc_cdcc_potential", "wi_childcare_expense_credit_potential",
+        # These states deduct care expenses from taxable income in some years.
+        "az_dependent_care_expense_subtraction", "md_dependent_care_subtraction",
+        "id_household_and_dependent_care_expense_deduction", "va_child_dependent_care_expense_deduction",
+        "mt_child_dependent_care_expense_deduction", "wi_childcare_expense_subtraction",
+        "id_income_tax_before_refundable_credits", "va_income_tax_before_non_refundable_credits",
+        "mt_income_tax_before_non_refundable_credits_joint", "wi_income_tax_before_credits",
+    },
 }
 
 _TAX_FILER_ADULT_AGE = 18
@@ -118,11 +193,24 @@ def _policyengine():
     return pe
 
 
+def _optional_policyengine():
+    try:
+        return _policyengine()
+    except RuntimeError:
+        return SimpleNamespace(us=SimpleNamespace(model=None))
+
+
 class PolicyEngineRunner(EngineAdapter):
     name = "policyengine"
 
-    def __init__(self, *, batch_size: int = 5_000) -> None:
+    def __init__(
+        self,
+        *,
+        batch_size: int = 5_000,
+        recalculate_requested_income: bool = True,
+    ) -> None:
         self.batch_size = batch_size
+        self._recalculate_requested_income = recalculate_requested_income
 
     def run_households(
         self,
@@ -166,7 +254,7 @@ class PolicyEngineRunner(EngineAdapter):
             ]
 
         if variables is None:
-            case_outputs = {tuple(case.outputs) for case in cases}
+            case_outputs = {tuple(map(canonical_concept_id, case.outputs)) for case in cases}
             if len(case_outputs) != 1:
                 return [
                     self.run_case(
@@ -183,7 +271,25 @@ class PolicyEngineRunner(EngineAdapter):
         results: list[EngineResult] = []
         for start in range(0, len(cases), self.batch_size):
             batch = cases[start : start + self.batch_size]
-            results.extend(self._run_case_batch(batch, pe_variables))
+            # Keep unprojectable households in the comparison's error count,
+            # without discarding the other households in their batch.
+            valid = []
+            refused = {}
+            for index, case in enumerate(batch):
+                try:
+                    _case_tax_units(case, list(case.entities_of_kind("person")), pe_variables)
+                except RuntimeError:
+                    refused[index] = self.run_case(case, pe_variables)
+                else:
+                    valid.append(case)
+            projected = iter(self._run_case_batch(valid, pe_variables) if valid else ())
+            if refused:
+                results.extend(
+                    refused[i] if i in refused else next(projected)
+                    for i in range(len(batch))
+                )
+            else:
+                results.extend(projected)
             # Each batch builds a PolicyEngine-US Microsimulation whose
             # populations, holders and tax-benefit system refer back to it, so
             # it is freed only by a full collection. `compare` disables
@@ -195,6 +301,79 @@ class PolicyEngineRunner(EngineAdapter):
         return results
 
     def run_case(self, case: Case, variables: list[str]) -> EngineResult:
+        try:
+            units, _, _ = _case_tax_units(case, list(case.entities_of_kind("person")), variables)
+        except RuntimeError as exc:
+            if isinstance(exc, _UnassignedExpense) and exc.remaining:
+                # Keep household benefits even in a mixed request such as SNAP + CDCC.
+                result = self.run_case(case, exc.remaining)
+                return replace(result, errors=(str(exc), *result.errors))
+            return EngineResult(
+                engine=self.name, household_id=case.case_id, values={}, errors=(str(exc),)
+            )
+        if len(set(units)) > 1:
+            # calculate_household accepts a single return. A batch retry or a
+            # mixed-period request must retain the same partition and period
+            # rule as the batch path (annual booleans, requested-month numerics).
+            try:
+                simulation = _policyengine_us_simulation(
+                    self._build_situation_from_case(case, variables)
+                )
+            except Exception as exc:
+                return EngineResult(
+                    engine=self.name, household_id=case.case_id, values={}, errors=(str(exc),)
+                )
+            requested_period = str(case.period)
+            year = requested_period.split("-", maxsplit=1)[0]
+            annual_values = {}
+            errors = []
+            for variable in variables:
+                try:
+                    annual_values[variable] = self._coerce_value(
+                        simulation.calculate(variable, year)
+                    )
+                except Exception as exc:
+                    errors.append(f"{variable}: {exc}")
+            if "-" not in requested_period or not annual_values:
+                return EngineResult(
+                    engine=self.name,
+                    household_id=case.case_id,
+                    values=annual_values,
+                    errors=tuple(errors),
+                )
+            pe = _optional_policyengine()
+            try:
+                requested_values = self._requested_period_values(
+                    pe,
+                    [case],
+                    [annual_values],
+                    requested_variables=variables,
+                )[0]
+            except Exception as exc:
+                return EngineResult(
+                    engine=self.name,
+                    household_id=case.case_id,
+                    values={},
+                    errors=(*errors, str(exc)),
+                )
+            values = {}
+            for variable, annual_value in annual_values.items():
+                try:
+                    values[variable] = _normalize_value_for_requested_period(
+                        pe,
+                        variable,
+                        requested_period,
+                        annual_value,
+                        requested_value=requested_values.get(
+                            variable,
+                            _MISSING_REQUESTED_PERIOD_VALUE,
+                        ),
+                    )
+                except Exception as exc:
+                    errors.append(f"{variable}: {exc}")
+            return EngineResult(
+                engine=self.name, household_id=case.case_id, values=values, errors=tuple(errors)
+            )
         pe = _policyengine()
         values = {}
         errors = []
@@ -215,6 +394,7 @@ class PolicyEngineRunner(EngineAdapter):
                 pe,
                 [case],
                 [annual_values],
+                requested_variables=variables,
             )[0]
             values = {
                 variable: _normalize_value_for_requested_period(
@@ -241,6 +421,7 @@ class PolicyEngineRunner(EngineAdapter):
                         pe,
                         [case],
                         [{variable: annual_value}],
+                        requested_variables=variables,
                     )[0]
                     values[variable] = _normalize_value_for_requested_period(
                         pe,
@@ -366,10 +547,13 @@ class PolicyEngineRunner(EngineAdapter):
         year = int(str(case.period).split("-", 1)[0])
         people = {}
         person_names = []
-        person_entities = list(case.entities_of_kind("person"))
-        head, spouse = _tax_filers(person_entities)
+        person_entities = _tax_unit_people(case, variables)
+        # Keep household expenses on their original member, independently of
+        # the recorded filers. The household calculator and dataset do likewise.
+        head, _ = _tax_filers(person_entities)
+        units, heads, spouses = _case_tax_units(case, person_entities, variables)
         head_separate_inputs, tax_unit_separate_inputs = _separate_filing_inputs(
-            _separate_filing(case, head, spouse)
+            _separate_filing(case, heads, spouses)
         )
         for index, entity in enumerate(person_entities):
             person_name = entity.entity_id or f"person_{index}"
@@ -382,16 +566,19 @@ class PolicyEngineRunner(EngineAdapter):
                 "is_pregnant": {year: bool(entity.fact(Concepts.PREGNANT, False))},
                 "is_disabled": {year: bool(entity.fact(Concepts.DISABLED, False))},
                 "is_blind": {year: bool(entity.fact(Concepts.BLIND, False))},
-                "is_tax_unit_head": {year: entity is head},
-                "is_tax_unit_spouse": {year: entity is spouse},
+                "is_tax_unit_head": {year: entity in heads},
+                "is_tax_unit_spouse": {year: entity in spouses},
             }
-            for pe_variable, value in _person_income_inputs(entity).items():
+            for pe_variable, value in self._case_person_income_inputs(
+                entity, variables
+            ).items():
                 person_inputs[pe_variable] = {year: value}
             if entity is head:
                 for concept, pe_variable in _PERSON_CASE_CONCEPT_TO_PE.items():
                     value = case.fact(concept)
                     if value is not None:
                         person_inputs[pe_variable] = {year: float(value)}
+            if entity in heads:
                 for pe_variable, value in head_separate_inputs.items():
                     person_inputs[pe_variable] = {year: value}
             people[person_name] = person_inputs
@@ -413,6 +600,12 @@ class PolicyEngineRunner(EngineAdapter):
         for pe_variable, value in tax_unit_separate_inputs.items():
             tax_unit_inputs[pe_variable] = {year: value}
 
+        tax_units = {"tax_unit": tax_unit_inputs}
+        if len(set(units)) > 1:
+            tax_units = {}
+            for name, unit in zip(person_names, units, strict=True):
+                tax_units.setdefault(unit, {"members": []})["members"].append(name)
+
         spm_unit_inputs: dict[str, Any] = {"members": person_names}
         for concept, pe_variable in _SPM_UNIT_CASE_CONCEPT_TO_PE.items():
             value = case.fact(concept)
@@ -423,7 +616,7 @@ class PolicyEngineRunner(EngineAdapter):
             "people": people,
             "marital_units": {"marital_unit": {"members": person_names}},
             "families": {"family": {"members": person_names}},
-            "tax_units": {"tax_unit": tax_unit_inputs},
+            "tax_units": tax_units,
             "spm_units": {"spm_unit": spm_unit_inputs},
             "households": {"household": household_inputs},
         }
@@ -434,11 +627,14 @@ class PolicyEngineRunner(EngineAdapter):
         variables: list[str] | None = None,
     ) -> dict[str, Any]:
         year = int(str(case.period).split("-", 1)[0])
-        person_entities = list(case.entities_of_kind("person"))
-        head, spouse = _tax_filers(person_entities)
+        person_entities = _tax_unit_people(case, variables)
+        head, _ = _tax_filers(person_entities)
+        units, heads, spouses = _case_tax_units(case, person_entities, variables)
         head_separate_inputs, tax_unit_separate_inputs = _separate_filing_inputs(
-            _separate_filing(case, head, spouse)
+            _separate_filing(case, heads, spouses)
         )
+        if len(set(units)) > 1:
+            raise RuntimeError(f"Case {case.case_id!r} requires multiple tax units")
         people = []
         for entity in person_entities:
             person_inputs = {
@@ -449,15 +645,16 @@ class PolicyEngineRunner(EngineAdapter):
                 "is_pregnant": bool(entity.fact(Concepts.PREGNANT, False)),
                 "is_disabled": bool(entity.fact(Concepts.DISABLED, False)),
                 "is_blind": bool(entity.fact(Concepts.BLIND, False)),
-                "is_tax_unit_head": entity is head,
-                "is_tax_unit_spouse": entity is spouse,
+                "is_tax_unit_head": entity in heads,
+                "is_tax_unit_spouse": entity in spouses,
             }
-            person_inputs.update(_person_income_inputs(entity))
+            person_inputs.update(self._case_person_income_inputs(entity, variables))
             if entity is head:
                 for concept, pe_variable in _PERSON_CASE_CONCEPT_TO_PE.items():
                     value = case.fact(concept)
                     if value is not None:
                         person_inputs[pe_variable] = float(value)
+            if entity in heads:
                 person_inputs.update(head_separate_inputs)
             people.append(person_inputs)
 
@@ -639,6 +836,7 @@ class PolicyEngineRunner(EngineAdapter):
             pe,
             cases,
             annual_values_by_case,
+            requested_variables=variables,
         )
         values_by_case: list[dict[str, float | bool]] = []
         for case_index, _case in enumerate(cases):
@@ -670,13 +868,16 @@ class PolicyEngineRunner(EngineAdapter):
         pe,
         cases: Sequence[Case],
         annual_values_by_case: Sequence[Mapping[str, float | bool]],
+        *,
+        requested_variables: list[str],
     ) -> list[dict[str, float | bool]]:
         """Calculate month-defined numeric outputs at the requested month.
 
         PolicyEngine's high-level output dataset stores month-defined variables
         as annual sums. Its native situation simulation retains the monthly
         periods, so use that simulation to validate month definitions and
-        calculate the exact requested month.
+        calculate the exact requested month. A retry may calculate only one
+        output, so build the input situation from the full original request.
         """
         requested_values: list[dict[str, float | bool]] = [{} for _case in cases]
         if not cases:
@@ -686,10 +887,9 @@ class PolicyEngineRunner(EngineAdapter):
         if "-" not in requested_period:
             return requested_values
 
-        variables = list(annual_values_by_case[0])
         candidates = [
             variable
-            for variable in variables
+            for variable in annual_values_by_case[0]
             if not _policyengine_variable_is_boolean(
                 pe,
                 variable,
@@ -702,7 +902,7 @@ class PolicyEngineRunner(EngineAdapter):
 
         try:
             simulation = _policyengine_us_simulation(
-                self._build_situation_from_cases(cases, variables=variables)
+                self._build_situation_from_cases(cases, variables=requested_variables)
             )
         except Exception as exc:
             names = ", ".join(repr(variable) for variable in candidates)
@@ -814,7 +1014,6 @@ class PolicyEngineRunner(EngineAdapter):
             marital_unit_id = _namespaced_entity_id(prefix, "marital_unit")
             family_id = _namespaced_entity_id(prefix, "family")
             spm_unit_id = _namespaced_entity_id(prefix, "spm_unit")
-            tax_unit_id = _namespaced_entity_id(prefix, "tax_unit")
             weight = float(case.metadata.get("household_weight", 1) or 1)
             household_row: dict[str, Any] = {
                 "household_id": household_id,
@@ -840,23 +1039,26 @@ class PolicyEngineRunner(EngineAdapter):
                 if value is not None:
                     spm_unit_row[pe_variable] = float(value)
             spm_unit_rows.append(spm_unit_row)
-            person_entities = list(case.entities_of_kind("person"))
-            head, spouse = _tax_filers(person_entities)
+            person_entities = _tax_unit_people(case, variables)
+            head, _ = _tax_filers(person_entities)
+            units, heads, spouses = _case_tax_units(case, person_entities, variables)
             head_separate_inputs, tax_unit_separate_inputs = _separate_filing_inputs(
-                _separate_filing(case, head, spouse)
+                _separate_filing(case, heads, spouses)
             )
-            tax_unit_row: dict[str, Any] = {
-                "tax_unit_id": tax_unit_id,
-                "tax_unit_weight": weight,
+            tax_unit_ids = {
+                unit: _namespaced_entity_id(prefix, unit) for unit in dict.fromkeys(units or ["tax_unit"])
             }
+            tax_unit_row: dict[str, Any] = {"tax_unit_weight": weight}
             for pe_variable in _TAX_UNIT_CONCEPT_TO_PE.values():
                 tax_unit_row[pe_variable] = 0
-            for concept, pe_variable in _TAX_UNIT_CONCEPT_TO_PE.items():
-                value = case.fact(concept)
-                if value is not None:
-                    tax_unit_row[pe_variable] = float(value)
+            if len(tax_unit_ids) == 1:
+                for concept, pe_variable in _TAX_UNIT_CONCEPT_TO_PE.items():
+                    value = case.fact(concept)
+                    if value is not None:
+                        tax_unit_row[pe_variable] = float(value)
             tax_unit_row.update(tax_unit_separate_inputs)
-            tax_unit_rows.append(tax_unit_row)
+            for tax_unit_id in tax_unit_ids.values():
+                tax_unit_rows.append({**tax_unit_row, "tax_unit_id": tax_unit_id})
 
             person_ids = []
             for person_index, entity in enumerate(person_entities):
@@ -877,7 +1079,7 @@ class PolicyEngineRunner(EngineAdapter):
                     "marital_unit_id": marital_unit_id,
                     "family_id": family_id,
                     "spm_unit_id": spm_unit_id,
-                    "tax_unit_id": tax_unit_id,
+                    "tax_unit_id": tax_unit_ids[units[person_index]],
                     "person_weight": weight,
                     "age": int(entity.fact(Concepts.PERSON_AGE, 0) or 0),
                     "employment_income": employment_income,
@@ -892,10 +1094,10 @@ class PolicyEngineRunner(EngineAdapter):
                     "is_pregnant": bool(entity.fact(Concepts.PREGNANT, False)),
                     "is_disabled": bool(entity.fact(Concepts.DISABLED, False)),
                     "is_blind": bool(entity.fact(Concepts.BLIND, False)),
-                    "is_tax_unit_head": entity is head,
-                    "is_tax_unit_spouse": entity is spouse,
+                    "is_tax_unit_head": entity in heads,
+                    "is_tax_unit_spouse": entity in spouses,
                 }
-                person_row.update(_person_income_inputs(entity))
+                person_row.update(self._case_person_income_inputs(entity, variables))
                 for pe_variable in _PERSON_CASE_CONCEPT_TO_PE.values():
                     person_row[pe_variable] = 0
                 if entity is head:
@@ -903,6 +1105,7 @@ class PolicyEngineRunner(EngineAdapter):
                         value = case.fact(concept)
                         if value is not None:
                             person_row[pe_variable] = float(value)
+                if entity in heads:
                     person_row.update(head_separate_inputs)
                 person_rows.append(person_row)
 
@@ -913,7 +1116,7 @@ class PolicyEngineRunner(EngineAdapter):
                     "marital_unit": [marital_unit_id],
                     "family": [family_id],
                     "spm_unit": [spm_unit_id],
-                    "tax_unit": [tax_unit_id],
+                    "tax_unit": list(tax_unit_ids.values()),
                 }
             )
 
@@ -1000,9 +1203,20 @@ class PolicyEngineRunner(EngineAdapter):
             return mapped
         return list(requested)
 
+    def _case_person_income_inputs(
+        self, entity: Entity, requested: list[str] | None
+    ) -> dict[str, float]:
+        # Diagnostics can read back pinned income alongside calculated benefits.
+        return _person_income_inputs(
+            entity, requested if self._recalculate_requested_income else None
+        )
 
-def _person_income_inputs(entity: Entity) -> dict[str, float]:
-    """Person income inputs, pinned for every mapped source.
+
+def _person_income_inputs(
+    entity: Entity,
+    requested: Collection[str] | None = None,
+) -> dict[str, float]:
+    """Person income inputs, pinned for every mapped source except a requested one.
 
     Absent source facts become explicit zero inputs — matching what the batch
     dataset bridge always did — so PolicyEngine prices the projected Case
@@ -1012,19 +1226,34 @@ def _person_income_inputs(entity: Entity) -> dict[str, float]:
     which made month-defined outputs and year-shaped booleans price two
     different income surfaces for the same household.
 
-    The legacy ``dividend_income`` input is PolicyEngine's ordinary-dividends
-    aggregation alias, and both the SNAP unearned-income and IRS gross-income
-    source lists read it — so it must carry the declared qualified dividends
-    too. ``qualified_dividend_income`` stays declared separately for rate
-    treatment.
+    When calculating a mapped income output such as ``ssi`` in ssi-ecps,
+    omit that input so PolicyEngine runs its formula (axiom-oracles#731).
+    SNAP comparisons still pin SSI from the Case (axiom-oracles#436).
+
+    Dividends, line 7a distributions and farm rent are read through
+    core/investment_income, as every other projection reads them; callers
+    pass people from ``_tax_unit_people``.
+    ``Concepts.DIVIDEND_INCOME`` is Form 1040 line 3b and already includes
+    line 3a, so PolicyEngine's ``dividend_income`` (its alias for
+    ``ordinary_dividend_income`` = qualified + non-qualified, read by the
+    gross-income, net-investment-income and benefit unearned-income source
+    lists) gets line 3b, and the runner pins both leaves so the alias and
+    its parts agree.
     """
     inputs = {
         pe_variable: float(entity.fact(concept, 0) or 0)
         for concept, pe_variable in _PERSON_INCOME_CONCEPT_TO_PE.items()
     }
-    inputs["dividend_income"] = float(
-        entity.fact(Concepts.DIVIDEND_INCOME, 0) or 0
-    ) + float(entity.fact(Concepts.QUALIFIED_DIVIDEND_INCOME, 0) or 0)
+    dividends = person_dividends(entity)
+    inputs["dividend_income"] = dividends.ordinary
+    inputs["qualified_dividend_income"] = dividends.qualified
+    inputs["non_qualified_dividend_income"] = dividends.non_qualified
+    inputs["non_sch_d_capital_gains"] = (
+        person_non_schedule_d_capital_gain_distributions(entity)
+    )
+    inputs["farm_rent_income"] = person_farm_rent(entity)
+    for pe_variable in requested or ():
+        inputs.pop(pe_variable, None)
     return inputs
 
 
@@ -1287,6 +1516,90 @@ def _scope_inputs_for_variables(
     return {}
 
 
+def _variable_uses_return_expense(concept: str, variable: str) -> bool:
+    if variable in _RETURN_EXPENSE_OUTPUTS[concept]:
+        return True
+    return concept in _ITEMIZED_EXPENSE_CONCEPTS and (
+        "income_tax" in variable or "itemized_deductions" in variable
+    )
+
+
+class _UnassignedExpense(RuntimeError):
+    def __init__(self, case: Case, concept: str, variables: Sequence[str]):
+        super().__init__(f"Case {case.case_id!r} cannot assign {concept} to a tax unit")
+        self.remaining = [
+            v for v in variables if not _variable_uses_return_expense(concept, v)
+        ]
+
+
+def _case_tax_units(
+    case: Case, people: list[Entity], variables: Sequence[str] | None
+) -> tuple[list[str], list[Entity], list[Entity]]:
+    """Return one local unit name per person and the filers of those units."""
+    groups: dict[int | str | None, list[Entity]] = {}
+    for person in people:
+        groups.setdefault(person.fact(Concepts.TAX_UNIT_ID), []).append(person)
+    if len(groups) > 1:
+        if None in groups or "" in groups:
+            raise RuntimeError(f"Case {case.case_id!r} has incomplete tax-unit membership")
+        # These amounts are recorded once for the household. There is no
+        # information assigning them to a particular filer or return.
+        if case.fact(Concepts.MARRIED_FILING_SEPARATELY):
+            raise RuntimeError(
+                f"Case {case.case_id!r} cannot assign {Concepts.MARRIED_FILING_SEPARATELY} to a tax unit"
+            )
+        if variables is not None:
+            for concept in _RETURN_EXPENSE_OUTPUTS:
+                if case.fact(concept) and (
+                    not variables
+                    or any(_variable_uses_return_expense(concept, v) for v in variables)
+                ):
+                    raise _UnassignedExpense(case, concept, variables)
+
+    names = {}
+    heads, spouses = [], []
+    for index, (unit_id, members) in enumerate(groups.items()):
+        names[unit_id] = "tax_unit" if index == 0 else f"tax_unit_{index}"
+        filers = recorded_tax_filers(members, case_id=case.case_id)
+        if filers is None and len(groups) > 1:
+            raise RuntimeError(f"Case {case.case_id!r} lacks roles for a tax unit")
+        head, spouse = filers or _tax_filers(members)
+        if head is not None:
+            heads.append(head)
+        if spouse is not None:
+            spouses.append(spouse)
+    return [names[p.fact(Concepts.TAX_UNIT_ID)] for p in people], heads, spouses
+
+
+def _tax_unit_people(
+    case: Case, variables: Sequence[str] | None = None
+) -> list[Entity]:
+    """The Case's people with line 7a folded onto Schedule D, per return
+    (core/investment_income).
+
+    A return is one tax unit's head and spouse as the Case records them, as
+    in the producer. A Case that records no roles gives its returns by
+    household relation: the head and the spouse it names file together.
+    ``_tax_filers``' fallback, which pairs the two oldest adults when the Case
+    names no spouse, decides how PolicyEngine prices the people, not which of
+    them share a return.
+    """
+    people = list(case.entities_of_kind("person"))
+    # First, so that a Case it refuses fails here with the same error.
+    units, _, _ = _case_tax_units(case, people, variables)
+    returns = []
+    for unit in dict.fromkeys(units):
+        members = [
+            person for person, name in zip(people, units, strict=True) if name == unit
+        ]
+        filers = recorded_tax_filers(members, case_id=case.case_id)
+        if filers is None:
+            head = _head(members)
+            filers = (head, _spouse(members, head))
+        returns.append(filers)
+    return with_schedule_d_fold(people, *returns)
+
+
 def _tax_filers(people: list[Entity]) -> tuple[Entity | None, Entity | None]:
     if not people:
         return None, None
@@ -1315,8 +1628,8 @@ def _tax_filers(people: list[Entity]) -> tuple[Entity | None, Entity | None]:
 
 def _separate_filing(
     case: Case,
-    head: Entity | None,
-    spouse: Entity | None,
+    heads: list[Entity],
+    spouses: list[Entity],
 ) -> SeparateFiling:
     """Resolve a Case's separate-return facts against its tax-unit roles.
 
@@ -1337,12 +1650,13 @@ def _separate_filing(
         raise RuntimeError(str(exc)) from exc
     if not filing.married_filing_separately:
         return filing
-    if head is None:
+    if not heads:
         raise RuntimeError(
             f"Case {case.case_id!r} is a married-filing-separately return "
             "with no person entity to file it."
         )
-    if spouse is not None:
+    if spouses:
+        head, spouse = heads[0], spouses[0]
         if _relation(spouse) in _SPOUSE_RELATIONS:
             reason = f"has spouse entity {spouse.entity_id!r}"
         else:

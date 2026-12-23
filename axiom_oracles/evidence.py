@@ -30,6 +30,8 @@ from pathlib import Path
 import re
 from typing import Literal
 
+from .core.case import canonical_concept_id, pinned_concept_id
+
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CHUNK_INDEX_SCHEMA_VERSION = "axiom_oracles.chunk_index.v1"
@@ -374,7 +376,7 @@ def _case_verdicts(
     ) -> dict[str, tuple[dict, int]]:
         out: dict[str, tuple[dict, int]] = {}
         for index, record in enumerate(records or []):
-            concept = record.get(concept_key)
+            concept = canonical_concept_id(record.get(concept_key))
             if not isinstance(concept, str) or not concept:
                 # _record_list records the precise malformed-name defect.
                 continue
@@ -471,7 +473,7 @@ def _case_verdicts_sha256(verdicts: tuple[_Verdict, ...]) -> str:
         json.dumps(
             {
                 "case_id": verdict.case_id,
-                "concept": verdict.concept,
+                "concept": pinned_concept_id(verdict.concept),
                 "left": verdict.left,
                 "outcome": verdict.outcome,
                 "right": verdict.right,
@@ -840,7 +842,7 @@ def _concept_rules(
         if not isinstance(row, dict):
             defects.append(_defect(suite, f"{location} must be an object"))
             continue
-        concept = row.get("id")
+        concept = canonical_concept_id(row.get("id"))
         if not isinstance(concept, str) or not concept:
             defects.append(_defect(suite, f"{location}.id must be a non-empty string"))
             continue
@@ -958,7 +960,7 @@ def _aggregate_verdicts(
         if not isinstance(row, dict):
             defects.append(_defect(suite, f"{location} must be an object"))
             continue
-        concept = row.get("concept")
+        concept = canonical_concept_id(row.get("concept"))
         if not isinstance(concept, str) or not concept:
             defects.append(
                 _defect(
@@ -1310,7 +1312,7 @@ def _reconcile_report_mismatches(
             defects=defects,
             suite=suite,
         )
-        concept = row.get("concept")
+        concept = canonical_concept_id(row.get("concept"))
         if not isinstance(concept, str) or not concept:
             defects.append(
                 _defect(
@@ -1437,7 +1439,7 @@ def _reconcile_full_semantics(
         # uncompared verdicts validates as it did before they existed.
         case_id = _case_id(error, compact=False, location="", defects=[], suite=suite)
         if case_id is not None:
-            errored.add((case_id, error["concept"]))
+            errored.add((case_id, canonical_concept_id(error["concept"])))
     for verdict in verdicts:
         if verdict.uncompared:
             # Never measured, so no tolerance applies; it stands only as the

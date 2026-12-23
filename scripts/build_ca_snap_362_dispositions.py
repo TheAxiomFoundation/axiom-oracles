@@ -32,6 +32,9 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+from axiom_oracles.core.case import Concepts, canonical_concept_id  # noqa: E402
+
 DISPOSITIONS_PATH = ROOT / "dispositions/ca-snap-ecps.yaml"
 
 LEGACY_REPORT_RELATIVE_PATH = (
@@ -57,8 +60,6 @@ EXPECTED_LEGACY_ISSUE_362_ANNOTATIONS = 345
 EXPECTED_LEGACY_UNEXPLAINED_ROWS = 441
 EXPECTED_LEGACY_CASES = 7101
 
-BENEFIT_CONCEPT = "us:statutes/7/2014/u#snap_benefit"
-ELIGIBILITY_CONCEPT = "us:statutes/7/2014/o#snap_eligible"
 TOLERANCE = 7.0
 SOURCE_TOLERANCE = 0.1
 
@@ -280,9 +281,11 @@ def _entry(
     linked_issue: str,
     evidence: dict[str, Any],
 ) -> dict[str, Any]:
-    concept_name = (
-        "benefit" if row["concept"] == BENEFIT_CONCEPT else "eligibility"
-    )
+    # The literal-base replay must emit the report's original spelling.
+    concept_name = {
+        Concepts.SNAP_BENEFIT: "benefit",
+        Concepts.SNAP_ELIGIBLE: "eligibility",
+    }[canonical_concept_id(row["concept"])]
     return {
         "id": f"ca-362-{mechanism_id}-{row['case_id']}-{concept_name}",
         "concept": row["concept"],

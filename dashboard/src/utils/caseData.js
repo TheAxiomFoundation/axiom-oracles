@@ -3,6 +3,7 @@
 // this caches per suite so the explorer and triangulation share one fetch.
 
 import { BASE_PATH } from "./basePath";
+import { normalizeSnapConcepts } from "./caseMismatches.mjs";
 
 const cache = new Map();
 const dispositionCache = new Map();
@@ -15,6 +16,10 @@ export async function loadSuiteDispositions(suite) {
   if (dispositionCache.has(suite)) return dispositionCache.get(suite);
   const promise = fetch(`${BASE_PATH}/data/dispositions/${suite}.json`)
     .then((r) => (r.ok ? r.json() : null))
+    .then((data) => {
+      normalizeSnapConcepts(data?.entries);
+      return data;
+    })
     .catch(() => null);
   dispositionCache.set(suite, promise);
   return promise;
@@ -37,7 +42,12 @@ export async function loadSuiteCases(suite) {
         fetch(`${base}/${name}`).then((r) => (r.ok ? r.json() : [])),
       ),
     );
-    return { index, cases: chunks.flat() };
+    const cases = chunks.flat();
+    for (const row of cases) {
+      normalizeSnapConcepts(row?.m, "c");
+      normalizeSnapConcepts(row?.v, "c");
+    }
+    return { index, cases };
   })().catch(() => null);
   cache.set(suite, promise);
   return promise;

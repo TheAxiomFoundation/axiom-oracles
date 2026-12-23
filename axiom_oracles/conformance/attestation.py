@@ -48,6 +48,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from functools import lru_cache
+
+from ..core.case import LEGACY_CONCEPT_IDS, canonical_concept_id
 from .observations import (
     OutputEvidence, native_fiit_report, native_lbtt_pairs, observed_output_value, returned_output_rows,
 )
@@ -135,6 +137,24 @@ class ExecutionAttestation:
         return "oracle_variable_not_recorded"
 
 
+def _canonical_bindings(bindings: dict) -> dict:
+    """Merge declarations by concept and engine without losing contradictions."""
+    result = {}
+    for raw, targets in bindings.items():
+        concept = canonical_concept_id(raw)
+        if concept not in result:
+            result[concept] = dict(targets) if isinstance(targets, dict) else targets
+            continue
+        existing = result[concept]
+        if not isinstance(existing, dict) or not isinstance(targets, dict):
+            raise ValueError(f"conflicting bindings for {concept}")
+        for engine, names in targets.items():
+            if engine in existing and _as_names(existing[engine]) != _as_names(names):
+                raise ValueError(f"conflicting bindings for {concept}/{engine}")
+            existing[engine] = names
+    return result
+
+
 class OracleTargetResolver:
     """Resolve a report concept id to the oracle variable(s) it compares.
 
@@ -150,16 +170,23 @@ class OracleTargetResolver:
         policyengine_registry=None,
         output_types: dict[tuple[str, str], type] | None = None,
     ) -> None:
-        self._concept_targets = concept_targets or {}
+        self._concept_targets = _canonical_bindings(concept_targets or {})
         self._policyengine_registry = policyengine_registry
         self._output_types = output_types or {}
 
     def resolve(self, concept_id: str, engine: str) -> frozenset[str]:
+        concept_id = canonical_concept_id(concept_id)
         names = self._concept_targets.get(concept_id, {}).get(engine, frozenset())
         if engine == "policyengine" and self._policyengine_registry is not None:
-            mapping = self._policyengine_registry.mapping_for_legal_id(concept_id)
-            if mapping is not None and mapping.policyengine_variable:
-                names = names | {mapping.policyengine_variable}
+            aliases = (old for old, current in LEGACY_CONCEPT_IDS.items() if current == concept_id)
+            variables = set()
+            for key in (concept_id, *aliases):
+                mapping = self._policyengine_registry.mapping_for_legal_id(key)
+                if mapping is not None and mapping.policyengine_variable:
+                    variables.add(mapping.policyengine_variable)
+            if len(variables) > 1:
+                raise ValueError(f"conflicting bindings for {concept_id}/{engine}")
+            names = names | variables
         return names
 
 
@@ -171,10 +198,10 @@ class OracleTargetResolver:
 @lru_cache(maxsize=1)
 def default_resolver() -> OracleTargetResolver:
     """The committed concept→oracle-variable bindings, parsed once per process."""
-    from axiom_oracles.comparison.mappings import load_program_mappings
+    from axiom_oracles.comparison.mappings import canonical_mappings
 
     concept_targets: dict[str, dict[str, frozenset[str]]] = {}
-    for mapping in load_program_mappings():
+    for mapping in canonical_mappings().values():
         per_engine: dict[str, frozenset[str]] = {}
         for engine in set(mapping.targets) | {"policyengine", "axiom"}:
             names = _as_names(mapping.target_for_engine(engine))
@@ -211,14 +238,21 @@ def attest(
     summary = report.get("summary") or {}
     stamp = report.get("attestation")
     stamped = isinstance(stamp, dict)
+    problems: list[str] = []
+    if isinstance(report.get("output_bindings"), dict):
+        try:
+            report = dict(report, output_bindings=_canonical_bindings(report["output_bindings"]))
+        except ValueError as exc:
+            problems.append(f"{suite}: {exc}")
     value_evidence = OutputEvidence(report)
+    if problems:
+        # A conflicting declaration cannot support credit, even without a stamp.
+        value_evidence.execution_valid = False
 
     case_count = _int(report.get("case_count"))
     comparison_count = _int(summary.get("comparison_count"))
     error_count = _error_count(report, summary)
     engines = _engine_names(report)
-
-    problems: list[str] = []
 
     executed = True
     if stamped:
@@ -409,7 +443,7 @@ def _stamp_problems(
     # Each variable may be one component of a summed concept, so its observed
     # count may be smaller than the aggregate, but cannot exceed that evidence.
     aggregate_counts = {
-        row.get("concept"): _int(row.get("comparison_count"))
+        canonical_concept_id(row.get("concept")): _int(row.get("comparison_count"))
         for row in report.get("aggregates") or []
         if isinstance(row, dict) and isinstance(row.get("concept"), str)
     }
@@ -423,7 +457,7 @@ def _stamp_problems(
         if not isinstance(entry, dict):
             problems.append("attestation output must name a concept, engine and variable")
             continue
-        concept = entry.get("concept")
+        concept = canonical_concept_id(entry.get("concept"))
         engine = entry.get("engine")
         variable = entry.get("variable")
         if not all(isinstance(value, str) and value for value in (concept, engine, variable)):
@@ -501,8 +535,8 @@ def _targets(report, engine, concept, resolver, value_evidence):
     if native_targets is not None:
         declarations.append(native_targets)
     bindings = (report.get("engine_bindings") or {}).get(engine)
-    global_binding = (report.get("concept") in {None, concept}
-                      or report.get("concept") not in value_evidence.compared_concepts)
+    primary = canonical_concept_id(report.get("concept"))
+    global_binding = primary in {None, concept} or primary not in value_evidence.compared_concepts
     if global_binding and isinstance(bindings, dict) and ("outputs" in bindings or "output" in bindings):
         # These are the custom producer's recorded comparison targets;
         # diagnostic_outputs and current generic mappings cannot replace them.
@@ -533,7 +567,7 @@ def _targets(report, engine, concept, resolver, value_evidence):
     recorded = {
         row["variable"] for row in report.get("observed_outputs") or []
         if isinstance(row, dict) and row.get("engine") == engine
-        and row.get("concept") == concept and isinstance(row.get("variable"), str)
+        and canonical_concept_id(row.get("concept")) == concept and isinstance(row.get("variable"), str)
     }
     if recorded:
         return frozenset(recorded)
@@ -634,7 +668,7 @@ def _attested_outputs(
             if not isinstance(row, dict) or row.get("engine") != oracle_engine:
                 continue
             if isinstance(row.get("variable"), str) and isinstance(row.get("concept"), str):
-                candidates.add((row["concept"], row["variable"]))
+                candidates.add((canonical_concept_id(row["concept"]), row["variable"]))
         complete = stamp.get("outputs_complete", True) is not False
     if value_evidence.native_fiit:
         from .fiit import native_fiit_pairs
@@ -648,11 +682,11 @@ def _attested_outputs(
         complete = complete and bool(value_evidence.native_lbtt)
     else:
         concepts = {
-            row.get("concept") for row in report.get("aggregates") or []
+            canonical_concept_id(row.get("concept")) for row in report.get("aggregates") or []
             if isinstance(row, dict) and _int(row.get("comparison_count")) > 0
         }
         if _int((report.get("summary") or {}).get("comparison_count")) > 0 and isinstance(report.get("concept"), str):
-            concepts.add(report["concept"])
+            concepts.add(canonical_concept_id(report["concept"]))
         for concept in concepts:
             if not isinstance(concept, str):
                 complete = False
@@ -767,7 +801,7 @@ def _as_names(value: object) -> frozenset[str]:
     if isinstance(value, str):
         # The devolved-tax grids record a comma-joined pair in one engines slot.
         return frozenset(part.strip() for part in value.split(",") if part.strip())
-    if isinstance(value, (list, tuple, set)):
+    if isinstance(value, (list, tuple, set, frozenset)):
         return frozenset(str(item) for item in value if item)
     return frozenset()
 

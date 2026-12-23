@@ -71,7 +71,7 @@ def test_tax_ecps_runner_uses_current_python_and_policyengine_us(monkeypatch, tm
         run_comparison, "_ensure_engine_binary", lambda *_args, **_kwargs: None
     )
     monkeypatch.setattr(
-        run_comparison, "_ensure_rulespec_us_checkout", lambda _remote: rulespec
+        run_comparison, "_ensure_rulespec_us_checkout", lambda _remote, *_a, **_k: rulespec
     )
 
     def fake_run(
@@ -154,7 +154,7 @@ def _tax_ecps_runner_fixture(monkeypatch, tmp_path, *, installed_version="1.729.
         run_comparison, "_ensure_engine_binary", lambda *_args, **_kwargs: None
     )
     monkeypatch.setattr(
-        run_comparison, "_ensure_rulespec_us_checkout", lambda _remote: rulespec
+        run_comparison, "_ensure_rulespec_us_checkout", lambda _remote, *_a, **_k: rulespec
     )
     calls: list[list[str]] = []
     envs: list[dict | None] = []
@@ -356,8 +356,8 @@ def test_axiom_oracles_runner_composes_declared_program(monkeypatch, tmp_path):
                 "left": "axiom",
                 "right": "policyengine",
                 "concepts": [
-                    "us:statutes/7/2014/o#snap_eligible",
-                    "us:statutes/7/2014/u#snap_benefit",
+                    "us:programs/snap#eligible",
+                    "us:programs/snap#benefit",
                 ],
                 "sample_size": 0,
                 "period": "2026-01",
@@ -401,6 +401,7 @@ def test_axiom_oracles_runner_composes_declared_program(monkeypatch, tmp_path):
     assert calls[2][:4] == ["uv", "run", "--python", "3.14"]
     assert "--axiom-compiled-program" in calls[2]
     assert str(compiled.resolve()) in calls[2]
+    assert calls[2][calls[2].index("--comparison-batch-size") + 1] == "100"
 
 
 @pytest.mark.parametrize("bad", ["rulespec-us-al", "rulespec-us/programs"])
@@ -508,11 +509,16 @@ def test_snap_ecps_runner_writes_v2_report_from_csv(monkeypatch, tmp_path):
     assert matched["match_rate"] == 100.0
     assert not matched["mismatches"]
     assert {m["concept"] for m in matched["matches"]} == {
-        "us:statutes/7/2014/u#snap_benefit",
-        "us:statutes/7/2014/o#snap_eligible",
+        "us:programs/snap#benefit",
+        "us:programs/snap#eligible",
     }
     mismatched = by_id["ecps-spm-102"]
     assert len(mismatched["mismatches"]) == 2
+    for rows in (report["aggregates"], report["mismatches"], mismatched["mismatches"]):
+        assert {row["concept"] for row in rows} == {
+            "us:programs/snap#benefit",
+            "us:programs/snap#eligible",
+        }
     assert "matches" not in mismatched
     assert mismatched["metadata"]["axiom_ny_snap_categorically_eligible"]
     assert mismatched["metadata"][
@@ -3799,6 +3805,9 @@ def test_sanity_pins_the_companion(monkeypatch, tmp_path):
         calls.append(cmd)
         return subprocess.CompletedProcess(cmd, 0)
 
+    monkeypatch.setattr(
+        run_comparison, "_ensure_engine_binary", lambda *_args, **_kwargs: None
+    )
     monkeypatch.setattr(run_comparison.subprocess, "run", fake_run)
     assert run_comparison._run_sanity("demo") == 0
     assert "sanity" in calls[-1]
@@ -4513,7 +4522,7 @@ def test_federal_grid_materializes_pin_when_configured_root_mismatches(
     pinned_clone.mkdir(parents=True)
     calls = []
 
-    def fake_checkout(remote, revision=None):
+    def fake_checkout(remote, revision=None, **_kwargs):
         calls.append((remote, revision))
         return pinned_clone
 

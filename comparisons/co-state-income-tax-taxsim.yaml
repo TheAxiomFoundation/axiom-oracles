@@ -31,6 +31,9 @@ runner:
     left: axiom
     right: taxsim
     population: enhanced-cps
+    jurisdiction_fips: "08"
+    # Keep ordinary evidence even when the state slice is small.
+    include_case_inputs: false
     sample_size: 0
     period: "2026"
     concept: us:tax/state-income-tax#liability

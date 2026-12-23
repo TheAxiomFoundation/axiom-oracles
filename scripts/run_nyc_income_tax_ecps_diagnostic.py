@@ -32,6 +32,10 @@ from typing import Any
 from policyengine_us import Microsimulation
 
 from axiom_oracles.comparison.dispositions import apply_dispositions_from_dir
+from axiom_oracles.populations.populace_us import (
+    NYC_ENHANCED_CPS_DATASET,
+    resolve_nyc_enhanced_cps_path,
+)
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -42,7 +46,7 @@ AXIOM_ENGINE = (
     Path.home() / "axiom-rules-engine" / "target" / "release" / "axiom-rules-engine"
 )
 
-NYC_ECPS_DATASET = "hf://policyengine/policyengine-us-data/cities/NYC.h5"
+NYC_ECPS_DATASET = NYC_ENHANCED_CPS_DATASET
 SCHOOL_PROGRAM = (
     RULESPEC_NY
     / "policies"
@@ -211,7 +215,8 @@ def main() -> int:
 
 
 def _load_tax_unit_rows(*, sample_size: int) -> TaxUnitRows:
-    sim = Microsimulation(dataset=NYC_ECPS_DATASET)
+    nyc_dataset_path = resolve_nyc_enhanced_cps_path()
+    sim = Microsimulation(dataset=nyc_dataset_path)
     year = 2026
 
     tax_unit_ids = _clean_ids(_values(sim.calculate("tax_unit_id", period=year)))

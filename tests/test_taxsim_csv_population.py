@@ -43,6 +43,11 @@ FIXTURE = (
     Path(__file__).parent / "fixtures" / "taxsim_csv" / "cps_households_sample.csv"
 )
 FIXTURE_SHA256 = "bec30a98b3d8b2591e9dc39decd7100abe5134beccc7f812b803499552ea7b24"
+
+
+def _sha256(path: str | os.PathLike[str]) -> str:
+    resolved = Path(os.path.expandvars(os.path.expanduser(os.fspath(path))))
+    return hashlib.sha256(resolved.read_bytes()).hexdigest()
 FILE_ORDER = [
     "taxsim-101",
     "taxsim-102",
@@ -92,7 +97,7 @@ def test_fixture_pin_matches_its_bytes():
 
 
 def test_rows_pass_through_verbatim_in_file_order():
-    cases = load_taxsim_csv_cases(FIXTURE)
+    cases = load_taxsim_csv_cases(FIXTURE, expected_sha256=_sha256(FIXTURE))
 
     assert [case.case_id for case in cases] == FILE_ORDER
     itemizer = _by_id(cases)["taxsim-104"].metadata["taxsim_input"]
@@ -139,7 +144,7 @@ def test_rows_pass_through_verbatim_in_file_order():
 
 def test_every_row_matches_the_csv_cells_exactly():
     header, records = _fixture_header_and_rows()
-    cases = load_taxsim_csv_cases(FIXTURE)
+    cases = load_taxsim_csv_cases(FIXTURE, expected_sha256=_sha256(FIXTURE))
 
     for case, record in zip(cases, records, strict=True):
         expected = {}
@@ -154,7 +159,7 @@ def test_every_row_matches_the_csv_cells_exactly():
 
 
 def test_blank_age_cell_is_omitted_not_zero_filled():
-    case = _by_id(load_taxsim_csv_cases(FIXTURE))["taxsim-105"]
+    case = _by_id(load_taxsim_csv_cases(FIXTURE, expected_sha256=_sha256(FIXTURE)))["taxsim-105"]
 
     assert "sage" not in case.metadata["taxsim_input"]
     assert case.metadata["selector_facts"]["sage"] is None
@@ -162,7 +167,7 @@ def test_blank_age_cell_is_omitted_not_zero_filled():
 
 
 def test_state_zero_is_passed_through_and_scoped_national():
-    case = _by_id(load_taxsim_csv_cases(FIXTURE))["taxsim-101"]
+    case = _by_id(load_taxsim_csv_cases(FIXTURE, expected_sha256=_sha256(FIXTURE)))["taxsim-101"]
 
     assert case.metadata["taxsim_input"]["state"] == 0
     assert case.metadata["selector_facts"]["taxsim_state"] == 0
@@ -181,7 +186,7 @@ def test_state_zero_is_passed_through_and_scoped_national():
     ],
 )
 def test_state_geography_comes_from_the_soi_crosswalk(case_id, soi, usps, fips):
-    case = _by_id(load_taxsim_csv_cases(FIXTURE))[case_id]
+    case = _by_id(load_taxsim_csv_cases(FIXTURE, expected_sha256=_sha256(FIXTURE)))[case_id]
 
     # SOI codes are not FIPS: GA is SOI 11 / FIPS 13, MD is SOI 21 / FIPS 24.
     assert case.metadata["taxsim_input"]["state"] == soi
@@ -191,7 +196,7 @@ def test_state_geography_comes_from_the_soi_crosswalk(case_id, soi, usps, fips):
 
 
 def test_selector_facts_follow_contract_c3():
-    cases = load_taxsim_csv_cases(FIXTURE)
+    cases = load_taxsim_csv_cases(FIXTURE, expected_sha256=_sha256(FIXTURE))
     facts = _by_id(cases)["taxsim-104"].metadata["selector_facts"]
 
     assert facts == {
@@ -215,7 +220,7 @@ def test_selector_facts_follow_contract_c3():
 
 
 def test_cases_are_unweighted():
-    for case in load_taxsim_csv_cases(FIXTURE):
+    for case in load_taxsim_csv_cases(FIXTURE, expected_sha256=_sha256(FIXTURE)):
         assert "household_weight" not in case.metadata
 
 
@@ -225,7 +230,7 @@ def test_cases_are_unweighted():
 
 
 def test_year_override_rewrites_every_row_and_is_recorded():
-    data = read_taxsim_csv(FIXTURE, period="2024")
+    data = read_taxsim_csv(FIXTURE, period="2024", expected_sha256=_sha256(FIXTURE))
     cases = data.select().cases
 
     assert {case.metadata["taxsim_input"]["year"] for case in cases} == {2024}
@@ -235,7 +240,7 @@ def test_year_override_rewrites_every_row_and_is_recorded():
     assert data.identity["year_override"] == 2024
     assert data.identity["years_in_file"] == [2021]
     # Only the year changes.
-    original = _by_id(load_taxsim_csv_cases(FIXTURE))
+    original = _by_id(load_taxsim_csv_cases(FIXTURE, expected_sha256=_sha256(FIXTURE)))
     for case in cases:
         before = dict(original[case.case_id].metadata["taxsim_input"])
         before["year"] = 2024
@@ -243,16 +248,16 @@ def test_year_override_rewrites_every_row_and_is_recorded():
 
 
 def test_year_override_accepts_an_int_and_rejects_non_year_periods():
-    assert read_taxsim_csv(FIXTURE, period=2025).identity["year_override"] == 2025
+    assert read_taxsim_csv(FIXTURE, period=2025, expected_sha256=_sha256(FIXTURE)).identity["year_override"] == 2025
     for bad in ("2024-05", "24", "twenty"):
         with pytest.raises(TaxsimCsvError, match="YYYY"):
-            read_taxsim_csv(FIXTURE, period=bad)
+            read_taxsim_csv(FIXTURE, period=bad, expected_sha256=_sha256(FIXTURE))
 
 
 def test_identity_describes_the_file(tmp_path, monkeypatch):
     # A HOME that does not contain the checkout, so the path shows as given.
     monkeypatch.setenv("HOME", str(tmp_path))
-    identity = taxsim_csv_identity(FIXTURE, origin=ORIGIN)
+    identity = taxsim_csv_identity(FIXTURE, origin=ORIGIN, expected_sha256=_sha256(FIXTURE))
     header, _ = _fixture_header_and_rows()
 
     assert identity == {
@@ -279,13 +284,13 @@ def test_identity_path_is_home_relative_when_under_home(tmp_path, monkeypatch):
     shutil.copyfile(FIXTURE, target)
     monkeypatch.setenv("HOME", str(home))
 
-    assert taxsim_csv_identity(target)["path"] == "$HOME/data/cps_households.csv"
-    assert taxsim_csv_identity("~/data/cps_households.csv")["path"] == (
+    assert taxsim_csv_identity(target, expected_sha256=_sha256(target))["path"] == "$HOME/data/cps_households.csv"
+    assert taxsim_csv_identity("~/data/cps_households.csv", expected_sha256=_sha256("~/data/cps_households.csv"))["path"] == (
         "$HOME/data/cps_households.csv"
     )
     outside = tmp_path / "elsewhere.csv"
     shutil.copyfile(FIXTURE, outside)
-    assert taxsim_csv_identity(outside)["path"] == str(outside)
+    assert taxsim_csv_identity(outside, expected_sha256=_sha256(outside))["path"] == str(outside)
 
 
 def test_expected_sha256_is_checked_case_insensitively():
@@ -322,7 +327,7 @@ def test_origin_parsing_and_validation():
         with pytest.raises(TaxsimCsvError):
             parse_taxsim_csv_origin(bad)
     with pytest.raises(TaxsimCsvError, match="exactly repo, commit, and path"):
-        read_taxsim_csv(FIXTURE, origin={"repo": "x", "commit": "abcdef1"})
+        read_taxsim_csv(FIXTURE, origin={"repo": "x", "commit": "abcdef1"}, expected_sha256=_sha256(FIXTURE))
 
 
 # ---------------------------------------------------------------------------
@@ -339,9 +344,9 @@ def test_unknown_column_is_rejected_unless_allowed(tmp_path):
     )
 
     with pytest.raises(TaxsimCsvError, match="'fica_override'"):
-        read_taxsim_csv(path)
+        read_taxsim_csv(path, expected_sha256=_sha256(path))
 
-    data = read_taxsim_csv(path, allow_unknown_columns=True)
+    data = read_taxsim_csv(path, allow_unknown_columns=True, expected_sha256=_sha256(path))
     assert data.identity["unknown_columns"] == ["fica_override"]
     assert all(row["fica_override"] == 7 for row in data.rows)
 
@@ -353,7 +358,7 @@ def test_duplicate_taxsimid_is_rejected(tmp_path):
     path = _write_csv(tmp_path / "dup.csv", header, [*records, duplicate])
 
     with pytest.raises(TaxsimCsvError, match=r"repeats taxsimid values \(101\)"):
-        read_taxsim_csv(path)
+        read_taxsim_csv(path, expected_sha256=_sha256(path))
 
 
 @pytest.mark.parametrize(
@@ -380,7 +385,7 @@ def test_bad_cells_fail_the_load(tmp_path, column, cell, message):
     path = _write_csv(tmp_path / "bad.csv", header, records)
 
     with pytest.raises(TaxsimCsvError, match=message):
-        read_taxsim_csv(path)
+        read_taxsim_csv(path, expected_sha256=_sha256(path))
 
 
 def test_state_given_as_integral_float_is_accepted_verbatim(tmp_path):
@@ -388,7 +393,7 @@ def test_state_given_as_integral_float_is_accepted_verbatim(tmp_path):
     records[0][header.index("state")] = "0.0"
     path = _write_csv(tmp_path / "float-state.csv", header, records)
 
-    case = read_taxsim_csv(path).select().cases[0]
+    case = read_taxsim_csv(path, expected_sha256=_sha256(path)).select().cases[0]
     assert case.metadata["taxsim_input"]["state"] == 0.0
     assert type(case.metadata["taxsim_input"]["state"]) is float
     assert case.metadata["selector_facts"]["taxsim_state"] == 0
@@ -398,21 +403,21 @@ def test_structural_problems_fail_the_load(tmp_path):
     header, records = _fixture_header_and_rows()
     ragged = _write_csv(tmp_path / "ragged.csv", header, [records[0], records[1][:-1]])
     with pytest.raises(TaxsimCsvError, match="data row 2"):
-        read_taxsim_csv(ragged)
+        read_taxsim_csv(ragged, expected_sha256=_sha256(ragged))
 
     repeated = _write_csv(tmp_path / "repeated.csv", [*header, "pwages"], [])
     with pytest.raises(TaxsimCsvError, match="repeats header column"):
-        read_taxsim_csv(repeated)
+        read_taxsim_csv(repeated, expected_sha256=_sha256(repeated))
 
     bad_quote = tmp_path / "bad-quote.csv"
     bad_quote.write_text(",".join(header) + '\n"101,' + ",".join(records[0][1:]) + "\n")
     with pytest.raises(TaxsimCsvError, match="malformed"):
-        read_taxsim_csv(bad_quote)
+        read_taxsim_csv(bad_quote, expected_sha256=_sha256(bad_quote))
 
     empty = tmp_path / "empty.csv"
     empty.write_text("")
     with pytest.raises(TaxsimCsvError, match="no header"):
-        read_taxsim_csv(empty)
+        read_taxsim_csv(empty, expected_sha256=_sha256(empty))
 
     no_state = _write_csv(
         tmp_path / "no-state.csv",
@@ -420,7 +425,7 @@ def test_structural_problems_fail_the_load(tmp_path):
         [],
     )
     with pytest.raises(TaxsimCsvError, match="lacks required column"):
-        read_taxsim_csv(no_state)
+        read_taxsim_csv(no_state, expected_sha256=_sha256(no_state))
 
 
 def test_missing_year_column_needs_a_period(tmp_path):
@@ -436,8 +441,8 @@ def test_missing_year_column_needs_a_period(tmp_path):
     )
 
     with pytest.raises(TaxsimCsvError, match="lacks required column"):
-        read_taxsim_csv(path)
-    data = read_taxsim_csv(path, period="2023")
+        read_taxsim_csv(path, expected_sha256=_sha256(path))
+    data = read_taxsim_csv(path, period="2023", expected_sha256=_sha256(path))
     assert data.identity["years_in_file"] == []
     assert {row["year"] for row in data.rows} == {2023}
 
@@ -447,7 +452,7 @@ def test_non_utf8_bytes_fail_the_load(tmp_path):
     path.write_bytes(FIXTURE.read_bytes().replace(b"30000.5", b"3\xff000.5"))
 
     with pytest.raises(TaxsimCsvError, match="not UTF-8"):
-        read_taxsim_csv(path)
+        read_taxsim_csv(path, expected_sha256=_sha256(path))
 
 
 def test_utf8_bom_and_blank_lines_are_tolerated(tmp_path):
@@ -455,7 +460,7 @@ def test_utf8_bom_and_blank_lines_are_tolerated(tmp_path):
     path = tmp_path / "bom.csv"
     path.write_bytes(b"\xef\xbb\xbf" + raw + b"\n")
 
-    data = read_taxsim_csv(path)
+    data = read_taxsim_csv(path, expected_sha256=_sha256(path))
     assert data.identity["rows"] == 6
     assert data.identity["columns"][0] == "taxsimid"
     # The recorded sha256 covers the bytes on disk, BOM included.
@@ -468,7 +473,7 @@ def test_utf8_bom_and_blank_lines_are_tolerated(tmp_path):
 
 
 def test_single_state_scope_keeps_only_that_state():
-    data = read_taxsim_csv(FIXTURE)
+    data = read_taxsim_csv(FIXTURE, expected_sha256=_sha256(FIXTURE))
 
     alabama = data.select(scope={"type": "census_state", "geoid": "01"})
     assert [case.case_id for case in alabama.cases] == ["taxsim-102", "taxsim-106"]
@@ -486,7 +491,7 @@ def test_single_state_scope_keeps_only_that_state():
 
 
 def test_sample_is_deterministic_and_order_independent(tmp_path):
-    data = read_taxsim_csv(FIXTURE)
+    data = read_taxsim_csv(FIXTURE, expected_sha256=_sha256(FIXTURE))
     first = data.select(sample_size=3)
     second = data.select(sample_size=3)
 
@@ -506,7 +511,7 @@ def test_sample_is_deterministic_and_order_independent(tmp_path):
 
     header, records = _fixture_header_and_rows()
     shuffled = _write_csv(tmp_path / "shuffled.csv", header, list(reversed(records)))
-    reordered = read_taxsim_csv(shuffled).select(sample_size=3)
+    reordered = read_taxsim_csv(shuffled, expected_sha256=_sha256(shuffled)).select(sample_size=3)
     assert {case.case_id for case in reordered.cases} == set(ids)
 
     assert [case.case_id for case in data.select(sample_size=0).cases] == FILE_ORDER
@@ -516,7 +521,7 @@ def test_sample_is_deterministic_and_order_independent(tmp_path):
 
 
 def test_sample_is_drawn_within_scope():
-    data = read_taxsim_csv(FIXTURE)
+    data = read_taxsim_csv(FIXTURE, expected_sha256=_sha256(FIXTURE))
     selection = data.select(
         scope={"type": "census_state", "geoid": "01"}, sample_size=1
     )
@@ -576,7 +581,7 @@ def test_generated_files_satisfy_loader_invariants(tmp_path):
         with path.open(newline="") as handle:
             records = list(csv.reader(handle))
         header, body = records[0], records[1:]
-        data = read_taxsim_csv(path)
+        data = read_taxsim_csv(path, expected_sha256=_sha256(path))
 
         # Row count and per-state counts account for every data row.
         assert data.identity["rows"] == len(body)
@@ -591,7 +596,7 @@ def test_generated_files_satisfy_loader_invariants(tmp_path):
                     int if "." not in text and "e" not in text else float
                 )
         # The year override touches only the year.
-        overridden = read_taxsim_csv(path, period="2030")
+        overridden = read_taxsim_csv(path, period="2030", expected_sha256=_sha256(path))
         for before, after in zip(data.rows, overridden.rows, strict=True):
             assert after == {**before, "year": 2030}
         # Samples are deterministic subsets in file order, sized min(k, n).
@@ -640,7 +645,7 @@ def _assert_frame_matches_read_csv(rows, csv_path):
 
 def test_rows_frame_like_pandas_read_csv():
     """Differential: the benchmark worker reads its batch CSV with pd.read_csv."""
-    _assert_frame_matches_read_csv(read_taxsim_csv(FIXTURE).rows, FIXTURE)
+    _assert_frame_matches_read_csv(read_taxsim_csv(FIXTURE, expected_sha256=_sha256(FIXTURE)).rows, FIXTURE)
 
 
 def test_generated_rows_frame_like_pandas_read_csv(tmp_path):
@@ -648,7 +653,7 @@ def test_generated_rows_frame_like_pandas_read_csv(tmp_path):
     rng = random.Random(7)
     for index in range(40):
         path = _generated_csv(rng, tmp_path / f"pandas-{index}.csv")
-        _assert_frame_matches_read_csv(read_taxsim_csv(path).rows, path)
+        _assert_frame_matches_read_csv(read_taxsim_csv(path, expected_sha256=_sha256(path)).rows, path)
 
 
 # ---------------------------------------------------------------------------
@@ -698,7 +703,7 @@ class _EchoRunner:
 
 
 def test_taxsim_row_runners_receive_rows_verbatim():
-    cases = load_taxsim_csv_cases(FIXTURE, period="2024")
+    cases = load_taxsim_csv_cases(FIXTURE, period="2024", expected_sha256=_sha256(FIXTURE))
 
     # The CLI's preparation step leaves an attached row alone.
     prepared = attach_taxsim_inputs(cases)
@@ -819,7 +824,7 @@ def test_cli_compares_the_csv_rows_and_stamps_dataset_identity(cli_module):
 
 def test_cli_keeps_row_years_without_an_explicit_period(cli_module, tmp_path):
     output = tmp_path / "report.json"
-    run = _compare(cli_module, "--taxsim-csv", str(FIXTURE), "--output", str(output))
+    run = _compare(cli_module, "--taxsim-csv", str(FIXTURE), "--taxsim-csv-sha256", FIXTURE_SHA256, "--output", str(output))
     assert run.exit_code == 0, run.output
     # The console summary names the dataset.
     assert f"sha256 {FIXTURE_SHA256}" in run.output
@@ -841,7 +846,7 @@ def test_cli_without_a_period_skips_the_default_year_preflight(
     monkeypatch.setattr(
         cli_module, "_require_taxsim_law_year", lambda *args: checked.append(args)
     )
-    run = _compare(cli_module, "--taxsim-csv", str(FIXTURE))
+    run = _compare(cli_module, "--taxsim-csv", str(FIXTURE), "--taxsim-csv-sha256", FIXTURE_SHA256)
     assert run.exit_code == 0, run.output
     assert checked == []
 
@@ -851,14 +856,14 @@ def test_cli_checks_an_explicit_period_before_loading(cli_module, monkeypatch):
         raise cli_module.click.ClickException(f"refused law year {period}")
 
     monkeypatch.setattr(cli_module, "_require_taxsim_law_year", refuse)
-    run = _compare(cli_module, "--taxsim-csv", str(FIXTURE), "--period", "2026")
+    run = _compare(cli_module, "--taxsim-csv", str(FIXTURE), "--taxsim-csv-sha256", FIXTURE_SHA256, "--period", "2026")
     assert run.exit_code != 0
     assert "refused law year 2026" in run.output
     assert _EchoRunner.frames == []
 
 
 def test_cli_reads_the_path_from_the_environment(cli_module):
-    run = _compare(cli_module, "--json", env={"AXIOM_TAXSIM_CSV": str(FIXTURE)})
+    run = _compare(cli_module, "--taxsim-csv-sha256", FIXTURE_SHA256, "--json", env={"AXIOM_TAXSIM_CSV": str(FIXTURE)})
     assert run.exit_code == 0, run.output
     report = json.loads(run.stdout[run.stdout.index("{") :])
     assert report["dataset_identity"]["filename"] == FIXTURE.name
@@ -892,6 +897,8 @@ def test_cli_jurisdiction_narrows_to_one_state(cli_module):
         cli_module,
         "--taxsim-csv",
         str(FIXTURE),
+        "--taxsim-csv-sha256",
+        FIXTURE_SHA256,
         "--jurisdiction-fips",
         "01",
         "--json",
@@ -1140,7 +1147,7 @@ def test_run_comparison_records_the_cli_dataset_identity_as_provenance(
 
 def test_provenance_without_a_year_override_records_the_boolean(tmp_path):
     run_comparison = _load_run_comparison()
-    identity = taxsim_csv_identity(FIXTURE)
+    identity = taxsim_csv_identity(FIXTURE, expected_sha256=_sha256(FIXTURE))
     assert run_comparison._taxsim_csv_dataset_provenance(identity) == identity
     from axiom_oracles.provenance import build_provenance
 
@@ -1168,7 +1175,7 @@ def test_fractional_selector_fact_is_rejected(tmp_path):
     bad = tmp_path / "fractional.csv"
     bad.write_text("\n".join([text[0], ",".join(row)]) + "\n")
     with pytest.raises(TaxsimCsvError, match="mstat=1.5 is not an integer"):
-        load_taxsim_csv_cases(bad)
+        load_taxsim_csv_cases(bad, expected_sha256=_sha256(bad))
 
 
 # ---------------------------------------------------------------------------
@@ -1206,7 +1213,7 @@ def test_real_benchmark_file_loads_every_row():
     assert sum(data.identity["state_counts"].values()) == 111_347
     print(f"loaded {len(cases)} cases in {elapsed:.1f}s CPU")
 
-    unmodified = read_taxsim_csv(path)
+    unmodified = read_taxsim_csv(path, expected_sha256=_sha256(path))
     _assert_frame_matches_read_csv(unmodified.rows, path)
     # Every benchmark row passes the TAXSIM row validation both runners
     # apply, so refusing undocumented rows costs the benchmark nothing.
@@ -1242,7 +1249,9 @@ def test_cli_refuses_an_invalid_taxsim_row_before_either_engine_runs(
     edit(header, records[0])
     path = _write_csv(tmp_path / "invalid.csv", header, records)
 
-    run = _compare(cli_module, "--taxsim-csv", str(path))
+    run = _compare(
+        cli_module, "--taxsim-csv", str(path), "--taxsim-csv-sha256", _sha256(path)
+    )
     assert run.exit_code != 0
     assert "taxsim-101" in str(run.exception) and message in str(run.exception)
     assert _EchoRunner.frames == []
@@ -1261,7 +1270,7 @@ def test_whitespace_only_cell_loads_as_blank(tmp_path, cell):
     records[0][header.index("pwages")] = cell
     path = _write_csv(tmp_path / "whitespace.csv", header, records)
 
-    row = read_taxsim_csv(path).select().cases[0].metadata["taxsim_input"]
+    row = read_taxsim_csv(path, expected_sha256=_sha256(path)).select().cases[0].metadata["taxsim_input"]
     assert "pwages" not in row
 
 
@@ -1277,7 +1286,7 @@ def test_integer_outside_int64_fails_the_load(tmp_path, cell):
     with pytest.raises(
         TaxsimCsvError, match="outside int64. The loader keeps every integer column int64"
     ):
-        read_taxsim_csv(path)
+        read_taxsim_csv(path, expected_sha256=_sha256(path))
 
 
 @pytest.mark.parametrize("cell", [str(2**63 - 1), str(-(2**63))])
@@ -1286,7 +1295,7 @@ def test_int64_bounds_load_as_integers(tmp_path, cell):
     records[0][header.index("pwages")] = cell
     path = _write_csv(tmp_path / "bounds.csv", header, records)
 
-    row = read_taxsim_csv(path).select().cases[0].metadata["taxsim_input"]
+    row = read_taxsim_csv(path, expected_sha256=_sha256(path)).select().cases[0].metadata["taxsim_input"]
     assert row["pwages"] == int(cell)
 
 
@@ -1300,7 +1309,7 @@ def test_fractional_selector_fact_fails_in_read_taxsim_csv(tmp_path, column):
     with pytest.raises(
         TaxsimCsvError, match=rf"data row 2 .*{column}=1\.5 is not an integer"
     ):
-        read_taxsim_csv(path)
+        read_taxsim_csv(path, expected_sha256=_sha256(path))
 
 
 def test_whitespace_only_cell_is_the_documented_dtype_exception(tmp_path):
@@ -1311,5 +1320,5 @@ def test_whitespace_only_cell_is_the_documented_dtype_exception(tmp_path):
     path = _write_csv(tmp_path / "whitespace-dtype.csv", header, records)
 
     assert not pd.api.types.is_numeric_dtype(pd.read_csv(path)["pwages"])
-    rows = [case.metadata["taxsim_input"] for case in read_taxsim_csv(path).select().cases]
+    rows = [case.metadata["taxsim_input"] for case in read_taxsim_csv(path, expected_sha256=_sha256(path)).select().cases]
     assert pd.api.types.is_numeric_dtype(pd.DataFrame(rows)["pwages"])
