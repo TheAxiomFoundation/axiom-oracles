@@ -426,8 +426,11 @@ that state's cases. If you give no state, SNAP leaves out every household outsid
 Colorado. `compare` prints how many, and the report has the number for the whole run
 in `cases_left_out`. Another state's SNAP needs its program in
 `--axiom-compiled-program` as well as `--jurisdiction-fips`.
-One run asks about households or about tax units. If nothing is named and a program
-that you supply answers both, the run stops and asks you to name one group.
+
+A `us:tax/…` output is asked about a tax unit and a benefit about a household, and one
+run asks about one of them. If nothing is named and a program that you supply answers
+both, the run stops and asks you to name one group. If you name both, the run goes
+on, but the values of one group are 0 or missing.
 
 Parent concepts compare only the parent output unless `--include-components` is
 supplied. For example, `--concept us:tax/federal-income-tax#liability` compares

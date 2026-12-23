@@ -873,18 +873,19 @@ def compare(
                         "outputs these engines share for those locales and filters, "
                         "so there is nothing to compare."
                     )
-            if (
-                isinstance(axiom_runner, AxiomRulesRunner)
-                and not named
-                and len({mapping.case_unit for mapping in mappings}) > 1
-            ):
-                # Each case is queried for one entity. An output of the other
-                # one comes back as 0, without an error.
-                raise click.ClickException(
-                    f"The {axiom_runner.program_name} answers outputs of a "
-                    "household and outputs of a tax unit. One run asks about one "
-                    "of them. Name one group with --category or --concept."
-                )
+                if (
+                    not named
+                    and _wants_tax(tuple(m.concept_id for m in mappings))
+                    and any(m.case_unit != "tax_unit" for m in mappings)
+                ):
+                    # A case is queried for one entity. The other one's outputs
+                    # come back as 0, without an error.
+                    raise click.ClickException(
+                        f"The {outputs_left_out['program']} answers us:tax/ outputs, "
+                        "which are asked about a tax unit, and outputs asked about "
+                        "a household. One run asks about one of them. Name one "
+                        "group with --category or --concept."
+                    )
             return mappings
 
         population_mappings = None
@@ -971,7 +972,7 @@ def compare(
                 for case in cases
             ]
 
-        cases_left_out = 0
+        cases_left_out, selected_count = 0, len(cases)
         if (
             "axiom" in (left, right)
             and _wants_snap(concept_ids)
@@ -981,13 +982,6 @@ def compare(
             # before a shard takes its part, so every shard has the same number,
             # also when one has no case left and writes no report.
             cases_left_out = sum(not _is_co_household(case) for case in cases)
-        if cases_left_out:
-            click.echo(
-                f"Left out {cases_left_out} of {len(cases)} cases, which lie "
-                "outside Colorado. Axiom's SNAP covers another state only with "
-                "--axiom-compiled-program and --jurisdiction-fips.",
-                err=True,
-            )
 
         if case_shard:
             try:
@@ -1018,6 +1012,14 @@ def compare(
                 _require_itemization_scope(cases, concept_ids)
             except RuntimeError as exc:
                 raise click.ClickException(str(exc)) from exc
+
+        if cases_left_out:
+            click.echo(
+                f"Left out {cases_left_out} of {selected_count} cases, which lie "
+                "outside Colorado. Axiom's SNAP covers another state only with "
+                "--axiom-compiled-program and --jurisdiction-fips.",
+                err=True,
+            )
 
         # Resolved once: small suites (or an explicit flag) persist full
         # evidence — raw input records AND the axiom engine's complete

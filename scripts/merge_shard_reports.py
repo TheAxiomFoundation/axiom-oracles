@@ -132,26 +132,41 @@ def _merge_rates(bucket: dict, aggregate: dict) -> None:
         bucket["positive_rate_difference"] = bucket["left_positive_rate"] - bucket["right_positive_rate"]
 
 
+def _require_same_outputs_left_out(first: dict, shard: dict) -> None:
+    """Every shard asks the same program about the same outputs.
+
+    The lists can fill pages, so the error names only what differs.
+    """
+    left_out = [report.get("outputs_left_out") or {} for report in (first, shard)]
+    if left_out[0] == left_out[1]:
+        return
+    here, there = (
+        {row["concept"]: row["outputs"] for row in block.get("concepts") or []}
+        for block in left_out
+    )
+    differing = sorted(c for c in here.keys() | there.keys() if here.get(c) != there.get(c))
+    more = f" and {len(differing) - 5} more" if len(differing) > 5 else ""
+    raise SystemExit(
+        "shards disagree on outputs_left_out: "
+        + " vs ".join(
+            f"{block.get('count', 0)} by the {block['program']}" if block else "none"
+            for block in left_out
+        )
+        + (f"; they differ in {', '.join(differing[:5])}{more}" if differing else "")
+    )
+
+
 def merge(shards: list[dict]) -> dict:
     first = shards[0]
-    for key in (
-        "schema_version",
-        "suite",
-        "population",
-        "engines",
-        "locales",
-        # Every shard asks the same program about the same outputs, and counts
-        # the cases left out over the whole run.
-        "outputs_left_out",
-        "cases_left_out",
-    ):
+    for key in ("schema_version", "suite", "population", "engines", "locales"):
         for shard in shards[1:]:
             if shard.get(key) != first.get(key):
-                # A list of outputs left out can fill pages.
                 raise SystemExit(
                     f"shards disagree on {key}: "
-                    f"{first.get(key)!r:.300} vs {shard.get(key)!r:.300}"
+                    f"{first.get(key)!r} vs {shard.get(key)!r}"
                 )
+    for shard in shards[1:]:
+        _require_same_outputs_left_out(first, shard)
 
     merged = dict(first)
     if "concepts" in first:
@@ -164,6 +179,13 @@ def merge(shards: list[dict]) -> dict:
     merged.pop("undetermined", None)
     if undetermined:
         merged["undetermined"] = undetermined
+    # Each shard has the number for the whole run, or none if it was written
+    # before there was one.
+    cases_left_out = {s["cases_left_out"] for s in shards if s.get("cases_left_out")}
+    if len(cases_left_out) > 1:
+        raise SystemExit(f"shards disagree on cases_left_out: {sorted(cases_left_out)}")
+    if cases_left_out:
+        merged["cases_left_out"] = cases_left_out.pop()
 
     summary = dict(first.get("summary") or {})
     for key in _SUM_SUMMARY:

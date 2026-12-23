@@ -429,9 +429,9 @@ def test_a_program_for_households_and_tax_units_needs_a_group(compare, tmp_path)
 
     assert (both.exit_code, both.report, both.commands) == (1, None, [])
     assert (
-        "The supplied Axiom program answers outputs of a household and outputs of "
-        "a tax unit. One run asks about one of them. Name one group with "
-        "--category or --concept."
+        "The supplied Axiom program answers us:tax/ outputs, which are asked about "
+        "a tax unit, and outputs asked about a household. One run asks about one "
+        "of them. Name one group with --category or --concept."
     ) in both.stderr
 
     for category, concept, entity in (
@@ -455,6 +455,47 @@ def test_a_program_for_households_and_tax_units_needs_a_group(compare, tmp_path)
         FEDERAL,
         Concepts.SNAP_BENEFIT,
     }
+
+
+def test_a_benefit_and_a_state_pilot_are_asked_together(compare, tmp_path):
+    """Without a us:tax/ output, the household and the tax unit are one entity to
+    the engine, so one run answers both."""
+    concepts = ("us-co:policies/cdhs/colorado-works#co_tanf_benefit", CO_TAX)
+    outputs = engine_targets_for_concepts(list(concepts), "axiom")
+    program = tuple({"id": f"us-co:made/up#{name}", "name": name} for name in outputs)
+    options = (
+        "axiom", "policyengine", *_supplied(tmp_path, *(r["id"] for r in program)),
+        "--jurisdiction-fips", "08",
+    )
+
+    unnamed = compare(*options, program=program)
+    named = compare(*options, *(f"--concept={c}" for c in concepts), program=program)
+
+    for run in (unnamed, named):
+        assert run.exit_code == 0, (run.stderr, run.exception)
+        assert {row["id"] for row in run.report["concepts"]} == set(concepts)
+        assert run.entities == {"household"}
+        assert run.report["summary"]["match_count"] == 4
+
+
+def test_a_supplied_file_that_is_no_program_gives_the_engines_reason(compare, tmp_path):
+    """Nothing is missing from a file that lists no rules, so nothing is left out.
+    Nor does it answer both groups: the engine says what is wrong with it."""
+    path = tmp_path / "notes.json"
+    path.write_text(json.dumps({"title": "not a program"}))
+
+    run = compare(
+        "axiom", "policyengine", "--axiom-compiled-program", str(path),
+        "--axiom-compiled-program-sha256",
+        hashlib.sha256(path.read_bytes()).hexdigest(),
+        program=(),
+    )
+
+    assert run.exit_code == 0, (run.stderr, run.exception)
+    assert "Name one group" not in run.stderr
+    assert "outputs_left_out" not in run.report
+    summary = run.report["summary"]
+    assert summary["engine_error_count"] == summary["comparison_count"] > 0
 
 
 OUTSIDE_COLORADO = "1 of 2 cases, which lie outside Colorado."
@@ -500,6 +541,14 @@ def test_cases_outside_colorado_are_not_lost_in_silence(
     assert [case["case_id"] for case in run.report["cases"]] == [colorado]
     assert (run.report["case_count"], run.report["cases_left_out"]) == (1, 1)
     assert f"Left out {OUTSIDE_COLORADO}" in run.stderr
+
+
+def test_a_run_that_stops_for_a_case_does_not_say_it_left_it_out(compare_snap):
+    run = compare_snap("--concept", Concepts.SNAP_BENEFIT, "--concept", FEDERAL)
+
+    assert (run.exit_code, run.report) == (1, None)
+    assert "1 of 2 cases lack Colorado scope" in run.stderr
+    assert "Left out" not in run.stderr
 
 
 @pytest.mark.parametrize("states", [(8, 6), (6, 8)])
@@ -1067,34 +1116,82 @@ def _script(name):
     return module
 
 
-@pytest.mark.parametrize(
-    ("field", "value", "other"),
-    [
-        ("outputs_left_out", LEFT_OUT, {**LEFT_OUT, "count": 2}),
-        ("cases_left_out", 3, 4),
-    ],
-)
-def test_shards_must_leave_out_the_same(tmp_path, field, value, other):
-    """Both describe the whole run, so every shard has the same."""
+def _left_out(count, program="made-up program"):
+    names = [f"us:x#{index:03}" for index in range(count)]
+    return {
+        "program": program,
+        "count": count,
+        "concepts": [{"concept": n, "outputs": {n: "the program lacks it"}} for n in names],
+    }
+
+
+@pytest.fixture
+def shards(tmp_path):
+    """Two shard reports, read from the files that ``compare`` writes."""
+
+    def write(*fields):
+        return [
+            _report(tmp_path, f"shard-{index}", index, **options)
+            for index, options in enumerate(fields)
+        ]
+
+    return write
+
+
+def test_shards_must_leave_out_the_same_outputs(shards):
     merge = _script("merge_shard_reports").merge
-    reports = [_report(tmp_path, f"shard-{i}", i) for i in range(2)]
-    assert field not in merge(reports)
+    same = shards({"left_out": _left_out(2)}, {"left_out": _left_out(2)})
 
-    assert merge([{**r, field: value} for r in reports])[field] == value
-    for odd in ({}, {field: other}):
-        with pytest.raises(SystemExit, match=f"shards disagree on {field}"):
-            merge([{**reports[0], field: value}, {**reports[1], **odd}])
+    assert merge(same)["outputs_left_out"] == _left_out(2)
+    assert "outputs_left_out" not in merge(shards({}, {}))
 
 
-def test_the_disagreement_does_not_print_every_output(tmp_path):
-    long = {**LEFT_OUT, "concepts": LEFT_OUT["concepts"] * 500}
-    shards = [_report(tmp_path, f"shard-{i}", i) for i in range(2)]
-
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        (
+            [{"left_out": _left_out(49)}, {"left_out": _left_out(48)}],
+            "49 by the made-up program vs 48 by the made-up program; "
+            "they differ in us:x#048",
+        ),
+        (
+            [{}, {"left_out": _left_out(50)}],
+            "none vs 50 by the made-up program; they differ in us:x#000, us:x#001, "
+            "us:x#002, us:x#003, us:x#004 and 45 more",
+        ),
+        (
+            [{"left_out": _left_out(1)}, {"left_out": _left_out(1, "other program")}],
+            "1 by the made-up program vs 1 by the other program",
+        ),
+    ],
+    ids=["another-output", "one-has-none", "another-program"],
+)
+def test_the_disagreement_names_what_differs(shards, fields, message):
+    """The lists can fill pages, and their beginnings are often the same."""
     with pytest.raises(SystemExit) as stopped:
-        _script("merge_shard_reports").merge([{**shards[0], "outputs_left_out": long}, shards[1]])
+        _script("merge_shard_reports").merge(shards(*fields))
 
-    assert "'program': 'made-up program'" in str(stopped.value)
-    assert len(str(stopped.value)) < 1_000
+    assert str(stopped.value) == f"shards disagree on outputs_left_out: {message}"
+
+
+@pytest.mark.parametrize(
+    ("counts", "merged"), [((3, 3), 3), ((0, 0), None), ((0, 3), 3), ((3, 0), 3)]
+)
+def test_merged_shards_keep_the_cases_left_out_of_the_whole_run(shards, counts, merged):
+    """A shard from before there was a count has none. It still merges."""
+    reports = shards(*({"cases_left_out": count} for count in counts))
+
+    report = _script("merge_shard_reports").merge(reports)
+
+    assert report.get("cases_left_out") == merged
+    assert ("cases_left_out" in report) == (merged is not None)
+
+
+def test_shards_of_two_runs_do_not_merge(shards):
+    with pytest.raises(SystemExit, match=r"shards disagree on cases_left_out: \[2, 3\]"):
+        _script("merge_shard_reports").merge(
+            shards({"cases_left_out": 3}, {"cases_left_out": 2})
+        )
 
 
 @pytest.mark.parametrize(
