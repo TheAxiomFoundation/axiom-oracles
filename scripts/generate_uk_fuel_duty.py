@@ -7,7 +7,7 @@ against PolicyEngine-UK's ``fuel_duty`` for 1,000 litres of petrol a year in
 each UK fiscal year (6 April to 5 April) from 2025-26 to 2028-29, plus one
 rural-relief row a year.
 
-PolicyEngine-UK (from 2.109.6, PolicyEngine-UK#1883) keys
+PolicyEngine-UK (from 2.109.5, PolicyEngine-UK#1883) keys
 ``gov.hmrc.fuel_duty.petrol_and_diesel`` to each rate's effective date and,
 with ``fiscal_year_blend``, day-weights that dated schedule across each fiscal
 year when parameters are converted to annual values. Its ``fuel_duty`` for
@@ -51,10 +51,10 @@ last check, so neither side applies it at the pinned release.
 Run locally (needs the pinned PolicyEngine-UK, a receipted axiom rules engine
 and a canonical rulespec-uk checkout)::
 
-    POLICYENGINE_UK_VERSION=2.109.6 RULESPEC_UK_CHECKOUT=/path/to/rulespec-uk \\
+    POLICYENGINE_UK_VERSION=2.109.5 RULESPEC_UK_CHECKOUT=/path/to/rulespec-uk \\
       AXIOM_RULES_ENGINE_BINARY=/path/to/axiom-rules-engine \\
       uv run --no-project --isolated --with-editable . \\
-      --with policyengine-uk==2.109.6 python scripts/generate_uk_fuel_duty.py
+      --with policyengine-uk==2.109.5 python scripts/generate_uk_fuel_duty.py
 """
 
 from __future__ import annotations
@@ -77,7 +77,7 @@ LITRES = 1000.0
 # Budget 2025: fuel duty to be uprated "by Retail Prices Index (RPI) from April
 # 2027" (policy, not an enacted instrument).
 RPI_FORECAST_FROM = date(2027, 4, 1)
-POLICYENGINE_UK_VERSION = os.environ.get("POLICYENGINE_UK_VERSION", "2.109.6")
+POLICYENGINE_UK_VERSION = os.environ.get("POLICYENGINE_UK_VERSION", "2.109.5")
 
 RULESPEC_UK = Path(
     os.environ.get("RULESPEC_UK_CHECKOUT")

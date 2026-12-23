@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from collections import defaultdict
 from datetime import date, timedelta
@@ -54,14 +55,35 @@ BUDGET_2025_COSTINGS = (
     "https://assets.publishing.service.gov.uk/media/692872fd2a37784b16ecf676/"
     "Budget_2025-Policy_Costings.pdf"
 )
-SOURCES = [
-    "reference/uk-fuel-duty-schedule/schedule.yaml",
-    "https://github.com/TheAxiomFoundation/rulespec-uk/blob/main/uk/policies/govuk/fuel-duty.yaml",
-    "https://github.com/TheAxiomFoundation/rulespec-uk/blob/main/uk/policies/govuk/fuel-duty.test.yaml",
-    AXIOM_ENCODING_ISSUE,
-    BUDGET_2025_COSTINGS,
-    FUEL_DUTY_PR,
-]
+RULESPEC_UK = "TheAxiomFoundation/rulespec-uk"
+RULESPEC_SOURCE_PATHS = (
+    "policies/govuk/fuel-duty.yaml",
+    "policies/govuk/fuel-duty.test.yaml",
+)
+
+
+def sources(report: dict) -> list[str]:
+    """Evidence sources, citing rulespec-uk at the commit the report ran against."""
+
+    shas = {
+        str(r.get("sha"))
+        for r in report["provenance"].get("rulespecs") or []
+        if r.get("repo") == RULESPEC_UK
+    }
+    if len(shas) != 1 or not re.fullmatch(r"[0-9a-f]{40}", next(iter(shas))):
+        raise SystemExit(
+            f"report provenance must name exactly one 40-hex {RULESPEC_UK} commit; "
+            f"got {sorted(shas)}"
+        )
+    blob = f"https://github.com/{RULESPEC_UK}/blob/{shas.pop()}/uk"
+    return [
+        "reference/uk-fuel-duty-schedule/schedule.yaml",
+        *(f"{blob}/{path}" for path in RULESPEC_SOURCE_PATHS),
+        AXIOM_ENCODING_ISSUE,
+        BUDGET_2025_COSTINGS,
+        FUEL_DUTY_PR,
+    ]
+
 
 TOLERANCE = 0.01
 
@@ -178,7 +200,7 @@ def build() -> dict:
                 "evidence": {
                     "mechanism": _mechanism_text(fiscal_year),
                     "arithmetic": arithmetic,
-                    "sources": list(SOURCES),
+                    "sources": sources(report),
                 },
                 "expires_on_source_change": True,
             }

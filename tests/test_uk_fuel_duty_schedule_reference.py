@@ -210,3 +210,20 @@ def test_builder_refuses_a_corrupted_row(tmp_path, monkeypatch, report: dict) ->
     monkeypatch.setattr(builder, "REPORT", corrupted)
     with pytest.raises(SystemExit, match=victim["case_id"]):
         builder.build()
+
+
+@pytest.mark.parametrize("sha", ["main", "2.109.5", "268bf066", None])
+def test_sources_cite_rulespec_uk_only_at_a_full_commit(sha) -> None:
+    builder = _load("build_uk_fuel_duty_dispositions")
+    report = {"provenance": {"rulespecs": [{"repo": "TheAxiomFoundation/rulespec-uk", "sha": sha}]}}
+    with pytest.raises(SystemExit, match="40-hex"):
+        builder.sources(report)
+
+
+def test_sources_cite_the_commit_the_report_ran_against(report: dict) -> None:
+    builder = _load("build_uk_fuel_duty_dispositions")
+    (sha,) = {
+        r["sha"] for r in report["provenance"]["rulespecs"] if r["repo"] == "TheAxiomFoundation/rulespec-uk"
+    }
+    rulespec_links = [s for s in builder.sources(report) if "rulespec-uk/blob/" in s]
+    assert rulespec_links and all(f"/blob/{sha}/uk/" in s for s in rulespec_links)

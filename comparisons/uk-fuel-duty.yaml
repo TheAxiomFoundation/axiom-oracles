@@ -13,11 +13,14 @@
 # engines, so it could never disagree.
 #
 # The oracle pin below is what the dispositions are bound to: PolicyEngine-UK
-# 2.109.6, the first release with the #1882 fix (dated rates, day-weighted
-# across each fiscal year by fiscal_year_blend). Against 2.102.0 it applied
-# calendar-year averages of a superseded schedule. From 1 April 2027 it applies
-# forecast RPI uprating that no enacted instrument provides; those fiscal years
-# stay divergent by design and are explained residuals (the statute governs).
+# 2.109.5, the first release with the #1882 fix (dated rates, day-weighted
+# across each fiscal year by fiscal_year_blend). Its wheel carries the dated
+# parameter file that 2.109.4's lacks; git tag 2.109.5 is the PR #1883 merge
+# commit itself, and 2.109.6 ships the same parameter file. Against 2.102.0
+# PolicyEngine applied calendar-year averages of a superseded schedule. From
+# 1 April 2027 it applies forecast RPI uprating that no enacted instrument
+# provides; those fiscal years stay divergent by design and are explained
+# residuals (the statute governs).
 # Budget 2026's announced extension of the cut to 30 June 2027 (OOTLAR para.
 # 2.18) is not law at the reference schedule's last check and is not in the
 # pinned release.
@@ -47,7 +50,7 @@ runner:
   type: uk-fuel-duty-grid
   parameters:
     period: "2025-04-06..2029-04-05"
-    policyengine_uk_version: "2.109.6"
+    policyengine_uk_version: "2.109.5"
     rulespec_roots:
       - $HOME/TheAxiomFoundation/rulespec-uk
     # rulespec-uk's own validation pin (repository-checks.yml
@@ -61,7 +64,7 @@ oracle_fixes:
     defect: fuel duty rates were calendar-year averages of an outdated schedule
     pr: https://github.com/PolicyEngine/policyengine-uk/pull/1883
     merge_commit: 6fa14dc0ef5f452afd16df19ddc5ab17152abbc1
-    first_release: "2.109.6"
+    first_release: "2.109.5"
 
 artifacts:
   report_basename: axiom-policyengine-uk-fuel-duty
