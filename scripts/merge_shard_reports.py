@@ -128,7 +128,15 @@ def _merge_snap_metrics(bucket: dict, aggregate: dict) -> None:
 
 def merge(shards: list[dict]) -> dict:
     first = shards[0]
-    for key in ("schema_version", "suite", "population", "engines", "locales"):
+    for key in (
+        "schema_version",
+        "suite",
+        "population",
+        "engines",
+        "locales",
+        # Every shard asks the same program about the same outputs.
+        "outputs_left_out",
+    ):
         for shard in shards[1:]:
             if shard.get(key) != first.get(key):
                 raise SystemExit(

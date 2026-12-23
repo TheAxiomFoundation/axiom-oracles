@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 import json
 from pathlib import Path
 import re
@@ -112,8 +112,14 @@ class ComparisonReportAccumulator:
         case_rows_path: Path | None = None,
         include_inputs: bool = False,
         dataset_identity: dict[str, Any] | None = None,
+        outputs_left_out: Sequence[Mapping[str, Any]] = (),
     ) -> None:
         self.include_inputs = include_inputs
+        # Comparable concepts the run chose itself and then left out, because
+        # the Axiom program cannot answer them: one row for each, with its
+        # missing outputs and the reasons. Nothing else in the report names
+        # them, so it lists and counts them under ``outputs_left_out``.
+        self.outputs_left_out = [dict(row) for row in outputs_left_out]
         # File-level identity of the population's source dataset (e.g. the
         # taxsim-csv loader's sha256/rows/year override), emitted as the
         # report's top-level ``dataset_identity`` block when present.
@@ -379,6 +385,11 @@ class ComparisonReportAccumulator:
             report.setdefault("provenance", {})["engine"] = dict(receipt)
         if self.dataset_identity is not None:
             report["dataset_identity"] = self.dataset_identity
+        if self.outputs_left_out:
+            report["outputs_left_out"] = {
+                "count": len(self.outputs_left_out),
+                "concepts": self.outputs_left_out,
+            }
         return report
 
     def _attestation(self) -> dict:

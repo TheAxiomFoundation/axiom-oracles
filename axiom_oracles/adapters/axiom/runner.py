@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 from calendar import monthrange
 from collections.abc import Callable, Mapping
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -38,6 +38,7 @@ from ...engine_compat import (
 from ...engine_identity import (
     VERIFIED_RECEIPT,
     EngineIdentityError,
+    artifact_sha256,
     engine_receipt,
     has_binding_receipt,
     record_engine_receipt,
@@ -62,8 +63,24 @@ AXIOM_RULESPEC_REPO_ROOTS_ENV = "AXIOM_RULESPEC_REPO_ROOTS"
 FLOAT_ZERO_TOLERANCE = 1e-9
 
 
+@dataclass(frozen=True)
+class _CompiledProgram:
+    """One compile, kept while its runner lives and nothing it came from changes."""
+
+    source: tuple[Any, ...]
+    path: Path
+    # None when the compiler reported success and wrote no file.
+    sha256: str | None
+    # Holds ``path``; deleted with this object.
+    directory: tempfile.TemporaryDirectory[str]
+
+
 class AxiomRulesRunner(EngineAdapter):
-    """Adapter for executing Axiom RuleSpec programs."""
+    """Adapter for executing Axiom RuleSpec programs.
+
+    A runner compiles its program once and keeps it for later calls, so every
+    batch of a comparison runs the same bytes.
+    """
 
     name = "axiom"
 
@@ -119,6 +136,7 @@ class AxiomRulesRunner(EngineAdapter):
             else bool(require_verified_receipt)
         )
         self._staged_roots: StagedRootCache | None = None
+        self._compiled: _CompiledProgram | None = None
         self.engine_receipt: dict[str, Any] | None = None
 
     def _verify_supplied_artifact(
@@ -199,7 +217,8 @@ class AxiomRulesRunner(EngineAdapter):
         """Run every case for ``variables``, or each for its declared outputs.
 
         Cases that declare the same outputs run together. All of them share one
-        compiled program, and the results keep the order of ``cases``.
+        compiled program, as do later calls, and the results keep the order of
+        ``cases``.
         """
 
         if not cases:
@@ -209,16 +228,38 @@ class AxiomRulesRunner(EngineAdapter):
         for index, case in enumerate(cases):
             groups.setdefault(explicit or tuple(case.outputs), []).append(index)
         results: dict[int, EngineResult] = {}
-        with tempfile.TemporaryDirectory(prefix="axiom-oracles-") as temp_dir:
-            temp_path = Path(temp_dir)
-            program_path = self._program_path(temp_path)
-            artifact_path = self._artifact_path(temp_path, program_path)
-            for outputs, indices in groups.items():
-                group = self._run_cases_for_outputs(
-                    [cases[index] for index in indices], list(outputs), artifact_path
-                )
-                results.update(zip(indices, group, strict=True))
+        artifact_path = self._compiled_program()
+        for outputs, indices in groups.items():
+            group = self._run_cases_for_outputs(
+                [cases[index] for index in indices], list(outputs), artifact_path
+            )
+            results.update(zip(indices, group, strict=True))
         return [results[index] for index in range(len(cases))]
+
+    def missing_outputs(self, variables: list[str]) -> dict[str, dict[str, str]]:
+        """The requested names the compiled program cannot answer, before any case runs.
+
+        Each comes with the outputs behind it that are missing and the reason.
+        ``run_cases`` makes the same check, and reports each one as an error on
+        every case. A caller that chose the names itself can leave them out
+        first.
+        """
+
+        requests = _targets_by_request(variables)
+        outputs = list(
+            dict.fromkeys(output for targets in requests.values() for output in targets)
+        )
+        artifact_path = self._compiled_program()
+        missing = _missing_outputs(
+            outputs,
+            _output_aliases_from_artifact(outputs, artifact_path),
+            artifact_path,
+        )
+        return {
+            variable: {output: missing[output] for output in targets if output in missing}
+            for variable, targets in requests.items()
+            if any(output in missing for output in targets)
+        }
 
     def _run_cases_for_outputs(
         self,
@@ -300,6 +341,57 @@ class AxiomRulesRunner(EngineAdapter):
         raise RuntimeError(
             "Axiom RuleSpec comparisons require Case inputs with "
             "metadata['axiom_inputs']; household projection is not implemented."
+        )
+
+    def _compiled_program(self) -> Path:
+        """The program to run: the caller's artifact, or this runner's one compile.
+
+        A comparison calls the runner once per batch. The first call compiles,
+        and later calls reuse the file unless what it was compiled from has
+        changed. The file must still hold the bytes the engine wrote, and
+        :meth:`_execute_engine` refuses an engine other than the one that
+        compiled it.
+        """
+
+        if self.compiled_artifact_path is not None:
+            return self._artifact_path(Path(), None)
+        source = self._program_source()
+        kept = self._compiled
+        if kept is not None and kept.source == source:
+            if kept.sha256 is not None:
+                verify_artifact_sha256(kept.path, kept.sha256)
+            return kept.path
+        directory = tempfile.TemporaryDirectory(prefix="axiom-oracles-")
+        temp_path = Path(directory.name)
+        path = self._artifact_path(temp_path, self._program_path(temp_path))
+        self._compiled = _CompiledProgram(
+            source=source,
+            path=path,
+            sha256=artifact_sha256(path) if path.exists() else None,
+            directory=directory,
+        )
+        return path
+
+    def _program_source(self) -> tuple[Any, ...]:
+        """What a compile starts from, to tell whether an earlier one still stands.
+
+        The RuleSpec checkouts are named here, not read. A runner stages the
+        modules a program imports once (:class:`StagedRootCache`), so compiling
+        again would read the same copies.
+        """
+
+        try:
+            program = self.program_path.read_bytes() if self.program_path else None
+        except OSError:
+            program = None
+        return (
+            self.program_path,
+            program,
+            self.program_imports,
+            self.program_rules,
+            self.generated_program_target,
+            self.rulespec_repo_roots or _default_rulespec_repo_roots(),
+            self.binary_path,
         )
 
     def _program_path(self, temp_dir: Path) -> Path | None:
@@ -1157,18 +1249,27 @@ def _strip_batch_namespace(error: str, index: int) -> str:
     return error.replace(f"entity `case-{index}::", "entity `")
 
 
-def _output_targets(variables: list[str] | None) -> list[str]:
-    """Axiom outputs for the requests; one without a mapped target stands for itself."""
+def _targets_by_request(variables: list[str]) -> dict[str, list[str]]:
+    """The Axiom outputs behind each request; one without a target stands for itself."""
 
-    if variables is None:
-        return []
     mappings = load_program_mappings()
-    targets: list[str] = []
-    for variable in variables:
-        targets.extend(
-            engine_targets_for_concepts([variable], "axiom", mappings) or [variable]
+    return {
+        variable: engine_targets_for_concepts([variable], "axiom", mappings)
+        or [variable]
+        for variable in variables
+    }
+
+
+def _output_targets(variables: list[str]) -> list[str]:
+    """Axiom outputs for the requests, each once."""
+
+    return list(
+        dict.fromkeys(
+            output
+            for targets in _targets_by_request(variables).values()
+            for output in targets
         )
-    return list(dict.fromkeys(targets))
+    )
 
 
 def _program_references(

@@ -783,6 +783,90 @@ def compare(
         _echo_resolved_axiom_composition(
             report_suite or suite_name, {left, right}, axiom_program
         )
+        axiom_runner: EngineAdapter | None = None
+        outputs_left_out: list[dict] = []
+
+        def build_runner(
+            engine: str,
+            concept_ids: tuple[str, ...],
+            *,
+            full_evidence: bool = False,
+        ) -> EngineAdapter:
+            return _build_runner(
+                engine,
+                accessnyc_mode,
+                accessnyc_rules_dir,
+                accessnyc_python_path,
+                concept_ids,
+                axiom_program=axiom_program,
+                axiom_compiled_program=axiom_compiled_program,
+                axiom_compiled_program_sha256=axiom_compiled_program_sha256,
+                axiom_engine_binary=axiom_engine_binary,
+                axiom_entity_id=axiom_entity_id,
+                axiom_batch_size=axiom_batch_size,
+                axiom_record_all_outputs=full_evidence,
+                paired_engine=right if engine == left else left,
+                taxsim_pin_profile=taxsim_pin_profile,
+            )
+
+        def resolve_mappings(
+            mapping_locales: set[str], named: set[str]
+        ) -> list[ProgramMapping]:
+            """The outputs to compare. ``named`` are the user's or the suite's own.
+
+            When something was named, those outputs are all there is, apart from
+            components. Everything else is inferred from the concept map, which
+            does not know the Axiom program. So the program is asked, and an
+            inferred output it cannot answer is left out. A named one stays, and
+            is an error on every case (axiom-oracles#760).
+            """
+            nonlocal axiom_runner, outputs_left_out
+            mappings = comparable_mappings(
+                left,
+                right,
+                locales=mapping_locales,
+                scope=comparison_scope,
+                concepts=named or None,
+                categories=set(categories) or None,
+                include_components=include_components,
+            )
+            axiom_runner, outputs_left_out = None, []
+            try:
+                mappings = _filter_for_accessnyc_mode(
+                    mappings,
+                    left,
+                    right,
+                    accessnyc_mode,
+                    accessnyc_python_path,
+                )
+                inferred = [
+                    mapping.concept_id
+                    for mapping in mappings
+                    if mapping.concept_id not in named
+                ]
+                if inferred and "axiom" in (left, right):
+                    # The run reuses this runner, and with it the compile.
+                    axiom_runner = build_runner(
+                        "axiom", tuple(mapping.concept_id for mapping in mappings)
+                    )
+                    outputs_left_out = _outputs_the_program_lacks(
+                        axiom_runner, inferred
+                    )
+            except RuntimeError as exc:
+                raise click.ClickException(str(exc)) from exc
+            if not outputs_left_out:
+                return mappings
+            _echo_outputs_left_out(outputs_left_out, len(mappings))
+            lacking = {row["concept"] for row in outputs_left_out}
+            kept = [m for m in mappings if m.concept_id not in lacking]
+            if not kept:
+                raise click.ClickException(
+                    "The compiled Axiom program can answer none of the outputs "
+                    "these engines share for those locales and filters, so there "
+                    "is nothing to compare."
+                )
+            return kept
+
         population_mappings = None
         population_mapping_locales = None
         case_unit_selector: CaseUnitSelector | None = None
@@ -795,25 +879,9 @@ def compare(
                 population_mapping_locales = (
                     set(locales) if locales else population_locales
                 )
-                population_mappings = comparable_mappings(
-                    left,
-                    right,
-                    locales=population_mapping_locales,
-                    scope=comparison_scope,
-                    concepts=set(concepts) or None,
-                    categories=set(categories) or None,
-                    include_components=include_components,
+                population_mappings = resolve_mappings(
+                    population_mapping_locales, set(concepts)
                 )
-                try:
-                    population_mappings = _filter_for_accessnyc_mode(
-                        population_mappings,
-                        left,
-                        right,
-                        accessnyc_mode,
-                        accessnyc_python_path,
-                    )
-                except RuntimeError as exc:
-                    raise click.ClickException(str(exc)) from exc
                 return _microcosm_us_case_unit((), (), mappings=population_mappings)
 
         cases, dataset_identity = _load_population(
@@ -844,32 +912,15 @@ def compare(
                 "No cases found for the resolved target scope and population."
             )
         case_locales = set(locales) if locales else _case_locales(cases)
-        requested_concepts = set(concepts) or _case_output_concepts(cases) or None
         if (
             population_mappings is not None
             and population_mapping_locales == case_locales
         ):
             mappings = population_mappings
         else:
-            mappings = comparable_mappings(
-                left,
-                right,
-                locales=case_locales,
-                scope=comparison_scope,
-                concepts=requested_concepts,
-                categories=set(categories) or None,
-                include_components=include_components,
+            mappings = resolve_mappings(
+                case_locales, set(concepts) or _case_output_concepts(cases)
             )
-            try:
-                mappings = _filter_for_accessnyc_mode(
-                    mappings,
-                    left,
-                    right,
-                    accessnyc_mode,
-                    accessnyc_python_path,
-                )
-            except RuntimeError as exc:
-                raise click.ClickException(str(exc)) from exc
         if not mappings:
             raise click.ClickException(
                 "No comparable concepts found for those engines, locales, and filters."
@@ -939,38 +990,15 @@ def compare(
             else len(cases) <= FULL_CASE_INPUT_LIMIT
         )
 
-        left_runner = _build_runner(
-            left,
-            accessnyc_mode,
-            accessnyc_rules_dir,
-            accessnyc_python_path,
-            concept_ids,
-            axiom_program=axiom_program,
-            axiom_compiled_program=axiom_compiled_program,
-            axiom_compiled_program_sha256=axiom_compiled_program_sha256,
-            axiom_engine_binary=axiom_engine_binary,
-            axiom_entity_id=axiom_entity_id,
-            axiom_batch_size=axiom_batch_size,
-            axiom_record_all_outputs=full_evidence,
-            paired_engine=right,
-            taxsim_pin_profile=taxsim_pin_profile,
-        )
-        right_runner = _build_runner(
-            right,
-            accessnyc_mode,
-            accessnyc_rules_dir,
-            accessnyc_python_path,
-            concept_ids,
-            axiom_program=axiom_program,
-            axiom_compiled_program=axiom_compiled_program,
-            axiom_compiled_program_sha256=axiom_compiled_program_sha256,
-            axiom_engine_binary=axiom_engine_binary,
-            axiom_entity_id=axiom_entity_id,
-            axiom_batch_size=axiom_batch_size,
-            axiom_record_all_outputs=full_evidence,
-            paired_engine=left,
-            taxsim_pin_profile=taxsim_pin_profile,
-        )
+        def runner_for(engine: str) -> EngineAdapter:
+            if engine != "axiom" or axiom_runner is None:
+                return build_runner(engine, concept_ids, full_evidence=full_evidence)
+            # Built to be asked, before the cases were counted.
+            axiom_runner.record_all_outputs = full_evidence
+            return axiom_runner
+
+        left_runner = runner_for(left)
+        right_runner = runner_for(right)
 
         comparator = Comparator(mappings)
         stream_case_rows = output_path is not None or not json_output
@@ -986,6 +1014,7 @@ def compare(
                 else None,
                 include_inputs=full_evidence,
                 dataset_identity=dataset_identity,
+                outputs_left_out=outputs_left_out,
             )
             total_batches = (
                 len(cases) + comparison_batch_size - 1
@@ -1266,6 +1295,34 @@ def _case_output_concepts(cases: list[Case]) -> set[str]:
         for output in case.outputs
         if isinstance(output, str) and output
     }
+
+
+def _outputs_the_program_lacks(
+    axiom_runner: EngineAdapter, concept_ids: list[str]
+) -> list[dict]:
+    """The concepts the Axiom program cannot answer, as the report lists them."""
+    if not isinstance(axiom_runner, AxiomRulesRunner):
+        return []
+    return [
+        {"concept": concept, "outputs": reasons}
+        for concept, reasons in axiom_runner.missing_outputs(concept_ids).items()
+    ]
+
+
+def _echo_outputs_left_out(outputs_left_out: list[dict], total: int) -> None:
+    click.echo(
+        f"Left out {len(outputs_left_out)} of {total} outputs. Neither --concept "
+        "nor the suite names them, and the compiled Axiom program cannot answer "
+        "them:",
+        err=True,
+    )
+    for row in outputs_left_out:
+        click.echo(f"  {row['concept']}", err=True)
+    click.echo(
+        "Name one with --concept to compare it anyway; a missing output is then "
+        "an error on every case.",
+        err=True,
+    )
 
 
 def _filter_comparisons_for_case_outputs(
@@ -2355,6 +2412,12 @@ def _echo_comparison_report(report: dict) -> None:
         f"comparisons: {summary['comparison_count']}; "
         f"mismatches: {summary['mismatch_count']}"
     )
+    left_out = report.get("outputs_left_out")
+    if left_out:
+        click.echo(
+            f"Left out: {left_out['count']} output(s) that nobody named and the "
+            "compiled Axiom program cannot answer"
+        )
     if summary.get("undetermined_count"):
         click.echo(
             f"Undetermined: {summary['undetermined_count']} output value(s) that an "
