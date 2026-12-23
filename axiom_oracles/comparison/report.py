@@ -113,6 +113,7 @@ class ComparisonReportAccumulator:
         include_inputs: bool = False,
         dataset_identity: dict[str, Any] | None = None,
         outputs_left_out: Mapping[str, Any] | None = None,
+        cases_left_out: int = 0,
     ) -> None:
         self.include_inputs = include_inputs
         # Comparable concepts the run chose itself and then left out, because
@@ -120,10 +121,11 @@ class ComparisonReportAccumulator:
         # each one with its missing outputs and the reasons. Nothing else in
         # the report names them. Written as ``outputs_left_out`` when present.
         self.outputs_left_out = outputs_left_out
-        # Cases the caller dropped before the engines ran, because Axiom's SNAP
-        # defaults to one state. ``case_count`` doesn't count them. Written as
-        # ``cases_left_out`` when there are any.
-        self.cases_left_out = 0
+        # Selected cases that never reach the engines, because Axiom's SNAP
+        # covers one state. ``case_count`` doesn't count them, and a shard gives
+        # the number for the whole run. Written as ``cases_left_out`` when there
+        # are any.
+        self.cases_left_out = cases_left_out
         # File-level identity of the population's source dataset (e.g. the
         # taxsim-csv loader's sha256/rows/year override), emitted as the
         # report's top-level ``dataset_identity`` block when present.

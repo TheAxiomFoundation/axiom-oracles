@@ -416,11 +416,17 @@ engine error that says so. If the program can answer none of them, the run stops
 certificate doesn't accept a report that left outputs out.
 
 The outputs also select the program, unless you supply one. SNAP selects the bundled
-Colorado SNAP program, a tax selects the generated federal tax program, and SNAP
-comes first when the list has both. So `compare axiom policyengine` with nothing
-named compares SNAP, and naming a tax gets you the tax program. SNAP covers Colorado
-households only, unless `--axiom-compiled-program` and `--jurisdiction-fips` give
-another state's program. The report counts the other households in `cases_left_out`.
+Colorado SNAP program. Otherwise a `us:tax/…` output selects the generated federal
+tax program, and any other output gets a program generated from its own module. So
+`compare axiom policyengine` with nothing named compares SNAP, and
+`--category tax` compares the two taxes that the federal program holds.
+
+With nothing named, `--jurisdiction-fips` loads only that state's cases. Without it,
+SNAP leaves out every household outside Colorado. `compare` prints how many, and the
+report has the number for the whole run in `cases_left_out`. Another state's SNAP
+needs its program in `--axiom-compiled-program` as well as `--jurisdiction-fips`.
+One run asks about households or about tax units. If a program that you supply
+answers both, the run stops and asks you to name one group.
 
 Parent concepts compare only the parent output unless `--include-components` is
 supplied. For example, `--concept us:tax/federal-income-tax#liability` compares

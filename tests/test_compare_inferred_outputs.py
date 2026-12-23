@@ -44,10 +44,12 @@ from test_populace_us_population import FakeMicrosimulation
 
 FEDERAL = Concepts.FEDERAL_INCOME_TAX
 STATE = Concepts.STATE_INCOME_TAX
-CA_TAX = (
-    "us-ca:policies/income_tax/pilot_liability_pipeline"
-    "#ca_pit_pilot_income_tax_liability"
+CA_TAX, CO_TAX = (
+    f"us-{state}:policies/income_tax/pilot_liability_pipeline"
+    f"#{state}_pit_pilot_income_tax_liability"
+    for state in ("ca", "co")
 )
+COLORADO = {"type": "census_state", "geoid": "08"}
 # What the generated tax program holds of the inferred list: the federal tax by
 # its id, and the generated state tax by its bare name.
 TAX_PROGRAM = (
@@ -398,7 +400,7 @@ def test_a_supplied_tax_program_is_compared_on_tax_units(compare, tmp_path):
         assert "compile" not in run.commands
     left_out = unnamed.report.pop("outputs_left_out")
     assert left_out["count"] == 71
-    assert left_out["program"] == "supplied Axiom program supplied.compiled.json"
+    assert left_out["program"] == "supplied Axiom program"
     # Naming the one output it holds gives the very same report.
     assert unnamed.report == named.report
 
@@ -413,6 +415,35 @@ def test_a_supplied_program_is_asked_about_the_given_entity(compare, tmp_path):
         )
         assert run.exit_code == 0, (run.stderr, run.exception)
         assert run.entities == {"my-unit"}
+
+
+def test_a_program_for_households_and_tax_units_needs_a_group(compare, tmp_path):
+    """Each case is queried for one entity. SNAP makes it the household, and the
+    tax then came back as 0 for every case, without an error."""
+    [snap] = engine_targets_for_concepts([Concepts.SNAP_BENEFIT], "axiom")
+    tax = "us:statutes/26/6401#income_tax"
+    options = _supplied(tmp_path, snap, tax)
+    program = tuple({"id": name, "name": name.split("#")[-1]} for name in (snap, tax))
+
+    both = compare("axiom", "policyengine", *options, program=program)
+
+    assert (both.exit_code, both.report, both.commands) == (1, None, [])
+    assert (
+        "The supplied Axiom program answers outputs of a household and outputs of "
+        "a tax unit. One run asks about one of them. Name one group with "
+        "--category or --concept."
+    ) in both.stderr
+
+    for category, concept, entity in (
+        ("tax", FEDERAL, "tax_unit"),
+        ("food", Concepts.SNAP_BENEFIT, "household"),
+    ):
+        run = compare(
+            "axiom", "policyengine", *options, "--category", category, program=program
+        )
+        assert run.exit_code == 0, (run.stderr, run.exception)
+        assert [row["id"] for row in run.report["concepts"]] == [concept]
+        assert run.entities == {entity}
 
 
 OUTSIDE_COLORADO = "1 of 2 cases, which lie outside Colorado."
@@ -460,6 +491,22 @@ def test_cases_outside_colorado_are_not_lost_in_silence(
     assert f"Left out {OUTSIDE_COLORADO}" in run.stderr
 
 
+@pytest.mark.parametrize("states", [(8, 6), (6, 8)])
+def test_every_shard_gives_the_cases_left_out_of_the_whole_run(compare_snap, states):
+    """A shard without a Colorado case writes no report, so a count of its own
+    cases would be lost when the others are merged."""
+    colorado = states.index(8)
+
+    found = compare_snap("--case-shard", f"{colorado}/2", states=states)
+    empty = compare_snap("--case-shard", f"{1 - colorado}/2", states=states)
+
+    assert found.exit_code == 0, (found.stderr, found.exception)
+    assert (found.report["case_count"], found.report["cases_left_out"]) == (1, 1)
+    assert (empty.exit_code, empty.report) == (1, None)
+    for run in (found, empty):
+        assert f"Left out {OUTSIDE_COLORADO}" in run.stderr
+
+
 @pytest.mark.parametrize("named", [(), ("--concept", Concepts.SNAP_BENEFIT)])
 def test_the_state_the_user_gives_also_holds_when_nothing_is_named(compare_snap, named):
     """It used to count only for outputs that --concept names. A run for
@@ -479,49 +526,122 @@ def test_the_state_the_user_gives_also_holds_when_nothing_is_named(compare_snap,
     assert "No cases remain after engine-specific" in california.stderr
 
 
-def test_a_state_without_cases_stops_the_run(compare_snap):
-    run = compare_snap("--jurisdiction-fips", "36")
-
-    assert (run.exit_code, run.report) == (1, None)
-    assert "No case lies in --jurisdiction-fips 36." in run.stderr
-
-
 def test_the_state_selects_the_cases_for_taxes_nobody_named(compare):
     """The federal liability needs Colorado cases, and the run says so. With
     nothing named, the option it asks for used to change nothing."""
-    whole = compare("axiom", "taxsim", states=(8, 6))
-    colorado = compare("axiom", "taxsim", "--jurisdiction-fips", "08", states=(8, 6))
+    run = compare("axiom", "taxsim", states=(8, 6))
 
-    assert (whole.exit_code, whole.report) == (1, None)
-    assert "1 of 2 cases lack Colorado scope" in whole.stderr
-    assert colorado.exit_code == 0, (colorado.stderr, colorado.exception)
-    assert [case["case_id"] for case in colorado.report["cases"]] == [
-        "ecps-tax-unit-1001"
+    assert (run.exit_code, run.report) == (1, None)
+    assert "1 of 2 cases lack Colorado scope" in run.stderr
+
+
+@pytest.mark.parametrize("elsewhere", [6, 36], ids=["california", "new-york-city"])
+@pytest.mark.parametrize("supplied", [False, True], ids=["generated", "supplied"])
+def test_the_state_selects_the_cases_before_the_outputs(
+    compare, tmp_path, supplied, elsewhere
+):
+    """The cases decide which outputs are inferred. A New York City household has
+    a locale, and that rules out Colorado's own tax. With the state given, that
+    household is gone before anything is chosen, so the run equals the one that
+    names the outputs, down to the scope and the locales it reports."""
+    program, options, held = TAX_PROGRAM, (), (FEDERAL, STATE)
+    if supplied:
+        names = (
+            "us:statutes/26/6401#income_tax",
+            "us-co:made/up#co_pit_pilot_income_tax_liability",
+        )
+        program = tuple({"id": name, "name": name.split("#")[-1]} for name in names)
+        options, held = _supplied(tmp_path, *names), (FEDERAL, CO_TAX)
+    options = ("axiom", "policyengine", *options, "--jurisdiction-fips", "08")
+    world = {"program": program, "states": (8, elsewhere)}
+
+    unnamed = compare(*options, "--category", "tax", **world)
+    named = compare(*options, *(f"--concept={concept}" for concept in held), **world)
+
+    for run in (unnamed, named):
+        assert run.exit_code == 0, (run.stderr, run.exception)
+        assert {row["id"] for row in run.report["concepts"]} == set(held)
+        assert [case["case_id"] for case in run.report["cases"]] == [
+            "ecps-tax-unit-1001"
+        ]
+        assert run.report["scope"] == COLORADO
+        assert run.report["locales"] == []
+    assert unnamed.report.pop("outputs_left_out")["count"] == 50
+    assert unnamed.report == named.report
+
+
+def test_the_state_selects_the_cases_of_a_suite_first_too(compare, monkeypatch):
+    """The California case asks for California's tax. Without that case nobody
+    does, and the Colorado case must not be asked for it."""
+    colorado = cli.load_suite("us-mfs")[0]
+    cases = [
+        replace(colorado, outputs=(FEDERAL,), metadata={"scope": COLORADO}),
+        replace(
+            colorado,
+            case_id="california",
+            outputs=(FEDERAL, CA_TAX),
+            metadata={"scope": {"type": "census_state", "geoid": "06"}},
+        ),
     ]
-    assert [row["id"] for row in colorado.report["concepts"]] == [FEDERAL, STATE]
+    monkeypatch.setattr(cli, "load_suite", lambda name: cases)
+
+    run = compare(
+        "axiom", "taxsim", "--population", "synthetic", "--jurisdiction-fips", "08"
+    )
+
+    assert run.exit_code == 0, (run.stderr, run.exception)
+    assert [row["id"] for row in run.report["concepts"]] == [FEDERAL]
+    assert [case["case_id"] for case in run.report["cases"]] == [colorado.case_id]
+    assert run.report["summary"]["error_count"] == 0
 
 
-@pytest.mark.parametrize("arguments", [("policyengine", "taxsim"), ("taxsim", "policyengine")])
-def test_a_tax_run_without_axiom_keeps_every_state(compare, arguments):
-    """--jurisdiction-fips is about Axiom's itemization, not about taxes."""
+@pytest.mark.parametrize(
+    ("fips", "message"),
+    [
+        ("36", "No cases found for the resolved target scope and population."),
+        ("8", "--jurisdiction-fips must be a two-digit state FIPS code, got '8'."),
+    ],
+)
+def test_a_state_without_cases_stops_the_run(compare_snap, fips, message):
+    run = compare_snap("--jurisdiction-fips", fips)
+
+    assert (run.exit_code, run.report) == (1, None)
+    assert message in run.stderr
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [("policyengine", "taxsim"), ("taxsim", "policyengine"), ("prd", "policyengine")],
+)
+def test_a_pair_without_axiom_keeps_every_state(compare, arguments):
+    """The option is about what Axiom covers. Nothing changes for these pairs."""
     run = compare(*arguments, "--jurisdiction-fips", "08", states=(8, 6))
 
     assert run.exit_code == 0, (run.stderr, run.exception)
     assert run.report["case_count"] == 2
 
 
-@pytest.mark.parametrize("fips", [(), ("--jurisdiction-fips", "08")])
-def test_a_supplied_yaml_tax_program_keeps_every_state(compare, tmp_path, fips):
-    """The caller's own program runs where the caller says it does."""
+@pytest.mark.parametrize(
+    ("arguments", "count"),
+    [
+        ((), 2),
+        (("--jurisdiction-fips", "08"), 1),
+        # As before: with an output named, the option doesn't reach this program.
+        (("--jurisdiction-fips", "08", "--concept", FEDERAL), 2),
+    ],
+)
+def test_a_supplied_yaml_program_runs_for_the_state_given(
+    compare, tmp_path, arguments, count
+):
     (tmp_path / "rules.yaml").write_text("format: rulespec/v1\n")
 
     run = compare(
-        "axiom", "taxsim", "--axiom-program", str(tmp_path / "rules.yaml"), *fips,
-        states=(8, 6),
+        "axiom", "taxsim", "--axiom-program", str(tmp_path / "rules.yaml"),
+        *arguments, states=(8, 6),
     )
 
     assert run.exit_code == 0, (run.stderr, run.exception)
-    assert run.report["case_count"] == 2
+    assert run.report["case_count"] == count
 
 
 def test_the_state_of_a_supplied_benefit_program_is_the_users_choice(compare, tmp_path):
@@ -560,7 +680,7 @@ def test_a_run_that_loses_no_case_says_nothing_about_cases(compare):
 @pytest.mark.parametrize(
     ("arguments", "program"),
     [
-        (("--axiom-program", "rules.yaml"), "supplied Axiom program rules.yaml"),
+        (("--axiom-program", "rules.yaml"), "supplied Axiom program"),
         # No concept of these is a tax or SNAP, so the program is made for them.
         (("--category", "health"), "Axiom program generated for these outputs"),
     ],
@@ -575,7 +695,6 @@ def test_the_program_that_was_asked_is_named(compare, tmp_path, arguments, progr
     run = compare("axiom", "policyengine", *arguments)
 
     assert f"the {program} cannot answer them:" in run.stderr
-    assert str(tmp_path) not in run.stderr.split("cannot answer them:")[0]
     assert "That can select another program." in run.stderr
 
 
@@ -883,7 +1002,7 @@ MAPPING = ProgramMapping(
 )
 
 
-def _report(tmp_path, name, case_id, left_out=None, stream=False, cases_left_out=0):
+def _report(tmp_path, name, case_id, left_out=None, stream=False, **options):
     accumulator = ComparisonReportAccumulator(
         suite_name="inferred",
         population="synthetic",
@@ -892,6 +1011,7 @@ def _report(tmp_path, name, case_id, left_out=None, stream=False, cases_left_out
         mappings=[MAPPING],
         case_rows_path=tmp_path / name / "cases.jsonl" if stream else None,
         outputs_left_out=left_out,
+        **options,
     )
     engines = ("axiom", "policyengine")
     left, right = ([EngineResult(e, case_id, {"tax": 1})] for e in engines)
@@ -899,7 +1019,6 @@ def _report(tmp_path, name, case_id, left_out=None, stream=False, cases_left_out
         [Case(case_id=case_id, period="2026")],
         Comparator([MAPPING]).compare(left, right),
     )
-    accumulator.cases_left_out = cases_left_out
     path = tmp_path / f"{name}.json"
     accumulator.write_json(path)
     written = json.loads(path.read_text())
@@ -925,27 +1044,34 @@ def _script(name):
     return module
 
 
-def test_shards_must_leave_out_the_same_outputs(tmp_path):
-    """Merging starts from the first shard, so a later shard's list would go."""
+@pytest.mark.parametrize(
+    ("field", "value", "other"),
+    [
+        ("outputs_left_out", LEFT_OUT, {**LEFT_OUT, "count": 2}),
+        ("cases_left_out", 3, 4),
+    ],
+)
+def test_shards_must_leave_out_the_same(tmp_path, field, value, other):
+    """Both describe the whole run, so every shard has the same."""
     merge = _script("merge_shard_reports").merge
-    old = _report(tmp_path, "old", 1)
-    short = [_report(tmp_path, f"short-{i}", i, LEFT_OUT) for i in (2, 3)]
+    reports = [_report(tmp_path, f"shard-{i}", i) for i in range(2)]
+    assert field not in merge(reports)
 
-    assert merge(short)["outputs_left_out"] == LEFT_OUT
-    for shards in ([old, short[0]], [short[0], old]):
-        with pytest.raises(SystemExit, match="shards disagree on outputs_left_out"):
-            merge(shards)
+    assert merge([{**r, field: value} for r in reports])[field] == value
+    for odd in ({}, {field: other}):
+        with pytest.raises(SystemExit, match=f"shards disagree on {field}"):
+            merge([{**reports[0], field: value}, {**reports[1], **odd}])
 
 
-def test_merged_shards_add_up_the_cases_left_out(tmp_path):
-    merge = _script("merge_shard_reports").merge
-    reports = [
-        _report(tmp_path, f"shard-{i}", i, cases_left_out=dropped)
-        for i, dropped in enumerate((0, 2, 3))
-    ]
+def test_the_disagreement_does_not_print_every_output(tmp_path):
+    long = {**LEFT_OUT, "concepts": LEFT_OUT["concepts"] * 500}
+    shards = [_report(tmp_path, f"shard-{i}", i) for i in range(2)]
 
-    assert merge(reports)["cases_left_out"] == merge(reports[::-1])["cases_left_out"] == 5
-    assert "cases_left_out" not in merge(reports[:1])
+    with pytest.raises(SystemExit) as stopped:
+        _script("merge_shard_reports").merge([{**shards[0], "outputs_left_out": long}, shards[1]])
+
+    assert "'program': 'made-up program'" in str(stopped.value)
+    assert len(str(stopped.value)) < 1_000
 
 
 @pytest.mark.parametrize(

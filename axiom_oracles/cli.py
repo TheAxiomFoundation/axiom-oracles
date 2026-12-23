@@ -671,7 +671,7 @@ def sanity_check(
         "Two-digit state FIPS code. For Axiom itemization concepts, select "
         "Colorado (08) when loading enhanced-cps or synthetic cases. SNAP "
         "filters households after sampling and defaults to Colorado. Without "
-        "--concept, both filter after sampling. "
+        "--concept, an Axiom comparison loads this state's cases only. "
         "With --population taxsim-csv it narrows the load to that state's "
         "rows (state-0 rows drop out)."
     ),
@@ -777,15 +777,19 @@ def compare(
         ):
             _require_taxsim_law_year(period, taxsim_pin_profile)
         comparison_scope = comparison_scope_for_targets(left, right)
-
-        def axiom_itemizes(concept_ids: tuple[str, ...]) -> bool:
-            return (
-                "axiom" in (left, right)
-                and axiom_program is None
-                and _needs_axiom_tax_itemization_choice(concept_ids)
+        if (
+            population in ("enhanced-cps", "synthetic")
+            and "axiom" in (left, right)
+            and (
+                # The cases decide which outputs are inferred, so the state has
+                # to select them first.
+                not concepts
+                or (
+                    axiom_program is None
+                    and _needs_axiom_tax_itemization_choice(concepts)
+                )
             )
-
-        if population in ("enhanced-cps", "synthetic") and axiom_itemizes(concepts):
+        ):
             comparison_scope = _jurisdiction_load_scope(comparison_scope, jurisdiction_fips)
         suite_name = _resolve_suite_name(suite, left, right)
         _echo_resolved_axiom_composition(
@@ -859,18 +863,29 @@ def compare(
                     outputs_left_out = _outputs_left_out(axiom_runner, inferred)
             except RuntimeError as exc:
                 raise click.ClickException(str(exc)) from exc
-            if not outputs_left_out:
-                return mappings
-            _echo_outputs_left_out(outputs_left_out, len(mappings))
-            lacking = {row["concept"] for row in outputs_left_out["concepts"]}
-            kept = [m for m in mappings if m.concept_id not in lacking]
-            if not kept:
+            if outputs_left_out:
+                _echo_outputs_left_out(outputs_left_out, len(mappings))
+                lacking = {row["concept"] for row in outputs_left_out["concepts"]}
+                mappings = [m for m in mappings if m.concept_id not in lacking]
+                if not mappings:
+                    raise click.ClickException(
+                        f"The {outputs_left_out['program']} can answer none of the "
+                        "outputs these engines share for those locales and filters, "
+                        "so there is nothing to compare."
+                    )
+            if (
+                isinstance(axiom_runner, AxiomRulesRunner)
+                and not named
+                and len({mapping.case_unit for mapping in mappings}) > 1
+            ):
+                # Each case is queried for one entity. An output of the other
+                # one comes back as 0, without an error.
                 raise click.ClickException(
-                    f"The {outputs_left_out['program']} can answer none of the "
-                    "outputs these engines share for those locales and filters, "
-                    "so there is nothing to compare."
+                    f"The {axiom_runner.program_name} answers outputs of a "
+                    "household and outputs of a tax unit. One run asks about one "
+                    "of them. Name one group with --category or --concept."
                 )
-            return kept
+            return mappings
 
         population_mappings = None
         population_mapping_locales = None
@@ -932,20 +947,6 @@ def compare(
             )
 
         concept_ids = tuple(mapping.concept_id for mapping in mappings)
-        if jurisdiction_fips and (
-            _wants_snap(concept_ids) or axiom_itemizes(concept_ids)
-        ):
-            # For outputs that --concept names this is done above. Whether any
-            # other output needs one state is known only now.
-            cases = [
-                case
-                for case in cases
-                if _household_in_jurisdiction(case, jurisdiction_fips)
-            ]
-            if not cases:
-                raise click.ClickException(
-                    f"No case lies in --jurisdiction-fips {jurisdiction_fips}."
-                )
         suite_declares_outputs = any(case.outputs for case in cases)
         if concepts or categories or include_components or not suite_declares_outputs:
             # An explicit CLI selection intentionally overrides the suite's
@@ -969,6 +970,24 @@ def compare(
                 )
                 for case in cases
             ]
+
+        cases_left_out = 0
+        if (
+            "axiom" in (left, right)
+            and _wants_snap(concept_ids)
+            and _snap_covers_only_colorado(axiom_compiled_program, jurisdiction_fips)
+        ):
+            # Dropped batch by batch in _prepare_cases_for_engines. Counted
+            # before a shard takes its part, so every shard has the same number,
+            # also when one has no case left and writes no report.
+            cases_left_out = sum(not _is_co_household(case) for case in cases)
+        if cases_left_out:
+            click.echo(
+                f"Left out {cases_left_out} of {len(cases)} cases, which lie "
+                "outside Colorado. Axiom's SNAP covers another state only with "
+                "--axiom-compiled-program and --jurisdiction-fips.",
+                err=True,
+            )
 
         if case_shard:
             try:
@@ -1042,11 +1061,11 @@ def compare(
                 include_inputs=full_evidence,
                 dataset_identity=dataset_identity,
                 outputs_left_out=outputs_left_out,
+                cases_left_out=cases_left_out,
             )
             total_batches = (
                 len(cases) + comparison_batch_size - 1
             ) // comparison_batch_size
-            cases_left_out = 0
             for batch_index, case_batch in enumerate(
                 _batched(cases, comparison_batch_size),
                 start=1,
@@ -1067,8 +1086,6 @@ def compare(
                     )
                 except RuntimeError as exc:
                     raise click.ClickException(str(exc)) from exc
-                if _wants_snap(concept_ids):
-                    cases_left_out += len(case_batch) - len(prepared_cases)
                 if not prepared_cases:
                     continue
                 try:
@@ -1114,18 +1131,10 @@ def compare(
                 del accumulator_cases, left_results, right_results
                 gc.collect()
 
-            if cases_left_out:
-                click.echo(
-                    f"Left out {cases_left_out} of {len(cases)} cases, which lie "
-                    "outside Colorado. Axiom's SNAP covers another state only with "
-                    "--axiom-compiled-program and --jurisdiction-fips.",
-                    err=True,
-                )
             if not accumulator.case_count:
                 raise click.ClickException(
                     "No cases remain after engine-specific preparation filters."
                 )
-            accumulator.cases_left_out = cases_left_out
 
             accumulator.engine_identity = _engine_identity(left_runner, right_runner)
             _echo_engine_identity(accumulator.engine_identity)
@@ -1863,7 +1872,7 @@ def _prepare_cases_for_engines(
         # - Legacy: Colorado-specific Python projection and FIPS filter.
         #   Preserved until the CO mapping is extracted as data
         #   (axiom-oracles#26 follow-up).
-        if axiom_compiled_program is not None and jurisdiction_fips:
+        if not _snap_covers_only_colorado(axiom_compiled_program, jurisdiction_fips):
             from .adapters.axiom.generic_inputs import attach_generic_inputs
 
             prepared = [
@@ -1908,6 +1917,13 @@ def _household_in_jurisdiction(case: Case, fips_prefix: str) -> bool:
     if scope is None or not scope.geoid:
         return False
     return str(scope.geoid).startswith(fips_prefix)
+
+
+def _snap_covers_only_colorado(
+    axiom_compiled_program: Path | None, jurisdiction_fips: str | None
+) -> bool:
+    """Another state's SNAP needs both its compiled program and its FIPS code."""
+    return axiom_compiled_program is None or not jurisdiction_fips
 
 
 def _is_co_household(case: Case) -> bool:
@@ -2025,7 +2041,7 @@ def _build_runner(
         if axiom_compiled_program is not None:
             compiled_artifact = axiom_compiled_program
             compiled_artifact_sha = axiom_compiled_program_sha256
-            program_name = f"supplied Axiom program {axiom_compiled_program.name}"
+            program_name = "supplied Axiom program"
         elif wants_snap:
             compiled_artifact = US_SNAP_CO_COMPILED_ARTIFACT_PATH
             compiled_artifact_sha = US_SNAP_CO_COMPILED_ARTIFACT_SHA256
@@ -2034,7 +2050,7 @@ def _build_runner(
             compiled_artifact = None
             compiled_artifact_sha = None
             program_name = (
-                f"supplied Axiom program {axiom_program.name}"
+                "supplied Axiom program"
                 if axiom_program is not None
                 else "Axiom program generated for these outputs"
             )

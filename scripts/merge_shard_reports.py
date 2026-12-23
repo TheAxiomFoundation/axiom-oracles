@@ -140,14 +140,17 @@ def merge(shards: list[dict]) -> dict:
         "population",
         "engines",
         "locales",
-        # Every shard asks the same program about the same outputs.
+        # Every shard asks the same program about the same outputs, and counts
+        # the cases left out over the whole run.
         "outputs_left_out",
+        "cases_left_out",
     ):
         for shard in shards[1:]:
             if shard.get(key) != first.get(key):
+                # A list of outputs left out can fill pages.
                 raise SystemExit(
                     f"shards disagree on {key}: "
-                    f"{first.get(key)!r} vs {shard.get(key)!r}"
+                    f"{first.get(key)!r:.300} vs {shard.get(key)!r:.300}"
                 )
 
     merged = dict(first)
@@ -156,16 +159,11 @@ def merge(shards: list[dict]) -> dict:
     merged["case_count"] = sum(int(s.get("case_count") or 0) for s in shards)
     for key in ("cases", "mismatches", "errors"):
         merged[key] = [row for shard in shards for row in shard.get(key) or []]
-    # Present only when some shard has any, like summary.undetermined_count.
+    # Present only when some shard has one, like summary.undetermined_count.
     undetermined = [row for shard in shards for row in shard.get("undetermined") or []]
-    cases_left_out = sum(int(shard.get("cases_left_out") or 0) for shard in shards)
-    for key, value in (
-        ("undetermined", undetermined),
-        ("cases_left_out", cases_left_out),
-    ):
-        merged.pop(key, None)
-        if value:
-            merged[key] = value
+    merged.pop("undetermined", None)
+    if undetermined:
+        merged["undetermined"] = undetermined
 
     summary = dict(first.get("summary") or {})
     for key in _SUM_SUMMARY:
