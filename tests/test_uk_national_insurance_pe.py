@@ -168,6 +168,32 @@ def test_every_mismatch_at_the_pin_is_attributed(report: dict) -> None:
     assert dispositioned["orphaned_entries"] == []
 
 
+def test_report_attests_every_registered_national_insurance_output(report: dict) -> None:
+    # Coverage needs evidence, not registration: both engines' returned values
+    # in one case, bound to each output conformance/uk-pe.yaml registers.
+    from axiom_oracles.conformance.attestation import attest
+    from axiom_oracles.conformance.loader import parse
+
+    universe = parse(REPO_ROOT / "conformance" / "uk-pe.yaml")
+    (policy,) = [p for p in universe.policies if p.id == "uk-pe:national_insurance"]
+    assert policy.suite == generator.SUITE
+    attestation = attest(report, oracle=universe.oracle)
+    assert attestation.problems == ()
+    assert set(policy.output_vars) <= attestation.attested_outputs
+    assert attestation.attested_outputs == {v for _, v in generator.CONCEPTS.values()}
+    assert attestation.outputs_complete
+
+
+def test_aggregates_count_the_retained_cases(report: dict) -> None:
+    assert len(report["aggregates"]) == len(generator.CONCEPTS)
+    for row in report["aggregates"]:
+        cases = [c for c in report["cases"] if c["concept"] == row["concept"]]
+        matched = sum(c["axiom_vs_policyengine"]["match"] for c in cases)
+        assert row["comparison_count"] == len(cases) > 0
+        assert (row["match_count"], row["mismatch_count"]) == (matched, len(cases) - matched)
+    assert sum(r["comparison_count"] for r in report["aggregates"]) == report["case_count"]
+
+
 def test_every_2_102_0_defect_row_matches_at_the_pin(report: dict, defect_report: dict) -> None:
     # The flip: each row that reproduced a filed defect against 2.102.0 is in
     # the current grid and now matches, with the Axiom value unchanged.

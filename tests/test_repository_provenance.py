@@ -12,11 +12,13 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import tempfile
 from pathlib import Path
 
 import pytest
+import yaml
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
@@ -393,6 +395,33 @@ def test_weekly_gate_refuses_mismatched_repository_identity(run_comparison, iden
         run_comparison._guard_unclean_rulespec_trees(
             "identity-probe", {"run_kind": "weekly", "rulespecs": [entry]}
         )
+
+
+@pytest.mark.parametrize("suite", ["uk-national-insurance-pe", "uk-fuel-duty"])
+def test_committed_pinned_uk_reports_name_no_folder_on_the_computer_that_ran_them(suite):
+    root = Path(__file__).resolve().parents[1]
+    config = yaml.safe_load((root / "comparisons" / f"{suite}.yaml").read_text())
+    report = json.loads(
+        (root / "dashboard" / "public" / "data" / config["dashboard"]["filename"]).read_text()
+    )
+
+    def strings(value):
+        if isinstance(value, dict):
+            for key, item in value.items():
+                yield key
+                yield from strings(item)
+        elif isinstance(value, list):
+            for item in value:
+                yield from strings(item)
+        elif isinstance(value, str):
+            yield value
+
+    rooted = re.compile(r"(^|[\s\"'(=:,])(/[\w.-]+/|~/|[A-Za-z]:\\)")
+    assert [text for text in strings(report) if rooted.search(text)] == []
+    # The paths stay informative: each is relative to the repository it names.
+    [rulespec] = report["provenance"]["rulespecs"]
+    assert (rulespec["sha_toplevel"], rulespec["worktree_toplevel"]) == (".", ".")
+    assert report["provenance"]["engine"]["binary"] == "target/release/axiom-rules-engine"
 
 
 @pytest.mark.parametrize("identity", [

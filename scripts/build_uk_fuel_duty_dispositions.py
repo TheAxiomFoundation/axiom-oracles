@@ -7,7 +7,8 @@ Each mismatch row in the report carries ``pe_mechanism``
 
 * ``rpi_indexation_not_enacted``: from 1 April 2027 PolicyEngine applies
   forecast RPI uprating (Budget 2025 policy) that no enacted instrument
-  provides; the statute holds s.6(1A) at £0.5795. ``explained_residual``.
+  provides; the statute, as at 8 December 2026, holds s.6(1A) at £0.5795.
+  ``explained_residual``.
   PolicyEngine models announced policy by design (its #1882 fix, PR #1883,
   keeps the forecast steps "as a forecast, not law"), so this is a documented
   difference of convention, not a defect.
@@ -94,8 +95,11 @@ def _mechanism_text(fiscal_year: str) -> str:
     return (
         f"Fiscal year {fiscal_year}: from 1 April 2027 PolicyEngine applies forecast RPI "
         "uprating of fuel duty, which Budget 2025 announced ('by Retail Prices Index (RPI) "
-        "from April 2027'). No Finance Act or order has amended HODA 1979 s.6(1A) or made "
-        "a reduction or surcharge for those days, so the law charges £0.5795 a litre. "
+        "from April 2027'). The reference schedule is the law as at 8 December 2026, when no "
+        "Finance Act or order had amended HODA 1979 s.6(1A) or made a reduction or surcharge "
+        "for those days, so it charges £0.5795 a litre. (SI 2026/1299, made 9 December 2026, "
+        "has since extended the 52.95p rate to 30 June 2027; neither the reference schedule "
+        "nor the pinned PolicyEngine-UK release includes it.) "
         "PolicyEngine models announced policy by design, and its #1882 fix (PR #1883) "
         "keeps these forecast steps as 'a forecast, not law'. Both values are the "
         "fiscal year's litres at a day-weighted rate: the Axiom value from the reference "

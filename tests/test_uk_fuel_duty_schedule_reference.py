@@ -65,6 +65,24 @@ def test_schedule_matches_the_reviewed_constants(schedule: dict) -> None:
     assert got == EXPECTED_PERIODS
 
 
+def test_report_states_the_law_date_of_its_schedule(report: dict, schedule: dict) -> None:
+    reference = report["reference_schedule"]
+    assert REPO_ROOT / reference["path"] == SCHEDULE
+    assert reference["law_as_at"] == schedule["law_as_at"] == "2026-12-08"
+    assert reference["superseded_by"]["instrument"].startswith("SI 2026/1299")
+
+
+def test_the_pin_predates_the_order_the_schedule_leaves_out(schedule: dict) -> None:
+    # The schedule omits SI 2026/1299 only because the pinned release does. A
+    # re-pin to a release that models it must revise the periods as well.
+    config = yaml.safe_load((REPO_ROOT / "comparisons" / "uk-fuel-duty.yaml").read_text())
+    pin = config["runner"]["parameters"]["policyengine_uk_version"]
+    superseded = schedule["superseded_by"]
+    as_tuple = lambda v: tuple(int(x) for x in v.split("."))  # noqa: E731
+    assert as_tuple(pin) < as_tuple(superseded["policyengine_uk_first_release"])
+    assert schedule["law_as_at"] < superseded["made"] < superseded["supersedes_from"]
+
+
 def test_schedule_is_contiguous_and_covers_every_compared_fiscal_year(schedule: dict) -> None:
     periods = schedule["periods"]
     assert periods[0]["effective_from"] <= f"{generator.FISCAL_YEARS[0]}-04-06"

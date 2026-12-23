@@ -186,11 +186,12 @@ policies:
       - fuel_duty
     in_scope: true
     suite: uk-fuel-duty
-    note: Covered by the uk-fuel-duty case-grid suite. The module grounds the HODA 1979 s.6(1A) standing
-      rate (£0.5795/litre) and subtracts a supplied temporary Budget-resolution reduction (the 5p cut
-      extension, not carried into the consolidated s.6(1A) text) and the rural relief, so both engines
-      apply PolicyEngine's in-force 2026 effective rate to the same supplied litres; matches penny-exact
-      (matrix row 10 → HODA 1979 s.6).
+    note: Covered by the uk-fuel-duty case-grid suite, 1,000 litres of petrol in each fiscal year from
+      2025-26 to 2028-29. The module grounds the HODA 1979 s.6(1A) standing rate (£0.5795/litre) and
+      subtracts the temporary reduction in force on each date, taken from the orders in
+      reference/uk-fuel-duty-schedule (law as at 8 December 2026) and not from PolicyEngine. Rural rows
+      supply PolicyEngine's relief rate to both engines. PolicyEngine's forecast RPI uprating from
+      1 April 2027 is an explained residual (matrix row 10 → HODA 1979 s.6).
   - id: uk-pe:housing_benefit
     oracle_policy_name: housing_benefit
     oracle_policy_type: rules

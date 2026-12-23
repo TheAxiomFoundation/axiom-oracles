@@ -44,9 +44,10 @@ is the day-weighted schedule from PolicyEngine's own parameter file:
   instrument provides.
 
 Anything else, including a schedule difference before April 2027, stays
-``unreconciled``. Budget 2026 announced an extension of the cut to 30 June 2027
-(OOTLAR para. 2.18); no instrument made it law before the reference schedule's
-last check, so neither side applies it at the pinned release.
+``unreconciled``. The reference schedule is the law as at 8 December 2026
+(``law_as_at``). SI 2026/1299, made the next day, extends the cut to 30 June
+2027; the pinned release predates it, so neither side applies it and the report
+says so in ``reference_schedule``.
 
 Run locally (needs the pinned PolicyEngine-UK, a receipted axiom rules engine
 and a canonical rulespec-uk checkout)::
@@ -483,6 +484,14 @@ def build_report(
         "scope": UK_SCOPE,
         "engines": {"axiom": FD_OUTPUT, "policyengine": _PE_FUEL},
         "tolerance": {"absolute": _TOLERANCE, "relative": _RELATIVE_TOLERANCE},
+        "reference_schedule": {
+            "path": SCHEDULE.relative_to(REPO_ROOT).as_posix(),
+            "law_as_at": schedule["law_as_at"],
+            "superseded_by": {
+                key: schedule["superseded_by"][key]
+                for key in ("instrument", "url", "made", "supersedes_from", "effect")
+            },
+        },
         "case_count": n,
         "summary": {
             "comparison_count": n,

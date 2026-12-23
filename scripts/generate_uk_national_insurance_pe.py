@@ -97,6 +97,14 @@ CONCEPTS = {
     "c4-total": (f"{R100_BASE}#class_4_contribution_after_annual_maximum", "ni_class_4"),
     "c2": (f"{SE_BASE}#uk_nic_pilot_se_class_2_amount_payable", "ni_class_2"),
 }
+CONCEPT_DESCRIPTIONS = {
+    "c1-main": "Class 1 primary contributions at the main rate",
+    "c1-additional": "Class 1 primary contributions at the additional rate",
+    "c4-main": "Class 4 contributions at the main rate",
+    "c4-maximum": "Class 4 annual maximum (regulation 100)",
+    "c4-total": "Class 4 contributions after the annual maximum",
+    "c2": "Class 2 contributions payable",
+}
 CLASS_1_CONCEPTS = ("c1-main", "c1-additional")
 CLASS_4_CONCEPTS = ("c4-main", "c4-maximum", "c4-total", "c2")
 ISOLATION_CONCEPTS = ("c4-maximum", "c4-total")
@@ -807,6 +815,40 @@ def _counts(values: list[str]) -> list[dict]:
     return [{"count": n, "value": v} for v, n in sorted(tally.items())]
 
 
+def _concept_rows() -> list[dict]:
+    return [
+        {
+            "id": concept,
+            "description": CONCEPT_DESCRIPTIONS[key],
+            "category": "tax",
+            "comparison": "amount",
+            "tolerance": _TOLERANCE,
+            "relative_tolerance": _RELATIVE_TOLERANCE,
+            "components": [],
+            "parent": None,
+        }
+        for key, (concept, _) in CONCEPTS.items()
+    ]
+
+
+def _aggregate_rows(report_cases: list[dict]) -> list[dict]:
+    aggregates = []
+    for concept, _ in CONCEPTS.values():
+        rows = [r for r in report_cases if r["concept"] == concept]
+        matched = sum(r["axiom_vs_policyengine"]["match"] for r in rows)
+        aggregates.append(
+            {
+                "concept": concept,
+                "comparison": "amount",
+                "comparison_count": len(rows),
+                "match_count": matched,
+                "mismatch_count": len(rows) - matched,
+                "match_rate": round(100.0 * matched / len(rows), 6),
+            }
+        )
+    return aggregates
+
+
 def build_report(
     cases: list[NICase],
     pe_rows: dict,
@@ -910,22 +952,23 @@ def build_report(
     return {
         "schema_version": "axiom.comparison_report.v2",
         "suite": SUITE,
-        "concept": SUITE,
         "population": "case-grid",
         "validation_year": VALIDATION_YEARS[0],
         "validation_years": list(VALIDATION_YEARS),
         "locales": ["UK"],
         "scope": UK_SCOPE,
-        "engines": {
-            "axiom": (
-                "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline, "
-                "uk:statutes/ukpga/1992/4/15, uk:regulations/uksi/2001/1004/100, "
-                "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline"
-            ),
-            "policyengine": ", ".join(dict.fromkeys(v for _, v in CONCEPTS.values())),
-        },
+        "engines": {"left": "axiom", "right": "policyengine"},
         "tolerance": {"absolute": _TOLERANCE, "relative": _RELATIVE_TOLERANCE},
         "case_count": n,
+        "concepts": _concept_rows(),
+        "aggregates": _aggregate_rows(report_cases),
+        # Each concept compares one output from each engine. The execution
+        # attestation credits a registered output only when its concept names
+        # it here and a case below holds both engines' values.
+        "output_bindings": {
+            concept: {"axiom": concept, "policyengine": variable}
+            for concept, variable in CONCEPTS.values()
+        },
         "summary": {
             "comparison_count": n,
             "match_count": match_count,

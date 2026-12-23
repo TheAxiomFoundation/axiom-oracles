@@ -1,4 +1,54 @@
 {
+  "aggregates": [
+    {
+      "comparison": "amount",
+      "comparison_count": 40,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "match_count": 40,
+      "match_rate": 100.0,
+      "mismatch_count": 0
+    },
+    {
+      "comparison": "amount",
+      "comparison_count": 40,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "match_count": 40,
+      "match_rate": 100.0,
+      "mismatch_count": 0
+    },
+    {
+      "comparison": "amount",
+      "comparison_count": 44,
+      "concept": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "match_count": 44,
+      "match_rate": 100.0,
+      "mismatch_count": 0
+    },
+    {
+      "comparison": "amount",
+      "comparison_count": 48,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "match_count": 48,
+      "match_rate": 100.0,
+      "mismatch_count": 0
+    },
+    {
+      "comparison": "amount",
+      "comparison_count": 48,
+      "concept": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "match_count": 48,
+      "match_rate": 100.0,
+      "mismatch_count": 0
+    },
+    {
+      "comparison": "amount",
+      "comparison_count": 40,
+      "concept": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "match_count": 40,
+      "match_rate": 100.0,
+      "mismatch_count": 0
+    }
+  ],
   "case_count": 260,
   "cases": [
     {
@@ -76,7 +126,7 @@
     {
       "axiom": 1394.4,
       "axiom_vs_policyengine": {
-        "difference": -0.0033203124999090505,
+        "difference": -0.0031982421874090505,
         "match": true
       },
       "case_id": "nic-2026-class1-30000-c1-main",
@@ -85,7 +135,7 @@
       "income": 30000,
       "income_kind": "employment_income",
       "measure": "c1-main",
-      "policyengine": 1394.4033203125,
+      "policyengine": 1394.4031982421875,
       "policyengine_variable": "ni_class_1_employee_primary",
       "scenario": "class-1-between-limits",
       "tax_year": "2026-27",
@@ -112,7 +162,7 @@
     {
       "axiom": 3016.0,
       "axiom_vs_policyengine": {
-        "difference": 0.0,
+        "difference": -0.000244140625,
         "match": true
       },
       "case_id": "nic-2026-class1-50270-c1-main",
@@ -121,7 +171,7 @@
       "income": 50270,
       "income_kind": "employment_income",
       "measure": "c1-main",
-      "policyengine": 3016.0,
+      "policyengine": 3016.000244140625,
       "policyengine_variable": "ni_class_1_employee_primary",
       "scenario": "class-1-at-upper-limit",
       "tax_year": "2026-27",
@@ -148,7 +198,7 @@
     {
       "axiom": 3016.0,
       "axiom_vs_policyengine": {
-        "difference": 0.0,
+        "difference": -0.000244140625,
         "match": true
       },
       "case_id": "nic-2026-class1-52301-c1-main",
@@ -157,7 +207,7 @@
       "income": 52301,
       "income_kind": "employment_income",
       "measure": "c1-main",
-      "policyengine": 3016.0,
+      "policyengine": 3016.000244140625,
       "policyengine_variable": "ni_class_1_employee_primary",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2026-27",
@@ -166,7 +216,7 @@
     {
       "axiom": 40.62,
       "axiom_vs_policyengine": {
-        "difference": -0.000708465576174433,
+        "difference": -0.000700836181643183,
         "match": true
       },
       "case_id": "nic-2026-class1-52301-c1-additional",
@@ -175,7 +225,7 @@
       "income": 52301,
       "income_kind": "employment_income",
       "measure": "c1-additional",
-      "policyengine": 40.62070846557617,
+      "policyengine": 40.62070083618164,
       "policyengine_variable": "ni_class_1_employee_additional",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2026-27",
@@ -184,7 +234,7 @@
     {
       "axiom": 3016.0,
       "axiom_vs_policyengine": {
-        "difference": 0.0,
+        "difference": -0.000244140625,
         "match": true
       },
       "case_id": "nic-2026-class1-65432-c1-main",
@@ -193,7 +243,7 @@
       "income": 65432,
       "income_kind": "employment_income",
       "measure": "c1-main",
-      "policyengine": 3016.0,
+      "policyengine": 3016.000244140625,
       "policyengine_variable": "ni_class_1_employee_primary",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2026-27",
@@ -202,7 +252,7 @@
     {
       "axiom": 303.24,
       "axiom_vs_policyengine": {
-        "difference": -0.000661621093740905,
+        "difference": -0.000692138671865905,
         "match": true
       },
       "case_id": "nic-2026-class1-65432-c1-additional",
@@ -211,7 +261,7 @@
       "income": 65432,
       "income_kind": "employment_income",
       "measure": "c1-additional",
-      "policyengine": 303.24066162109375,
+      "policyengine": 303.2406921386719,
       "policyengine_variable": "ni_class_1_employee_additional",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2026-27",
@@ -220,7 +270,7 @@
     {
       "axiom": 3016.0,
       "axiom_vs_policyengine": {
-        "difference": 0.0,
+        "difference": -0.000244140625,
         "match": true
       },
       "case_id": "nic-2026-class1-87654p32-c1-main",
@@ -229,7 +279,7 @@
       "income": 87654.32,
       "income_kind": "employment_income",
       "measure": "c1-main",
-      "policyengine": 3016.0,
+      "policyengine": 3016.000244140625,
       "policyengine_variable": "ni_class_1_employee_primary",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2026-27",
@@ -238,7 +288,7 @@
     {
       "axiom": 747.68640625,
       "axiom_vs_policyengine": {
-        "difference": -0.0006665039062454525,
+        "difference": -0.0007275390624954525,
         "match": true
       },
       "case_id": "nic-2026-class1-87654p32-c1-additional",
@@ -247,7 +297,7 @@
       "income": 87654.32,
       "income_kind": "employment_income",
       "measure": "c1-additional",
-      "policyengine": 747.6870727539062,
+      "policyengine": 747.6871337890625,
       "policyengine_variable": "ni_class_1_employee_additional",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2026-27",
@@ -256,7 +306,7 @@
     {
       "axiom": 3016.0,
       "axiom_vs_policyengine": {
-        "difference": 0.000732421875,
+        "difference": 0.000244140625,
         "match": true
       },
       "case_id": "nic-2026-class1-131071p37-c1-main",
@@ -265,7 +315,7 @@
       "income": 131071.37,
       "income_kind": "employment_income",
       "measure": "c1-main",
-      "policyengine": 3015.999267578125,
+      "policyengine": 3015.999755859375,
       "policyengine_variable": "ni_class_1_employee_primary",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2026-27",
@@ -274,7 +324,7 @@
     {
       "axiom": 1616.02734375,
       "axiom_vs_policyengine": {
-        "difference": -0.00048828125,
+        "difference": -0.000732421875,
         "match": true
       },
       "case_id": "nic-2026-class1-131071p37-c1-additional",
@@ -283,7 +333,7 @@
       "income": 131071.37,
       "income_kind": "employment_income",
       "measure": "c1-additional",
-      "policyengine": 1616.02783203125,
+      "policyengine": 1616.028076171875,
       "policyengine_variable": "ni_class_1_employee_additional",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2026-27",
@@ -1068,7 +1118,7 @@
     {
       "axiom": 1394.4,
       "axiom_vs_policyengine": {
-        "difference": -0.0033203124999090505,
+        "difference": -0.0031982421874090505,
         "match": true
       },
       "case_id": "nic-2027-class1-30000-c1-main",
@@ -1077,7 +1127,7 @@
       "income": 30000,
       "income_kind": "employment_income",
       "measure": "c1-main",
-      "policyengine": 1394.4033203125,
+      "policyengine": 1394.4031982421875,
       "policyengine_variable": "ni_class_1_employee_primary",
       "scenario": "class-1-between-limits",
       "tax_year": "2027-28",
@@ -1104,7 +1154,7 @@
     {
       "axiom": 3016.0,
       "axiom_vs_policyengine": {
-        "difference": 0.0,
+        "difference": -0.000244140625,
         "match": true
       },
       "case_id": "nic-2027-class1-50270-c1-main",
@@ -1113,7 +1163,7 @@
       "income": 50270,
       "income_kind": "employment_income",
       "measure": "c1-main",
-      "policyengine": 3016.0,
+      "policyengine": 3016.000244140625,
       "policyengine_variable": "ni_class_1_employee_primary",
       "scenario": "class-1-at-upper-limit",
       "tax_year": "2027-28",
@@ -1140,7 +1190,7 @@
     {
       "axiom": 3016.0,
       "axiom_vs_policyengine": {
-        "difference": 0.0,
+        "difference": -0.000244140625,
         "match": true
       },
       "case_id": "nic-2027-class1-52301-c1-main",
@@ -1149,7 +1199,7 @@
       "income": 52301,
       "income_kind": "employment_income",
       "measure": "c1-main",
-      "policyengine": 3016.0,
+      "policyengine": 3016.000244140625,
       "policyengine_variable": "ni_class_1_employee_primary",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2027-28",
@@ -1158,7 +1208,7 @@
     {
       "axiom": 40.62,
       "axiom_vs_policyengine": {
-        "difference": -0.000708465576174433,
+        "difference": -0.000700836181643183,
         "match": true
       },
       "case_id": "nic-2027-class1-52301-c1-additional",
@@ -1167,7 +1217,7 @@
       "income": 52301,
       "income_kind": "employment_income",
       "measure": "c1-additional",
-      "policyengine": 40.62070846557617,
+      "policyengine": 40.62070083618164,
       "policyengine_variable": "ni_class_1_employee_additional",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2027-28",
@@ -1176,7 +1226,7 @@
     {
       "axiom": 3016.0,
       "axiom_vs_policyengine": {
-        "difference": 0.0,
+        "difference": -0.000244140625,
         "match": true
       },
       "case_id": "nic-2027-class1-65432-c1-main",
@@ -1185,7 +1235,7 @@
       "income": 65432,
       "income_kind": "employment_income",
       "measure": "c1-main",
-      "policyengine": 3016.0,
+      "policyengine": 3016.000244140625,
       "policyengine_variable": "ni_class_1_employee_primary",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2027-28",
@@ -1194,7 +1244,7 @@
     {
       "axiom": 303.24,
       "axiom_vs_policyengine": {
-        "difference": -0.000661621093740905,
+        "difference": -0.000692138671865905,
         "match": true
       },
       "case_id": "nic-2027-class1-65432-c1-additional",
@@ -1203,7 +1253,7 @@
       "income": 65432,
       "income_kind": "employment_income",
       "measure": "c1-additional",
-      "policyengine": 303.24066162109375,
+      "policyengine": 303.2406921386719,
       "policyengine_variable": "ni_class_1_employee_additional",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2027-28",
@@ -1212,7 +1262,7 @@
     {
       "axiom": 3016.0,
       "axiom_vs_policyengine": {
-        "difference": 0.0,
+        "difference": -0.000244140625,
         "match": true
       },
       "case_id": "nic-2027-class1-87654p32-c1-main",
@@ -1221,7 +1271,7 @@
       "income": 87654.32,
       "income_kind": "employment_income",
       "measure": "c1-main",
-      "policyengine": 3016.0,
+      "policyengine": 3016.000244140625,
       "policyengine_variable": "ni_class_1_employee_primary",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2027-28",
@@ -1230,7 +1280,7 @@
     {
       "axiom": 747.68640625,
       "axiom_vs_policyengine": {
-        "difference": -0.0006665039062454525,
+        "difference": -0.0007275390624954525,
         "match": true
       },
       "case_id": "nic-2027-class1-87654p32-c1-additional",
@@ -1239,7 +1289,7 @@
       "income": 87654.32,
       "income_kind": "employment_income",
       "measure": "c1-additional",
-      "policyengine": 747.6870727539062,
+      "policyengine": 747.6871337890625,
       "policyengine_variable": "ni_class_1_employee_additional",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2027-28",
@@ -1248,7 +1298,7 @@
     {
       "axiom": 3016.0,
       "axiom_vs_policyengine": {
-        "difference": 0.000732421875,
+        "difference": 0.000244140625,
         "match": true
       },
       "case_id": "nic-2027-class1-131071p37-c1-main",
@@ -1257,7 +1307,7 @@
       "income": 131071.37,
       "income_kind": "employment_income",
       "measure": "c1-main",
-      "policyengine": 3015.999267578125,
+      "policyengine": 3015.999755859375,
       "policyengine_variable": "ni_class_1_employee_primary",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2027-28",
@@ -1266,7 +1316,7 @@
     {
       "axiom": 1616.02734375,
       "axiom_vs_policyengine": {
-        "difference": -0.00048828125,
+        "difference": -0.000732421875,
         "match": true
       },
       "case_id": "nic-2027-class1-131071p37-c1-additional",
@@ -1275,7 +1325,7 @@
       "income": 131071.37,
       "income_kind": "employment_income",
       "measure": "c1-additional",
-      "policyengine": 1616.02783203125,
+      "policyengine": 1616.028076171875,
       "policyengine_variable": "ni_class_1_employee_additional",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2027-28",
@@ -2060,7 +2110,7 @@
     {
       "axiom": 1394.4,
       "axiom_vs_policyengine": {
-        "difference": -0.0033203124999090505,
+        "difference": -0.0031982421874090505,
         "match": true
       },
       "case_id": "nic-2028-class1-30000-c1-main",
@@ -2069,7 +2119,7 @@
       "income": 30000,
       "income_kind": "employment_income",
       "measure": "c1-main",
-      "policyengine": 1394.4033203125,
+      "policyengine": 1394.4031982421875,
       "policyengine_variable": "ni_class_1_employee_primary",
       "scenario": "class-1-between-limits",
       "tax_year": "2028-29",
@@ -2096,7 +2146,7 @@
     {
       "axiom": 3016.0,
       "axiom_vs_policyengine": {
-        "difference": 0.0,
+        "difference": -0.000244140625,
         "match": true
       },
       "case_id": "nic-2028-class1-50270-c1-main",
@@ -2105,7 +2155,7 @@
       "income": 50270,
       "income_kind": "employment_income",
       "measure": "c1-main",
-      "policyengine": 3016.0,
+      "policyengine": 3016.000244140625,
       "policyengine_variable": "ni_class_1_employee_primary",
       "scenario": "class-1-at-upper-limit",
       "tax_year": "2028-29",
@@ -2132,7 +2182,7 @@
     {
       "axiom": 3016.0,
       "axiom_vs_policyengine": {
-        "difference": 0.0,
+        "difference": -0.000244140625,
         "match": true
       },
       "case_id": "nic-2028-class1-52301-c1-main",
@@ -2141,7 +2191,7 @@
       "income": 52301,
       "income_kind": "employment_income",
       "measure": "c1-main",
-      "policyengine": 3016.0,
+      "policyengine": 3016.000244140625,
       "policyengine_variable": "ni_class_1_employee_primary",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2028-29",
@@ -2150,7 +2200,7 @@
     {
       "axiom": 40.62,
       "axiom_vs_policyengine": {
-        "difference": -0.000708465576174433,
+        "difference": -0.000700836181643183,
         "match": true
       },
       "case_id": "nic-2028-class1-52301-c1-additional",
@@ -2159,7 +2209,7 @@
       "income": 52301,
       "income_kind": "employment_income",
       "measure": "c1-additional",
-      "policyengine": 40.62070846557617,
+      "policyengine": 40.62070083618164,
       "policyengine_variable": "ni_class_1_employee_additional",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2028-29",
@@ -2168,7 +2218,7 @@
     {
       "axiom": 3016.0,
       "axiom_vs_policyengine": {
-        "difference": 0.0,
+        "difference": -0.000244140625,
         "match": true
       },
       "case_id": "nic-2028-class1-65432-c1-main",
@@ -2177,7 +2227,7 @@
       "income": 65432,
       "income_kind": "employment_income",
       "measure": "c1-main",
-      "policyengine": 3016.0,
+      "policyengine": 3016.000244140625,
       "policyengine_variable": "ni_class_1_employee_primary",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2028-29",
@@ -2186,7 +2236,7 @@
     {
       "axiom": 303.24,
       "axiom_vs_policyengine": {
-        "difference": -0.000661621093740905,
+        "difference": -0.000692138671865905,
         "match": true
       },
       "case_id": "nic-2028-class1-65432-c1-additional",
@@ -2195,7 +2245,7 @@
       "income": 65432,
       "income_kind": "employment_income",
       "measure": "c1-additional",
-      "policyengine": 303.24066162109375,
+      "policyengine": 303.2406921386719,
       "policyengine_variable": "ni_class_1_employee_additional",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2028-29",
@@ -2204,7 +2254,7 @@
     {
       "axiom": 3016.0,
       "axiom_vs_policyengine": {
-        "difference": 0.0,
+        "difference": -0.000244140625,
         "match": true
       },
       "case_id": "nic-2028-class1-87654p32-c1-main",
@@ -2213,7 +2263,7 @@
       "income": 87654.32,
       "income_kind": "employment_income",
       "measure": "c1-main",
-      "policyengine": 3016.0,
+      "policyengine": 3016.000244140625,
       "policyengine_variable": "ni_class_1_employee_primary",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2028-29",
@@ -2222,7 +2272,7 @@
     {
       "axiom": 747.68640625,
       "axiom_vs_policyengine": {
-        "difference": -0.0006665039062454525,
+        "difference": -0.0007275390624954525,
         "match": true
       },
       "case_id": "nic-2028-class1-87654p32-c1-additional",
@@ -2231,7 +2281,7 @@
       "income": 87654.32,
       "income_kind": "employment_income",
       "measure": "c1-additional",
-      "policyengine": 747.6870727539062,
+      "policyengine": 747.6871337890625,
       "policyengine_variable": "ni_class_1_employee_additional",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2028-29",
@@ -2240,7 +2290,7 @@
     {
       "axiom": 3016.0,
       "axiom_vs_policyengine": {
-        "difference": 0.000732421875,
+        "difference": 0.000244140625,
         "match": true
       },
       "case_id": "nic-2028-class1-131071p37-c1-main",
@@ -2249,7 +2299,7 @@
       "income": 131071.37,
       "income_kind": "employment_income",
       "measure": "c1-main",
-      "policyengine": 3015.999267578125,
+      "policyengine": 3015.999755859375,
       "policyengine_variable": "ni_class_1_employee_primary",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2028-29",
@@ -2258,7 +2308,7 @@
     {
       "axiom": 1616.02734375,
       "axiom_vs_policyengine": {
-        "difference": -0.00048828125,
+        "difference": -0.000732421875,
         "match": true
       },
       "case_id": "nic-2028-class1-131071p37-c1-additional",
@@ -2267,7 +2317,7 @@
       "income": 131071.37,
       "income_kind": "employment_income",
       "measure": "c1-additional",
-      "policyengine": 1616.02783203125,
+      "policyengine": 1616.028076171875,
       "policyengine_variable": "ni_class_1_employee_additional",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2028-29",
@@ -3052,7 +3102,7 @@
     {
       "axiom": 1390.56,
       "axiom_vs_policyengine": {
-        "difference": -0.0031103515625545697,
+        "difference": -0.0032324218750545697,
         "match": true
       },
       "case_id": "nic-2029-class1-30000-c1-main",
@@ -3061,7 +3111,7 @@
       "income": 30000,
       "income_kind": "employment_income",
       "measure": "c1-main",
-      "policyengine": 1390.5631103515625,
+      "policyengine": 1390.563232421875,
       "policyengine_variable": "ni_class_1_employee_primary",
       "scenario": "class-1-between-limits",
       "tax_year": "2029-30",
@@ -3124,7 +3174,7 @@
     {
       "axiom": 3016.0,
       "axiom_vs_policyengine": {
-        "difference": 0.0,
+        "difference": -0.000244140625,
         "match": true
       },
       "case_id": "nic-2029-class1-52301-c1-main",
@@ -3133,7 +3183,7 @@
       "income": 52301,
       "income_kind": "employment_income",
       "measure": "c1-main",
-      "policyengine": 3016.0,
+      "policyengine": 3016.000244140625,
       "policyengine_variable": "ni_class_1_employee_primary",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2029-30",
@@ -3142,7 +3192,7 @@
     {
       "axiom": 38.94640625,
       "axiom_vs_policyengine": {
-        "difference": -0.000737304687497442,
+        "difference": -0.000741119384763067,
         "match": true
       },
       "case_id": "nic-2029-class1-52301-c1-additional",
@@ -3151,7 +3201,7 @@
       "income": 52301,
       "income_kind": "employment_income",
       "measure": "c1-additional",
-      "policyengine": 38.9471435546875,
+      "policyengine": 38.947147369384766,
       "policyengine_variable": "ni_class_1_employee_additional",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2029-30",
@@ -3160,7 +3210,7 @@
     {
       "axiom": 3016.0,
       "axiom_vs_policyengine": {
-        "difference": 0.0,
+        "difference": -0.000244140625,
         "match": true
       },
       "case_id": "nic-2029-class1-65432-c1-main",
@@ -3169,7 +3219,7 @@
       "income": 65432,
       "income_kind": "employment_income",
       "measure": "c1-main",
-      "policyengine": 3016.0,
+      "policyengine": 3016.000244140625,
       "policyengine_variable": "ni_class_1_employee_primary",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2029-30",
@@ -3178,7 +3228,7 @@
     {
       "axiom": 301.146171875,
       "axiom_vs_policyengine": {
-        "difference": -0.0007702636718818212,
+        "difference": -0.0007397460937568212,
         "match": true
       },
       "case_id": "nic-2029-class1-65432-c1-additional",
@@ -3187,7 +3237,7 @@
       "income": 65432,
       "income_kind": "employment_income",
       "measure": "c1-additional",
-      "policyengine": 301.1469421386719,
+      "policyengine": 301.14691162109375,
       "policyengine_variable": "ni_class_1_employee_additional",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2029-30",
@@ -3196,7 +3246,7 @@
     {
       "axiom": 3016.0,
       "axiom_vs_policyengine": {
-        "difference": 0.0,
+        "difference": -0.000244140625,
         "match": true
       },
       "case_id": "nic-2029-class1-87654p32-c1-main",
@@ -3205,7 +3255,7 @@
       "income": 87654.32,
       "income_kind": "employment_income",
       "measure": "c1-main",
-      "policyengine": 3016.0,
+      "policyengine": 3016.000244140625,
       "policyengine_variable": "ni_class_1_employee_primary",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2029-30",
@@ -3214,7 +3264,7 @@
     {
       "axiom": 744.88140625,
       "axiom_vs_policyengine": {
-        "difference": -0.0006738281249454303,
+        "difference": -0.0007348632811954303,
         "match": true
       },
       "case_id": "nic-2029-class1-87654p32-c1-additional",
@@ -3223,7 +3273,7 @@
       "income": 87654.32,
       "income_kind": "employment_income",
       "measure": "c1-additional",
-      "policyengine": 744.882080078125,
+      "policyengine": 744.8821411132812,
       "policyengine_variable": "ni_class_1_employee_additional",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2029-30",
@@ -3232,7 +3282,7 @@
     {
       "axiom": 3016.0,
       "axiom_vs_policyengine": {
-        "difference": 0.000732421875,
+        "difference": 0.000244140625,
         "match": true
       },
       "case_id": "nic-2029-class1-131071p37-c1-main",
@@ -3241,7 +3291,7 @@
       "income": 131071.37,
       "income_kind": "employment_income",
       "measure": "c1-main",
-      "policyengine": 3015.999267578125,
+      "policyengine": 3015.999755859375,
       "policyengine_variable": "ni_class_1_employee_primary",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2029-30",
@@ -3250,7 +3300,7 @@
     {
       "axiom": 1611.833125,
       "axiom_vs_policyengine": {
-        "difference": -0.0004931640623908606,
+        "difference": -0.0006152343748908606,
         "match": true
       },
       "case_id": "nic-2029-class1-131071p37-c1-additional",
@@ -3259,7 +3309,7 @@
       "income": 131071.37,
       "income_kind": "employment_income",
       "measure": "c1-additional",
-      "policyengine": 1611.8336181640625,
+      "policyengine": 1611.833740234375,
       "policyengine_variable": "ni_class_1_employee_additional",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2029-30",
@@ -4044,7 +4094,7 @@
     {
       "axiom": 1390.56,
       "axiom_vs_policyengine": {
-        "difference": -0.0031103515625545697,
+        "difference": -0.0032324218750545697,
         "match": true
       },
       "case_id": "nic-2030-class1-30000-c1-main",
@@ -4053,7 +4103,7 @@
       "income": 30000,
       "income_kind": "employment_income",
       "measure": "c1-main",
-      "policyengine": 1390.5631103515625,
+      "policyengine": 1390.563232421875,
       "policyengine_variable": "ni_class_1_employee_primary",
       "scenario": "class-1-between-limits",
       "tax_year": "2030-31",
@@ -4116,7 +4166,7 @@
     {
       "axiom": 3016.0,
       "axiom_vs_policyengine": {
-        "difference": 0.0,
+        "difference": -0.000244140625,
         "match": true
       },
       "case_id": "nic-2030-class1-52301-c1-main",
@@ -4125,7 +4175,7 @@
       "income": 52301,
       "income_kind": "employment_income",
       "measure": "c1-main",
-      "policyengine": 3016.0,
+      "policyengine": 3016.000244140625,
       "policyengine_variable": "ni_class_1_employee_primary",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2030-31",
@@ -4134,7 +4184,7 @@
     {
       "axiom": 38.94640625,
       "axiom_vs_policyengine": {
-        "difference": -0.000737304687497442,
+        "difference": -0.000741119384763067,
         "match": true
       },
       "case_id": "nic-2030-class1-52301-c1-additional",
@@ -4143,7 +4193,7 @@
       "income": 52301,
       "income_kind": "employment_income",
       "measure": "c1-additional",
-      "policyengine": 38.9471435546875,
+      "policyengine": 38.947147369384766,
       "policyengine_variable": "ni_class_1_employee_additional",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2030-31",
@@ -4152,7 +4202,7 @@
     {
       "axiom": 3016.0,
       "axiom_vs_policyengine": {
-        "difference": 0.0,
+        "difference": -0.000244140625,
         "match": true
       },
       "case_id": "nic-2030-class1-65432-c1-main",
@@ -4161,7 +4211,7 @@
       "income": 65432,
       "income_kind": "employment_income",
       "measure": "c1-main",
-      "policyengine": 3016.0,
+      "policyengine": 3016.000244140625,
       "policyengine_variable": "ni_class_1_employee_primary",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2030-31",
@@ -4170,7 +4220,7 @@
     {
       "axiom": 301.146171875,
       "axiom_vs_policyengine": {
-        "difference": -0.0007702636718818212,
+        "difference": -0.0007397460937568212,
         "match": true
       },
       "case_id": "nic-2030-class1-65432-c1-additional",
@@ -4179,7 +4229,7 @@
       "income": 65432,
       "income_kind": "employment_income",
       "measure": "c1-additional",
-      "policyengine": 301.1469421386719,
+      "policyengine": 301.14691162109375,
       "policyengine_variable": "ni_class_1_employee_additional",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2030-31",
@@ -4188,7 +4238,7 @@
     {
       "axiom": 3016.0,
       "axiom_vs_policyengine": {
-        "difference": 0.0,
+        "difference": -0.000244140625,
         "match": true
       },
       "case_id": "nic-2030-class1-87654p32-c1-main",
@@ -4197,7 +4247,7 @@
       "income": 87654.32,
       "income_kind": "employment_income",
       "measure": "c1-main",
-      "policyengine": 3016.0,
+      "policyengine": 3016.000244140625,
       "policyengine_variable": "ni_class_1_employee_primary",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2030-31",
@@ -4206,7 +4256,7 @@
     {
       "axiom": 744.88140625,
       "axiom_vs_policyengine": {
-        "difference": -0.0006738281249454303,
+        "difference": -0.0007348632811954303,
         "match": true
       },
       "case_id": "nic-2030-class1-87654p32-c1-additional",
@@ -4215,7 +4265,7 @@
       "income": 87654.32,
       "income_kind": "employment_income",
       "measure": "c1-additional",
-      "policyengine": 744.882080078125,
+      "policyengine": 744.8821411132812,
       "policyengine_variable": "ni_class_1_employee_additional",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2030-31",
@@ -4224,7 +4274,7 @@
     {
       "axiom": 3016.0,
       "axiom_vs_policyengine": {
-        "difference": 0.000732421875,
+        "difference": 0.000244140625,
         "match": true
       },
       "case_id": "nic-2030-class1-131071p37-c1-main",
@@ -4233,7 +4283,7 @@
       "income": 131071.37,
       "income_kind": "employment_income",
       "measure": "c1-main",
-      "policyengine": 3015.999267578125,
+      "policyengine": 3015.999755859375,
       "policyengine_variable": "ni_class_1_employee_primary",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2030-31",
@@ -4242,7 +4292,7 @@
     {
       "axiom": 1611.833125,
       "axiom_vs_policyengine": {
-        "difference": -0.0004931640623908606,
+        "difference": -0.0006152343748908606,
         "match": true
       },
       "case_id": "nic-2030-class1-131071p37-c1-additional",
@@ -4251,7 +4301,7 @@
       "income": 131071.37,
       "income_kind": "employment_income",
       "measure": "c1-additional",
-      "policyengine": 1611.8336181640625,
+      "policyengine": 1611.833740234375,
       "policyengine_variable": "ni_class_1_employee_additional",
       "scenario": "class-1-above-upper-limit",
       "tax_year": "2030-31",
@@ -4981,8 +5031,8 @@
       "income_kind": "self_employment_income",
       "measure": "c4-main",
       "policyengine": 445.79998779296875,
-      "policyengine_class_1_primary": 1394.4033203125,
-      "policyengine_class_1_total": 1394.4033203125,
+      "policyengine_class_1_primary": 1394.4031982421875,
+      "policyengine_class_1_total": 1394.4031982421875,
       "policyengine_variable": "ni_class_4_main",
       "scenario": "class-4-dual-earner",
       "tax_year": "2026-27",
@@ -4996,7 +5046,7 @@
         50270.0
       ],
       "axiom_vs_policyengine": {
-        "difference": 0.0033203125000227374,
+        "difference": 0.0031982421875227374,
         "match": true
       },
       "case_id": "nic-2026-dual-30000-20000-c4-maximum",
@@ -5007,9 +5057,9 @@
       "income": 20000,
       "income_kind": "self_employment_income",
       "measure": "c4-maximum",
-      "policyengine": 867.5966796875,
-      "policyengine_class_1_primary": 1394.4033203125,
-      "policyengine_class_1_total": 1394.4033203125,
+      "policyengine": 867.5968017578125,
+      "policyengine_class_1_primary": 1394.4031982421875,
+      "policyengine_class_1_total": 1394.4031982421875,
       "policyengine_variable": "ni_class_4_maximum",
       "scenario": "class-4-dual-earner",
       "tax_year": "2026-27",
@@ -5035,8 +5085,8 @@
       "income_kind": "self_employment_income",
       "measure": "c4-total",
       "policyengine": 445.79998779296875,
-      "policyengine_class_1_primary": 1394.4033203125,
-      "policyengine_class_1_total": 1394.4033203125,
+      "policyengine_class_1_primary": 1394.4031982421875,
+      "policyengine_class_1_total": 1394.4031982421875,
       "policyengine_variable": "ni_class_4",
       "scenario": "class-4-dual-earner",
       "tax_year": "2026-27",
@@ -5143,8 +5193,8 @@
       "income_kind": "self_employment_income",
       "measure": "c4-main",
       "policyengine": 745.7999877929688,
-      "policyengine_class_1_primary": 3016.0,
-      "policyengine_class_1_total": 3210.600830078125,
+      "policyengine_class_1_primary": 3016.000244140625,
+      "policyengine_class_1_total": 3210.60107421875,
       "policyengine_variable": "ni_class_4_main",
       "scenario": "class-4-dual-earner",
       "tax_year": "2026-27",
@@ -5170,8 +5220,8 @@
       "income_kind": "self_employment_income",
       "measure": "c4-maximum",
       "policyengine": 248.59999084472656,
-      "policyengine_class_1_primary": 3016.0,
-      "policyengine_class_1_total": 3210.600830078125,
+      "policyengine_class_1_primary": 3016.000244140625,
+      "policyengine_class_1_total": 3210.60107421875,
       "policyengine_variable": "ni_class_4_maximum",
       "scenario": "class-4-dual-earner",
       "tax_year": "2026-27",
@@ -5197,8 +5247,8 @@
       "income_kind": "self_employment_income",
       "measure": "c4-total",
       "policyengine": 248.59999084472656,
-      "policyengine_class_1_primary": 3016.0,
-      "policyengine_class_1_total": 3210.600830078125,
+      "policyengine_class_1_primary": 3016.000244140625,
+      "policyengine_class_1_total": 3210.60107421875,
       "policyengine_variable": "ni_class_4",
       "scenario": "class-4-dual-earner",
       "tax_year": "2026-27",
@@ -5224,8 +5274,8 @@
       "income_kind": "self_employment_income",
       "measure": "c4-main",
       "policyengine": 2262.0,
-      "policyengine_class_1_primary": 594.4031372070312,
-      "policyengine_class_1_total": 594.4031372070312,
+      "policyengine_class_1_primary": 594.403076171875,
+      "policyengine_class_1_total": 594.403076171875,
       "policyengine_variable": "ni_class_4_main",
       "scenario": "class-4-dual-earner",
       "tax_year": "2026-27",
@@ -5251,8 +5301,8 @@
       "income_kind": "self_employment_income",
       "measure": "c4-maximum",
       "policyengine": 2060.331298828125,
-      "policyengine_class_1_primary": 594.4031372070312,
-      "policyengine_class_1_total": 594.4031372070312,
+      "policyengine_class_1_primary": 594.403076171875,
+      "policyengine_class_1_total": 594.403076171875,
       "policyengine_variable": "ni_class_4_maximum",
       "scenario": "class-4-dual-earner",
       "tax_year": "2026-27",
@@ -5278,8 +5328,8 @@
       "income_kind": "self_employment_income",
       "measure": "c4-total",
       "policyengine": 2060.331298828125,
-      "policyengine_class_1_primary": 594.4031372070312,
-      "policyengine_class_1_total": 594.4031372070312,
+      "policyengine_class_1_primary": 594.403076171875,
+      "policyengine_class_1_total": 594.403076171875,
       "policyengine_variable": "ni_class_4",
       "scenario": "class-4-dual-earner",
       "tax_year": "2026-27",
@@ -5494,10 +5544,71 @@
       "validation_year": 2030
     }
   ],
-  "concept": "uk-national-insurance-pe",
+  "concepts": [
+    {
+      "category": "tax",
+      "comparison": "amount",
+      "components": [],
+      "description": "Class 1 primary contributions at the main rate",
+      "id": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "parent": null,
+      "relative_tolerance": 2e-07,
+      "tolerance": 0.01
+    },
+    {
+      "category": "tax",
+      "comparison": "amount",
+      "components": [],
+      "description": "Class 1 primary contributions at the additional rate",
+      "id": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "parent": null,
+      "relative_tolerance": 2e-07,
+      "tolerance": 0.01
+    },
+    {
+      "category": "tax",
+      "comparison": "amount",
+      "components": [],
+      "description": "Class 4 contributions at the main rate",
+      "id": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "parent": null,
+      "relative_tolerance": 2e-07,
+      "tolerance": 0.01
+    },
+    {
+      "category": "tax",
+      "comparison": "amount",
+      "components": [],
+      "description": "Class 4 annual maximum (regulation 100)",
+      "id": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "parent": null,
+      "relative_tolerance": 2e-07,
+      "tolerance": 0.01
+    },
+    {
+      "category": "tax",
+      "comparison": "amount",
+      "components": [],
+      "description": "Class 4 contributions after the annual maximum",
+      "id": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "parent": null,
+      "relative_tolerance": 2e-07,
+      "tolerance": 0.01
+    },
+    {
+      "category": "tax",
+      "comparison": "amount",
+      "components": [],
+      "description": "Class 2 contributions payable",
+      "id": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "parent": null,
+      "relative_tolerance": 2e-07,
+      "tolerance": 0.01
+    }
+  ],
   "engines": {
-    "axiom": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline, uk:statutes/ukpga/1992/4/15, uk:regulations/uksi/2001/1004/100, uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline",
-    "policyengine": "ni_class_1_employee_primary, ni_class_1_employee_additional, ni_class_4_main, ni_class_4_maximum, ni_class_4, ni_class_2",
+    "left": "axiom",
+    "right": "policyengine",
     "versions": {
       "axiom_rules_engine": "0.1.0"
     }
@@ -5507,21 +5618,47 @@
     "UK"
   ],
   "mismatches": [],
+  "output_bindings": {
+    "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum": {
+      "axiom": "uk:regulations/uksi/2001/1004/100#class_4_annual_maximum",
+      "policyengine": "ni_class_4_maximum"
+    },
+    "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum": {
+      "axiom": "uk:regulations/uksi/2001/1004/100#class_4_contribution_after_annual_maximum",
+      "policyengine": "ni_class_4"
+    },
+    "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution": {
+      "axiom": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_additional_primary_contribution",
+      "policyengine": "ni_class_1_employee_additional"
+    },
+    "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution": {
+      "axiom": "uk:statutes/social_security/workers/pilot_worker_class_1_nic_pipeline#uk_nic_pilot_main_primary_contribution",
+      "policyengine": "ni_class_1_employee_primary"
+    },
+    "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable": {
+      "axiom": "uk:statutes/social_security/workers/pilot_worker_self_employed_nic_pipeline#uk_nic_pilot_se_class_2_amount_payable",
+      "policyengine": "ni_class_2"
+    },
+    "uk:statutes/ukpga/1992/4/15#main_class_4_contribution": {
+      "axiom": "uk:statutes/ukpga/1992/4/15#main_class_4_contribution",
+      "policyengine": "ni_class_4_main"
+    }
+  },
   "population": "case-grid",
   "provenance": {
     "engine": {
       "axiom_rules_engine_sha": "05eac9d2f89dabe5c6673176260762cef3a58f47",
       "axiom_rules_engine_version": "0.1.0",
-      "binary": "/Users/maxghenis/TheAxiomFoundation/_worktrees/axiom-rules-engine-05eac9d2/target/release/axiom-rules-engine",
-      "binary_path": "/Users/maxghenis/TheAxiomFoundation/_worktrees/axiom-rules-engine-05eac9d2/target/release/axiom-rules-engine",
-      "binary_sha256": "6b96481227bd18da777c0edf52d483f57adf0b42c52f34ca8a1b0e484b7bf6e1",
+      "binary": "target/release/axiom-rules-engine",
+      "binary_path": "target/release/axiom-rules-engine",
+      "binary_sha256": "8f7321b9aff2247b5d5942e7bca1ab8d690d1bd3235d04fac9e0e9a00a456450",
       "commit": "05eac9d2f89dabe5c6673176260762cef3a58f47",
       "repository": "TheAxiomFoundation/axiom-rules-engine",
       "source_status": "verified build receipt",
       "version": "0.1.0",
       "working_tree": "clean"
     },
-    "generated_at": "2026-12-08T05:42:06Z",
+    "generated_at": "2026-12-23T18:29:49Z",
     "generated_by": "scripts/run_comparison.py::uk-national-insurance-pe",
     "oracle": {
       "name": "policyengine",
@@ -5532,8 +5669,8 @@
         "dirty": false,
         "repo": "TheAxiomFoundation/rulespec-uk",
         "sha": "268bf066c506b5d7d20b060311f63212651036a0",
-        "sha_toplevel": "/Users/maxghenis/TheAxiomFoundation/_axiom-worktrees/budget2026/canonical/rulespec-uk",
-        "worktree_toplevel": "/Users/maxghenis/TheAxiomFoundation/_axiom-worktrees/budget2026/canonical/rulespec-uk"
+        "sha_toplevel": ".",
+        "worktree_toplevel": "."
       }
     ],
     "run_kind": "manual",

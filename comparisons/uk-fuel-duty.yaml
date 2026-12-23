@@ -14,16 +14,20 @@
 #
 # The oracle pin below is what the dispositions are bound to: PolicyEngine-UK
 # 2.109.5, the first release with the #1882 fix (dated rates, day-weighted
-# across each fiscal year by fiscal_year_blend). Its wheel carries the dated
-# parameter file that 2.109.4's lacks; git tag 2.109.5 is the PR #1883 merge
-# commit itself, and 2.109.6 ships the same parameter file. Against 2.102.0
+# across each fiscal year by fiscal_year_blend). The changelog lists the fix
+# under 2.109.6, but git tag 2.109.5 is the PR #1883 merge commit itself and the
+# two published wheels differ only in metadata; 2.109.4's lacks it. Against 2.102.0
 # PolicyEngine applied calendar-year averages of a superseded schedule. From
 # 1 April 2027 it applies forecast RPI uprating that no enacted instrument
 # provides; those fiscal years stay divergent by design and are explained
 # residuals (the statute governs).
-# Budget 2026's announced extension of the cut to 30 June 2027 (OOTLAR para.
-# 2.18) is not law at the reference schedule's last check and is not in the
-# pinned release.
+# The reference schedule is the law as at 8 December 2026, and the pinned release
+# holds the same rates to 31 March 2027. SI 2026/1299, made the next day, keeps the
+# 52.95p rate to 30 June 2027 in place of the 1 January and 1 March 2027 steps.
+# The pinned release predates it, so the reference leaves it out too
+# (superseded_by in schedule.yaml): these results check PolicyEngine's dated
+# schedule, not current law from 1 January 2027. Revise the schedule and re-pin
+# together; 2.170.2 is the first published release with the extension.
 #
 # Not runnable on the CI matrix runners: the generator needs a receipted
 # axiom-rules-engine build (axiom_rules_repo below) and the pinned
@@ -40,10 +44,11 @@ title: UK fuel duty dated schedule — Axiom vs PolicyEngine
 description: >-
   Compares the encoded fuel duty module (rulespec-uk uk/policies/govuk/fuel-duty.yaml,
   Hydrocarbon Oil Duties Act 1979 s.6) against PolicyEngine-UK's fuel_duty on 1,000
-  litres of petrol in each fiscal year from 2025-26 to 2028-29. The temporary
-  reduction comes from the dated statutory schedule (reference/uk-fuel-duty-schedule)
-  and both engines day-weight the schedule across the fiscal year. One rural-relief
-  row a year supplies PolicyEngine's relief rate to both engines.
+  litres of petrol in each fiscal year from 2025-26 to 2028-29, on the law as at
+  8 December 2026 (before SI 2026/1299). The temporary reduction comes from the
+  dated statutory schedule (reference/uk-fuel-duty-schedule) and both engines
+  day-weight the schedule across the fiscal year. One rural-relief row a year
+  supplies PolicyEngine's relief rate to both engines.
 documentation: docs/uk-coverage-matrix.md
 
 runner:

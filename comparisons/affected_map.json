@@ -1620,7 +1620,7 @@
     },
     {
       "suite": "uk-national-insurance-pe",
-      "name": "uk-national-insurance-pe",
+      "name": null,
       "report": "axiom-policyengine-uk-national-insurance.json",
       "repos": [
         "TheAxiomFoundation/rulespec-uk"
