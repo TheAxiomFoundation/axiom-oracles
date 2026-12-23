@@ -1,8 +1,10 @@
-"""Form 1040 dividend and capital-gain-distribution semantics for the Case.
+"""Form 1040 dividend, capital-gain-distribution and farm rent semantics for
+the Case.
 
 Every engine projection (PolicyEngine, Axiom, TAXSIM, Tax-Calculator and the
 Axiom benefit mapping) reads dividends and capital gain distributions through
-this module, so all of them price the same household from the same facts.
+this module, so all of them price the same household from the same facts. The
+four tax projections read farm rent through it too.
 
 The Case carries these amounts the way Form 1040 (2025) reports them:
 
@@ -30,16 +32,23 @@ The Case carries these amounts the way Form 1040 (2025) reports them:
   producer's tax unit (its filers, then each dependent), and
   :func:`with_schedule_d_fold` to the people a tax projection is about to
   price.
+- ``Concepts.FARM_RENT_INCOME`` is Schedule E line 40, net farm rental income
+  or loss from Form 4835. It is signed and apart from Part I rents
+  (``RENTAL_INCOME``, line 26); docs/case-farm-rent-income.md says where each
+  engine counts it.
 
 Where the amounts flow on the 2025 return (each engine must follow them):
 line 3b and line 7a both enter total income (the Social Security Benefits
 Worksheet, line 3, combines "lines 1z, 2b, 3b, 4b, 5b, 7a, and 8");
 the Qualified Dividends and Capital Gain Tax Worksheet takes line 3a on its
 line 2 and, on a return without Schedule D, line 7a on its line 3; and the EIC
-investment income (Pub. 596 Worksheet 1) takes line 3b on its line 3 and
-line 7a (a loss entered as zero) on its line 5.
+investment income (Pub. 596 Worksheet 1) takes line 3b on its line 3,
+line 7a (a loss entered as zero) on its line 5, and Schedule E lines 26 and 40
+on its lines 11 (net income) and 12 (losses), which line 13 combines and floors
+at zero.
 
-Amounts are never negative: they are payments that Form 1099-DIV reports.
+Dividends and distributions are never negative: they are payments that Form
+1099-DIV reports.
 The normalization below makes every engine price a Case that violates the
 line 3a / line 3b relation (qualified above ordinary, which some legacy rows
 carry) identically: it floors qualified dividends at zero and never lets
@@ -119,6 +128,17 @@ def sum_schedule_d_gains(
         sum(_fact(person, Concepts.SHORT_TERM_CAPITAL_GAINS) for person in people),
         sum(_fact(person, Concepts.LONG_TERM_CAPITAL_GAINS) for person in people),
     )
+
+
+def person_farm_rent(person: Entity | Mapping[str, Any]) -> float:
+    """One person's Schedule E line 40 net farm rent, signed. An amount that is
+    not finite raises ``ValueError``."""
+
+    return _fact(person, Concepts.FARM_RENT_INCOME)
+
+
+def sum_farm_rent(people: Iterable[Entity | Mapping[str, Any]]) -> float:
+    return sum(person_farm_rent(person) for person in people)
 
 
 def normalized_investment_income_facts(facts: Mapping[str, Any]) -> dict[str, Any]:

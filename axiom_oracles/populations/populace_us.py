@@ -17,7 +17,7 @@ callers migrate independently.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 import hashlib
 import os
@@ -373,6 +373,7 @@ class PopulaceUsCaseLoader:
         people_by_household = self._people_by_household(
             sim,
             calculation_period,
+            case_unit=case_unit,
             household_ids=household_ids,
             persons=persons,
         )
@@ -572,6 +573,7 @@ class PopulaceUsCaseLoader:
         sim,
         period: int,
         *,
+        case_unit: CaseUnit,
         household_ids: list[Any] | None = None,
         persons: Any = None,
     ) -> dict[int | str, list["_PersonRow"]]:
@@ -713,7 +715,12 @@ class PopulaceUsCaseLoader:
         # dataset does not store must stop the load, not zero the concept. Form
         # 1040 lines 3b and 3a come from the artifact's PUF dividend split; see
         # POPULACE_DIVIDEND_VARIABLES.
-        require_stored_inputs(sim)
+        strict_variables = dict(_STRICT_PERSON_NON_WAGE_VARIABLES)
+        if case_unit == "tax_unit":
+            strict_variables |= _TAX_UNIT_PERSON_NON_WAGE_VARIABLES
+            require_stored_inputs(sim, TAX_UNIT_STORED_INPUTS)
+        else:
+            require_stored_inputs(sim)
         qualified, non_qualified = (
             _calculate_values(
                 sim,
@@ -744,7 +751,7 @@ class PopulaceUsCaseLoader:
                     size=size,
                     strict=True,
                 )
-                for concept, pe_variable in _STRICT_PERSON_NON_WAGE_VARIABLES.items()
+                for concept, pe_variable in strict_variables.items()
             }
         )
 
@@ -816,10 +823,6 @@ _PERSON_NON_WAGE_VARIABLES = {
     # lives in the axiom:resources/person namespace, so it never mixes with the
     # income concepts downstream — only the SSI resource input slot reads it.
     Concepts.SSI_COUNTABLE_RESOURCES: "ssi_countable_resources",
-    # The Case deliberately carries no farm-rent concept: the Axiom federal
-    # oracle bridge has no gross-income slot for it (axiom-oracles issue
-    # #566), so loading it would hand the other engines income
-    # Axiom never sees.
 }
 
 # Loaded onto every Case (tax-unit and household), failing closed.
@@ -837,6 +840,16 @@ _PERSON_NON_WAGE_VARIABLES = {
 _STRICT_PERSON_NON_WAGE_VARIABLES = {
     Concepts.TAX_EXEMPT_INTEREST_INCOME: "tax_exempt_interest_income",
     Concepts.NON_SCHEDULE_D_CAPITAL_GAIN_DISTRIBUTIONS: "non_sch_d_capital_gains",
+}
+
+# Loaded onto tax-unit Cases only, failing closed. Household Cases feed the
+# benefit lanes, where PolicyEngine counts farm rent (through AGI for Medicaid
+# MAGI, and in several TANF unearned income lists) but the Axiom benefit
+# encodings do not read it yet, so carrying it there would hand PolicyEngine
+# income Axiom never sees (axiom-oracles#610).
+_TAX_UNIT_PERSON_NON_WAGE_VARIABLES = {
+    # PUF E27200, "Sch E: Farm rent net income or loss" (Schedule E line 40).
+    Concepts.FARM_RENT_INCOME: "farm_rent_income",
 }
 
 #: PolicyEngine person variables that give Form 1040 line 3a (qualified) and
@@ -861,6 +874,13 @@ POPULACE_DIVIDEND_VARIABLES = (
 POPULACE_STORED_INPUTS = (
     *POPULACE_DIVIDEND_VARIABLES,
     *_STRICT_PERSON_NON_WAGE_VARIABLES.values(),
+)
+
+#: The same for tax-unit Cases and the TAXSIM leg, which also read farm rent.
+#: The certified artifact stores all five.
+TAX_UNIT_STORED_INPUTS = (
+    *POPULACE_STORED_INPUTS,
+    *_TAX_UNIT_PERSON_NON_WAGE_VARIABLES.values(),
 )
 
 #: Case metadata key recording how many of the Case's people had their Form
@@ -993,8 +1013,13 @@ def _calculate_values(
     return values
 
 
-def require_stored_inputs(sim, *, error: type[Exception] = RuntimeError) -> None:
-    """Raise ``error`` unless the dataset stores all :data:`POPULACE_STORED_INPUTS`.
+def require_stored_inputs(
+    sim,
+    variables: Iterable[str] = POPULACE_STORED_INPUTS,
+    *,
+    error: type[Exception] = RuntimeError,
+) -> None:
+    """Raise ``error`` unless the dataset stores all ``variables``.
 
     PolicyEngine returns zeros, not an error, for an input that the dataset does
     not store, so a successful ``calculate`` cannot show the gap.
@@ -1002,7 +1027,7 @@ def require_stored_inputs(sim, *, error: type[Exception] = RuntimeError) -> None
     dataset.
     """
     stored = set(sim.input_variables)
-    missing = [variable for variable in POPULACE_STORED_INPUTS if variable not in stored]
+    missing = [variable for variable in variables if variable not in stored]
     if missing:
         raise error("The dataset stores no column for " + ", ".join(map(repr, missing)))
 

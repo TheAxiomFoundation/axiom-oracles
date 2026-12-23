@@ -13,6 +13,7 @@ from ...core.filing import SeparateFiling, recorded_tax_filers, separate_filing
 from ...core.geography import pe_inputs_for_scope
 from ...core.investment_income import (
     person_dividends,
+    person_farm_rent,
     person_non_schedule_d_capital_gain_distributions,
     with_schedule_d_fold,
 )
@@ -57,6 +58,7 @@ _PERSON_INCOME_CONCEPT_TO_PE = {
     Concepts.SOCIAL_SECURITY_BENEFITS: "social_security",
     Concepts.UNEMPLOYMENT_INSURANCE_INCOME: "unemployment_compensation",
     Concepts.RENTAL_INCOME: "rental_income",
+    Concepts.FARM_RENT_INCOME: "farm_rent_income",
     Concepts.SELF_EMPLOYMENT_INCOME: "self_employment_income",
 }
 
@@ -1228,7 +1230,7 @@ def _person_income_inputs(
     omit that input so PolicyEngine runs its formula (axiom-oracles#731).
     SNAP comparisons still pin SSI from the Case (axiom-oracles#436).
 
-    Dividends and line 7a distributions are read through
+    Dividends, line 7a distributions and farm rent are read through
     core/investment_income, as every other projection reads them; callers
     pass people from ``_tax_unit_people``.
     ``Concepts.DIVIDEND_INCOME`` is Form 1040 line 3b and already includes
@@ -1249,6 +1251,7 @@ def _person_income_inputs(
     inputs["non_sch_d_capital_gains"] = (
         person_non_schedule_d_capital_gain_distributions(entity)
     )
+    inputs["farm_rent_income"] = person_farm_rent(entity)
     for pe_variable in requested or ():
         inputs.pop(pe_variable, None)
     return inputs

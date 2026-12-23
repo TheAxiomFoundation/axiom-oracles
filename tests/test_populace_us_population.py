@@ -8,6 +8,7 @@ from click.testing import CliRunner
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from axiom_oracles.adapters.taxsim.projection import taxsim_input_for_case
 from axiom_oracles.core.case import Concepts
 from axiom_oracles.core.geography import GeographyScope
 from axiom_oracles.populations.populace_us import (
@@ -22,6 +23,7 @@ from axiom_oracles.populations.populace_us import (
     PopulaceUsCaseLoader,
     _PERSON_NON_WAGE_VARIABLES,
     _STRICT_PERSON_NON_WAGE_VARIABLES,
+    _TAX_UNIT_PERSON_NON_WAGE_VARIABLES,
     _clean_number,
     _resolve_hf_dataset,
     _resolve_microcosm_dataset,
@@ -888,6 +890,109 @@ def test_tax_exempt_interest_reads_the_policyengine_us_person_input() -> None:
     assert not getattr(variable, "adds", None)
 
 
+def test_tax_unit_cases_carry_signed_farm_rent_for_nonzero_persons() -> None:
+    """Schedule E line 40 is net income or (loss): the loader keeps the sign
+    and drops zeros, like every other non-wage source."""
+    cases = load_populace_us_cases(
+        period="2026",
+        case_unit="tax_unit",
+        microsimulation_factory=lambda dataset: FakeMicrosimulation(dataset),
+    )
+
+    head, child = cases[0].entities
+    (other_head,) = cases[1].entities
+    assert head.facts[Concepts.FARM_RENT_INCOME] == -1_200
+    assert other_head.facts[Concepts.FARM_RENT_INCOME] == 3_400
+    assert Concepts.FARM_RENT_INCOME not in child.facts
+
+
+def test_household_cases_never_carry_or_load_farm_rent() -> None:
+    """PolicyEngine counts farm rent in benefit income (AGI-based Medicaid
+    MAGI; TX, IL and SC TANF unearned income) that the Axiom benefit
+    encodings do not read yet, so household Cases must neither attach it
+    nor calculate it."""
+    sims = []
+
+    def factory(dataset):
+        sim = FakeMicrosimulation(dataset)
+        sims.append(sim)
+        return sim
+
+    cases = load_populace_us_cases(
+        period="2026",
+        case_unit="household",
+        microsimulation_factory=factory,
+    )
+
+    assert cases
+    assert all(
+        Concepts.FARM_RENT_INCOME not in entity.facts
+        for case in cases
+        for entity in case.entities
+    )
+    assert "farm_rent_income" not in sims[0].calls
+
+
+def test_tax_unit_loader_fails_closed_when_farm_rent_is_missing() -> None:
+    """PolicyEngine cannot calculate it: a renamed or removed variable."""
+    with pytest.raises(RuntimeError, match="could not calculate 'farm_rent_income'"):
+        _load("tax_unit", drop=("farm_rent_income",))
+
+
+def test_only_the_tax_unit_loader_needs_a_stored_farm_rent_column() -> None:
+    """PolicyEngine defines ``farm_rent_income`` as an input, so it returns
+    zeros for a dataset that does not store it. The tax-unit loader stops; the
+    household loader, which never reads it, loads."""
+
+    def factory(dataset):
+        sim = FakeMicrosimulation(
+            dataset, person_overrides={"farm_rent_income": [0, 0, 0]}
+        )
+        sim.input_variables.remove("farm_rent_income")
+        return sim
+
+    def load(case_unit):
+        return load_populace_us_cases(
+            period="2026", case_unit=case_unit, microsimulation_factory=factory
+        )
+
+    with pytest.raises(RuntimeError, match="no column for 'farm_rent_income'"):
+        load("tax_unit")
+    assert load("household")
+
+
+@pytest.mark.parametrize("amount", [float("nan"), float("inf")])
+def test_a_stored_farm_rent_that_is_not_finite_stops_the_projection(amount) -> None:
+    """The loader keeps the amount, so the projections see it and refuse it."""
+    cases, _ = _load("tax_unit", farm_rent_income=[0, amount, 0])
+    with pytest.raises(ValueError, match="farm_rent_income must be finite"):
+        taxsim_input_for_case(cases[0], taxsimid=1)
+
+
+def test_farm_rent_reads_the_policyengine_us_person_input() -> None:
+    """The loader asks for exactly ``farm_rent_income``, a Person, yearly,
+    stored float input in the installed policyengine-us (no formula and no
+    adds, so nothing else is folded into it), and the household table never
+    names it."""
+    assert _TAX_UNIT_PERSON_NON_WAGE_VARIABLES == {
+        Concepts.FARM_RENT_INCOME: "farm_rent_income",
+    }
+    assert Concepts.FARM_RENT_INCOME not in {
+        **_PERSON_NON_WAGE_VARIABLES,
+        **_STRICT_PERSON_NON_WAGE_VARIABLES,
+    }
+
+    policyengine_us = pytest.importorskip("policyengine_us")
+    variable = policyengine_us.CountryTaxBenefitSystem().variables[
+        "farm_rent_income"
+    ]
+    assert variable.entity.key == "person"
+    assert variable.definition_period == "year"
+    assert variable.value_type is float
+    assert not variable.formulas
+    assert not getattr(variable, "adds", None)
+
+
 def test_scope_from_geography_combines_state_and_county_components() -> None:
     assert _scope_from_geography(29, 135, "") == GeographyScope(
         type="census_county",
@@ -974,6 +1079,9 @@ class FakeMicrosimulation:
             "non_qualified_dividend_income": [0, 0, 0],
             "non_sch_d_capital_gains": [0, 0, 0],
             "tax_exempt_interest_income": [2_500.0, 0.0, 700.0],
+            # Signed, as the pinned artifact carries it (320 of its 1,065
+            # nonzero rows are losses).
+            "farm_rent_income": [-1_200.0, 0.0, 3_400.0],
         }
         self.person_data.update(person_overrides or {})
         # The person columns PolicyEngine read from the dataset. ``drop`` takes

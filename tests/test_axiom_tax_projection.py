@@ -2154,11 +2154,12 @@ _NON_SEPARATE_PRE_MFS_DIGESTS = {
     ),
 }
 
-
-# Input records the digests above predate: Form 1040 line 7a, which
-# axiom-oracles#615 made an input (it was a generated rule with formula "0").
-# None of the Cases above has capital gain distributions, so each is 0; the
-# digests cover every other record unchanged.
+# Input records the digests above predate: farm rent, Schedule E line 40
+# (axiom-oracles#566), and Form 1040 line 7a, which axiom-oracles#615 made an
+# input (it was a generated rule with formula "0"). None of the Cases above has
+# farm rent or capital gain distributions, so each is 0; the digests cover
+# every other record unchanged.
+_FARM_RENT_INPUT = "us:tax/oracle-bridge#input.person_farm_rent_income"
 _LINE_7A_INPUTS = frozenset(
     {
         "us:tax/oracle-bridge#input.non_sch_d_capital_gains",
@@ -2179,9 +2180,22 @@ def test_axiom_tax_projection_keeps_non_separate_inputs_byte_identical(
     records = metadata["axiom_input_records"]
     line_7a = [record for record in records if record["name"] in _LINE_7A_INPUTS]
     assert line_7a and all(record["value"] == 0 for record in line_7a)
+    farm_rent = [record for record in records if record["name"] == _FARM_RENT_INPUT]
+    assert sorted(farm_rent, key=lambda record: record["entity_id"]) == [
+        {
+            "name": _FARM_RENT_INPUT,
+            "entity": "Person",
+            "entity_id": person.entity_id,
+            "value": 0.0,
+        }
+        for person in sorted(case.entities, key=lambda entity: entity.entity_id)
+        if person.kind == "person"
+    ]
     payload = {
         "records": [
-            record for record in records if record["name"] not in _LINE_7A_INPUTS
+            record
+            for record in records
+            if record["name"] not in _LINE_7A_INPUTS | {_FARM_RENT_INPUT}
         ],
         "relations": metadata["axiom_relations"],
     }

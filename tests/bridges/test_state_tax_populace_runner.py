@@ -23,7 +23,7 @@ from axiom_oracles.bridges.state_tax_populace_runner import (
     select_ready_tax_units,
     validate_campaign_dataset_identity,
 )
-from axiom_oracles.populations.populace_us import POPULACE_STORED_INPUTS
+from axiom_oracles.populations.populace_us import TAX_UNIT_STORED_INPUTS
 
 _UT_PREFIX = (
     "us-ut:policies/income_tax/"
@@ -3752,6 +3752,7 @@ def test_taxsim_person_table_mirrors_the_microcosm_tax_unit_loader() -> None:
     loader_tax_unit_table = {
         **microcosm_us._PERSON_NON_WAGE_VARIABLES,
         **microcosm_us._STRICT_PERSON_NON_WAGE_VARIABLES,
+        **microcosm_us._TAX_UNIT_PERSON_NON_WAGE_VARIABLES,
     }
     benefit_only = {Concepts.SSI_BENEFITS, Concepts.SSI_COUNTABLE_RESOURCES}
     campaign_table = {
@@ -3805,7 +3806,7 @@ def test_taxsim_person_table_mirrors_the_microcosm_tax_unit_loader() -> None:
 
 def test_calculate_taxsim_targets_projects_and_grades_ready_units() -> None:
     class FakeSimulation:
-        input_variables = POPULACE_STORED_INPUTS
+        input_variables = TAX_UNIT_STORED_INPUTS
 
         def __init__(self, dataset):
             assert dataset == "dataset"
@@ -3901,7 +3902,7 @@ def test_state_taxsim_comparison_persists_dropped_input_metadata(tmp_path) -> No
 
 
 def _taxsim_row_for_investment_income(
-    *, stored=POPULACE_STORED_INPUTS, **person_overrides
+    *, stored=TAX_UNIT_STORED_INPUTS, **person_overrides
 ):
     """The TAXSIM row the campaign projects for one joint tax unit with a
     child, plus the PolicyEngine variables it calculated. ``stored`` names the
@@ -3981,6 +3982,18 @@ def test_calculate_taxsim_targets_reads_form_1040_lines_3a_3b_and_7a() -> None:
     )
 
 
+def test_calculate_taxsim_targets_puts_farm_rent_in_otherprop() -> None:
+    # Schedule E line 40 beside Part I rent and the non-qualified dividends:
+    # 1,000 + 4,000 - 1,500 + 2,000. The child's 900 is on the child's return.
+    row, _ = _taxsim_row_for_investment_income(
+        rental_income=[1000.0, 0.0, 0.0],
+        farm_rent_income=[4000.0, -1500.0, 900.0],
+        non_qualified_dividend_income=[2000.0, 0.0, 0.0],
+    )
+
+    assert row["otherprop"] == 1000.0 + 4000.0 - 1500.0 + 2000.0
+
+
 def test_calculate_taxsim_targets_adds_line_7a_to_schedule_d_gain() -> None:
     # The spouse's Schedule D gain means the return files Schedule D, so the
     # head's distributions go there (Form 1040 line 7, Exception 1
@@ -4003,6 +4016,7 @@ def test_calculate_taxsim_targets_adds_line_7a_to_schedule_d_gain() -> None:
         "non_qualified_dividend_income",
         "non_sch_d_capital_gains",
         "tax_exempt_interest_income",
+        "farm_rent_income",
     ],
 )
 def test_calculate_taxsim_targets_stops_when_the_dataset_stores_no_column(
@@ -4010,7 +4024,7 @@ def test_calculate_taxsim_targets_stops_when_the_dataset_stores_no_column(
 ) -> None:
     """PolicyEngine returns zeros for an input the dataset does not store, as
     this fake does, so the leg must stop on the missing column itself."""
-    stored = [name for name in POPULACE_STORED_INPUTS if name != missing]
+    stored = [name for name in TAX_UNIT_STORED_INPUTS if name != missing]
     with pytest.raises(
         StateTaxPopulationRoutingError, match=f"no column for '{missing}'"
     ):
@@ -4019,7 +4033,7 @@ def test_calculate_taxsim_targets_stops_when_the_dataset_stores_no_column(
 
 def test_calculate_taxsim_targets_skips_unmapped_jurisdictions() -> None:
     class FakeSimulation:
-        input_variables = POPULACE_STORED_INPUTS
+        input_variables = TAX_UNIT_STORED_INPUTS
 
         def __init__(self, dataset):
             pass

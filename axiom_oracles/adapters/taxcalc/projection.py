@@ -8,8 +8,10 @@ from ...core.case import Case, Concepts, Entity
 from ...core.filing import permanently_disabled, recorded_tax_filers
 from ...core.investment_income import (
     person_dividends,
+    person_farm_rent,
     person_non_schedule_d_capital_gain_distributions,
     sum_dividends,
+    sum_farm_rent,
     sum_non_schedule_d_capital_gain_distributions,
     with_schedule_d_fold,
 )
@@ -120,6 +122,10 @@ def taxcalc_input_for_case(
     dividends = sum_dividends(earners)
     pension_income = _sum_fact(earners, Concepts.PENSION_INCOME)
     rental_income = _sum_fact(earners, Concepts.RENTAL_INCOME)
+    farm_rent_income = sum_farm_rent(earners)
+    # A dependent's farm rent reaches no column, but one that is not finite
+    # stops this projection as it stops the other three.
+    sum_farm_rent(dependents)
 
     year = _year(case.period)
     row: dict[str, Any] = {
@@ -161,7 +167,15 @@ def taxcalc_input_for_case(
         "e01100": sum_non_schedule_d_capital_gain_distributions(earners),
         "e01500": pension_income,
         "e01700": pension_income,
-        "e02000": rental_income,
+        # records_variables.json: e02000 is "Sch E total rental, royalty,
+        # partnership, S-corporation, etc, income/loss (includes e26270 and
+        # e27200)", and e27200 is "Sch E: Farm rent net income or loss
+        # (included in e02000)". AGI (ymod1) and EITC investment income
+        # read e02000; QBI (qbinc) reads e27200. Nothing in Tax-Calculator
+        # ties the two, so setting e27200 without adding it to e02000 would
+        # grant QBID on income that never reaches AGI.
+        "e02000": rental_income + farm_rent_income,
+        "e27200": farm_rent_income,
         "e02300": _sum_fact(earners, Concepts.UNEMPLOYMENT_INSURANCE_INCOME),
         "e02400": _sum_fact(earners, Concepts.SOCIAL_SECURITY_BENEFITS),
         "e18500": _number(case.fact(Concepts.PROPERTY_TAX_PAID, 0)),
@@ -259,6 +273,7 @@ def _dependent_gross_income(dependent: Entity) -> float:
         + _number(dependent.fact(Concepts.PENSION_INCOME, 0))
         + _number(dependent.fact(Concepts.UNEMPLOYMENT_INSURANCE_INCOME, 0))
         + max(0, _number(dependent.fact(Concepts.RENTAL_INCOME, 0)))
+        + max(0, person_farm_rent(dependent))
     )
 
 

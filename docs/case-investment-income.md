@@ -95,8 +95,9 @@ non_qualified_dividend_income` and line 3a as `qualified_dividend_income`.
 PolicyEngine returns zeros, not an error, for an input that the dataset does
 not store, so the loader first checks that the dataset stores both columns,
 line 7a's `non_sch_d_capital_gains` and `tax_exempt_interest_income`, and
-stops if one is missing. It also stops if PolicyEngine cannot calculate one of
-them.
+stops if one is missing. A tax-unit load also needs `farm_rent_income`
+(`docs/case-farm-rent-income.md`). The loader also stops if PolicyEngine cannot
+calculate one of them.
 
 It does not read the artifact's stored `dividend_income` column.
 PolicyEngine-US defines `dividend_income` as an alias of

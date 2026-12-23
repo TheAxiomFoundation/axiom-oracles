@@ -25,6 +25,7 @@ from axiom_oracles.engine_identity import engine_receipt
 
 from ..populations.populace_us import (
     POPULACE_DIVIDEND_VARIABLES,
+    TAX_UNIT_STORED_INPUTS,
     require_stored_inputs,
 )
 from .tax_unit_roles import dataset_year, populace_us_microsimulation
@@ -1753,6 +1754,8 @@ _TAXSIM_PERSON_NON_WAGE_VARIABLES: dict[str, str] = {
     "social_security_benefits": "social_security",
     "unemployment_insurance_income": "unemployment_compensation",
     "rental_income": "rental_income",
+    # Schedule E line 40; taxsim_input_for_case routes it to otherprop.
+    "farm_rent_income": "farm_rent_income",
 }
 
 
@@ -1903,10 +1906,12 @@ def calculate_taxsim_targets(
         )
 
     # PolicyEngine returns zeros for an input the dataset does not store. For
-    # the dividend, line 7a and tax-exempt interest columns this check stops
-    # the leg, as it stops the Case loader. The other variables have no such
-    # check: a dataset without their columns still reads as zeros.
-    require_stored_inputs(sim, error=StateTaxPopulationRoutingError)
+    # the dividend, line 7a, tax-exempt interest and farm rent columns this
+    # check stops the leg, as it stops the Case loader. The other variables
+    # have no such check: a dataset without their columns still reads as zeros.
+    require_stored_inputs(
+        sim, TAX_UNIT_STORED_INPUTS, error=StateTaxPopulationRoutingError
+    )
 
     def _person_array(variable: str) -> list[Any]:
         # Fail closed: a variable that PolicyEngine cannot calculate (renamed

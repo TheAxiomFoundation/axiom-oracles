@@ -84,7 +84,7 @@ from axiom_oracles.bridges.tax_unit_roles import (
 )
 from axiom_oracles.core.case import Case, Concepts, Entity
 from axiom_oracles.populations.populace_us import (
-    POPULACE_STORED_INPUTS,
+    TAX_UNIT_STORED_INPUTS,
     PopulaceUsCaseLoader,
     _person_entity,
     _PersonRow,
@@ -683,7 +683,7 @@ def test_the_bridge_loader_applies_the_roles_before_policyengine_calculates(
 class CaseLoaderSimulation(AgeRankedSimulation):
     """The variables PopulaceUsCaseLoader reads, over one household."""
 
-    input_variables = POPULACE_STORED_INPUTS
+    input_variables = TAX_UNIT_STORED_INPUTS
 
     def calculate(self, variable, period, map_to=None):
         if variable in {"is_tax_unit_head", "is_tax_unit_spouse", "is_tax_unit_dependent", "person_id"}:
@@ -699,6 +699,7 @@ class CaseLoaderSimulation(AgeRankedSimulation):
                 "qualified_dividend_income": [0.0] * n,
                 "non_qualified_dividend_income": [0.0] * n,
                 "non_sch_d_capital_gains": [0.0] * n,
+                "farm_rent_income": [0.0] * n,
             }
         else:
             values = {"household_id": [1], "household_weight": [1.0], "state_fips": [6]}
@@ -1113,11 +1114,12 @@ def test_situation_preserves_main_inputs(main_runner, count, joint, rent, care):
             )
             case = Case("expenses", "2026-01", facts, people)
             expected = main_runner._build_situation_from_case(case, ["snap"])
-            # Inputs added since that pin (axiom-oracles#615). These people
-            # have no dividends or capital gain distributions.
+            # Inputs added since that pin (axiom-oracles#614 and #615). These people
+            # have no dividends, capital gain distributions or farm rent.
             for inputs in expected["people"].values():
                 inputs["non_qualified_dividend_income"] = {YEAR: 0.0}
                 inputs["non_sch_d_capital_gains"] = {YEAR: 0.0}
+                inputs["farm_rent_income"] = {YEAR: 0.0}
             if count > 1:
                 expected["tax_units"] = {}
                 for person, (unit, _, role) in zip(people, members, strict=True):

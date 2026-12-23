@@ -62,7 +62,7 @@ from axiom_oracles.bridges.tax_unit_roles import (
 from axiom_oracles.adapters.policyengine.runner import PolicyEngineRunner
 from axiom_oracles.core.case import Case, Concepts, Entity
 from axiom_oracles.populations.populace_us import (
-    POPULACE_STORED_INPUTS,
+    TAX_UNIT_STORED_INPUTS,
     PopulaceUsCaseLoader,
 )
 
@@ -148,7 +148,7 @@ def populace_dataset(pe, units):
                     "person_marital_unit_id": marital,
                     "tax_unit_role_input": role,
                     # The Case loader stops unless the dataset stores these.
-                    **dict.fromkeys(POPULACE_STORED_INPUTS, 0.0),
+                    **dict.fromkeys(TAX_UNIT_STORED_INPUTS, 0.0),
                 }
             )
     return pe.Dataset(
