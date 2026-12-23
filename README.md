@@ -421,12 +421,13 @@ tax program, and any other output gets a program generated from its own module. 
 `compare axiom policyengine` with nothing named compares SNAP, and
 `--category tax` compares the two taxes that the federal program holds.
 
-With nothing named, `--jurisdiction-fips` loads only that state's cases. Without it,
-SNAP leaves out every household outside Colorado. `compare` prints how many, and the
-report has the number for the whole run in `cases_left_out`. Another state's SNAP
-needs its program in `--axiom-compiled-program` as well as `--jurisdiction-fips`.
-One run asks about households or about tax units. If a program that you supply
-answers both, the run stops and asks you to name one group.
+Without `--concept`, `--jurisdiction-fips` makes a comparison with Axiom load only
+that state's cases. If you give no state, SNAP leaves out every household outside
+Colorado. `compare` prints how many, and the report has the number for the whole run
+in `cases_left_out`. Another state's SNAP needs its program in
+`--axiom-compiled-program` as well as `--jurisdiction-fips`.
+One run asks about households or about tax units. If nothing is named and a program
+that you supply answers both, the run stops and asks you to name one group.
 
 Parent concepts compare only the parent output unless `--include-components` is
 supplied. For example, `--concept us:tax/federal-income-tax#liability` compares
