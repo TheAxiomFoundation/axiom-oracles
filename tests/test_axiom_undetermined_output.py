@@ -12,6 +12,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -478,6 +479,68 @@ def test_a_missing_value_without_a_reason_gets_none():
     assert "undetermined" not in report["cases"][0]["mismatches"][0]
     assert "undetermined" not in report
     assert "undetermined_count" not in report["summary"]
+
+
+def _flags(left, right, concept="us:test#eligible"):
+    """The alarms of one eligibility concept, given each side's values."""
+    mapping = replace(MAPPINGS[0], standard=concept)
+    sides = []
+    for engine, name, values in (
+        ("axiom", ELIGIBLE, left),
+        ("policyengine", "eligible", right),
+    ):
+        sides.append(
+            [
+                EngineResult(
+                    engine,
+                    index,
+                    {name: value},
+                    undetermined={name: "open"} if value is None else {},
+                )
+                for index, value in enumerate(values)
+            ]
+        )
+    cases = [_case(index) for index in range(len(left))]
+    report = _report(cases, *sides, [mapping])
+    return [flag["code"] for flag in report["aggregates"][0]["quality_flags"]], report
+
+
+@pytest.mark.parametrize(
+    ("left", "right", "codes"),
+    [
+        # No answer is not a "False" answer, and it convicts nobody.
+        ([None, None], [True, True], ["no_values"]),
+        ([None, None], [True, False], ["no_values"]),
+        ([True, True], [None, None], ["no_values"]),
+        ([None, None], [None, None], ["no_values"]),
+        # With one answer there is an outcome to describe, as before.
+        ([None, False], [True, True], ["left_always_false", "right_always_true"]),
+        ([False, False], [True, False], ["left_always_false"]),
+        ([True, False], [True, False], []),
+    ],
+)
+def test_an_engine_without_values_is_not_called_always_false(left, right, codes):
+    found, report = _flags(left, right)
+
+    assert found == codes
+    if codes == ["no_values"]:
+        [flag] = report["aggregates"][0]["quality_flags"]
+        silent = [
+            side
+            for side, values in (("left", left), ("right", right))
+            if values == [None, None]
+        ]
+        assert f"No value from the {' and '.join(silent)} engine" in flag["message"]
+
+
+def test_merged_shards_raise_the_same_alarm():
+    """Merging recomputes the alarms of the SNAP concepts."""
+    _codes, first = _flags([None], [True], Concepts.SNAP_ELIGIBLE)
+    _codes, second = _flags([None], [False], Concepts.SNAP_ELIGIBLE)
+
+    [merged] = _script("merge_shard_reports").merge([first, second])["aggregates"]
+
+    assert [flag["code"] for flag in merged["quality_flags"]] == ["no_values"]
 
 
 def test_undetermined_outputs_are_not_attested_or_counted_as_errors(tmp_path):

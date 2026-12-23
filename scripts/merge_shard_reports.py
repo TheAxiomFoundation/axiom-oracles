@@ -29,7 +29,11 @@ from collections import defaultdict
 from pathlib import Path
 
 from axiom_oracles.adapters.taxsim.pins import normalize_build_stamp
-from axiom_oracles.comparison.report import _percentage, _quality_flags
+from axiom_oracles.comparison.report import (
+    _percentage,
+    _quality_flags,
+    _sides_without_values,
+)
 from axiom_oracles.core.case import Concepts, canonical_concept_id
 
 _SUM_SUMMARY = (
@@ -110,7 +114,9 @@ def _merge_snap_metrics(bucket: dict, aggregate: dict) -> None:
             bucket["right_positive_rate"] = _percentage(right, weight)
             bucket["positive_rate_difference"] = _percentage(left - right, weight)
             bucket["quality_flags"] = _quality_flags(
-                bucket["left_positive_rate"], bucket["right_positive_rate"]
+                bucket["left_positive_rate"],
+                bucket["right_positive_rate"],
+                no_values=_sides_without_values(bucket),
             )
         return
 

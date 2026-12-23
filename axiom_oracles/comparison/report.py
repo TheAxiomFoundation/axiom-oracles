@@ -1025,14 +1025,28 @@ def _aggregate_rows_from_buckets(
                         - bucket["right_positive_weight"],
                         bucket["comparison_weight"],
                     ),
-                    "quality_flags": _quality_flags(left_rate, right_rate),
+                    "quality_flags": _quality_flags(
+                        left_rate, right_rate, no_values=_sides_without_values(bucket)
+                    ),
                 }
             )
         rows.append(row)
     return rows
 
 
-def _quality_flags(left_rate: float, right_rate: float) -> list[dict]:
+def _sides_without_values(aggregate: Mapping[str, Any]) -> list[str]:
+    """The sides that gave no value in any of the concept's comparisons."""
+    count = aggregate["comparison_count"]
+    return [
+        side
+        for side in ("left", "right")
+        if count and aggregate.get(f"missing_{side}_count") == count
+    ]
+
+
+def _quality_flags(
+    left_rate: float, right_rate: float, *, no_values: Sequence[str] = ()
+) -> list[dict]:
     """Detect degenerate positive-rate divergence on binary comparisons.
 
     A binary engine that *never* returns True (or *always* returns True) while
@@ -1040,7 +1054,21 @@ def _quality_flags(left_rate: float, right_rate: float) -> list[dict]:
     "agreement" on the dominant outcome can mask a silent failure where the
     pipeline returns a constant. We flag these explicitly so the dashboard
     and CLI surface them next to the match rate.
+
+    A side in ``no_values`` returned nothing, neither True nor False, so its
+    rate of 0 describes no outcome and convicts neither engine.
     """
+    if no_values:
+        engines = " and ".join(no_values)
+        return [{
+            "severity": "alarm",
+            "code": "no_values",
+            "message": (
+                f"No value from the {engines} engine in any case, so the "
+                "positive rates compare nothing. The mismatch rows say why "
+                "where the engine gave a reason."
+            ),
+        }]
     flags: list[dict] = []
     if left_rate == 0 and right_rate > 0:
         flags.append({
