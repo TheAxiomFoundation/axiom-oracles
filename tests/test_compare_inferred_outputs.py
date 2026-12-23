@@ -424,23 +424,29 @@ def compare_snap(compare):
     California, with an engine that answers from the bundled SNAP program."""
     bundled = json.loads(cli.US_SNAP_CO_COMPILED_ARTIFACT_PATH.read_text())
 
-    def run(*arguments):
+    def run(*arguments, states=(8, 6)):
         return compare(
             "axiom",
             "policyengine",
             *arguments,
             program=bundled["program"]["derived"],
-            states=(8, 6),
+            states=states,
         )
 
     return run
 
 
-def test_cases_outside_colorado_are_not_lost_in_silence(compare_snap):
+@pytest.mark.parametrize(
+    ("states", "colorado"), [((8, 6), "ecps-101"), ((6, 8), "ecps-202")]
+)
+@pytest.mark.parametrize("batch", [(), ("--comparison-batch-size", "1")])
+def test_cases_outside_colorado_are_not_lost_in_silence(
+    compare_snap, states, colorado, batch
+):
     """With nothing named, SNAP is in the list, so the bundled Colorado program
     is asked and only Colorado households are compared. This run used to stop,
     because the taxes in the list need Colorado cases as well."""
-    run = compare_snap()
+    run = compare_snap(*batch, states=states)
 
     assert run.exit_code == 0, (run.stderr, run.exception)
     assert [row["id"] for row in run.report["concepts"]] == [
@@ -449,7 +455,7 @@ def test_cases_outside_colorado_are_not_lost_in_silence(compare_snap):
     ]
     assert run.report["outputs_left_out"]["program"] == "bundled Colorado SNAP program"
     assert run.entities == {"household"}
-    assert [case["case_id"] for case in run.report["cases"]] == ["ecps-101"]
+    assert [case["case_id"] for case in run.report["cases"]] == [colorado]
     assert (run.report["case_count"], run.report["cases_left_out"]) == (1, 1)
     assert f"Left out {OUTSIDE_COLORADO}" in run.stderr
 
