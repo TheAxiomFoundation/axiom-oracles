@@ -348,9 +348,11 @@ def test_taxsim_reduces_rather_than_denies_over_the_limit(taxsim) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Differential: the bridge's AGI legs mirror PolicyEngine's (gross-income
-# positive parts, loss_ald), so on seeded random filer-only households mixing
-# farm rent with Part I rents, Schedule C income and interest, AGI must agree.
+# Differential: without capital gains, the bridge's AGI legs mirror
+# PolicyEngine's (gross-income positive parts, loss_ald), so on seeded random
+# filer-only households mixing farm rent with Part I rents, Schedule C income
+# and interest, AGI must agree. The pinned PolicyEngine doesn't net spouses'
+# capital losses (docs/case-investment-income.md).
 # A person's losses reach at most 120,000 + 50,000 + 80,000 = 250,000, so no
 # return reaches the bridge's 461(l) threshold (256,000, 512,000 joint), which
 # differs from the pinned PolicyEngine's.
