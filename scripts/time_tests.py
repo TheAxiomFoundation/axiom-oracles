@@ -28,6 +28,8 @@ from pathlib import Path
 import pytest
 
 SCHEMA = 1
+FIELDS = ("schema", "revision", "clean", "environment", "full_suite", "exit_status", "wall_seconds",
+          "collected", "collection_problems", "tests")
 PHASES = ("collection", "session_setup", "fixture_setup", "other_setup", "execution", "teardown")
 SESSION = "(session)"
 
@@ -52,7 +54,7 @@ class Recorder:
         self._inner: list[float] = []
         self._module = SESSION
         self._setups: Counter = Counter()
-        self._instance: dict[int, int] = {}
+        self._instance: dict[pytest.FixtureDef, int] = {}
 
     @contextmanager
     def _phase(self, module: str, phase: str):
@@ -92,7 +94,7 @@ class Recorder:
     @pytest.hookimpl(wrapper=True, tryfirst=True)
     def pytest_fixture_setup(self, fixturedef):
         self._setups[_key(fixturedef)] += 1
-        self._instance[id(fixturedef)] = self._setups[_key(fixturedef)]
+        self._instance[fixturedef] = self._setups[_key(fixturedef)]
         phase = "session_setup" if fixturedef.scope == "session" else "fixture_setup"
         with self._phase(self._module, phase):
             return (yield)
@@ -108,39 +110,53 @@ class Recorder:
             return (yield)
 
     @pytest.hookimpl(wrapper=True, tryfirst=True)
-    def pytest_runtest_teardown(self, item):
-        # pytest keeps no public list of the fixtures a test used. This one
-        # includes those requested with getfixturevalue.
-        for definition in item._request._fixture_defs.values():
-            if definition.scope != "function" and not _is_builtin(definition):
-                # A definition can be active with no setup of its own on record
-                # only when its setup never began; 0 marks that.
-                number = self._instance.get(id(definition), 0)
-                self.tests[-1]["fixtures"][_key(definition)] = number
+    def pytest_runtest_teardown(self):
         with self._phase(self._module, "teardown"):
             return (yield)
 
+    @contextmanager
+    def watch_fixtures(self):
+        """Note which setup of a shared fixture each test uses.
+
+        No hook reports the use of a fixture that is already set up, so this
+        wraps FixtureDef.execute, which pytest calls for every use.
+        """
+        execute = pytest.FixtureDef.execute
+
+        def watched(definition, request):
+            try:
+                return execute(definition, request)
+            finally:
+                if (definition in self._instance and definition.scope != "function"
+                        and not _is_builtin(definition)):
+                    self.tests[-1]["fixtures"][_key(definition)] = self._instance[definition]
+
+        pytest.FixtureDef.execute = watched
+        try:
+            yield
+        finally:
+            pytest.FixtureDef.execute = execute
+
     def pytest_runtest_logreport(self, report):
-        test = self.tests[-1]
-        if report.when == "teardown":
-            if report.failed:
-                test["outcome"] += "+teardown-error"
-        elif report.when == "setup" and report.failed:
-            test["outcome"] = "setup-error"
-        elif report.when == "call" or not report.passed:
-            test["outcome"] = _outcome(report)
+        test, outcome = self.tests[-1], _outcome(report)
+        if report.when == "call":
+            test["outcome"] = outcome
+        elif not report.passed:
+            before = test["outcome"] + "+" if report.when == "teardown" else ""
+            test["outcome"] = f"{before}{report.when}-{outcome}"
 
 
 def _outcome(report) -> str:
     if hasattr(report, "wasxfail"):
         return "xpassed" if report.passed else "xfailed"
     if report.failed and str(report.longrepr).startswith("[XPASS(strict)]"):
-        return "xpassed-strict"
+        return "xpassed-strict-failed"
     return report.outcome
 
 
 def _key(definition) -> str:
-    return f"{definition.scope} {definition.baseid}::{definition.argname}"
+    source = getattr(definition.func, "__qualname__", "")
+    return f"{definition.scope} {definition.baseid}::{definition.argname} ({source})"
 
 
 def _is_builtin(definition) -> bool:
@@ -154,29 +170,40 @@ def _git(*args: str) -> str | None:
     return done.stdout.strip() if done.returncode == 0 else None
 
 
+def _checkout() -> tuple[str | None, bool]:
+    """The commit, and whether the checkout holds exactly that."""
+    status = _git("status", "--porcelain", "--untracked-files=all")
+    return _git("rev-parse", "HEAD"), status == ""
+
+
 def run(out: Path, args: list[str]) -> int:
+    # A run that crashes must not leave an earlier report in its place.
+    out.unlink(missing_ok=True)
+    checkout = _checkout()
     packages = sorted(f"{d.name}=={d.version}" for d in importlib.metadata.distributions())
     report = {
         "schema": SCHEMA,
-        "revision": _git("rev-parse", "HEAD"),
-        "clean": _git("status", "--porcelain", "--untracked-files=all") == "",
+        "revision": checkout[0],
         "environment": {
             "python": platform.python_version(),
             "platform": platform.platform(),
             "packages_sha256": hashlib.sha256("\n".join(packages).encode()).hexdigest(),
         },
-        "full_suite": not set(args) - {"-q"} and not os.environ.get("PYTEST_ADDOPTS"),
+        "full_suite": (not set(args) - {"-q"} and not os.environ.get("PYTEST_ADDOPTS")
+                       and _git("rev-parse", "--show-prefix") == ""),
     }
     # `uv run pytest` does not put scripts/ on the import path, so neither may we.
     here = str(Path(__file__).resolve().parent)
     sys.path[:] = [entry for entry in sys.path if entry != here]
     recorder = Recorder()
     start = time.perf_counter()
-    status = int(pytest.main(args, plugins=[recorder]))
+    with recorder.watch_fixtures():
+        status = int(pytest.main(args, plugins=[recorder]))
     wall = time.perf_counter() - start
     count = Counter(t["id"].split("::")[0] for t in recorder.tests)
     timed = sum(sum(phases.values()) for phases in recorder.seconds.values())
     report |= {
+        "clean": checkout[1] and _checkout() == checkout,
         "exit_status": status,
         "wall_seconds": round(wall, 4),
         "unattributed_seconds": round(wall - timed, 4),
@@ -205,11 +232,20 @@ def _groups(reports: list[dict]) -> dict[str, Counter]:
     return groups
 
 
+def _session_failed(report: dict) -> bool:
+    """Whether pytest's status says something its tests and collection don't."""
+    failed = any("failed" in t["outcome"] for t in report["tests"])
+    failed |= any(p.endswith(": failed") for p in report["collection_problems"])
+    return report["exit_status"] != int(failed)
+
+
 def differences(serial: dict, parts: list[dict]) -> list[str]:
     """Why the parts together are not the serial run. Empty means equivalent."""
     found = []
     for name, report in [("serial", serial), *((f"part {i}", p) for i, p in enumerate(parts, 1))]:
-        if report.get("schema") != SCHEMA:
+        if missing := set(FIELDS) - report.keys():
+            return [f"{name}: lacks {sorted(missing)}"]
+        if report["schema"] != SCHEMA:
             return [f"{name}: not a version {SCHEMA} report"]
         if not report["revision"] or not report["clean"]:
             found.append(f"{name}: not run on a clean commit")
@@ -234,12 +270,14 @@ def differences(serial: dict, parts: list[dict]) -> list[str]:
             for test in report["tests"]:
                 target[test["id"]][test["outcome"]] += 1
     for test in sorted(ran.keys() & expected.keys()):
-        if set(outcomes[test]) != set(serial_outcomes[test]):
-            found.append(f"{test}: {sorted(outcomes[test])}, "
-                         f"{sorted(serial_outcomes[test])} in the serial run")
+        if ran[test] == expected[test] and outcomes[test] != serial_outcomes[test]:
+            found.append(f"{test}: {dict(outcomes[test])}, "
+                         f"{dict(serial_outcomes[test])} in the serial run")
     problems = Counter(p for part in parts for p in part["collection_problems"])
     if problems != Counter(serial["collection_problems"]):
         found.append("collection failures or skips differ from the serial run")
+    if any(map(_session_failed, parts)) != _session_failed(serial):
+        found.append("the session itself failed in only one of the serial run and the parts")
     shared, serial_shared = _groups(parts), _groups([serial])
     for key in sorted(shared.keys() | serial_shared.keys()):
         if shared.get(key) != serial_shared.get(key):
@@ -258,6 +296,8 @@ def main(argv: list[str] | None = None) -> int:
     compare.add_argument("parts", type=Path, nargs="+")
     options = parser.parse_args(argv)
     if options.command == "run":
+        if not options.out.parent.is_dir():
+            parser.error(f"no such directory: {options.out.parent}")
         return run(options.out.resolve(), options.args)
     serial = json.loads(options.serial.read_text())
     parts = [json.loads(path.read_text()) for path in options.parts]

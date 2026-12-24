@@ -10,8 +10,8 @@ uv run python scripts/time_tests.py run --out /tmp/part-1.json -- -q tests/test_
 uv run python scripts/time_tests.py compare /tmp/serial.json /tmp/part-*.json
 ```
 
-Write reports outside the checkout: `compare` refuses a run that started with
-uncommitted or untracked files.
+Write reports outside the checkout: `compare` refuses a run that started or
+ended with uncommitted or untracked files.
 
 ## What a report holds
 
@@ -36,7 +36,9 @@ and each must have run every test it collected. Then these must match the serial
 run:
 
 - each test, and how many times it ran;
-- each outcome, including setup and teardown errors and unexpected passes;
+- each outcome, including setup and teardown errors and unexpected passes (a
+  `unittest` unexpected success is recorded as `failed`);
+- whether the session failed although its tests did not;
 - modules skipped or failed at collection;
 - which tests shared one setup of each class, module, package or session
   fixture. Splitting such a group between parts is a difference.

@@ -14,6 +14,7 @@ import pytest
 from scripts import time_tests
 
 SCRIPT = Path(time_tests.__file__).resolve()
+PART_1 = ("tests/test_slow.py", "tests/test_shares.py", "tests/test_uses.py")
 
 CONFTEST = """
 import time, pytest
@@ -57,6 +58,16 @@ def leaky():
     yield
     raise RuntimeError("ERROR-SECRET")
 
+@pytest.fixture
+def skips_late():
+    yield
+    pytest.skip("SKIP-SECRET")
+
+def test_teardown_skip(skips_late): pass
+
+@pytest.mark.xfail
+def test_teardown_xfail(leaky): pass
+
 def test_setup_error(broken): pass
 def test_teardown_error(leaky): pass
 
@@ -72,8 +83,27 @@ def test_xpassed(): pass
 @pytest.mark.xfail(strict=True)
 def test_xpassed_strict(): pass
 """
+FIXTURES = """
+import pytest
+
+@pytest.fixture(scope="module")
+def skips(): pytest.skip()
+
+@pytest.fixture(scope="module")
+def raises(): raise RuntimeError
+
+@pytest.fixture
+def shared(shared): return shared
+
+def test_skips(skips): pass
+def test_skips_again(skips): pass
+def test_raises(raises): pass
+def test_raises_again(raises): pass
+def test_shared(shared): pass
+def test_shared_again(shared): pass
+"""
 SHARES = """
-import importlib.util, pytest
+import importlib.util, os, pytest
 
 @pytest.fixture(scope="module", params=[1, 2])
 def turn(request): return request.param
@@ -85,6 +115,8 @@ def test_scripts_directory_is_not_importable():
     assert importlib.util.find_spec("time_tests") is None
 
 def test_dynamic(request):
+    if "LEAVE_FILE" in os.environ:
+        open(os.environ["LEAVE_FILE"], "w").close()
     request.getfixturevalue("shared")
 
 class TestOldStyle:
@@ -103,6 +135,7 @@ def suite(tmp_path_factory):
     for name, text in {
         "conftest.py": CONFTEST, "test_slow.py": SLOW,
         "test_outcomes.py": OUTCOMES, "test_shares.py": SHARES,
+        "test_uses.py": FIXTURES,
         "test_absent.py": "import pytest\npytest.importorskip('no_such_module')\n",
     }.items():
         (root / "tests" / name).write_text(text)
@@ -113,12 +146,12 @@ def suite(tmp_path_factory):
                   "-c", "commit.gpgsign=false", "commit", "-qm", "suite"]):
         subprocess.run(["git", *args], cwd=root, check=True)
 
-    def run(name: str, *selection: str, status: int = 1, **extra: str) -> dict:
+    def run(name: str, *selection: str, status: int = 1, cwd: str = ".", **extra: str) -> dict:
         out = root.parent / f"{name}.json"
         env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST")} | extra
         done = subprocess.run(
             [sys.executable, str(SCRIPT), "run", "--out", str(out), "--", "-q", *selection],
-            cwd=root, env=env, capture_output=True, text=True, check=False,
+            cwd=root / cwd, env=env, capture_output=True, text=True, check=False,
         )
         assert done.returncode == status, done.stdout + done.stderr
         return json.loads(out.read_text())
@@ -134,7 +167,7 @@ def serial(suite):
 
 @pytest.fixture(scope="module")
 def parts(suite):
-    return [suite("part-1", "tests/test_slow.py", "tests/test_shares.py"),
+    return [suite("part-1", *PART_1),
             suite("part-2", "tests/test_outcomes.py", "tests/test_absent.py")]
 
 
@@ -155,9 +188,10 @@ def test_records_every_outcome(serial):
     outcomes = {t["id"].split("::")[1].split("[")[0]: t["outcome"] for t in serial["tests"]
                 if "outcomes" in t["id"]}
     assert outcomes == {
-        "test_setup_error": "setup-error", "test_teardown_error": "passed+teardown-error",
-        "test_skipped": "skipped", "test_xfailed": "xfailed",
-        "test_xpassed": "xpassed", "test_xpassed_strict": "xpassed-strict",
+        "test_setup_error": "setup-failed", "test_teardown_error": "passed+teardown-failed",
+        "test_teardown_skip": "passed+teardown-skipped",
+        "test_teardown_xfail": "xpassed+teardown-xfailed", "test_skipped": "setup-skipped", "test_xfailed": "xfailed",
+        "test_xpassed": "xpassed", "test_xpassed_strict": "xpassed-strict-failed",
     }
 
 
@@ -172,7 +206,7 @@ def test_matching_partition_is_equivalent(serial, parts):
 
 
 def test_dropped_test_is_caught(suite, serial, parts):
-    short = suite("short", "tests/test_slow.py", "tests/test_shares.py",
+    short = suite("short", *PART_1,
                   "--deselect", "tests/test_slow.py::test_second")
     assert any("test_second" in d and "0 times" in d
                for d in time_tests.differences(serial, [short, parts[1]]))
@@ -186,7 +220,7 @@ def test_duplicated_test_is_caught(suite, serial, parts):
 
 def test_moved_fixture_boundary_is_caught(suite, serial, parts):
     """Every test runs once with its serial outcome, but `box` is set up twice."""
-    first = suite("first", "tests/test_slow.py", "tests/test_shares.py",
+    first = suite("first", *PART_1,
                   "--deselect", "tests/test_slow.py::test_second")
     second = suite("second", "tests/test_slow.py::test_second", status=0)
     found = time_tests.differences(serial, [first, second, parts[1]])
@@ -194,27 +228,79 @@ def test_moved_fixture_boundary_is_caught(suite, serial, parts):
 
 
 def test_split_session_fixture_requested_at_run_time_is_caught(suite, serial, parts):
-    one = suite("one", "tests/test_slow.py")
+    one = suite("one", "tests/test_slow.py", "tests/test_uses.py")
     two = suite("two", "tests/test_shares.py", status=0)
     found = time_tests.differences(serial, [one, two, parts[1]])
     assert len(found) == 1 and "shared" in found[0], found
 
 
+@pytest.mark.parametrize(("name", "status"), [("skips", 0), ("raises", 1), ("shared", 0)])
+def test_split_failing_or_overridden_fixture_is_caught(suite, serial, parts, name, status):
+    again = f"tests/test_uses.py::test_{name}_again"
+    first = suite(f"{name}-1", *PART_1, "--deselect", again)
+    second = suite(f"{name}-2", again, status=status)
+    found = time_tests.differences(serial, [first, second, parts[1]])
+    assert len(found) == 1 and f"::{name} " in found[0], found
+
+
 def test_split_setup_class_is_caught(suite, serial, parts):
     one = "tests/test_shares.py::TestOldStyle::test_one"
-    first = suite("class-1", "tests/test_slow.py", "tests/test_shares.py", "--deselect", one)
+    first = suite("class-1", *PART_1, "--deselect", one)
     second = suite("class-2", one, status=0)
     found = time_tests.differences(serial, [first, second, parts[1]])
     assert len(found) == 1 and "setup_class" in found[0], found
 
 
-@pytest.mark.parametrize("outcome", ["setup-error", "xpassed", "failed"])
+@pytest.mark.parametrize("outcome", ["setup-failed", "xpassed", "failed"])
 def test_changed_outcome_is_caught(serial, parts, outcome):
     changed = copy.deepcopy(parts)
     test = next(t for t in changed[0]["tests"] if t["outcome"] == "passed")
     test["outcome"] = outcome
     found = time_tests.differences(serial, changed)
     assert len(found) == 1 and outcome in found[0], found
+
+
+@pytest.mark.parametrize("field", time_tests.FIELDS)
+def test_report_without_a_field_is_refused(serial, parts, field):
+    short = {k: v for k, v in parts[0].items() if k != field}
+    assert any("lacks" in d for d in time_tests.differences(serial, [short, parts[1]]))
+    assert any("lacks" in d for d in time_tests.differences(short, parts))
+
+
+def test_session_failure_in_one_part_is_caught(suite, serial, parts):
+    """A hook can fail a run whose tests all pass, hidden by another part's failures."""
+    first = suite("rest", *PART_1, "--deselect", "tests/test_shares.py")
+    shares = suite("shares", "tests/test_shares.py", status=0)
+    before = time_tests.differences(serial, [first, shares, parts[1]])
+    after = time_tests.differences(serial, [first, {**shares, "exit_status": 1}, parts[1]])
+    assert [d for d in after if d not in before] == [
+        "the session itself failed in only one of the serial run and the parts"]
+
+
+def test_repeated_test_must_repeat_every_outcome(serial, parts):
+    serial, parts = copy.deepcopy([serial, parts])
+    for report, outcomes in ((serial, ["passed", "passed", "failed"]),
+                             (parts[0], ["passed", "failed", "failed"])):
+        test = next(t for t in report["tests"] if t["id"].endswith("::test_dynamic"))
+        report["tests"].remove(test)
+        report["tests"] += [{**test, "outcome": o} for o in outcomes]
+        report["collected"] += [test["id"]] * 2
+    found = time_tests.differences(serial, parts)
+    assert len(found) == 1 and "test_dynamic" in found[0], found
+
+
+def test_crashed_run_leaves_no_earlier_report(suite, tmp_path):
+    out = tmp_path / "out.json"
+    out.write_text("{}")
+    (tmp_path / "test_crash.py").write_text("import os\ndef test_it(): os._exit(0)\n")
+    subprocess.run([sys.executable, str(SCRIPT), "run", "--out", str(out)], cwd=tmp_path, check=True)
+    assert not out.exists()
+
+
+def test_missing_output_directory_is_refused_before_the_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(pytest, "main", lambda *a, **k: pytest.fail("ran"))
+    with pytest.raises(SystemExit):
+        time_tests.main(["run", "--out", str(tmp_path / "none" / "out.json")])
 
 
 @pytest.mark.parametrize(("field", "value"), [
@@ -239,6 +325,10 @@ def test_uncommitted_change_marks_the_report(suite):
         assert suite("dirty", "tests/test_shares.py", status=0)["clean"] is False
     finally:
         extra.unlink()
+    # A file that a test leaves behind counts too.
+    left = suite("left", "tests/test_shares.py", status=0, LEAVE_FILE=str(extra))
+    extra.unlink()
+    assert left["clean"] is False
 
 
 def test_compare_command_reports_and_exits(tmp_path, serial, parts, capsys):
@@ -260,10 +350,12 @@ def test_full_suite_means_no_selection(suite, serial, parts):
     assert serial["full_suite"] is True
     assert parts[0]["full_suite"] is False
     assert suite("addopts", PYTEST_ADDOPTS="-k test_dynamic", status=0)["full_suite"] is False
+    assert suite("below", cwd="tests")["full_suite"] is False
 
 
 def test_each_setup_of_a_fixture_is_its_own_group(serial):
-    groups = time_tests._groups([serial])["module tests/test_shares.py::turn"]
+    groups = next(
+        g for k, g in time_tests._groups([serial]).items() if "::turn " in k)
     assert [len(tests) for tests in groups.elements()] == [2, 2]
 
 
