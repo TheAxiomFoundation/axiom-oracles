@@ -109,6 +109,12 @@ test("a program page names the whole program and never rounds a concept up to 10
   const html = openProgram([close]);
   assert.ok(html.includes("&gt;99.99% within $") && html.includes("&gt;99.99% weighted"), html);
   assert.ok(openProgram([report("ssi-ecps", 0)]).includes(">100%<"));
+  // Every mismatch is an uncompared pair: no disagreement, but not 100% either.
+  const uncompared = report("ssi-ecps", 5);
+  uncompared.aggregates[0].uncompared_mismatches = 5;
+  const figures = openProgram([uncompared]).split("pp-concepts")[1];
+  assert.ok(figures.includes("5 not compared") && figures.includes("&gt;99.99%"), figures);
+  assert.ok(!figures.includes(">100%<"), figures);
 });
 
 test("the household browser uses the selected program's group label", () => {
