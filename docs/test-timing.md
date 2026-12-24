@@ -39,13 +39,19 @@ run:
 - each outcome, including setup and teardown errors and unexpected passes (a
   `unittest` unexpected success is recorded as `failed`);
 - whether the session failed although its tests did not;
-- modules skipped or failed at collection (a part that holds only such modules
-  is refused, because pytest exits 5 when it runs no tests);
+- modules skipped at collection;
 - which tests shared one setup of each class, module, package or session
-  fixture. Splitting such a group between parts is a difference.
+  fixture, except pytest's own, such as `tmp_path_factory`. Splitting such a
+  group between parts is a difference.
 
-It cannot see state shared outside fixtures, such as module globals, files in
-the checkout or environment variables, unless an outcome changes.
+A run that pytest stopped is refused: it exits 2 when a module fails at
+collection, and 5 when no test runs, as in a part that holds only skipped modules.
+
+A match means that these recorded observations match, not that the inputs did.
+`compare` doesn't check environment variables, the values behind an explicit
+parameter id, files outside the commit (ignored ones included), network data,
+the clock or random seeds. It also can't see state shared outside fixtures, such
+as module globals, unless an outcome changes.
 
 It prints the serial time, the longest part and the total runner time. It does
 not decide whether a split is worth it.

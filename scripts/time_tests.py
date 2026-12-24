@@ -29,8 +29,13 @@ from pathlib import Path
 import pytest
 
 SCHEMA = 1
-FIELDS = ("schema", "revision", "clean", "environment", "full_suite", "exit_status", "wall_seconds",
-          "collected", "collection_problems", "tests")
+# What `compare` reads. A list holds one shape, and so does a mapping keyed by `str`.
+SHAPE = {
+    "schema": int, "revision": str, "clean": bool, "full_suite": bool, "exit_status": int,
+    "wall_seconds": float, "collected": [str], "collection_problems": [str],
+    "environment": {"python": str, "platform": str, "packages_sha256": str},
+    "tests": [{"id": str, "outcome": str, "fixtures": {str: int}}],
+}
 PHASES = ("collection", "session_setup", "fixture_setup", "other_setup", "execution", "teardown")
 SESSION = "(session)"
 
@@ -93,10 +98,13 @@ class Recorder:
         self.tests.append({"id": public_id(nodeid), "outcome": "not-run", "fixtures": {}})
 
     @pytest.hookimpl(wrapper=True, tryfirst=True)
-    def pytest_fixture_setup(self, fixturedef):
-        self._setups[_key(fixturedef)] += 1
-        self._instance[fixturedef] = self._setups[_key(fixturedef)]
-        phase = "session_setup" if fixturedef.scope == "session" else "fixture_setup"
+    def pytest_fixture_setup(self, fixturedef, request):
+        # The request's scope: parametrize(..., indirect=True, scope=...) can widen
+        # the one the fixture declares.
+        key = _key(fixturedef, request)
+        self._setups[key] += 1
+        self._instance[fixturedef] = self._setups[key]
+        phase = "session_setup" if request.scope == "session" else "fixture_setup"
         with self._phase(self._module, phase):
             return (yield)
 
@@ -131,9 +139,10 @@ class Recorder:
             try:
                 return execute(definition, request)
             finally:
-                if (definition in self._instance and definition.scope != "function"
+                if (definition in self._instance and request.scope != "function"
                         and not _is_builtin(definition)):
-                    self.tests[-1]["fixtures"][_key(definition)] = self._instance[definition]
+                    key = _key(definition, request)
+                    self.tests[-1]["fixtures"][key] = self._instance[definition]
 
         pytest.FixtureDef.execute = watched
 
@@ -154,9 +163,9 @@ def _outcome(report) -> str:
     return report.outcome
 
 
-def _key(definition) -> str:
+def _key(definition, request) -> str:
     source = getattr(definition.func, "__qualname__", "")
-    return f"{definition.scope} {definition.baseid}::{definition.argname} ({source})"
+    return f"{request.scope} {definition.baseid}::{definition.argname} ({source})"
 
 
 def _is_builtin(definition) -> bool:
@@ -219,6 +228,24 @@ def run(out: Path, args: list[str]) -> int:
     return status
 
 
+def _invalid(value, shape, where: str = "") -> str | None:
+    """The first part of a report that doesn't have its shape."""
+    if isinstance(shape, type):
+        return None if type(value) is shape else f"{where} is not {shape.__name__}"
+    if type(value) is not type(shape):
+        return f"{where or 'the report'} is not {type(shape).__name__}"
+    if isinstance(shape, list):
+        inner = [(item, shape[0], f"{where}[{i}]") for i, item in enumerate(value)]
+    elif str in shape:
+        inner = [(item, shape[str], f"{where}.{key}") for key, item in value.items()]
+    else:
+        prefix = f"{where}." if where else ""
+        if missing := [key for key in shape if key not in value]:
+            return f"{prefix}{missing[0]} is missing"
+        inner = [(value[key], part, prefix + key) for key, part in shape.items()]
+    return next((bad for item in inner if (bad := _invalid(*item))), None)
+
+
 def _groups(reports: list[dict]) -> dict[str, Counter]:
     """For each shared fixture, the groups of tests that saw one setup of it."""
     members = defaultdict(list)
@@ -239,12 +266,13 @@ def _session_failed(report: dict) -> bool:
     return report["exit_status"] != int(failed)
 
 
-def differences(serial: dict, parts: list[dict]) -> list[str]:
-    """Why the parts together are not the serial run. Empty means equivalent."""
+def differences(serial: dict, parts: list[dict], names: list[str] | None = None) -> list[str]:
+    """Why the parts together don't match the serial run. Empty means they do."""
     found = []
-    for name, report in [("serial", serial), *((f"part {i}", p) for i, p in enumerate(parts, 1))]:
-        if missing := set(FIELDS) - report.keys():
-            return [f"{name}: lacks {sorted(missing)}"]
+    names = names or ["serial", *(f"part {i}" for i in range(1, len(parts) + 1))]
+    for name, report in zip(names, [serial, *parts], strict=True):
+        if bad := _invalid(report, SHAPE):
+            return [f"{name}: {bad}"]
         if report["schema"] != SCHEMA:
             return [f"{name}: not a version {SCHEMA} report"]
         if not report["revision"] or not report["clean"]:
@@ -253,11 +281,11 @@ def differences(serial: dict, parts: list[dict]) -> list[str]:
             found.append(f"{name}: pytest stopped with status {report['exit_status']}")
         if Counter(report["collected"]) != Counter(t["id"] for t in report["tests"]):
             found.append(f"{name}: the tests that ran are not the tests collected")
+        if idle := sum(t["outcome"].startswith("not-run") for t in report["tests"]):
+            found.append(f"{name}: {idle} tests never ran")
         for field in ("revision", "environment"):
             if report[field] != serial[field]:
                 found.append(f"{name}: {field} differs from the serial run")
-    if found:
-        return found
 
     ran = Counter(t["id"] for p in parts for t in p["tests"])
     expected = Counter(t["id"] for t in serial["tests"])
@@ -285,6 +313,13 @@ def differences(serial: dict, parts: list[dict]) -> list[str]:
     return found
 
 
+def _load(path: Path):
+    try:
+        return json.loads(path.read_text())
+    except ValueError:
+        return None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -298,15 +333,18 @@ def main(argv: list[str] | None = None) -> int:
     if options.command == "run":
         if not options.out.parent.is_dir():
             parser.error(f"no such directory: {options.out.parent}")
-        return run(options.out.resolve(), options.args)
-    serial = json.loads(options.serial.read_text())
-    parts = [json.loads(path.read_text()) for path in options.parts]
-    found = differences(serial, parts)
+        # Not resolve(): run() must remove a symbolic link, not its target.
+        return run(options.out.absolute(), options.args)
+    paths = [options.serial, *options.parts]
+    serial, *parts = map(_load, paths)
+    found = differences(serial, parts, list(map(str, paths)))
     if found:
         print("Not equivalent:", *found, sep="\n  ")
         return 1
     walls = [part["wall_seconds"] for part in parts]
-    print(f"Equivalent: {len(serial['tests'])} tests in {len(parts)} parts.")
+    print(f"Recorded observations match: {len(serial['tests'])} tests in {len(parts)} parts.")
+    print("Not compared: environment variables, values behind explicit parameter ids, files "
+          "outside the commit, network data, clock and random seeds.")
     if not serial["full_suite"]:
         print("The serial report is not the full suite, so this says nothing about the rest.")
     print(f"Serial {serial['wall_seconds']:.1f} s; longest part {max(walls):.1f} s; "

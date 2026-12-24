@@ -19,6 +19,10 @@ PART_1 = ("tests/test_slow.py", "tests/test_shares.py", "tests/test_uses.py")
 CONFTEST = """
 import time, pytest
 
+def pytest_runtest_setup(item):
+    if item.name == "test_second":
+        time.sleep(0.2)
+
 @pytest.fixture(scope="session")
 def shared():
     time.sleep(0.2)
@@ -114,6 +118,16 @@ def inner(): pytest.skip()
 
 def test_wide_stopped(wide): pass
 
+@pytest.fixture
+def tray(request): return []
+
+in_module = pytest.mark.parametrize("tray", [1], indirect=True, scope="module")
+
+@in_module
+def test_tray(tray): tray.append(1)
+@in_module
+def test_tray_again(tray): pass
+
 def test_skips(skips): pass
 def test_skips_again(skips): pass
 def test_raises(raises): pass
@@ -195,7 +209,7 @@ def parts(suite):
 
 def test_times_each_phase_by_module(serial):
     slow = serial["modules"]["tests/test_slow.py"]
-    for phase in ("collection", "fixture_setup", "execution", "teardown"):
+    for phase in ("collection", "fixture_setup", "other_setup", "execution", "teardown"):
         assert 0.2 <= slow[phase] < 0.4, (phase, slow)
     assert slow["tests"] == 4
     # The session fixture is charged once, to test_shares.py, which runs first.
@@ -230,8 +244,14 @@ def test_matching_partition_is_equivalent(serial, parts):
 def test_dropped_test_is_caught(suite, serial, parts):
     short = suite("short", *PART_1,
                   "--deselect", "tests/test_slow.py::test_second")
-    assert any("test_second" in d and "0 times" in d
-               for d in time_tests.differences(serial, [short, parts[1]]))
+    found = [d for d in time_tests.differences(serial, [short, parts[1]]) if "test_second:" in d]
+    assert len(found) == 1 and "0 times" in found[0], found
+
+
+def test_tests_that_never_ran_are_refused(suite):
+    only = suite("setup-only", "--setup-only", "tests/test_outcomes.py::test_xpassed",
+                 "tests/test_outcomes.py::test_teardown_error")
+    assert "serial: 2 tests never ran" in time_tests.differences(only, [only])
 
 
 def test_duplicated_test_is_caught(suite, serial, parts):
@@ -256,8 +276,9 @@ def test_split_session_fixture_requested_at_run_time_is_caught(suite, serial, pa
     assert len(found) == 1 and "shared" in found[0], found
 
 
-@pytest.mark.parametrize(("name", "status"), [("skips", 0), ("raises", 1), ("shared", 0)])
-def test_split_failing_or_overridden_fixture_is_caught(suite, serial, parts, name, status):
+@pytest.mark.parametrize(("name", "status"), [("skips", 0), ("raises", 1), ("shared", 0),
+                                              ("tray", 0)])
+def test_split_failing_overridden_or_rescoped_fixture_is_caught(suite, serial, parts, name, status):
     again = f"tests/test_uses.py::test_{name}_again"
     first = suite(f"{name}-1", *PART_1, "--deselect", again)
     second = suite(f"{name}-2", again, status=status)
@@ -282,11 +303,28 @@ def test_changed_outcome_is_caught(serial, parts, outcome):
     assert len(found) == 1 and outcome in found[0], found
 
 
-@pytest.mark.parametrize("field", time_tests.FIELDS)
+@pytest.mark.parametrize("field", time_tests.SHAPE)
 def test_report_without_a_field_is_refused(serial, parts, field):
     short = {k: v for k, v in parts[0].items() if k != field}
-    assert any("lacks" in d for d in time_tests.differences(serial, [short, parts[1]]))
-    assert any("lacks" in d for d in time_tests.differences(short, parts))
+    assert time_tests.differences(serial, [short, parts[1]]) == [f"part 1: {field} is missing"]
+    assert time_tests.differences(short, parts) == [f"serial: {field} is missing"]
+
+
+@pytest.mark.parametrize(("change", "field"), [
+    ({"environment": None}, "environment"), ({"environment": {"python": "3"}}, "environment.platform"),
+    ({"tests": None}, "tests"), ({"tests": [{"outcome": "passed", "fixtures": {}}]}, "tests[0].id"),
+    ({"tests": [{"id": "a", "outcome": "passed", "fixtures": {"k": "1"}}]}, "tests[0].fixtures.k"),
+    ({"collected": [1]}, "collected[0]"), ({"clean": 1}, "clean"), ({"wall_seconds": True}, "wall_seconds"),
+])
+def test_malformed_report_is_refused_by_file_and_field(tmp_path, serial, change, field, capsys):
+    """Also when every report is malformed in the same way."""
+    bad = tmp_path / "bad.json"
+    bad.write_text(json.dumps({**serial, **change}))
+    assert time_tests.main(["compare", str(bad), str(bad)]) == 1
+    assert f"{bad}: {field} is " in capsys.readouterr().out
+    bad.write_text("{")
+    assert time_tests.main(["compare", str(bad), str(bad)]) == 1
+    assert f"{bad}: the report is " in capsys.readouterr().out
 
 
 def test_session_failure_in_one_part_is_caught(suite, serial, parts):
@@ -333,6 +371,11 @@ def test_crashed_run_leaves_no_earlier_report(suite, tmp_path):
     (tmp_path / "test_crash.py").write_text("import os\ndef test_it(): os._exit(0)\n")
     subprocess.run([sys.executable, str(SCRIPT), "run", "--out", str(out)], cwd=tmp_path, check=True)
     assert not out.exists()
+    # A symbolic link is replaced; what it points to is left alone.
+    (tmp_path / "target").write_text("keep")
+    out.symlink_to(tmp_path / "target")
+    subprocess.run([sys.executable, str(SCRIPT), "run", "--out", str(out)], cwd=tmp_path, check=True)
+    assert (tmp_path / "target").read_text() == "keep" and not out.is_symlink()
 
 
 def test_missing_output_directory_is_refused_before_the_run(tmp_path, monkeypatch):
@@ -375,7 +418,8 @@ def test_compare_command_reports_and_exits(tmp_path, serial, parts, capsys):
         paths[-1].write_text(json.dumps(report))
     assert time_tests.main(["compare", *map(str, paths)]) == 0
     out = capsys.readouterr().out
-    assert "Equivalent" in out and "longest part" in out and "total runner" in out
+    assert "observations match" in out and "Not compared: environment variables" in out
+    assert "longest part" in out and "total runner" in out
     assert "not the full suite" not in out
     assert time_tests.main(["compare", *map(str, paths[:2])]) == 1
     paths[0].write_text(json.dumps({**serial, "full_suite": False}))
@@ -401,6 +445,8 @@ def test_fixture_that_never_set_up_is_not_credited(serial):
     used = {t["id"].split("::")[-1]: str(t["fixtures"]) for t in serial["tests"]}
     assert "::wide " in used["test_wide"] and "::inner " in used["test_wide_stopped"]
     assert "::wide " not in used["test_wide_stopped"]
+    assert [t["outcome"] for t in serial["tests"] if "test_wide_stopped" in t["id"]] == [
+        "setup-skipped"]
 
 
 def test_only_shared_fixtures_are_recorded_each_by_its_definition(serial):
