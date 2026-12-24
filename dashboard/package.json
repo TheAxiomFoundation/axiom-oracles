@@ -9,6 +9,8 @@
     "start": "next start"
   },
   "dependencies": {
+    "@fontsource-variable/geist": "5.3.1",
+    "@fontsource-variable/jetbrains-mono": "5.3.1",
     "@tabler/icons-react": "^3.34.0",
     "next": "^16",
     "posthog-js": "^1.407.5",
