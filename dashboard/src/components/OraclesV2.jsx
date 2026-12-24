@@ -802,9 +802,7 @@ export default function OraclesV2() {
           : model.verification
       : [];
   const householdTitle = route.program
-    ? suiteMeta(
-        (householdReports[0] || {}).suite || route.program,
-      ).label
+    ? allPrograms.find((p) => p.key === route.program)?.label ?? suiteMeta(route.program).label
     : routeOracle
       ? `vs ${engineLabel(routeOracle.id)}`
       : "all programs";

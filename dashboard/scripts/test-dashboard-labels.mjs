@@ -57,3 +57,16 @@ test("explained percentages reserve 100% for fully explained rows", () => {
     assert.ok(html.includes(">" + expected + "</span>"), expected);
   }
 });
+
+test("the household browser uses the selected program's group label", () => {
+  const start = page.indexOf("const householdTitle =");
+  const end = page.indexOf(";", start);
+  const title = new Function("route", "householdReports", "allPrograms", "suiteMeta",
+    page.slice(start, end) + "; return householdTitle;");
+  const program = "ssi__US";
+  const label = "SSI (Supplemental Security Income)";
+  const reports = [{ suite: "ssi-parameters" }, { suite: "ssi-ecps" }];
+  for (const order of [reports, [...reports].reverse()]) {
+    assert.equal(title({ program }, order, [{ key: program, label }], suites.suiteMeta), label);
+  }
+});
