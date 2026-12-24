@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 import pytest
+import yaml
 
 from tests.test_run_comparison import load_run_comparison_module
 
@@ -96,6 +97,47 @@ def test_a_run_that_compared_something_still_publishes(monkeypatch, tmp_path):
     assert served["provenance"]["generated_at"]
 
 
+CONFIG = {"runner": {"type": "fake", "parameters": {}}}
+
+
 @pytest.mark.parametrize("report", [{}, {"summary": None}, {"case_count": None}])
 def test_an_unrecorded_count_is_not_read_as_zero(report):
-    assert load_run_comparison_module()._compared_nothing(report) is False
+    assert load_run_comparison_module()._compared_nothing(report, CONFIG) is False
+
+
+def test_only_a_fully_pending_grid_may_compare_nothing():
+    """ut-ui-grid runs its cases while its Axiom encoding is pending."""
+    module = load_run_comparison_module()
+    config = yaml.safe_load(
+        (module.COMPARISONS_DIR / "ut-ui-grid.yaml").read_text()
+    )
+    assert module._compared_nothing(_report(37, 0), config) is False
+    assert module._compared_nothing(_report(0, 0), config) is True
+    next(iter(config["runner"]["parameters"]["outputs"].values()))["status"] = "encoded"
+    assert module._compared_nothing(_report(37, 0), config) is True
+
+
+def test_an_empty_report_is_not_republished(monkeypatch, tmp_path):
+    module = load_run_comparison_module()
+    monkeypatch.setattr(module, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(module, "DASHBOARD_DATA_DIR", tmp_path)
+    source = tmp_path / "reports" / "made-up.json"
+    source.parent.mkdir()
+    provenance = {"generated_by": "scripts/run_comparison.py::made-up"}
+    source.write_text(json.dumps({**_report(0, 0), "provenance": provenance}))
+    config = {**CONFIG, "name": "made-up", "dashboard": {"filename": "made-up.json"}}
+    with pytest.raises(SystemExit, match="compared nothing"):
+        module._republish_from_report(config, source, summary=False)
+    assert not (tmp_path / "made-up.json").exists()
+
+
+def test_a_skipped_state_grid_fails_instead_of_reusing_the_old_report(monkeypatch):
+    """The runner copies the state's report after exit 0, whoever wrote it."""
+    from scripts import generate_state_income_tax_liability as grid
+
+    monkeypatch.setattr(grid.taxsim_pins, "require_law_years", lambda *_, **__: None)
+    monkeypatch.setattr(grid, "_taxsim_binary", lambda: None)
+    for name in ("", "_kentucky", "_mississippi", "_utah"):
+        monkeypatch.setattr(grid, f"{name}_axiom_liabilities", lambda *_: {})
+    with pytest.raises(SystemExit, match="AZ: no report was generated"):
+        grid.main(["--state", "AZ"])

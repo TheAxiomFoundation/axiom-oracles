@@ -754,7 +754,7 @@ def main() -> int:
         preserve_existing_versioned = bool(
             config["runner"].get("_reemitted_report")
         )
-        if adapted is not None and _compared_nothing(adapted):
+        if adapted is not None and _compared_nothing(adapted, config):
             if not preserve_existing_versioned:
                 raise SystemExit(
                     f"{config['name']}: the run compared nothing "
@@ -879,6 +879,11 @@ def _republish_from_report(config: dict, source: Path, *, summary: bool) -> int:
                 "there is nothing to republish"
             )
         adapted = _adapt_raw_to_v2(raw, runner_type, config, suite=suite)
+        if _compared_nothing(adapted, config):
+            raise SystemExit(
+                f"--from-report {source} compared nothing; there is nothing "
+                "to republish"
+            )
         adapted["provenance"] = provenance
         _write_dashboard_report(
             adapted,
@@ -968,17 +973,21 @@ def _write_full_v2_report(adapted: dict, output: Path) -> Path:
     return target
 
 
-def _compared_nothing(report: dict) -> bool:
+def _compared_nothing(report: dict, config: dict) -> bool:
     """Whether a v2 report records zero cases or zero comparisons.
 
     Such a report carries no evidence, so a fresh stamp on it, or replacing a
     committed report with it, would claim a run that did not happen (#262,
-    #355). A count the report does not record is not read as zero.
+    #355). A count the report does not record is not read as zero. A grid whose
+    config declares every output ``pending-encoding`` compares nothing by
+    design: it publishes its cases as "0 of N outputs compared".
     """
-    counts = (
-        report.get("case_count"),
-        (report.get("summary") or {}).get("comparison_count"),
-    )
+    counts = [report.get("case_count")]
+    outputs = config["runner"].get("parameters", {}).get("outputs")
+    if not isinstance(outputs, dict) or any(
+        entry.get("status") != "pending-encoding" for entry in outputs.values()
+    ):
+        counts.append((report.get("summary") or {}).get("comparison_count"))
     return any(type(count) is int and count <= 0 for count in counts)
 
 
