@@ -26,7 +26,7 @@ import {
   JURISDICTION_LABELS,
   SOUTHMOD_MODELS,
 } from "../utils/suites";
-import { ORACLE_IDENTITY, attributedOracles } from "../utils/oracleIdentity";
+import { ORACLE_IDENTITY as sharedIdentities, attributedOracles } from "../utils/oracleIdentity";
 import { comparedMismatchCount } from "../utils/caseMismatches.mjs";
 import {
   crossCheckCount,
@@ -49,6 +49,15 @@ import {
  *      says so — plus the per-household evidence.
  * Jurisdiction is an attribute here, not the navigation.
  */
+
+export const ORACLE_IDENTITY = {
+  ...sharedIdentities,
+  "treasury-incomeexplorer": {
+    org: "New Zealand Treasury",
+    what: "Income Explorer shows how taxes and benefits change as earnings rise in New Zealand.",
+    url: "https://github.com/Treasury-Analytics-and-Insights/IncomeExplorer",
+  },
+};
 
 const AXIOM_APP_URL = "https://axiom-foundation.org";
 

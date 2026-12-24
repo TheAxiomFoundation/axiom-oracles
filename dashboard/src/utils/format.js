@@ -72,6 +72,7 @@ export function engineLabel(name) {
     southmod: "SOUTHMOD",
     taxcalc: "Tax-Calculator",
     gettsim: "GETTSIM",
+    "treasury-incomeexplorer": "New Zealand Treasury Income Explorer",
   };
   return labels[name] || name;
 }
