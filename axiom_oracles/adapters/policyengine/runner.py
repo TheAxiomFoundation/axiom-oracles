@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import gc
+import logging
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import replace
 from functools import lru_cache
@@ -200,6 +201,45 @@ def _optional_policyengine():
         return SimpleNamespace(us=SimpleNamespace(model=None))
 
 
+class PolicyEngineResults(list[EngineResult]):
+    """List-compatible run results. Legacy lists have no recorded failures."""
+
+    batch_failures: int = 0
+
+
+def _batch_error_message(exc: Exception, cases: Sequence[Case]) -> str:
+    """Remove input values echoed by projection or dependency errors."""
+    message = str(exc).splitlines()
+    if not message:
+        return ""
+    summary = message[0]
+    sensitive = set()
+
+    def redact(value):
+        if isinstance(value, Mapping):
+            for item in value.values():
+                redact(item)
+        elif isinstance(value, (list, tuple, set)):
+            for item in value:
+                redact(item)
+        elif value is not None:
+            text = str(value)
+            if text and text in summary:
+                sensitive.add(text)
+
+    for case in cases:
+        redact(case.case_id)
+        redact(case.period)
+        redact(case.facts)
+        redact(case.metadata)
+        for entity in case.entities:
+            redact(entity.entity_id)
+            redact(entity.facts)
+    for text in sorted(sensitive, key=len, reverse=True):
+        summary = summary.replace(text, "[redacted]")
+    return summary
+
+
 class PolicyEngineRunner(EngineAdapter):
     name = "policyengine"
 
@@ -239,36 +279,36 @@ class PolicyEngineRunner(EngineAdapter):
         self,
         cases: list[Case],
         variables: list[str] | None = None,
-    ) -> list[EngineResult]:
+    ) -> PolicyEngineResults:
         if not cases:
-            return []
+            return PolicyEngineResults()
 
         requested = (
             tuple(variables) if variables is not None else tuple(cases[0].outputs)
         )
         pe_variables = self._policyengine_variables(requested)
         if not pe_variables:
-            return [
+            return PolicyEngineResults(
                 EngineResult(engine=self.name, household_id=case.case_id, values={})
                 for case in cases
-            ]
+            )
 
         if variables is None:
             case_outputs = {tuple(map(canonical_concept_id, case.outputs)) for case in cases}
             if len(case_outputs) != 1:
-                return [
+                return PolicyEngineResults(
                     self.run_case(
                         case,
                         self._policyengine_variables(tuple(case.outputs)),
                     )
                     for case in cases
-                ]
+                )
 
         periods = {str(case.period) for case in cases}
         if len(periods) != 1:
-            return [self.run_case(case, pe_variables) for case in cases]
+            return PolicyEngineResults(self.run_case(case, pe_variables) for case in cases)
 
-        results: list[EngineResult] = []
+        results = PolicyEngineResults()
         for start in range(0, len(cases), self.batch_size):
             batch = cases[start : start + self.batch_size]
             # Keep unprojectable households in the comparison's error count,
@@ -282,7 +322,9 @@ class PolicyEngineRunner(EngineAdapter):
                     refused[index] = self.run_case(case, pe_variables)
                 else:
                     valid.append(case)
-            projected = iter(self._run_case_batch(valid, pe_variables) if valid else ())
+            batch_results = self._run_case_batch(valid, pe_variables) if valid else ()
+            results.batch_failures += getattr(batch_results, "batch_failures", 0)
+            projected = iter(batch_results)
             if refused:
                 results.extend(
                     refused[i] if i in refused else next(projected)
@@ -290,6 +332,7 @@ class PolicyEngineRunner(EngineAdapter):
                 )
             else:
                 results.extend(projected)
+            del batch_results, projected
             # Each batch builds a PolicyEngine-US Microsimulation whose
             # populations, holders and tax-benefit system refer back to it, so
             # it is freed only by a full collection. `compare` disables
@@ -722,19 +765,33 @@ class PolicyEngineRunner(EngineAdapter):
     ) -> list[EngineResult]:
         try:
             return self._run_case_batch_once(cases, variables)
-        except RuntimeError:
-            raise
-        except Exception:
-            pass
+        except Exception as exc:
+            try:
+                message = _batch_error_message(exc, cases)
+            except Exception:
+                # Unprintable exceptions or facts must not break fallback.
+                message = "[unavailable]"
+            logging.getLogger(__name__).warning(
+                "PolicyEngine batch failed (%d cases): %s: %s",
+                len(cases), type(exc).__name__, message,
+            )
+            if isinstance(exc, RuntimeError):
+                raise
         # Bisect outside the handler: inside it, the in-flight exception keeps
         # the failed attempt's frames (simulation, dataset, output frames)
         # alive through every level of recursion. Collect them first.
         gc.collect()
+        results = PolicyEngineResults()
+        results.batch_failures = 1
         if len(cases) == 1:
-            return [self.run_case(cases[0], variables)]
-        midpoint = len(cases) // 2
-        first = self._run_case_batch(cases[:midpoint], variables)
-        return [*first, *self._run_case_batch(cases[midpoint:], variables)]
+            results.append(self.run_case(cases[0], variables))
+        else:
+            midpoint = len(cases) // 2
+            for half in (cases[:midpoint], cases[midpoint:]):
+                retry = self._run_case_batch(half, variables)
+                results.extend(retry)
+                results.batch_failures += getattr(retry, "batch_failures", 0)
+        return results
 
     def _run_case_batch_once(
         self,
@@ -802,6 +859,10 @@ class PolicyEngineRunner(EngineAdapter):
                     ),
                 ),
             )
+            # In policyengine 5.0.0, PolicyEngineUSLatest.run constructs
+            # Microsimulation(reform=...) before _build_simulation_from_dataset
+            # applies our rows. That constructor can fetch the default US data.
+            # Simulation exposes no dataset override for that internal call.
             simulation = pe.Simulation(
                 dataset=dataset,
                 tax_benefit_model_version=pe.us.model,
