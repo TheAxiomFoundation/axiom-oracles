@@ -271,9 +271,10 @@ def _mars(
     """``MARS``: 1 single, 2 joint, 3 separate, 4 head of household.
 
     Tax-Calculator has no input for the lived-apart facts. It gives every
-    ``MARS`` 3 filer the $25,000 Social Security base amount and the EITC, as
-    if the spouses lived apart, so a separate filer who lived with the spouse
-    can differ from the other engines there.
+    ``MARS`` 3 filer the $25,000 Social Security base amount, which 26 USC
+    86(c)(1)(C) denies one who lived with the spouse. It also tests no
+    ``MARS`` 3 filer for the qualifying child that 32(d)(2)(B) requires, so it
+    can give the EITC to a separate filer without one, living apart or not.
     """
     if spouse is not None:
         return 2

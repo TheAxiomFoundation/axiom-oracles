@@ -69,6 +69,9 @@ _SEPARATE = {
     # A child who fails the dependent tests does not make the filer unmarried.
     "grown child": ((("Child", 30),), {LIVED_APART: True}, 3, 2),
     "child, lived apart": ((CHILD,), {LIVED_APART: True}, 4, 3),
+    "Step-child, lived apart": ((("Step-child", 8),), {LIVED_APART: True}, 4, 3),
+    "Step son, lived apart": ((("Step son", 8),), {LIVED_APART: True}, 4, 3),
+    "step_daughter, lived apart": ((("step_daughter", 8),), {LIVED_APART: True}, 4, 3),
     "child, spouse absent six months": ((CHILD,), {ABSENT: True}, 4, 3),
 }
 

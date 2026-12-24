@@ -89,6 +89,7 @@ def permanently_disabled(person: Entity) -> bool:
 SECTION_152_F_CHILD_RELATIONS = frozenset(
     {
         "child", "daughter", "son", "stepchild", "stepson", "stepdaughter",
+        "step_child", "step_son", "step_daughter",
         "adopted_child", "foster_child", "eligible_foster_child",
     }
 )
