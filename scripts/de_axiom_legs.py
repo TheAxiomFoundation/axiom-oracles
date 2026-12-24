@@ -314,18 +314,20 @@ def inspect_pinned_ref(
     )
     observations: list[dict[str, Any]] = []
     for artifact_path in artifact_paths:
-        listing = str(
-            _git(
-                root,
-                "ls-tree",
-                "-r",
-                "--name-only",
-                commit,
-                "--",
-                artifact_path,
-            )
-        ).splitlines()
-        present = artifact_path in listing
+        # NUL-separated bytes: without -z git quotes a path with non-ASCII
+        # letters, and a present file would be recorded as pending.
+        listing = _git(
+            root,
+            "ls-tree",
+            "-rz",
+            "--name-only",
+            commit,
+            "--",
+            artifact_path,
+            binary=True,
+        )
+        assert isinstance(listing, bytes)
+        present = artifact_path.encode() in listing.split(b"\0")
         observation: dict[str, Any] = {
             "path": artifact_path,
             "presence": "on-pinned-ref" if present else PENDING_MARKER,

@@ -260,7 +260,7 @@ def git(repo: Path, *args: str) -> str:
     return subprocess.run(
         ["git", "--no-replace-objects", "-C", str(repo), *args],
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         check=True,
     ).stdout
 
@@ -273,11 +273,14 @@ def rule_files(repo: Path, fetch: bool, ref: str = "origin/main") -> list[str]:
             check=False,
         )
     try:
-        listing = git(repo, "ls-tree", "-r", "--name-only", ref)
+        # NUL-separated: without -z git quotes a path with non-ASCII letters
+        # ("us/statutes/42/1437c\342\200\2231.yaml"), and a quoted path ends in
+        # .yaml", so the file would drop out of every count below.
+        listing = git(repo, "ls-tree", "-rz", "--name-only", ref)
     except subprocess.CalledProcessError:
         return []
     out = []
-    for line in listing.splitlines():
+    for line in listing.split("\0"):
         if not line.endswith(".yaml") or line.endswith(".test.yaml"):
             continue
         if SKIP_DIRS.search(line):

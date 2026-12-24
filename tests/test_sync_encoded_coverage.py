@@ -1,9 +1,10 @@
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
 
-from scripts.sync_encoded_coverage import classify
+from scripts.sync_encoded_coverage import classify, rule_files
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -528,3 +529,40 @@ def test_north_carolina_resident_core_surface_is_executable() -> None:
         "PolicyEngine/policyengine-us#10468" in gap
         for gap in entry["known_non_tanf_gaps"]
     )
+
+
+def _commit_paths(repo: Path, paths: list[str]) -> None:
+    """Commit empty files through the index, so no filesystem renames them."""
+
+    def git(*args: str, **kwargs) -> str:
+        return subprocess.run(
+            ["git", "-C", str(repo), *args],
+            capture_output=True,
+            encoding="utf-8",
+            check=True,
+            **kwargs,
+        ).stdout.strip()
+
+    git("init", "-q")
+    blob = git("hash-object", "-w", "--stdin", input="")
+    entries = "".join(f"100644 {blob}\t{path}\0" for path in paths)
+    git("update-index", "-z", "--index-info", input=entries)
+    git("-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-qm", "x")
+
+
+def test_rule_files_keeps_paths_git_would_quote(tmp_path: Path) -> None:
+    # Without -z, git lists the first as "us/statutes/42/1437c\\342..." in
+    # quotes, which does not end in .yaml, so the file was never counted.
+    kept = [
+        "us/statutes/42/1437c–1.yaml",
+        "us/statutes/7/2014/e.yaml",
+        "us/statutes/7/2014/é.yaml",
+        "us/statutes/7/a\tb.yaml",
+        'us/statutes/7/"quoted".yaml',
+        "us-pr/policies/políticas/日本語 😀.yaml",
+    ]
+    skipped = ["us/statutes/42/1437c–1.test.yaml", "us/statutes/42/1437c–1.json"]
+    _commit_paths(tmp_path, kept + skipped)
+
+    assert sorted(rule_files(tmp_path, fetch=False, ref="HEAD")) == sorted(kept)
+    assert classify("us/statutes/7/2014/é.yaml") == ("snap_federal", "US")

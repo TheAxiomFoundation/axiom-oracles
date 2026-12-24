@@ -830,6 +830,16 @@ def _git(root: Path, *args: str) -> bytes:
     return p.stdout
 
 
+def _tree_paths(root: Path, commit: str) -> list[str]:
+    """Every path at ``commit``, NUL-separated so git never quotes one.
+
+    A quoted path (git's default for non-ASCII letters) matches none of the
+    module prefixes, so its module would be missing from the closure.
+    """
+    listing = _git(root, "ls-tree", "-rz", "--name-only", commit)
+    return [path.decode() for path in listing.split(b"\0") if path]
+
+
 def _blob_facts(
     root: Path, ref: str, relative: str
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
@@ -1316,11 +1326,7 @@ def reproduce_input_inventory(
     engine_digest = hashlib.sha256(engine_bytes).hexdigest()
     if engine_digest != audit["engine_sha256"]:
         raise ValueError("input inventory engine source pin drift")
-    paths = (
-        _git(rulespec_root, "ls-tree", "-r", "--name-only", commit)
-        .decode()
-        .splitlines()
-    )
+    paths = _tree_paths(rulespec_root, commit)
     chapters = sorted(
         path
         for path in paths
@@ -1677,11 +1683,7 @@ def build(
         .decode()
         .strip()
     )
-    paths = (
-        _git(rulespec_root, "ls-tree", "-r", "--name-only", rs_commit)
-        .decode()
-        .splitlines()
-    )
+    paths = _tree_paths(rulespec_root, rs_commit)
     program_set = _derive_program_set(rulespec_root, rs_commit, paths)
     if program_set != EXPECTED_PROGRAM_SET:
         raise ValueError("tariff program-set pin changed")
