@@ -50,7 +50,7 @@ from axiom_oracles.rulespec_roots import (
 ENGINE_ROOT_NAME = CANONICAL_ROOT_NAME
 
 #: Jurisdiction directory names inside a root (``us``, ``us-co``, ``uk``…).
-JURISDICTION_DIR_NAME = re.compile(r"^[a-z]{2}(-[a-z0-9]+)?$")
+JURISDICTION_DIR_NAME = re.compile(r"^[a-z]{2}(?:-[a-z0-9]+)*$")
 
 
 def import_prefixes(imports: list) -> set[str]:
@@ -184,13 +184,22 @@ def stage_pure_root(
     root = require_canonical_rulespec_root(root)
     staged = Path(stage_dir).resolve() / root.name
     staged.mkdir(parents=True, exist_ok=True)
+    failures = []
     for name in sorted(jurisdictions):
-        if not JURISDICTION_DIR_NAME.match(name):
-            continue
         source = root / name
         target = staged / name
-        if source.is_dir() and not target.exists():
-            shutil.copytree(source, target, symlinks=True)
+        if not JURISDICTION_DIR_NAME.fullmatch(name) or not source.is_dir():
+            failures.append(name)
+            continue
+        try:
+            if not target.exists():
+                shutil.copytree(source, target, symlinks=True)
+            elif not target.is_dir():
+                failures.append(name)
+        except OSError as exc:
+            failures.append(f"{name} ({exc})")
+    if failures:
+        raise ValueError(f"Cannot stage jurisdictions from {root}: {', '.join(failures)}")
     return staged
 
 
