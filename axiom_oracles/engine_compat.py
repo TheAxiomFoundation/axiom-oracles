@@ -203,6 +203,29 @@ def stage_pure_root(
     return staged
 
 
+def jurisdictions_by_root(
+    roots: list[Path], jurisdictions: set[str]
+) -> list[tuple[Path, set[str]]]:
+    """Which of the requested jurisdictions to stage from each root.
+
+    A workspace can offer several countries' checkouts, and each holds only
+    its own jurisdictions, so a name must be in one root, not in all of them.
+    Roots holding none are left out: the engine rejects an empty root. Raises
+    ``ValueError`` naming every request that no root holds.
+    """
+    split = [
+        (Path(root), {name for name in jurisdictions if (Path(root) / name).is_dir()})
+        for root in roots
+    ]
+    missing = jurisdictions.difference(*(held for _, held in split))
+    if missing:
+        raise ValueError(
+            f"Cannot stage jurisdictions from {', '.join(str(root) for root in roots)}: "
+            f"{', '.join(sorted(missing))}"
+        )
+    return [(root, held) for root, held in split if held]
+
+
 def _default_run(cmd: list[str], **kwargs):
     return subprocess.run(cmd, **kwargs)
 

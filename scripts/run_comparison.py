@@ -3104,6 +3104,7 @@ def _ensure_composed_axiom_program(params: dict, axiom_rules_repo: Path) -> str 
         compile_with_engine,
         explicit_engine_roots,
         import_prefixes,
+        jurisdictions_by_root,
         stage_pure_root,
     )
 
@@ -3123,7 +3124,8 @@ def _ensure_composed_axiom_program(params: dict, axiom_rules_repo: Path) -> str 
     if engine_roots and jurisdictions:
         stage_dir = Path(tempfile.mkdtemp(prefix="composed-roots."))
         staged_roots = [
-            stage_pure_root(root, jurisdictions, stage_dir) for root in engine_roots
+            stage_pure_root(root, held, stage_dir)
+            for root, held in jurisdictions_by_root(engine_roots, jurisdictions)
         ]
     engine_binary = axiom_rules_repo / "target" / "release" / "axiom-rules-engine"
     from axiom_oracles.engine_identity import (

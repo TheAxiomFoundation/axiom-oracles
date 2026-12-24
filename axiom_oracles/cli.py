@@ -1024,6 +1024,11 @@ def compare(
                 except RuntimeError as exc:
                     raise click.ClickException(str(exc)) from exc
 
+                for engine, results in ((left, left_results), (right, right_results)):
+                    if failures := getattr(results, "batch_failures", 0):
+                        accumulator.batch_failures[engine] += failures
+                del results
+
                 if full_evidence and "axiom" in (left, right):
                     accumulator_cases = _attach_axiom_outputs(
                         accumulator_cases,
@@ -2351,6 +2356,8 @@ def _echo_comparison_report(report: dict) -> None:
         f"comparisons: {summary['comparison_count']}; "
         f"mismatches: {summary['mismatch_count']}"
     )
+    for engine, count in summary.get("batch_failures_by_engine", {}).items():
+        click.echo(f"Failed {engine} batches, re-run in smaller pieces: {count}")
     if not summary["mismatch_count"]:
         return
     click.echo("Mismatches:")

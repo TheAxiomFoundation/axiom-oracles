@@ -157,6 +157,11 @@ def merge(shards: list[dict]) -> dict:
     summary.pop("engine_error_count", None)
     if engine_errors:
         summary["engine_error_count"] = engine_errors
+    batch_failures = _merge_count_objects(
+        [(s.get("summary") or {}).get("batch_failures_by_engine") or {} for s in shards]
+    )
+    if batch_failures:
+        summary["batch_failures_by_engine"] = batch_failures
     for key in (
         "mismatches_by_concept",
         "mismatches_by_kind",

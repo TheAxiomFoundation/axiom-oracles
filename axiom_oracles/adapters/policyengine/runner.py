@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import gc
 import logging
+import re
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import replace
 from functools import lru_cache
@@ -222,7 +223,7 @@ def _batch_error_message(exc: Exception, cases: Sequence[Case]) -> str:
         elif isinstance(value, (list, tuple, set)):
             for item in value:
                 redact(item)
-        elif value is not None:
+        elif value is not None and not isinstance(value, bool):
             text = str(value)
             if text and text in summary:
                 sensitive.add(text)
@@ -235,9 +236,15 @@ def _batch_error_message(exc: Exception, cases: Sequence[Case]) -> str:
         for entity in case.entities:
             redact(entity.entity_id)
             redact(entity.facts)
-    for text in sorted(sensitive, key=len, reverse=True):
-        summary = summary.replace(text, "[redacted]")
-    return summary
+    if not sensitive:
+        return summary
+    # One pass, longest value first. A short value ("1", "CA") counts only as a
+    # whole word, so the error's own words and numbers stay readable.
+    values = "|".join(
+        re.escape(text) if len(text) > 3 else rf"(?<!\w){re.escape(text)}(?!\w)"
+        for text in sorted(sensitive, key=len, reverse=True)
+    )
+    return re.sub(values, "[redacted]", summary)
 
 
 class PolicyEngineRunner(EngineAdapter):

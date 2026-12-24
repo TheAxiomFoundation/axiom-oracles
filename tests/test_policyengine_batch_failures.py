@@ -1,6 +1,15 @@
-import pytest
+import importlib
+import json
 
-from axiom_oracles.adapters.policyengine.runner import PolicyEngineRunner
+import pytest
+from click.testing import CliRunner
+
+from axiom_oracles.adapters.policyengine.runner import (
+    PolicyEngineResults,
+    PolicyEngineRunner,
+    _batch_error_message,
+)
+from axiom_oracles.comparison.mappings import ProgramMapping
 from axiom_oracles.core.case import Case
 from axiom_oracles.core.results import EngineResult
 
@@ -51,3 +60,82 @@ def test_runtime_error_logged_and_propagated(monkeypatch, caplog):
         runner.run_cases([Case("private", "2026")], ["income_tax"])
     assert len(caplog.messages) == 1
     assert "RuntimeError: projection unavailable" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "facts, message, expected",
+    [
+        # A short value is hidden as a whole word and leaves other words alone.
+        ({"a": 1, "b": "a"}, "shapes (10,1) at a variable", "shapes (10,[redacted]) at [redacted] variable"),
+        ({"a": True}, "True is not a period", "True is not a period"),
+        # One pass: no value is searched for inside an earlier replacement.
+        ({"a": "red", "b": "salary-77"}, "red salary-77", "[redacted] [redacted]"),
+        ({"a": 51234}, "bad pay=51234.0", "bad pay=[redacted].0"),
+    ],
+)
+def test_redaction_keeps_the_error_readable(facts, message, expected):
+    case = Case("private", "2026", facts=facts)
+    assert _batch_error_message(ValueError(message), [case]) == expected
+
+
+def test_an_unprintable_error_still_falls_back_to_single_cases(monkeypatch, caplog):
+    class Unprintable(Exception):
+        def __str__(self):
+            raise ValueError("no text")
+
+    def fail(batch, variables):
+        raise Unprintable
+
+    runner = PolicyEngineRunner()
+    result = EngineResult("policyengine", "private", {"income_tax": 1})
+    monkeypatch.setattr(runner, "_run_case_batch_once", fail)
+    monkeypatch.setattr(runner, "run_case", lambda case, variables: result)
+    assert runner.run_cases([Case("private", "2026")], ["income_tax"]) == [result]
+    assert "Unprintable: [unavailable]" in caplog.text
+
+
+def _compare(monkeypatch, tmp_path, failures, *args):
+    """``compare --output`` with stub engines; one failure count per batch."""
+    cli = importlib.import_module("axiom_oracles.cli")
+    cases = [Case(i, "2026") for i in range(len(failures))]
+    mapping = ProgramMapping(
+        standard="us:test#tax", description="Tax", category="tax", comparison="amount",
+        tolerance=1, targets={"axiom": "tax", "policyengine": "tax"},
+    )
+    pending = iter(failures)
+
+    class Runner:
+        def __init__(self, engine):
+            self.engine = engine
+
+        def run_cases(self, batch, variables):
+            results = [EngineResult(self.engine, c.case_id, {"tax": 1.0}) for c in batch]
+            if self.engine == "policyengine":
+                results = PolicyEngineResults(results)
+                results.batch_failures = next(pending)
+            return results
+
+    monkeypatch.setattr(cli, "_load_population_cases", lambda **kwargs: cases)
+    monkeypatch.setattr(cli, "_echo_resolved_axiom_composition", lambda *a: None)
+    monkeypatch.setattr(cli, "comparable_mappings", lambda *a, **k: [mapping])
+    monkeypatch.setattr(cli, "_prepare_cases_for_engines", lambda batch, *a, **k: batch)
+    monkeypatch.setattr(cli, "_build_runner", lambda engine, *a, **k: Runner(engine))
+    output = tmp_path / "report.json"
+    run = CliRunner().invoke(cli.cli, [
+        "compare", *args, "--output", str(output), "--comparison-batch-size", "1",
+    ])
+    assert run.exit_code == 0, run.output
+    return json.loads(output.read_text())["summary"], run.output
+
+
+@pytest.mark.parametrize("engines", [("axiom", "policyengine"), ("policyengine", "axiom")])
+def test_the_report_counts_failed_batches_over_the_whole_run(monkeypatch, tmp_path, engines):
+    summary, echoed = _compare(monkeypatch, tmp_path, [3, 0, 2], *engines)
+    assert summary["batch_failures_by_engine"] == {"policyengine": 5}
+    assert "Failed policyengine batches, re-run in smaller pieces: 5" in echoed
+
+
+def test_a_run_without_failed_batches_keeps_its_report_shape(monkeypatch, tmp_path):
+    summary, echoed = _compare(monkeypatch, tmp_path, [0], "axiom", "policyengine")
+    assert "batch_failures_by_engine" not in summary
+    assert "re-run in smaller pieces" not in echoed
