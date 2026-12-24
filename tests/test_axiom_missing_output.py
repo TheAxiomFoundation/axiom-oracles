@@ -648,20 +648,16 @@ def test_every_requested_output_has_its_value_or_its_error(
         metadata["axiom_input_record_overlays"] = [[]] * candidates
     held = [rule.get("id", rule["name"]) for rule in (*program, *parameters)]
 
-    runner = _runner(
+    results = _runner(
         tmp_path_factory.mktemp("missing"),
         program,
         parameters=parameters,
         prune=prune,
         values={output: _answer(program, parameters, output) for output in held},
-    )
-    asked = runner.missing_outputs(requested)
-    results = runner.run_cases(_cases(2, **metadata), requested)
+    ).run_cases(_cases(2, **metadata), requested)
 
     answers = {output: _answer(program, parameters, output) for output in requested}
     lacking = [output for output, answer in answers.items() if answer is None]
-    # Asking first (#760) finds what the run would report, with the same reasons.
-    assert list(asked) == lacking
     unselected = bool(selection and candidates) and (
         _answer(program, parameters, selection) is None
     )
@@ -675,7 +671,6 @@ def test_every_requested_output_has_its_value_or_its_error(
         assert len(result.errors) == len(lacking)
         for output, error in zip(lacking, result.errors):
             assert f"requested output `{output}`" in error
-            assert asked[output] == {output: error}
 
 
 def test_a_comparison_reports_the_missing_output_as_an_engine_error(tmp_path):

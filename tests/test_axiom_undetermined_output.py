@@ -334,6 +334,8 @@ def test_every_requested_output_has_a_value_or_one_reason(
         # A program that lists no rules leaves the judgement to the engine.
         _rules(*held, FEE),
         record_all_outputs=full_evidence,
+        # The trace has a value for every name. It must never be the answer.
+        trace={name: _scalar(99) for name in names},
     )
 
     results = runner.run_cases([_case(f"case-{i}") for i in range(count)], list(names))
@@ -351,6 +353,158 @@ def test_every_requested_output_has_a_value_or_one_reason(
                 "left out": [_unanswered(name)],
                 "not in the program": [_absent(name)],
             }.get(kind, [])
+
+
+# --- the trace is evidence and never an answer -----------------------------
+
+STEP = "us:made/up#step"
+
+
+def _silent_on(silent, value=_scalar(5)):
+    return lambda request, query, output: None if output == silent else value
+
+
+@pytest.mark.parametrize("silence", ["left out", "null"])
+def test_a_trace_entry_does_not_answer_a_requested_output(tmp_path, silence):
+    """The outside review's example, for a single case and for a batch."""
+    runner = _runner(
+        tmp_path,
+        _silent_on(FEE) if silence == "left out" else _silent_on(None, "null"),
+        record_all_outputs=True,
+        trace={FEE: _scalar(7), STEP: _scalar(3)},
+    )
+
+    for result in runner.run_cases([_case("a"), _case("b")], [FEE]):
+        assert result.values == {STEP: 3}
+        assert (result.errors, result.undetermined) == ((), {FEE: _unanswered(FEE)})
+
+
+@pytest.mark.parametrize(
+    ("rule", "requested"),
+    [
+        ({"id": FEE, "name": "fee"}, "fee"),
+        ({"name": "fee"}, FEE),
+    ],
+)
+@pytest.mark.parametrize("candidates", [0, 2])
+def test_a_trace_entry_under_either_name_does_not_answer_an_alias(
+    tmp_path, rule, requested, candidates
+):
+    queried = rule.get("id") or rule["name"]
+    metadata = {}
+    if candidates:
+        metadata = {
+            "axiom_input_record_overlays": [[]] * candidates,
+            "axiom_result_selection": {"strategy": "min", "output": ELIGIBLE},
+        }
+    [result] = _runner(
+        tmp_path,
+        _silent_on(queried),
+        [rule, *_rules(ELIGIBLE)],
+        record_all_outputs=True,
+        trace={queried: _scalar(7), requested: _scalar(8), STEP: _scalar(3)},
+    ).run_cases([_case(**metadata)], [requested, ELIGIBLE])
+
+    assert result.values == {STEP: 3, ELIGIBLE: 5}
+    assert result.errors == ()
+    assert result.undetermined == {requested: _unanswered(requested)}
+
+
+def test_an_alias_stays_unanswered_when_another_case_fails(tmp_path):
+    """The runner reruns the other cases alone, on a path of its own."""
+    answer = _engine([{"id": FEE, "name": "fee"}], _silent_on(FEE), {"fee": _scalar(8)})
+
+    def engine(args, **kwargs):
+        if args[1] == "run-compiled":
+            for query in json.loads(kwargs["input"])["queries"]:
+                if query["entity_id"].endswith("::broken"):
+                    error = f"missing input `x` for entity `{query['entity_id']}`"
+                    return subprocess.CompletedProcess(args, 1, stdout="", stderr=error)
+        return answer(args, **kwargs)
+
+    runner = AxiomRulesRunner(
+        program_path=tmp_path / "program.yaml",
+        binary_path=tmp_path / "axiom-rules",
+        subprocess_run=engine,
+        record_all_outputs=True,
+    )
+    cases = [_case("a"), _case("b", axiom_entity_id="broken"), _case("c")]
+
+    first, broken, last = runner.run_cases(cases, ["fee"])
+
+    assert broken.errors and not broken.undetermined
+    for result in (first, last):
+        assert (result.values, result.errors) == ({}, ())
+        assert result.undetermined == {"fee": _unanswered("fee")}
+
+
+def test_a_trace_entry_does_not_choose_a_candidate(tmp_path):
+    case = _case(
+        axiom_input_record_overlays=[[], []],
+        axiom_result_selection={"strategy": "min", "output": FEE},
+    )
+
+    [result] = _runner(
+        tmp_path, _silent_on(FEE), record_all_outputs=True, trace={FEE: _scalar(7)}
+    ).run_cases([case], [ELIGIBLE])
+
+    assert result.values == {}
+    assert result.errors == (
+        f"Axiom candidate selection found no numeric '{FEE}' result.",
+    )
+
+
+def test_a_trace_entry_does_not_answer_beside_a_sum(tmp_path):
+    """``fee`` is summed and answered. ``eligible`` is neither, only traced, and
+    the trace stays with the entity it belongs to."""
+    case = _case(
+        axiom_result_aggregation={
+            "strategy": "sum",
+            "entity_ids_by_output": {FEE: ["head", "spouse"]},
+        }
+    )
+
+    [result] = _runner(
+        tmp_path,
+        _silent_on(ELIGIBLE),
+        record_all_outputs=True,
+        trace={ELIGIBLE: _judgment("holds"), FEE: _scalar(9), STEP: _scalar(3)},
+    ).run_cases([case], [ELIGIBLE, FEE])
+
+    assert (result.values, result.errors) == ({FEE: 10, STEP: 3}, ())
+    assert result.undetermined == {ELIGIBLE: _unanswered(ELIGIBLE)}
+    assert result.raw["aggregation"]["components"] == [
+        {"entity_id": entity, "values": {ELIGIBLE: True, FEE: 5, STEP: 3}}
+        for entity in ("head", "spouse")
+    ]
+
+
+def test_a_trace_entry_does_not_answer_an_output_the_program_lacks(tmp_path):
+    [result] = _runner(
+        tmp_path, record_all_outputs=True, trace={ABSENT: _scalar(7)}
+    ).run_cases([_case(income=1)], [ELIGIBLE, ABSENT])
+
+    assert result.values == {ELIGIBLE: True}
+    assert result.errors == (_absent(ABSENT),)
+
+
+def test_full_evidence_does_not_change_the_verdict_or_the_credit(tmp_path):
+    reports = []
+    for full_evidence in (False, True):
+        left = _runner(
+            tmp_path,
+            _silent_on(FEE, _judgment("holds")),
+            record_all_outputs=full_evidence,
+            trace={FEE: _scalar(7)},
+        ).run_cases([_case()], [ELIGIBLE, FEE])
+        reports.append(_report([_case()], left, [_peer()]))
+
+    assert reports[0] == reports[1]
+    summary = reports[1]["summary"]
+    assert (summary["match_count"], summary["mismatch_count"]) == (1, 1)
+    assert summary["undetermined_count"] == 1
+    credited = {row["variable"] for row in reports[1]["attestation"]["outputs"]}
+    assert ELIGIBLE in credited and FEE not in credited
 
 
 # --- the comparator and the report ----------------------------------------

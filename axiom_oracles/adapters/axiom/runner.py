@@ -7,8 +7,8 @@ import re
 import subprocess
 import tempfile
 from calendar import monthrange
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Collection, Mapping
+from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -38,7 +38,6 @@ from ...engine_compat import (
 from ...engine_identity import (
     VERIFIED_RECEIPT,
     EngineIdentityError,
-    artifact_sha256,
     engine_receipt,
     has_binding_receipt,
     record_engine_receipt,
@@ -63,26 +62,8 @@ AXIOM_RULESPEC_REPO_ROOTS_ENV = "AXIOM_RULESPEC_REPO_ROOTS"
 FLOAT_ZERO_TOLERANCE = 1e-9
 
 
-@dataclass(frozen=True)
-class _CompiledProgram:
-    """A program ready to run. Its user holds this object and not only the path."""
-
-    path: Path
-    source: tuple[Any, ...] = ()
-    # None when the compiler reported success and wrote no file.
-    sha256: str | None = None
-    # The runner's own compile lives here and goes with the last reference, so
-    # a newer compile never takes the file from a call that is still running.
-    # None for a caller's artifact.
-    directory: tempfile.TemporaryDirectory[str] | None = None
-
-
 class AxiomRulesRunner(EngineAdapter):
-    """Adapter for executing Axiom RuleSpec programs.
-
-    A runner compiles its program once and keeps it for later calls, so every
-    batch of a comparison runs the same bytes.
-    """
+    """Adapter for executing Axiom RuleSpec programs."""
 
     name = "axiom"
 
@@ -105,10 +86,7 @@ class AxiomRulesRunner(EngineAdapter):
         batch_size: int = 5_000,
         subprocess_run: SubprocessRun = subprocess.run,
         require_verified_receipt: bool | None = None,
-        program_name: str = "compiled Axiom program",
     ) -> None:
-        # What messages about this runner's program call it.
-        self.program_name = program_name
         self.program_path = Path(program_path).expanduser() if program_path else None
         self.compiled_artifact_path = (
             Path(compiled_artifact_path).expanduser()
@@ -141,7 +119,6 @@ class AxiomRulesRunner(EngineAdapter):
             else bool(require_verified_receipt)
         )
         self._staged_roots: StagedRootCache | None = None
-        self._compiled: _CompiledProgram | None = None
         self.engine_receipt: dict[str, Any] | None = None
 
     def _verify_supplied_artifact(
@@ -222,8 +199,7 @@ class AxiomRulesRunner(EngineAdapter):
         """Run every case for ``variables``, or each for its declared outputs.
 
         Cases that declare the same outputs run together. All of them share one
-        compiled program, as do later calls, and the results keep the order of
-        ``cases``.
+        compiled program, and the results keep the order of ``cases``.
         """
 
         if not cases:
@@ -233,38 +209,16 @@ class AxiomRulesRunner(EngineAdapter):
         for index, case in enumerate(cases):
             groups.setdefault(explicit or tuple(case.outputs), []).append(index)
         results: dict[int, EngineResult] = {}
-        program = self._compiled_program()
-        for outputs, indices in groups.items():
-            group = self._run_cases_for_outputs(
-                [cases[index] for index in indices], list(outputs), program.path
-            )
-            results.update(zip(indices, group, strict=True))
+        with tempfile.TemporaryDirectory(prefix="axiom-oracles-") as temp_dir:
+            temp_path = Path(temp_dir)
+            program_path = self._program_path(temp_path)
+            artifact_path = self._artifact_path(temp_path, program_path)
+            for outputs, indices in groups.items():
+                group = self._run_cases_for_outputs(
+                    [cases[index] for index in indices], list(outputs), artifact_path
+                )
+                results.update(zip(indices, group, strict=True))
         return [results[index] for index in range(len(cases))]
-
-    def missing_outputs(self, variables: list[str]) -> dict[str, dict[str, str]]:
-        """The requested names the compiled program cannot answer, before any case runs.
-
-        Each comes with the outputs behind it that are missing and the reason.
-        ``run_cases`` makes the same check, and reports each one as an error on
-        every case. A caller that chose the names itself can leave them out
-        first.
-        """
-
-        requests = _targets_by_request(variables)
-        outputs = list(
-            dict.fromkeys(output for targets in requests.values() for output in targets)
-        )
-        program = self._compiled_program()
-        missing = _missing_outputs(
-            outputs,
-            _output_aliases_from_artifact(outputs, program.path),
-            program.path,
-        )
-        return {
-            variable: {output: missing[output] for output in targets if output in missing}
-            for variable, targets in requests.items()
-            if any(output in missing for output in targets)
-        }
 
     def _run_cases_for_outputs(
         self,
@@ -331,6 +285,13 @@ class AxiomRulesRunner(EngineAdapter):
             explained.append(
                 replace(
                     result,
+                    # Nobody queried an output the program lacks, so a value
+                    # under its name can only come from the trace.
+                    values={
+                        name: value
+                        for name, value in result.values.items()
+                        if name not in missing_outputs or name not in wanted
+                    },
                     errors=(*result.errors, *errors),
                     undetermined=_undetermined_outputs(held_outputs, result),
                 )
@@ -348,69 +309,6 @@ class AxiomRulesRunner(EngineAdapter):
             "metadata['axiom_inputs']; household projection is not implemented."
         )
 
-    def _compiled_program(self) -> _CompiledProgram:
-        """The program to run: the caller's artifact, or this runner's one compile.
-
-        A comparison calls the runner once per batch. The first call compiles,
-        and later calls reuse the file unless what it was compiled from has
-        changed. The file must still hold the bytes the engine wrote, and
-        :meth:`_execute_engine` refuses an engine other than the one that
-        compiled it.
-        """
-
-        if self.compiled_artifact_path is not None:
-            return _CompiledProgram(self._artifact_path(Path(), None))
-        source = self._program_source()
-        kept = self._compiled
-        if kept is not None and kept.source == source:
-            if kept.sha256 is not None:
-                verify_artifact_sha256(kept.path, kept.sha256)
-            return kept
-        directory = tempfile.TemporaryDirectory(prefix="axiom-oracles-")
-        temp_path = Path(directory.name)
-        path = self._artifact_path(temp_path, self._program_path(temp_path))
-        compiled = _CompiledProgram(
-            path=path,
-            source=source,
-            sha256=artifact_sha256(path) if path.exists() else None,
-            directory=directory,
-        )
-        self._compiled = compiled
-        return compiled
-
-    def _program_source(self) -> tuple[Any, ...]:
-        """What a compile starts from, to tell whether an earlier one still stands.
-
-        This holds the program's own text and the names of the RuleSpec
-        checkouts. A runner stages the modules a program imports once
-        (:class:`StagedRootCache`), so compiling again would read the same
-        copies.
-        """
-
-        if self.program_path is None:
-            text: str | bytes | None = self._generated_program()
-        else:
-            try:
-                text = self.program_path.read_bytes()
-            except OSError:
-                text = None
-        return (
-            self.program_path,
-            text,
-            self.generated_program_target,
-            self.rulespec_repo_roots or _default_rulespec_repo_roots(),
-        )
-
-    def _generated_program(self) -> str:
-        return yaml.safe_dump(
-            {
-                "format": "rulespec/v1",
-                "imports": list(self.program_imports),
-                "rules": [dict(rule) for rule in self.program_rules],
-            },
-            sort_keys=False,
-        )
-
     def _program_path(self, temp_dir: Path) -> Path | None:
         if self.program_path is not None:
             return self.program_path
@@ -421,7 +319,16 @@ class AxiomRulesRunner(EngineAdapter):
             self.generated_program_target,
         )
         program_path.parent.mkdir(parents=True, exist_ok=True)
-        program_path.write_text(self._generated_program())
+        program_path.write_text(
+            yaml.safe_dump(
+                {
+                    "format": "rulespec/v1",
+                    "imports": list(self.program_imports),
+                    "rules": [dict(rule) for rule in self.program_rules],
+                },
+                sort_keys=False,
+            )
+        )
         return program_path
 
     def _artifact_path(self, temp_dir: Path, program_path: Path | None) -> Path:
@@ -601,6 +508,7 @@ class AxiomRulesRunner(EngineAdapter):
                 output_targets,
                 artifact_path,
                 allowed_program_refs=allowed_program_refs,
+                output_aliases=output_aliases,
             )
 
         overlay_count = len(overlays_by_case[0])
@@ -627,6 +535,7 @@ class AxiomRulesRunner(EngineAdapter):
                 input_record_overlays=[
                     overlays[index] for overlays in overlays_by_case
                 ],
+                output_aliases=output_aliases,
             )
             for index in range(overlay_count)
         ]
@@ -657,6 +566,7 @@ class AxiomRulesRunner(EngineAdapter):
         *,
         allowed_program_refs: "_AllowedProgramRefs | None" = None,
         input_record_overlays: list[list[dict[str, Any]]] | None = None,
+        output_aliases: Mapping[str, str] | None = None,
     ) -> list[EngineResult]:
         results: list[EngineResult] = []
         for start in range(0, len(cases), self.batch_size):
@@ -673,6 +583,7 @@ class AxiomRulesRunner(EngineAdapter):
                     artifact_path,
                     allowed_program_refs=allowed_program_refs,
                     input_record_overlays=overlay_chunk,
+                    output_aliases=output_aliases,
                 )
             )
         return results
@@ -685,6 +596,7 @@ class AxiomRulesRunner(EngineAdapter):
         *,
         allowed_program_refs: "_AllowedProgramRefs | None" = None,
         input_record_overlays: list[list[dict[str, Any]]] | None = None,
+        output_aliases: Mapping[str, str] | None = None,
     ) -> list[EngineResult]:
         request = self._batched_execution_request(
             cases,
@@ -739,6 +651,7 @@ class AxiomRulesRunner(EngineAdapter):
                 error=error,
                 allowed_program_refs=allowed_program_refs,
                 input_record_overlays=input_record_overlays,
+                output_aliases=output_aliases,
             )
             if isolated is not None:
                 return isolated
@@ -787,6 +700,7 @@ class AxiomRulesRunner(EngineAdapter):
                 for index, case in enumerate(cases)
             ]
 
+        requested = {*output_targets, *(output_aliases or {})}
         return [
             EngineResult(
                 engine=self.name,
@@ -794,6 +708,7 @@ class AxiomRulesRunner(EngineAdapter):
                 values=_values_from_query_result(
                     query_result,
                     include_trace=self.record_all_outputs,
+                    requested=requested,
                 ),
                 raw=case_raw(
                     {
@@ -817,6 +732,7 @@ class AxiomRulesRunner(EngineAdapter):
         error: str,
         allowed_program_refs: "_AllowedProgramRefs | None",
         input_record_overlays: list[list[dict[str, Any]]] | None,
+        output_aliases: Mapping[str, str] | None,
     ) -> list[EngineResult] | None:
         """Keep one case's engine error from failing its whole batch.
 
@@ -857,6 +773,7 @@ class AxiomRulesRunner(EngineAdapter):
                     if input_record_overlays is not None
                     else None
                 ),
+                output_aliases=output_aliases,
             )
 
         # Any error from the run alone confirms the suspect, including a
@@ -949,10 +866,12 @@ class AxiomRulesRunner(EngineAdapter):
             else:
                 payload = response
         raw: Any = payload
+        requested = {*output_targets, *(output_aliases or {})}
         if not aggregation:
             values = _values_from_response(
                 payload,
                 include_trace=self.record_all_outputs,
+                requested=requested,
             )
         else:
             values, components, aggregation_errors = _sum_query_results(
@@ -960,6 +879,7 @@ class AxiomRulesRunner(EngineAdapter):
                 queries,
                 aggregation,
                 include_trace=self.record_all_outputs,
+                requested=requested,
             )
             raw = {
                 **payload,
@@ -1257,27 +1177,18 @@ def _strip_batch_namespace(error: str, index: int) -> str:
     return error.replace(f"entity `case-{index}::", "entity `")
 
 
-def _targets_by_request(variables: list[str]) -> dict[str, list[str]]:
-    """The Axiom outputs behind each request; one without a target stands for itself."""
+def _output_targets(variables: list[str] | None) -> list[str]:
+    """Axiom outputs for the requests; one without a mapped target stands for itself."""
 
+    if variables is None:
+        return []
     mappings = load_program_mappings()
-    return {
-        variable: engine_targets_for_concepts([variable], "axiom", mappings)
-        or [variable]
-        for variable in variables
-    }
-
-
-def _output_targets(variables: list[str]) -> list[str]:
-    """Axiom outputs for the requests, each once."""
-
-    return list(
-        dict.fromkeys(
-            output
-            for targets in _targets_by_request(variables).values()
-            for output in targets
+    targets: list[str] = []
+    for variable in variables:
+        targets.extend(
+            engine_targets_for_concepts([variable], "axiom", mappings) or [variable]
         )
-    )
+    return list(dict.fromkeys(targets))
 
 
 def _program_references(
@@ -1985,12 +1896,17 @@ def _values_from_response(
     payload: Mapping[str, Any],
     *,
     include_trace: bool = False,
+    requested: Collection[str] = (),
 ) -> dict[str, Any]:
     values: dict[str, Any] = {}
     for result in payload.get("results", []):
         if not isinstance(result, Mapping):
             continue
-        values.update(_values_from_query_result(result, include_trace=include_trace))
+        values.update(
+            _values_from_query_result(
+                result, include_trace=include_trace, requested=requested
+            )
+        )
     return values
 
 
@@ -2000,11 +1916,13 @@ def _sum_query_results(
     aggregation: Mapping[str, tuple[str, ...]],
     *,
     include_trace: bool = False,
+    requested: Collection[str] = (),
 ) -> tuple[dict[str, Any], list[dict[str, Any]], tuple[str, ...]]:
     """Sum requested numeric outputs across ordered entity query results.
 
-    Keep evidence for each component. Only the case entity's intermediates
-    belong on the top-level result, where requested sums take precedence.
+    Keep evidence for each component, with its whole trace. Only the case
+    entity's intermediates belong on the top-level result, where a requested
+    output has the engine's answer or no value.
     """
 
     query_results = [
@@ -2017,7 +1935,11 @@ def _sum_query_results(
         entity_id = query["entity_id"]
         values = _values_from_query_result(result, include_trace=include_trace)
         if any(output not in aggregation for output in query["outputs"]):
-            aggregated.update(values)
+            aggregated.update(
+                _values_from_query_result(
+                    result, include_trace=include_trace, requested=requested
+                )
+            )
         if any(output in aggregation for output in query["outputs"]):
             evidence.setdefault(entity_id, {}).update(values)
             by_entity.setdefault(entity_id, {}).update(
@@ -2061,7 +1983,15 @@ def _values_from_query_result(
     result: Mapping[str, Any],
     *,
     include_trace: bool = False,
+    requested: Collection[str] = (),
 ) -> dict[str, Any]:
+    """The answers under ``outputs``, and with ``include_trace`` the intermediates.
+
+    A trace entry under a ``requested`` name is left out. Only ``outputs`` holds
+    the answers, so a requested output the engine didn't answer has no value,
+    with or without evidence (axiom-oracles#761).
+    """
+
     values: dict[str, Any] = {}
     if include_trace:
         # Explain mode's trace holds the derived rules the engine has
@@ -2071,14 +2001,16 @@ def _values_from_query_result(
         # under ``<rule>@entity:<hex id>``. Those stay out: evidence is
         # scoped to the queried entity (as the closure query was), and the
         # hex encodes the batch namespace, so it would vary with a case's
-        # position in its batch. The queried outputs are written last, so
-        # they win over a trace entry with the same key.
+        # position in its batch. The answers are written last, so they win
+        # over a trace entry with the same key.
         trace = result.get("trace")
         if isinstance(trace, Mapping):
             for trace_key, node in trace.items():
-                if isinstance(
-                    node, Mapping
-                ) and _TRACE_RELATED_ENTITY_MARKER not in str(trace_key):
+                if (
+                    isinstance(node, Mapping)
+                    and _TRACE_RELATED_ENTITY_MARKER not in str(trace_key)
+                    and str(trace_key) not in requested
+                ):
                     values[str(trace_key)] = _output_value(node)
     for output_key, output in result.get("outputs", {}).items():
         if not isinstance(output, Mapping):

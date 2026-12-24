@@ -405,33 +405,6 @@ GEOID (`{type: census_place, geoid: "3651000"}`), while PolicyEngine and Axiom
 are scoped to the US. Comparing ACCESS NYC to PolicyEngine therefore resolves
 to the NYC scope automatically.
 
-The concept map doesn't know which outputs an Axiom program holds. So when neither
-`--concept` nor the suite names an output, `compare` compiles the program and asks
-it before the first batch. It leaves out the outputs that the program can't answer
-and prints them. The report lists them under `outputs_left_out`, with the program
-that was asked, their number, and the reason for each. This covers `--category` and
-`--include-components` too, because they name a group and not an output. An output
-that you or the suite name stays in: when the program lacks it, every case gets an
-engine error that says so. If the program can answer none of them, the run stops. A
-certificate doesn't accept a report that left outputs out.
-
-The outputs also select the program, unless you supply one. SNAP selects the bundled
-Colorado SNAP program. Otherwise a `us:tax/…` output selects the generated federal
-tax program, and any other output gets a program generated from its own module. So
-`compare axiom policyengine` with nothing named compares SNAP, and
-`--category tax` compares the two taxes that the federal program holds.
-
-Without `--concept`, `--jurisdiction-fips` makes a comparison with Axiom load only
-that state's cases. If you give no state, SNAP leaves out every household outside
-Colorado. `compare` prints how many, and the report has the number for the whole run
-in `cases_left_out`. Another state's SNAP needs its program in
-`--axiom-compiled-program` as well as `--jurisdiction-fips`.
-
-A `us:tax/…` output is asked about a tax unit and a benefit about a household, and one
-run asks about one of them. If nothing is named and a program that you supply answers
-both, the run stops and asks you to name one group. If you name both, the run goes
-on, but the values of one group are 0 or missing.
-
 Parent concepts compare only the parent output unless `--include-components` is
 supplied. For example, `--concept us:tax/federal-income-tax#liability` compares
 federal liability only; add `--include-components` when you also want mapped
@@ -476,7 +449,9 @@ when an output reads an input that the case leaves out, so that is an engine err
 and not an undetermined output. Reports in which every value came back, and reports
 from before these fields existed, have none of the three. If an engine gives no value
 for an eligibility output in any case, for whatever reason, the report raises the
-alarm `no_values` and not one about a constant answer.
+alarm `no_values` and not one about a constant answer. A requested output has a value
+only if the engine answered it. With full evidence the engine also returns a trace of
+its steps, and an entry there never fills in for an answer.
 
 TAXSIM and PRD are exposed as package adapters rather than separate comparison
 systems. The TAXSIM adapter projects thin `Case` objects to TAXSIM rows from

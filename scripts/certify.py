@@ -1086,22 +1086,6 @@ def _suite_verdict(entry: dict) -> tuple[dict, list[dict], list[str]]:
             f"{entry['suite']}: {error_count} engine error(s) recorded — "
             "errored cases are not comparisons"
         )
-    # `compare` leaves out inferred outputs that the Axiom program cannot
-    # answer, instead of recording an engine error for each (axiom-oracles#760).
-    # A certified suite names its outputs, so it has none.
-    left_out = report.get("outputs_left_out")
-    if left_out:
-        rows = left_out.get("concepts") if isinstance(left_out, dict) else None
-        concepts = [
-            str(row.get("concept"))
-            for row in (rows if isinstance(rows, list) else [])
-            if isinstance(row, dict)
-        ]
-        defects.append(
-            f"{entry['suite']}: the report leaves out outputs that the compiled "
-            f"Axiom program cannot answer ({', '.join(concepts) or 'unnamed'}) — "
-            "a certified suite names every output it compares"
-        )
 
     # Weighted evidence must not contradict the raw counts (a zero raw
     # mismatch count with nonzero weighted mismatch mass is hidden failure).

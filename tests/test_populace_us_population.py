@@ -1132,12 +1132,6 @@ def _capture_cli_population(
 
     def capture_runner(engine, *args, **kwargs):
         captured["concepts"] = args[3]
-        if "cases" not in captured:
-            # Built while the population loads, to ask the Axiom program about
-            # outputs nobody named. This stand-in has no program to ask, so
-            # every output stays.
-            assert engine == "axiom"
-            return types.SimpleNamespace()
         if build_runners:
             captured["runners"][engine] = original_build_runner(
                 engine, *args, **kwargs
@@ -1255,9 +1249,6 @@ def test_cli_benefit_and_mixed_surfaces_preserve_household_cases(
         monkeypatch, ["axiom", "policyengine", *selection]
     )
     assert captured["loader_kwargs"]["case_unit"] == "household"
-    # Load again with the grain the selector chose. The selector itself would
-    # ask the Axiom program again, after this helper has stopped the CLI.
-    del captured["loader_kwargs"]["case_unit_selector"]
     before = load_populace_us_cases(
         **captured["loader_kwargs"], microsimulation_factory=FakeMicrosimulation
     )
