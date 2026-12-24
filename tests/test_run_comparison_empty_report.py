@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
 
 import pytest
 import yaml
@@ -12,7 +13,7 @@ from tests.test_run_comparison import load_run_comparison_module
 COMMITTED = '{"suite": "made-up", "case_count": 5}\n'
 
 
-def _report(case_count, comparison_count):
+def _report(case_count, comparison_count, errors=0):
     return {
         "schema_version": "axiom.comparison_report.v2",
         "suite": "made-up",
@@ -22,6 +23,7 @@ def _report(case_count, comparison_count):
             "comparison_count": comparison_count,
             "match_count": comparison_count,
             "mismatch_count": 0,
+            **({"engine_error_count": errors} if errors else {}),
         },
         "aggregates": [],
         "cases": [],
@@ -30,7 +32,10 @@ def _report(case_count, comparison_count):
     }
 
 
-def _run(monkeypatch, tmp_path, report, *, reemitted=False, committed=True):
+def _run(
+    monkeypatch, tmp_path, report, *, reemitted=False, committed=True,
+    dashboard_copy=True, meanwhile=lambda module, output: None,
+):
     """Drive the real main() with a stand-in runner; return its three effects."""
     module = load_run_comparison_module()
     dashboard = tmp_path / "dashboard"
@@ -44,7 +49,7 @@ def _run(monkeypatch, tmp_path, report, *, reemitted=False, committed=True):
         "name: made-up\n"
         "runner:\n  type: fake\n  parameters: {sample_size: 0}\n"
         "artifacts:\n  report_basename: made-up\n"
-        "dashboard:\n  filename: made-up.json\n"
+        + ("dashboard:\n  filename: made-up.json\n" if dashboard_copy else "")
     )
     monkeypatch.setattr(module, "DASHBOARD_DATA_DIR", dashboard)
     monkeypatch.setattr(module, "COMPARISONS_DIR", comparisons)
@@ -52,7 +57,9 @@ def _run(monkeypatch, tmp_path, report, *, reemitted=False, committed=True):
     def runner(config, output):
         if reemitted:
             config["_reemitted_report"] = True
-        output.write_text(json.dumps(report))
+        if report is not None:
+            output.write_text(json.dumps(report))
+        meanwhile(module, output)
 
     monkeypatch.setitem(module.RUNNERS, "fake", runner)
     reports = tmp_path / "reports"
@@ -67,7 +74,7 @@ def _run(monkeypatch, tmp_path, report, *, reemitted=False, committed=True):
     return outcome, published, target
 
 
-@pytest.mark.parametrize("counts", [(0, 0), (3, 0)])
+@pytest.mark.parametrize("counts", [(0, 0), (3, 0), (None, 3), (3, None), (3, 3, 3)])
 def test_empty_run_is_refused_and_keeps_the_committed_report(
     monkeypatch, tmp_path, counts
 ):
@@ -97,12 +104,39 @@ def test_a_run_that_compared_something_still_publishes(monkeypatch, tmp_path):
     assert served["provenance"]["generated_at"]
 
 
+@pytest.mark.parametrize("report", [_report(0, 0), None])
+def test_a_suite_without_a_dashboard_copy_is_checked_too(monkeypatch, tmp_path, report):
+    with pytest.raises(json.JSONDecodeError) if report is None else nullcontext():
+        outcome, published, _ = _run(
+            monkeypatch, tmp_path, report, dashboard_copy=False
+        )
+        assert "compared nothing" in outcome and published == []
+    assert not list((tmp_path / "reports").glob("made-up*"))
+
+
+def test_a_first_skip_does_not_replace_a_report_published_meanwhile(
+    monkeypatch, tmp_path
+):
+    """A real run of the same day publishes while this one is skipping."""
+
+    def real_run(module, _output):
+        monkeypatch.setattr(
+            module, "_preserved_versioned_source_is_output", lambda *_: True
+        )
+
+    outcome, published, _ = _run(
+        monkeypatch, tmp_path, _report(0, 0),
+        reemitted=True, committed=False, meanwhile=real_run,
+    )
+    assert outcome == 0 and published == []
+
+
+def test_some_engine_errors_do_not_make_a_run_empty(monkeypatch, tmp_path):
+    outcome, published, _ = _run(monkeypatch, tmp_path, _report(3, 3, errors=2))
+    assert outcome == 0 and len(published) == 1
+
+
 CONFIG = {"runner": {"type": "fake", "parameters": {}}}
-
-
-@pytest.mark.parametrize("report", [{}, {"summary": None}, {"case_count": None}])
-def test_an_unrecorded_count_is_not_read_as_zero(report):
-    assert load_run_comparison_module()._compared_nothing(report, CONFIG) is False
 
 
 def test_only_a_fully_pending_grid_may_compare_nothing():

@@ -964,7 +964,8 @@ def _registry_suite(tmp_path, monkeypatch, run_comparison, rulespec_root):
     monkeypatch.setattr(run_comparison, "DASHBOARD_DATA_DIR", dashboard)
 
     def fake_runner(runner, output):
-        output.write_text(json.dumps({"compared_values": 1, "mismatch_count": 0}))
+        report = {"compared_values": 1, "mismatch_count": 0, "case_count": 1}
+        output.write_text(json.dumps({**report, "summary": {"comparison_count": 1}}))
 
     monkeypatch.setitem(run_comparison.RUNNERS, "fake-rw", fake_runner)
     output_dir = tmp_path / "reports"
@@ -1100,7 +1101,10 @@ def test_main_publishes_a_pinned_uk_grid_with_repository_relative_paths(
         if cmd[:2] != ["uv", "run"]:
             return real_run(cmd, **kwargs)
         assert "policyengine-uk==2.106.1" in cmd
-        generated.write_text(json.dumps({"summary": {"mismatch_count": 0}, "mismatches": []}))
+        summary = {"mismatch_count": 0, "comparison_count": 1}
+        generated.write_text(
+            json.dumps({"case_count": 1, "summary": summary, "mismatches": []})
+        )
 
     monkeypatch.setattr(run_comparison.subprocess, "run", generate)
     monkeypatch.setenv("AXIOM_ORACLES_RUN_KIND", "weekly")

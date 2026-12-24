@@ -754,18 +754,24 @@ def main() -> int:
         preserve_existing_versioned = bool(
             config["runner"].get("_reemitted_report")
         )
-        if adapted is not None and _compared_nothing(adapted, config):
+        # A suite with no dashboard copy is checked too; reading it also refuses
+        # a run that wrote no report at all.
+        checked = adapted or _adapt_to_v2(
+            staging, runner_type, config, suite=config["name"]
+        )
+        if _compared_nothing(checked, config):
             if not preserve_existing_versioned:
                 raise SystemExit(
-                    f"{config['name']}: the run compared nothing "
-                    f"(case_count {adapted.get('case_count')}); it was not "
-                    "published, and any committed report was left as it was"
+                    f"{config['name']}: the run compared nothing (case_count "
+                    f"{checked.get('case_count')}); refusing to publish it"
                 )
             # The runner skipped and had no committed report to copy. Its shell
             # stays in reports/ as the record of the skip; a dashboard copy
-            # would present a suite that has never run.
+            # would present a suite that has never run. Keep dashboard_target:
+            # it protects a real report published meanwhile.
             print(f"Not publishing an empty dashboard report for {config['name']}")
-            dashboard_target = None
+            adapted = None
+        del checked
 
         # Publish the report and its dashboard copy as a pair under an
         # exclusive same-directory lock, so two same-day runs cannot
@@ -974,21 +980,29 @@ def _write_full_v2_report(adapted: dict, output: Path) -> Path:
 
 
 def _compared_nothing(report: dict, config: dict) -> bool:
-    """Whether a v2 report records zero cases or zero comparisons.
+    """Whether a v2 report shows no comparison that ran.
 
     Such a report carries no evidence, so a fresh stamp on it, or replacing a
     committed report with it, would claim a run that did not happen (#262,
-    #355). A count the report does not record is not read as zero. A grid whose
-    config declares every output ``pending-encoding`` compares nothing by
-    design: it publishes its cases as "0 of N outputs compared".
+    #355). That is zero cases, zero comparisons, or an engine error on every
+    comparison. A suite with a dashboard copy must also record both counts. A
+    grid whose config declares every output ``pending-encoding`` compares
+    nothing by design: it publishes its cases as "0 of N outputs compared".
     """
+    summary = report.get("summary") or {}
     counts = [report.get("case_count")]
     outputs = config["runner"].get("parameters", {}).get("outputs")
     if not isinstance(outputs, dict) or any(
         entry.get("status") != "pending-encoding" for entry in outputs.values()
     ):
-        counts.append((report.get("summary") or {}).get("comparison_count"))
-    return any(type(count) is int and count <= 0 for count in counts)
+        compared = summary.get("comparison_count")
+        counts.append(compared)
+        errors = summary.get("engine_error_count")
+        if type(errors) is int and type(compared) is int and errors >= compared:
+            return True
+    if not config.get("dashboard", {}).get("filename"):
+        counts = [count for count in counts if count is not None]
+    return any(type(count) is not int or count <= 0 for count in counts)
 
 
 def _guard_unclean_rulespec_trees(name: str, provenance: dict) -> None:
