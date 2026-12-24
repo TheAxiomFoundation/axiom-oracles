@@ -69,6 +69,11 @@ export const ORACLE_IDENTITY = {
     what: "SPSD/M — Statistics Canada's Social Policy Simulation Database and Model, the reference Canadian tax–transfer microsimulation, run under licence over its synthetic database. Results carry the SPSD/M licence attribution; per-household evidence stays local.",
     url: "https://www.statcan.gc.ca/en/microsimulation/spsdm/spsdm",
   },
+  "treasury-incomeexplorer": {
+    org: "New Zealand Treasury",
+    what: "Income Explorer shows how taxes and benefits change as earnings rise in New Zealand.",
+    url: "https://github.com/Treasury-Analytics-and-Insights/IncomeExplorer",
+  },
 };
 
 /**

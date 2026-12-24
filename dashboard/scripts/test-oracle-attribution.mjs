@@ -21,8 +21,7 @@ import {
   suiteRegion,
   ukmodAcknowledgement,
 } from "../src/utils/suites.js";
-import { ORACLE_IDENTITY } from "../src/components/OraclesV2.jsx";
-import { attributedOracles } from "../src/utils/oracleIdentity.js";
+import { ORACLE_IDENTITY, attributedOracles } from "../src/utils/oracleIdentity.js";
 import { crossCheckCount, groupByOracle, verificationReports } from "../src/utils/roster.js";
 import { engineLabel, mismatchKindLabel } from "../src/utils/format.js";
 
@@ -315,8 +314,8 @@ for (const id of roster.keys()) {
   assert.ok(identity, `oracle ${id} reaches the roster with no ORACLE_IDENTITY entry`);
   assert.ok(identity.org && identity.what && identity.url, `incomplete identity for ${id}`);
 }
+for (const id of PLATFORM_MODELS) assert.ok(roster.has(id), `no ${id} card on the roster`);
 assert.equal(engineLabel("treasury-incomeexplorer"), "New Zealand Treasury Income Explorer");
-
 assert.deepEqual(PLATFORM_MODELS.map(engineLabel), ["EUROMOD", "UKMOD", "SOUTHMOD"]);
 assert.equal(ORACLE_IDENTITY.euromod.org, "European Commission JRC");
 assert.equal(ORACLE_IDENTITY.ukmod.org, "University of Essex (CeMPA)");

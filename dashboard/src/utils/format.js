@@ -6,7 +6,7 @@ export function formatProgramLabel(suites) {
 
   const family = FAMILY_LABELS[meta.family] || meta.family.replaceAll("_", " ");
   const state = meta.region === "us" && US_STATE_NAMES[meta.jurisdiction];
-  return state ? `${state} ${family}` : family;
+  return state ? `${state} ${family.replace(/^State /, "state ")}` : family;
 }
 
 export function formatCurrency(value) {
@@ -44,6 +44,17 @@ export function formatAgreementRate(rate, mismatches = 0) {
   if (oneDecimal !== "100.0") return `${oneDecimal}%`;
   const twoDecimals = rate.toFixed(2);
   return twoDecimals !== "100.00" ? `${twoDecimals}%` : ">99.99%";
+}
+
+/**
+ * Format an explained rate. Published rates are already rounded, so the rate
+ * alone cannot show that every mismatch is explained: 100% also needs an
+ * unexplained count of zero, and a rate below 100 never reads as 100%.
+ */
+export function formatExplainedRate(rate, unexplained) {
+  if (rate == null) return "—";
+  if (rate < 100) return formatAgreementRate(rate, 1);
+  return unexplained > 0 ? ">99.99%" : "100%";
 }
 
 export function formatDiff(value) {

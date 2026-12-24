@@ -10,6 +10,8 @@ import * as suites from "../src/utils/suites.js";
 import * as format from "../src/utils/format.js";
 import { countUnexplained } from "../src/utils/programs.js";
 import { reportHouseholds } from "../src/utils/roster.js";
+// CI names this file, so it also runs the label tests.
+import "./test-dashboard-labels.mjs";
 import legacyRendering from "./fixtures/uncompared-rollups-legacy.json";
 
 const root = new URL("../../", import.meta.url);
