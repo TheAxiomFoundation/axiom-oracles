@@ -384,13 +384,14 @@ class PolicyEngineRunner(EngineAdapter):
             case,
             variables=variables,
         )
+        people_count = len(household_input["people"])
         try:
             result = pe.us.calculate_household(
                 **household_input,
                 extra_variables=variables,
             )
             annual_values = {
-                variable: _household_result_value(result, variable)
+                variable: _household_result_value(result, variable, people_count)
                 for variable in variables
             }
             requested_values = self._requested_period_values(
@@ -419,7 +420,7 @@ class PolicyEngineRunner(EngineAdapter):
                         **household_input,
                         extra_variables=[variable],
                     )
-                    annual_value = _household_result_value(result, variable)
+                    annual_value = _household_result_value(result, variable, people_count)
                     requested_values = self._requested_period_values(
                         pe,
                         [case],
@@ -452,13 +453,14 @@ class PolicyEngineRunner(EngineAdapter):
         values = {}
         errors = []
         household_input = self._build_household_calculator_input(household)
+        people_count = len(household_input["people"])
         try:
             result = pe.us.calculate_household(
                 **household_input,
                 extra_variables=variables,
             )
             values = {
-                variable: _household_result_value(result, variable)
+                variable: _household_result_value(result, variable, people_count)
                 for variable in variables
             }
         except Exception:
@@ -468,7 +470,7 @@ class PolicyEngineRunner(EngineAdapter):
                         **household_input,
                         extra_variables=[variable],
                     )
-                    values[variable] = _household_result_value(result, variable)
+                    values[variable] = _household_result_value(result, variable, people_count)
                 except (
                     Exception
                 ) as exc:  # pragma: no cover - depends on PE variable set
@@ -1285,7 +1287,9 @@ def _entity_rows_value(row_ids, entity_ids, values) -> float | bool | _InvalidOu
     return PolicyEngineRunner._coerce_value(list(values))
 
 
-def _household_result_value(result, variable: str) -> float | bool | _InvalidOutput:
+def _household_result_value(
+    result, variable: str, people_count: int
+) -> float | bool | _InvalidOutput:
     for entity_name in ("tax_unit", "household", "spm_unit", "family", "marital_unit"):
         entity_result = _result_child(result, entity_name)
         if _result_contains(entity_result, variable):
@@ -1300,6 +1304,8 @@ def _household_result_value(result, variable: str) -> float | bool | _InvalidOut
             for person in people
         ]
         if any(_result_contains(person, variable) for person in people):
+            if len(people) != people_count:
+                return _InvalidOutput("not one row per entity")
             return PolicyEngineRunner._coerce_value(values)
 
     raise KeyError(variable)

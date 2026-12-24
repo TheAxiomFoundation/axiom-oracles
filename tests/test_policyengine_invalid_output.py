@@ -22,7 +22,8 @@ from axiom_oracles.bridges.snap_populace import (
 )
 from axiom_oracles.comparison.comparator import Comparator
 from axiom_oracles.comparison.mappings import ProgramMapping
-from axiom_oracles.core.case import Case, Entity
+from axiom_oracles.core.case import Case, Concepts, Entity
+from axiom_oracles.core.household import Household, Person
 from axiom_oracles.core.results import EngineResult
 
 NAN, INF = math.nan, math.inf
@@ -32,7 +33,7 @@ ERROR = "tax: missing or nonfinite output"
 @pytest.mark.parametrize(
     "returned",
     [[NAN], [INF], [-INF], [INF, -INF], [100.0, NAN], [None], [True, None], [],
-     ["UNKNOWN"], np.array([]), np.array([5.0, NAN]), np.float64(NAN), None],
+     ["UNKNOWN"], [10**400], np.array([]), np.array([5.0, NAN]), np.float64(NAN), None],
 )
 def test_invalid_returns_are_not_numbers(returned) -> None:
     assert isinstance(PolicyEngineRunner._coerce_value(returned), _InvalidOutput)
@@ -71,6 +72,45 @@ def test_single_case_keeps_valid_outputs_beside_the_error(monkeypatch) -> None:
     assert result.errors == (ERROR,)
 
 
+def test_household_keeps_valid_outputs_beside_the_error(monkeypatch) -> None:
+    _calculator(monkeypatch, NAN)
+    household = Household(people=(Person(age=30),))
+    result = PolicyEngineRunner().run_household(household, ["tax", "credit"])
+    assert (result.values, result.errors) == ({"credit": 0.0}, (ERROR,))
+
+
+@pytest.mark.parametrize("period", ["2026", "2026-01"])
+def test_several_returns_keep_valid_outputs_beside_the_error(
+    monkeypatch, period
+) -> None:
+    # A household with two returns has its own path through run_case.
+    definition = SimpleNamespace(
+        definition_period="month", entity=SimpleNamespace(key="tax_unit")
+    )
+    ids = ["case_0__tax_unit", "case_0__tax_unit_1"]
+    simulation = SimpleNamespace(
+        calculate=lambda name, period: np.array([5.0, NAN if name == "tax" else 2.0]),
+        populations={"tax_unit": SimpleNamespace(ids=ids)},
+        tax_benefit_system=SimpleNamespace(
+            variables={"tax": definition, "credit": definition}
+        ),
+    )
+    for name, returned in {
+        "_policyengine_us_simulation": simulation,
+        "_optional_policyengine": SimpleNamespace(us=SimpleNamespace(model=None)),
+        "_policyengine_definition_period": "month",
+    }.items():
+        monkeypatch.setattr(runner_module, name, lambda *_, _value=returned: _value)
+    role = {Concepts.TAX_UNIT_RELATION: "HeadOfHousehold"}
+    filers = tuple(
+        Entity(f"p{unit}", "person", {Concepts.TAX_UNIT_ID: unit, **role})
+        for unit in (1, 2)
+    )
+    case = Case(case_id="c0", period=period, entities=filers)
+    result = PolicyEngineRunner().run_case(case, ["tax", "credit"])
+    assert (result.values, result.errors) == ({"credit": 7.0}, (ERROR,))
+
+
 def test_invalid_answer_never_matches_an_axiom_zero(monkeypatch) -> None:
     mapping = ProgramMapping(
         standard="test:tax", description="tax", category="tax",
@@ -88,8 +128,11 @@ def test_invalid_answer_never_matches_an_axiom_zero(monkeypatch) -> None:
         assert household.right_errors == (() if matches else (ERROR,))
 
 
-def _run_batch(monkeypatch, period, annual, requested=None):
-    """Run the real batch path over made-up output rows."""
+def _run_batch(monkeypatch, period, annual, requested=None, returned=None):
+    """Run the real batch path over made-up output rows.
+
+    ``returned`` picks the rows that come back, by default each one once.
+    """
     pytest.importorskip("pandas")
     monkeypatch.setitem(
         __import__("sys").modules, "microdf",
@@ -101,6 +144,8 @@ def _run_batch(monkeypatch, period, annual, requested=None):
             tables = {k: frame.copy() for k, frame in vars(dataset.data).items()}
             tables["tax_unit"]["tax"] = annual
             tables["tax_unit"]["credit"] = 7.0
+            if returned is not None:
+                tables["tax_unit"] = tables["tax_unit"].iloc[returned]
             self.output_dataset = SimpleNamespace(data=SimpleNamespace(**tables))
 
         def run(self):
@@ -148,6 +193,16 @@ def test_batch_reports_only_the_invalid_case(monkeypatch) -> None:
     ]
 
 
+@pytest.mark.parametrize("returned", [[0, 2], [0, 1, 1, 2]], ids=["lost", "doubled"])
+def test_batch_refuses_only_the_case_with_a_wrong_row(monkeypatch, returned) -> None:
+    refused = tuple(f"{name}: not one row per entity" for name in ("tax", "credit"))
+    assert _run_batch(monkeypatch, "2026", [0.0, 20.0, 30.0], returned=returned) == [
+        ({"tax": 0.0, "credit": 7.0}, ()),
+        ({}, refused),
+        ({"tax": 30.0, "credit": 7.0}, ()),
+    ]
+
+
 def test_requested_month_decides_month_defined_outputs(monkeypatch) -> None:
     # c0: another month is missing, this one is not. c1: this month is missing.
     assert _run_batch(
@@ -180,6 +235,19 @@ def test_snapscreener_ok_without_an_amount_is_not_zero(benefit) -> None:
     assert not invalid["pe_snapscreener_match"]
     assert zero["snapscreener_status"] == "OK" and zero["snapscreener_snap"] == 0
     assert zero["axiom_snapscreener_match"] and zero["pe_snapscreener_match"]
+
+
+@pytest.mark.parametrize(
+    ("returned", "verdict"),
+    [(True, True), (False, False), (None, None), ("unknown", None)],
+)
+def test_snapscreener_eligibility_is_a_verdict_or_nothing(returned, verdict) -> None:
+    row = {"axiom_snap_allotment": 0.0, "pe_snap": 0.0,
+           "pe_snap_eligible": True, "axiom_snap_eligible": "holds"}
+    answer = {"status": "OK", "estimated_monthly_benefit": 0,
+              "estimated_eligibility": returned}
+    add_snapscreener_results([row], [{"state_or_territory": "CO"}], [answer], 1.5)
+    assert row["snapscreener_eligible"] is verdict
 
 
 def _judgment(outcome):
@@ -260,7 +328,84 @@ def test_a_lost_or_doubled_row_is_not_a_smaller_or_larger_sum() -> None:
             _InvalidOutput,
         )
     assert runner_module._entity_rows_value(["b", "a"], ["a", "b"], [100, 50]) == 150
-    people = SimpleNamespace(person=[{"x": 100.0}, {}])
-    assert isinstance(
-        runner_module._household_result_value(people, "x"), _InvalidOutput
+    one, no = {"x": 100.0}, {}
+    for people, valid in (([one, one], True), ([one, no], False), ([one], False)):
+        value = runner_module._household_result_value({"person": people}, "x", 2)
+        assert value == 200 if valid else isinstance(value, _InvalidOutput)
+
+
+def test_medicaid_category_summary_counts_the_uncompared(capsys) -> None:
+    medicaid_populace.print_category_summary(
+        [{"pe_medicaid_category": "ADULT", "error": "policyengine: invalid"}]
     )
+    assert "match_rate=0.00%; uncompared=1;" in capsys.readouterr().out
+
+
+def _load_medicaid(monkeypatch, *, absent=(), positive_only=False, **returned):
+    """Run the real Medicaid loader over three made-up adults in Colorado."""
+    columns = {
+        "household_id": [1], "state_code_str": ["CO"], "person_household_id": [1] * 3,
+        "age": [40.0] * 3, "medicaid_income_level": [1.0] * 3,
+        "medicaid_category": ["ADULT"] * 3, "is_medicare_eligible": [True] * 3,
+        "medicaid_work_requirement_eligible": [True] * 3, **returned,
+    }
+
+    def calculate(name, period):
+        column = columns.get(name, [True] * 3)
+        if isinstance(column, Exception):
+            raise column
+        return np.array(column)
+
+    system = SimpleNamespace(variables=columns.keys() - set(absent))
+    sim = SimpleNamespace(calculate=calculate, tax_benefit_system=system)
+    monkeypatch.setitem(
+        __import__("sys").modules, "policyengine_us",
+        SimpleNamespace(Microsimulation=lambda **_: sim),
+    )
+    monkeypatch.setattr(
+        medicaid_populace, "load_populace_dataset", lambda *_, **__: object()
+    )
+    return medicaid_populace.load_policyengine_cases(
+        base_inputs={}, period=medicaid_populace.month_period(2027, 1),
+        state_filter="CO", sample_size=None, pre_sample_households_count=None,
+        positive_only=positive_only, populace_year=2024,
+    )
+
+
+@pytest.mark.parametrize("invalid", [NAN, None])
+def test_medicaid_loader_keeps_an_invalid_answer(monkeypatch, invalid) -> None:
+    answers = {medicaid_populace.COMPARED_POLICYENGINE_OUTPUT: [True, False, invalid]}
+    cases = _load_medicaid(monkeypatch, positive_only=True, **answers)
+    assert [case.person_index for case in cases] == [0, 2]
+
+
+@pytest.mark.parametrize(
+    ("variable", "invalid"),
+    [
+        ("age", NAN), ("is_adult_for_medicaid_fc", NAN),
+        ("is_ssi_recipient_for_medicaid", None), ("is_medicare_eligible", NAN),
+        ("medicaid_work_requirement_eligible", None),
+        ("medicaid_category", ""), ("medicaid_category", None),
+        ("medicaid_category", NAN),
+    ],
+)
+def test_medicaid_loader_refuses_an_invalid_input(
+    monkeypatch, variable, invalid
+) -> None:
+    valid = "ADULT" if variable == "medicaid_category" else 1.0
+    assert len(_load_medicaid(monkeypatch, **{variable: [valid] * 3})) == 3
+    with pytest.raises(ValueError, match="PolicyEngine person_1 "):
+        _load_medicaid(monkeypatch, **{variable: [valid, invalid, valid]})
+
+
+@pytest.mark.parametrize(
+    ("variable", "default"),
+    [("is_medicare_eligible", False), ("medicaid_work_requirement_eligible", True)],
+)
+def test_medicaid_default_is_not_for_a_failed_formula(
+    monkeypatch, variable, default
+) -> None:
+    cases = _load_medicaid(monkeypatch, absent=[variable])
+    assert [case.pe_outputs[variable] for case in cases] == [default] * 3
+    with pytest.raises(ArithmeticError, match="broken"):
+        _load_medicaid(monkeypatch, **{variable: ArithmeticError("broken")})

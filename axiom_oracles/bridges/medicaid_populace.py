@@ -299,10 +299,10 @@ def calculate(sim: Any, name: str, period: str | int) -> np.ndarray:
 def calculate_or_default(
     sim: Any, name: str, period: str | int, default: Any, size: int
 ) -> np.ndarray:
-    try:
+    """The default is for a release without the variable, not for its failure."""
+    if name in sim.tax_benefit_system.variables:
         return calculate(sim, name, period)
-    except Exception:
-        return np.full(size, default)
+    return np.full(size, default)
 
 
 def resolve_program_path(workspace_root: Path, override: Path | None) -> Path:
@@ -849,6 +849,13 @@ def load_policyengine_cases(
         for name, column in values.items():
             if name not in _NOT_NUMERIC_AXIOM_INPUTS:
                 require_support_value(column[index], name, index, entity="person")
+        # Enum names are upper case, which "", "nan" and "None" are not.
+        category = str(values["medicaid_category"][index])
+        if not category.isupper():
+            raise ValueError(
+                f"PolicyEngine person_{index} medicaid_category: no category "
+                f"({category!r})"
+            )
         age = float(values["age"][index])
         child_mandatory = bool(
             (age < 1 and values["infant_fc"][index])
@@ -1165,14 +1172,16 @@ def print_category_summary(rows: list[dict[str, Any]]) -> None:
     print("PE Medicaid category summary:", flush=True)
     for item in category_rows:
         compared = int(item["compared"])
+        uncompared = int(item["uncompared"])
         mismatches = int(item["mismatches"])
-        match_rate = (compared - mismatches) / compared if compared else 1.0
+        match_rate = (compared - mismatches) / (compared + uncompared)
         print(
             "  "
             f"{item['category']}: compared={compared:,}; "
             f"pe_eligible={int(item['pe_eligible']):,}; "
             f"axiom_eligible={int(item['axiom_eligible']):,}; "
             f"mismatches={mismatches:,}; match_rate={match_rate:.2%}; "
+            f"uncompared={uncompared:,}; "
             "pe_true_axiom_false="
             f"{int(item['pe_true_axiom_false']):,}; "
             "pe_false_axiom_true="
