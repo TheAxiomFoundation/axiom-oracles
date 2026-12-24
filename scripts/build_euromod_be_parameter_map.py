@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+from collections import Counter
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -1151,12 +1152,12 @@ def rule_unit(rule: dict) -> str:
 
 def yaml_entry(node: yaml.Node, *keys: str) -> yaml.Node:
     for key in keys:
-        for name, value in node.value:
-            if name.value == key:
-                node = value
-                break
-        else:
+        values = [value for name, value in node.value if name.value == key]
+        if not values:
             raise ValueError(f"Missing YAML key {key!r}")
+        if len(values) > 1:
+            raise ValueError(f"Repeated YAML key {key!r}")
+        node = values[0]
     return node
 
 
@@ -1210,8 +1211,9 @@ def override_line(oracle: Snapshot, node: yaml.ScalarNode, identifier: str, path
         offset += len(entry) + 1
     if [key for key, _ in located] != names:
         raise ValueError(f"cannot locate the overrides in {node.value!r}")
-    # A repeated name and group takes its last value.
-    lines = [line for (name, _), line in dict(located).items() if name == identifier]
+    if len(set(names)) < len(names):
+        raise ValueError(f"repeated override in {node.value!r}")
+    lines = [line for (name, _), line in located if name == identifier]
     if not lines:
         raise ValueError(f"missing override {identifier!r}")
     return min(lines)
@@ -1223,7 +1225,7 @@ def assignments(statements):
             case (
                 ast.Assign(targets=[target], value=value)
                 | ast.AnnAssign(target=target, value=value)
-            ):
+            ) if value is not None:
                 yield target, value
 
 
@@ -1285,6 +1287,69 @@ def mentions(node, name) -> int:
     )
 
 
+def rebinds(function, name) -> bool:
+    """Whether a match, except, import, def or class in the function binds the name."""
+    return any(
+        name == value or (isinstance(value, list) and name in value)
+        for node in ast.walk(function)
+        if node is not function
+        and isinstance(
+            node,
+            (ast.stmt, ast.pattern, ast.ExceptHandler, ast.alias),
+        )
+        for _, value in ast.iter_fields(node)
+    )
+
+
+def built_rows(node, constructor) -> list:
+    """Return the constructor calls that are this row or these listed rows."""
+    calls = node.elts if isinstance(node, ast.List) else [node]
+    for call in calls:
+        match call:
+            case ast.Call(func=ast.Name(id=name)) if name == constructor:
+                continue
+        return []
+    return calls
+
+
+def returns_rows_as_built(module, constructor, strings) -> bool:
+    """Whether every use of the constructor hands on its rows unchanged.
+
+    A row may go straight into ``euromod_inputs``, or into a named list that the
+    function only builds and returns.
+    """
+    accepted = 0
+    for function in module.body:
+        gathered, returned = Counter(), Counter()
+        for node in ast.walk(function):
+            match node:
+                case ast.Dict():
+                    entry = dictionary_entry(node, "euromod_inputs", strings)
+                    accepted += len(built_rows(entry and entry[1], constructor))
+                case (
+                    ast.Assign(targets=[ast.Name(id=name)], value=value)
+                    | ast.Expr(
+                        value=ast.Call(
+                            func=ast.Attribute(
+                                value=ast.Name(id=name), attr="append" | "extend"
+                            ),
+                            args=[ast.GeneratorExp(elt=value) | value],
+                            keywords=[],
+                        )
+                    )
+                ):
+                    rows = built_rows(value, constructor)
+                    accepted += len(rows)
+                    if rows:
+                        gathered[name] += 1
+                case ast.Return(value=ast.Name(id=name)):
+                    returned[name] += 1
+        for name, uses in gathered.items():
+            if mentions(function, name) != uses + returned[name]:
+                return False
+    return accepted == mentions(module, constructor)
+
+
 def sole_return(function):
     """Return the function's only return statement when it runs on every path."""
     match [node for node in ast.walk(function) if isinstance(node, ast.Return)]:
@@ -1301,6 +1366,7 @@ def submitted_states(function, name, update):
     submission = sole_return(function)
     if (
         submission is None
+        or rebinds(function, name)
         # The return itself may change the object if it uses it twice.
         or mentions(submission, name) != 1
         # A nested function may change the object wherever it is called.
@@ -1412,6 +1478,8 @@ def returned_bridge_entries(function, identifier, strings):
 
 def bridge_local_value(node, function):
     if isinstance(node, ast.Name):
+        if rebinds(function, node.id):
+            return None
         use = (node.lineno, node.col_offset)
         for statement in reversed(function.body):
             if (statement.lineno, statement.col_offset) > use:
@@ -1474,6 +1542,9 @@ def record_bridge_inputs(call, functions):
 def bridge_input_lists(spec, function, strings, functions):
     """Return the input expressions of each branch, or nothing if one is unknown."""
     if isinstance(spec, ast.Dict):
+        if any(static_string(key, strings) is None for key in spec.keys):
+            # An unpacking or an unknown key may hold the "inputs" the CLI prefers.
+            return ()
         entry = dictionary_entry(spec, "inputs", {}) or dictionary_entry(
             spec, "input", {}
         )
@@ -1576,7 +1647,13 @@ def suite_evidence(oracle: Snapshot, binding: Binding) -> dict:
             dictionary_entry(row, identifier, {})
             for row in (rows.elts if isinstance(rows, ast.List) else [rows])
         ]
-        if not matches or None in matches:
+        if (
+            not matches
+            or None in matches
+            or not returns_rows_as_built(
+                oracle.python_module(path), function.name, suite_strings(oracle, path)
+            )
+        ):
             raise ValueError(
                 f"{path}:{function.name}: cannot find input {identifier!r}"
             )

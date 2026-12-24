@@ -162,6 +162,17 @@ def test_rows_are_unique_and_use_valid_dates_units_and_statuses():
     )
 
 
+def test_committed_suites_still_give_the_evidence_in_the_map():
+    mapped = [
+        row["evidence"]["axiom_oracles"]
+        for policy in document()["policies"]
+        for row in policy["rows"]
+    ]
+    oracle = builder.Snapshot(ROOT)
+    for binding in builder.EXTRA_BINDINGS:
+        assert builder.oracle_evidence(oracle, binding) in mapped, binding
+
+
 def commit_fixture(root, files):
     """Create an isolated Git snapshot with a fixed author and date."""
     root.mkdir()
@@ -683,6 +694,11 @@ MATERNITY_INPUTS = "    bridge_inputs = [uncapped_daily_input]\n" + CONDITIONAL_
         "    alias = bridge_inputs\n    alias.clear()\n",
         "    for _ in range(1):\n        bridge_inputs.pop(0)\n",
         "    if apply_daily_cap:\n        return None\n",
+        "    match [capped_daily_input]:\n        case bridge_inputs:\n            pass\n",
+        "    try:\n        pass\n    except ValueError as bridge_inputs:\n        pass\n",
+        "    import os as bridge_inputs\n",
+        "    def bridge_inputs(): pass\n",
+        "    match 1:\n        case uncapped_daily_input:\n            pass\n",
     ],
     ids=[
         "reassigned-item",
@@ -694,6 +710,11 @@ MATERNITY_INPUTS = "    bridge_inputs = [uncapped_daily_input]\n" + CONDITIONAL_
         "alias",
         "loop",
         "early-return",
+        "match-capture",
+        "except-as",
+        "import-as",
+        "def",
+        "captured-input-name",
     ],
 )
 def test_bridge_inputs_overwritten_before_the_return_are_refused(tmp_path, change):
@@ -754,6 +775,11 @@ def test_bridge_inputs_that_may_miss_the_destination_are_refused(tmp_path, input
             '                    "cleared": bridge_inputs.clear(),\n',
         ),
         (
+            '                    "inputs": bridge_inputs,\n',
+            '                    **{"inputs": [capped_daily_input]},\n'
+            '                    "input": [uncapped_daily_input],\n',
+        ),
+        (
             """\
             EUROMOD_TO_AXIOM_INPUT_BRIDGE: {
                 "yem": {
@@ -766,7 +792,7 @@ def test_bridge_inputs_that_may_miss_the_destination_are_refused(tmp_path, input
             '            "later": bridge_inputs,\n',
         ),
     ],
-    ids=["cleared-in-return", "captured-before-rebinding"],
+    ids=["cleared-in-return", "unpacked-inputs", "captured-before-rebinding"],
 )
 def test_bridge_inputs_are_read_as_the_return_submits_them(tmp_path, old, new):
     binding = maternity_binding()
@@ -853,6 +879,51 @@ def test_shared_input_must_be_a_key_of_the_submitted_row(tmp_path, replacement):
 
 
 @pytest.mark.parametrize(
+    "ending",
+    [
+        '    return [{"diagnostic": row} for row in rows]\n',
+        '    for row in rows:\n        row["drgn1"] = 0\n    return rows\n',
+        "    build = _euromod_person_row\n    return rows\n",
+        '    return [{"other": _euromod_person_row(1)}]\n',
+        '    rows.append({"other": _euromod_person_row(1)})\n    return rows\n',
+    ],
+    ids=["nested", "overwritten", "alias", "nested-call", "nested-append"],
+)
+def test_built_rows_must_be_returned_as_built(tmp_path, ending):
+    binding = next(
+        item
+        for item in builder.EXTRA_BINDINGS
+        if item.policy == "bchba_be" and item.identifier == "drgn1"
+    )
+    built = "            mother_id=mother_id,\n        )\n    )\n"
+    oracle = synthetic_suite(
+        tmp_path, binding.source, (built + "    return rows\n", built + ending)
+    )
+    with pytest.raises(ValueError, match="cannot find input 'drgn1'"):
+        builder.oracle_evidence(oracle, binding)
+
+
+def test_bare_annotation_before_a_named_bridge_is_followed(tmp_path):
+    binding = next(
+        item
+        for item in builder.EXTRA_BINDINGS
+        if item.source_function == "_replacement_income_pit_case"
+        and item.identifier == "bun"
+    )
+    old = """\
+    bridge: dict[str, object] = {
+        "yem": _person_record_bridge(remuneration_input),
+        "yemeq_s": _person_record_bridge(WORK_BONUS_REFERENCE_INPUT),
+    }
+    if unemployment_benefit:
+"""
+    new = old.replace("] = {", "]\n    bridge = {")
+    oracle = synthetic_suite(tmp_path, binding.source, (old, new))
+    path, number = builder.oracle_evidence(oracle, binding)["identifier"].split(":")
+    assert 'bridge["bun"]' in oracle.read(path).splitlines()[int(number) - 1]
+
+
+@pytest.mark.parametrize(
     "body",
     [
         'return [{"drgn1": region}, {"other": {"drgn1": region}}]',
@@ -883,9 +954,8 @@ def test_shared_input_must_be_in_every_returned_row(tmp_path, body):
         ("'$other=$synthetic_rate,\n      $synthetic_rate = 1'", 4),
         ("$other=$synthetic_rate,\n      $synthetic_rate@group=1", 4),
         ("$synthetic_rate@a=1,\n      $synthetic_rate@b=1", 3),
-        ("$synthetic_rate=1,\n      $synthetic_rate=2", 4),
     ],
-    ids=["folded", "header-comment", "quoted", "plain", "two-groups", "repeated"],
+    ids=["folded", "header-comment", "quoted", "plain", "two-groups"],
 )
 def test_study_override_cites_the_line_of_the_assigned_name(tmp_path, scalar, line):
     oracle = tmp_path / "oracle"
@@ -903,8 +973,13 @@ def test_study_override_cites_the_line_of_the_assigned_name(tmp_path, scalar, li
     [
         ('"$other=$synthetic_rate,\\x24synthetic_rate=1"', "cannot locate"),
         ("$other=$synthetic_rate", "missing override"),
+        ("$synthetic_rate=1,$synthetic_rate=2", "repeated override"),
+        (
+            "$synthetic_rate=1\n    euromod_constant_overrides: $synthetic_rate=2",
+            "Repeated YAML key",
+        ),
     ],
-    ids=["escaped-name", "only-a-value"],
+    ids=["escaped-name", "only-a-value", "repeated-name", "repeated-key"],
 )
 def test_study_override_without_a_readable_name_is_refused(tmp_path, scalar, message):
     oracle = tmp_path / "oracle"
