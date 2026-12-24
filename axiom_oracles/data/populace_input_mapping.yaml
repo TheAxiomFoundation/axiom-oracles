@@ -82,7 +82,10 @@ mappings:
         # 2026-07 triage: 39771/66285, 18036/30061). Without this fact the
         # projection rendered business owners as zero-income households —
         # the verified root cause of every axiom-side AL SNAP residual.
-        - { fact: SELF_EMPLOYMENT_INCOME, scale: 0.6 }
+        # Only a self-employed farmer's loss offsets other income (7 CFR
+        # 273.11(a)(2)(ii)). This fact is non-farm, so a household's net loss
+        # counts as zero, never against wages (#433).
+        - { fact: SELF_EMPLOYMENT_INCOME, scale: 0.6, floor_household_loss: true }
       aggregate: sum_over_people
 
   # 18 NYCRR 387.14(a)(5)(i)(d): this fact must follow the SNAP
@@ -94,7 +97,7 @@ mappings:
       transform: positive
       from_facts:
         - YEARLY_EARNED_INCOME
-        - { fact: SELF_EMPLOYMENT_INCOME, scale: 0.6 }
+        - { fact: SELF_EMPLOYMENT_INCOME, scale: 0.6, floor_household_loss: true }
       aggregate: sum_over_people
 
   # Arizona's composition names the same legal concepts in its state-manual
@@ -123,7 +126,7 @@ mappings:
       transform: monthly
       from_facts:
         - YEARLY_EARNED_INCOME
-        - { fact: SELF_EMPLOYMENT_INCOME, scale: 0.6 }
+        - { fact: SELF_EMPLOYMENT_INCOME, scale: 0.6, floor_household_loss: true }
       aggregate: sum_over_people
 
   # Arizona's NA-vocabulary name for the unearned income 7 CFR 273.9(b)(2)

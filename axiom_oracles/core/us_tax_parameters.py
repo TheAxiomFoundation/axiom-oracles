@@ -30,3 +30,26 @@ EXCESS_BUSINESS_LOSS_THRESHOLD_JOINT_2026 = 512_000
 #: 152(d)(1)(B) is the qualifying-relative test: gross income "less than the
 #: exemption amount".
 QUALIFYING_RELATIVE_GROSS_INCOME_LIMIT_2026 = 5_300
+
+
+def self_employment_income_after_section_164_f(
+    profit: float, wages: float, *, contribution_base: float
+) -> float:
+    """One filer's 26 USC 32(c)(2)(A)(ii) amount, signed.
+
+    Section 164(f) deducts one-half of the section 1401 tax imposed on that
+    filer. Section 1402(b) sets that tax: none on net earnings under $400, and
+    the OASDI part only up to the contribution base less the filer's wages.
+    """
+    if not contribution_base > 0:  # NaN too: it would silently drop the OASDI part
+        raise ValueError(f"invalid contribution base {contribution_base!r}")
+    net = profit * (
+        1 - 0.5 * (SELF_EMPLOYMENT_OASDI_RATE + SELF_EMPLOYMENT_MEDICARE_RATE)
+    )
+    if net < SELF_EMPLOYMENT_NET_EARNINGS_EXEMPTION:
+        return profit
+    remaining = max(0, contribution_base - max(0, wages))
+    return profit - 0.5 * (
+        SELF_EMPLOYMENT_OASDI_RATE * min(net, remaining)
+        + SELF_EMPLOYMENT_MEDICARE_RATE * net
+    )

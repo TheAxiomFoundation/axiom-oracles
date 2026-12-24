@@ -17,6 +17,7 @@ import yaml
 from axiom_oracles.adapters.axiom.generic_inputs import project_case_inputs
 from axiom_oracles.adapters.axiom.populace_mapping_loader import (
     _DEFAULT_MAPPING_PATH,
+    _build_derived_mapper,
     _first_matching_rule,
     load_populace_mapping_for_program,
 )
@@ -209,11 +210,14 @@ def test_default_yaml_loads_against_ca_program(tmp_path: Path) -> None:
 
 _SNAP_AMOUNT = "snap_gross_monthly_earned_income"
 _SNAP_EARNINGS = "household_has_earned_income_budgeted_for_snap"
+_ARIZONA_AMOUNT = "gross_countable_earned_income"
 
 
 @pytest.fixture(scope="module")
 def snap_earnings_mapping():
-    return load_populace_mapping_for_program(_program([_SNAP_AMOUNT, _SNAP_EARNINGS]))
+    return load_populace_mapping_for_program(
+        _program([_SNAP_AMOUNT, _SNAP_EARNINGS, _ARIZONA_AMOUNT])
+    )
 
 
 @pytest.mark.parametrize(
@@ -236,9 +240,9 @@ def snap_earnings_mapping():
                     Concepts.SELF_EMPLOYMENT_INCOME: -12_000,
                 }
             ],
-            233.33,
+            833.33,
             True,
-            id="scaled-loss",
+            id="loss-smaller-than-wages",
         ),
         pytest.param(
             [
@@ -247,16 +251,38 @@ def snap_earnings_mapping():
                     Concepts.SELF_EMPLOYMENT_INCOME: -12_000,
                 }
             ],
-            -183.33,
-            False,
-            id="net-loss",
+            416.67,
+            True,
+            id="loss-larger-than-wages",
+        ),
+        pytest.param(
+            [{Concepts.SELF_EMPLOYMENT_INCOME: -12_000}], 0, False, id="loss-only"
+        ),
+        pytest.param(
+            [
+                {Concepts.SELF_EMPLOYMENT_INCOME: 12_000},
+                {Concepts.SELF_EMPLOYMENT_INCOME: -2_000},
+            ],
+            500,
+            True,
+            id="two-businesses-net",
         ),
     ],
 )
 def test_snap_budgeted_earnings(snap_earnings_mapping, people, monthly, expected):
     facts = {"__people__": people}
     assert snap_earnings_mapping[_SNAP_AMOUNT](facts, None) == monthly
+    assert snap_earnings_mapping[_ARIZONA_AMOUNT](facts, None) == monthly
     assert snap_earnings_mapping[_SNAP_EARNINGS](facts, None) is expected
+
+
+@pytest.mark.parametrize(
+    "source", [{"transform": "sum", "aggregate": "sum_over_people"}, {"transform": "monthly"}]
+)
+def test_loss_floor_is_refused_where_it_would_be_ignored(source):
+    fact = {"fact": "SELF_EMPLOYMENT_INCOME", "floor_household_loss": True}
+    with pytest.raises(ValueError, match="floor_household_loss"):
+        _build_derived_mapper("household", {**source, "from_facts": [fact]})
 
 
 def test_snap_earnings_follow_scaled_total(snap_earnings_mapping):
@@ -272,12 +298,9 @@ def test_snap_earnings_follow_scaled_total(snap_earnings_mapping):
 
     @hypothesis.given(st.lists(person, max_size=4))
     def check(people):
-        annual_cents = sum(
-            100 * p[Concepts.YEARLY_EARNED_INCOME]
-            + 60 * p[Concepts.SELF_EMPLOYMENT_INCOME]
-            for p in people
-        )
-        hypothesis.assume(abs(annual_cents) > 1)
+        annual_cents = 100 * sum(
+            p[Concepts.YEARLY_EARNED_INCOME] for p in people
+        ) + 60 * max(0, sum(p[Concepts.SELF_EMPLOYMENT_INCOME] for p in people))
         facts = {"__people__": people}
         monthly = snap_earnings_mapping[_SNAP_AMOUNT](facts, None)
         earned = snap_earnings_mapping[_SNAP_EARNINGS](facts, None)

@@ -1,6 +1,7 @@
 import argparse
 import hashlib
 import json
+import math
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,9 @@ from axiom_oracles.engine_identity import (
     ENGINE_RECEIPT_OUTPUT_ENV,
     EngineIdentityError,
     engine_binding_receipt_path,
+)
+from axiom_oracles.adapters.axiom.tax_projection import (
+    _section_32_self_employment_earned_income,
 )
 from axiom_oracles.bridges.tax_populace import (
     AOTC_BASE,
@@ -627,6 +631,7 @@ def test_eitc_projection_uses_ecps_income_and_demographic_inputs():
     earned_income_inputs = project_section_32_c_2_tax_unit_inputs(
         persons=persons,
         contexts=contexts,
+        contribution_base=184_500,
     )
     self_employment_inputs = project_section_1402_a_tax_unit_inputs(
         persons=persons,
@@ -711,6 +716,7 @@ def test_eitc_projection_matches_policyengine_age_and_identification_edges():
         project_section_32_c_2_tax_unit_inputs(
             persons=persons,
             contexts=contexts,
+            contribution_base=184_500,
         )[
             "employee_compensation_includible_in_gross_income"
         ]
@@ -768,6 +774,84 @@ def test_eitc_projection_identification_checks_the_fallback_filer(
     assert context.qualifying_child_under_section_152_c is False
 
 
+def test_eitc_self_employment_base_is_reduced_by_fica_wages_only():
+    """1402(b)(1)(ii) subtracts "wages": 186,000 of pay less 6,000 of pre-tax
+    premiums leaves 4,500 of base, so 10,000 - 0.5 x (12.4% x 4,500 + 2.9% x
+    9,235) = 9,587.0925."""
+    person = {
+        "age": 40,
+        "is_tax_unit_head": True,
+        "is_tax_unit_head_or_spouse": True,
+        "employment_income_before_lsr": 186_000,
+        "pre_tax_health_insurance_premiums": 6_000,
+        "self_employment_income_before_lsr": 10_000,
+    }
+    kwargs = {"persons": [person], "contexts": project_tax_unit_person_contexts([person])}
+    projected = project_section_32_c_2_tax_unit_inputs(
+        **kwargs, contribution_base=184_500
+    )
+    assert projected[
+        "net_earnings_from_self_employment_after_self_employment_tax_deduction"
+    ] == pytest.approx(9_587.0925)
+    with pytest.raises(ValueError, match="invalid contribution base"):
+        project_section_32_c_2_tax_unit_inputs(**kwargs, contribution_base=math.nan)
+
+
+@pytest.mark.parametrize(
+    ("filers", "expected"),
+    [
+        # Filer = (wages, self-employment income), worked by hand for 2026.
+        # Wages use up the 184,500 base, so only the 2.9% tax is imposed:
+        # 10,000 - 0.5 x 2.9% x 9,235.
+        ([(200_000, 10_000)], 9_866.0925),
+        # 1,000 of base is left: 10,000 - 0.5 x (12.4% x 1,000 + 2.9% x 9,235).
+        ([(183_500, 10_000)], 9_804.0925),
+        # Net earnings 369.40 are under $400: no tax, so no deduction.
+        ([(0, 400)], 400),
+        # A loss counts in full: it bears no SE tax, and 32(c)(2) has no floor.
+        ([(47_000, -1_000)], -1_000),
+        # Joint: 10,000 - 0.5 x 15.3% x 9,235 = 9,293.5225, less the 4,000
+        # loss. The loss does not reduce the other filer's SE tax.
+        ([(0, 10_000), (0, -4_000)], 5_293.5225),
+        # One filer's wages do not use up the other filer's base.
+        ([(200_000, 0), (0, 10_000)], 9_293.5225),
+        ([(30_000, 0)], 0),
+    ],
+)
+def test_eitc_self_employment_deducts_the_tax_actually_imposed(filers, expected):
+    """26 USC 164(f)(1): "one-half of the taxes imposed by section 1401".
+
+    26 USC 1402(b): self-employment income excludes net earnings over "(i) an
+    amount equal to the contribution and benefit base ... minus (ii) the amount
+    of the wages paid to such individual", and all of them if they "are less
+    than $400" (#640).
+    """
+    persons = [
+        {
+            "age": 40,
+            "is_tax_unit_head": index == 0,
+            "is_tax_unit_spouse": index == 1,
+            "is_tax_unit_head_or_spouse": True,
+            "employment_income_before_lsr": wages,
+            "self_employment_income_before_lsr": profit,
+        }
+        for index, (wages, profit) in enumerate(filers)
+    ]
+    projected = project_section_32_c_2_tax_unit_inputs(
+        persons=persons,
+        contexts=project_tax_unit_person_contexts(persons),
+        contribution_base=184_500,
+    )
+    assert projected[
+        "net_earnings_from_self_employment_after_self_employment_tax_deduction"
+    ] == pytest.approx(expected)
+    # The Case projection gives each filer the same amount.
+    assert sum(
+        _section_32_self_employment_earned_income(profit, wages)
+        for wages, profit in filers
+    ) == pytest.approx(expected)
+
+
 def test_eitc_projection_sends_self_employment_to_section_1402_not_earned_income():
     row = {"filing_status": "SINGLE"}
     persons = [
@@ -804,12 +888,15 @@ def test_eitc_projection_sends_self_employment_to_section_1402_not_earned_income
     assert project_section_32_c_2_tax_unit_inputs(
         persons=persons,
         contexts=contexts,
+        contribution_base=184_500,
     ) == {
         "employee_compensation_includible_in_gross_income": 23_000,
-        # 3,950 x (1 - 0.5 x 15.3% x 92.35%): earned income nets out half
-        # the SECA tax actually imposed, the IRS EIC-worksheet convention.
+        # Filer one: 3,250 - 0.5 x 15.3% x 92.35% x 3,250 = 3,020.3947...
+        # Filer two: 700 x 92.35% = 646.45 of net earnings, over the $400
+        # threshold, so 700 - 0.5 x 15.3% x 646.45. The two add up to
+        # 3,950 x (1 - 0.5 x 15.3% x 92.35%).
         "net_earnings_from_self_employment_after_self_employment_tax_deduction": (
-            3_670.9413875
+            pytest.approx(3_670.9413875)
         ),
         "pension_or_annuity_amount": 0,
         "nonresident_alien_income_not_connected_with_united_states_business": 0,
