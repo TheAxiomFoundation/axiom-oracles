@@ -151,6 +151,38 @@ def test_only_a_fully_pending_grid_may_compare_nothing():
     assert module._compared_nothing(_report(37, 0), config) is True
 
 
+@pytest.mark.parametrize(
+    ("summary", "empty"),
+    [
+        ({"total": 3, "matches": 2, "mismatches": 1, "engine_errors": 0}, False),
+        ({"total": 3, "matches": 2, "engine_errors": 2}, False),
+        ({"total": 3, "matches": 0, "engine_errors": 3}, True),
+        ({"total": 0, "matches": 0}, True),
+        ({"total": None}, True),
+        ({"total": "3"}, True),
+        ({"total": 3, "comparison_count": 0}, True),
+        ({"matches": 3}, True),
+    ],
+)
+def test_a_report_may_count_its_comparisons_as_a_total(summary, empty):
+    """us-tariff-schedule records no cases and no ``comparison_count``."""
+    module = load_run_comparison_module()
+    config = {**CONFIG, "dashboard": {"filename": "made-up.json"}}
+    assert module._compared_nothing({"summary": summary}, config) is empty
+
+
+def test_the_committed_tariff_report_compared_something():
+    module = load_run_comparison_module()
+    report = json.loads(
+        (module.REPO_ROOT / "conformance/detail/us-tariff-schedule.json").read_text()
+    )
+    config = yaml.safe_load(
+        (module.COMPARISONS_DIR / "us-tariff-schedule.yaml").read_text()
+    )
+    assert config["dashboard"]["filename"]
+    assert module._compared_nothing(report, config) is False
+
+
 def test_an_empty_report_is_not_republished(monkeypatch, tmp_path):
     module = load_run_comparison_module()
     monkeypatch.setattr(module, "REPO_ROOT", tmp_path)
