@@ -19,16 +19,20 @@ from pathlib import Path
 from typing import Any
 
 from .snap_populace import (
+    INVALID_OUTPUT_ERROR,
     Period,
     axiom_rules_env,
     compile_program,
+    eligibility_verdict,
     load_base_inputs,
     month_period,
     output_to_python,
     outputs_by_reference,
+    require_support_value,
     resolve_axiom_binary,
     resolve_test_template_path,
     resolve_workspace_root,
+    returned_value,
     scalar_value,
 )
 from .population import (
@@ -781,14 +785,15 @@ def load_policyengine_cases(
         year=year,
     )
     print(f"Calculating PolicyEngine {COMPARED_POLICYENGINE_OUTPUT}...", flush=True)
-    pe_eligible = calculate(sim, COMPARED_POLICYENGINE_OUTPUT, year).astype(bool)
+    pe_eligible = calculate(sim, COMPARED_POLICYENGINE_OUTPUT, year)
     count = len(pe_eligible)
     states = _person_state_codes(sim, year, count)
     mask = np.ones(count, dtype=bool)
     if state_filter:
         mask &= states == state_filter.upper()
     if positive_only:
-        mask &= pe_eligible
+        # An invalid answer stays in the run: compare() records it as an error.
+        mask &= np.array([eligibility_verdict(v) is not False for v in pe_eligible])
     indices = np.flatnonzero(mask)
     if sample_size is not None:
         indices = indices[:sample_size]
@@ -798,48 +803,48 @@ def load_policyengine_cases(
         "age": calculate(sim, "age", year),
         "medicaid_income_level": calculate(sim, "medicaid_income_level", year),
         "medicaid_category": calculate(sim, "medicaid_category", year),
-        "parent_fc": calculate(sim, "is_parent_for_medicaid_fc", year).astype(bool),
-        "parent_nfc": calculate(sim, "is_parent_for_medicaid_nfc", year).astype(bool),
-        "pregnant_nfc": calculate(sim, "is_pregnant_for_medicaid_nfc", year).astype(
-            bool
-        ),
-        "pregnant_fc": calculate(sim, "is_pregnant_for_medicaid_fc", year).astype(bool),
-        "infant_fc": calculate(sim, "is_infant_for_medicaid_fc", year).astype(bool),
-        "young_child_fc": calculate(sim, "is_young_child_for_medicaid_fc", year).astype(
-            bool
-        ),
-        "older_child": calculate(sim, "is_older_child_for_medicaid", year).astype(bool),
-        "adult_nfc": calculate(sim, "is_adult_for_medicaid_nfc", year).astype(bool),
-        "adult_fc": calculate(sim, "is_adult_for_medicaid_fc", year).astype(bool),
-        "ssi": calculate(sim, "is_ssi_recipient_for_medicaid", year).astype(bool),
+        "parent_fc": calculate(sim, "is_parent_for_medicaid_fc", year),
+        "parent_nfc": calculate(sim, "is_parent_for_medicaid_nfc", year),
+        "pregnant_nfc": calculate(sim, "is_pregnant_for_medicaid_nfc", year),
+        "pregnant_fc": calculate(sim, "is_pregnant_for_medicaid_fc", year),
+        "infant_fc": calculate(sim, "is_infant_for_medicaid_fc", year),
+        "young_child_fc": calculate(sim, "is_young_child_for_medicaid_fc", year),
+        "older_child": calculate(sim, "is_older_child_for_medicaid", year),
+        "adult_nfc": calculate(sim, "is_adult_for_medicaid_nfc", year),
+        "adult_fc": calculate(sim, "is_adult_for_medicaid_fc", year),
+        "ssi": calculate(sim, "is_ssi_recipient_for_medicaid", year),
         "medicare": calculate_or_default(
             sim, "is_medicare_eligible", year, False, count
-        ).astype(bool),
+        ),
         "work": calculate_or_default(
             sim,
             "medicaid_work_requirement_eligible",
             year,
             True,
             count,
-        ).astype(bool),
+        ),
         "immigration": calculate_or_default(
             sim,
             "is_medicaid_immigration_status_eligible",
             year,
             True,
             count,
-        ).astype(bool),
+        ),
         "ca_ffyp": calculate_or_default(
             sim, "ca_ffyp_eligible", year, False, count
-        ).astype(bool),
+        ),
         "il_hbi": calculate_or_default(
             sim, "il_hbi_eligible", year, False, count
-        ).astype(bool),
+        ),
     }
 
     cases: list[PersonCase] = []
     for raw_index in indices:
         index = int(raw_index)
+        # These become Axiom inputs, where NaN would read as True or as zero.
+        for name, column in values.items():
+            if name != "medicaid_category":
+                require_support_value(column[index], name, index, entity="person")
         age = float(values["age"][index])
         child_mandatory = bool(
             (age < 1 and values["infant_fc"][index])
@@ -893,7 +898,7 @@ def load_policyengine_cases(
                 state=str(states[index]),
                 inputs=inputs,
                 pe_outputs={
-                    COMPARED_POLICYENGINE_OUTPUT: bool(pe_eligible[index]),
+                    COMPARED_POLICYENGINE_OUTPUT: returned_value(pe_eligible[index]),
                     "age": float(values["age"][index]),
                     "medicaid_income_level": float(
                         values["medicaid_income_level"][index]
@@ -1045,14 +1050,21 @@ def compare(
                 f"{axiom_output_id}"
             )
         axiom_value = output_to_python(output_references[axiom_output_id])
-        axiom_holds = axiom_value == "holds" or axiom_value is True
-        pe_holds = bool(case.pe_outputs[COMPARED_POLICYENGINE_OUTPUT])
+        # An answer that is no verdict is an error on its pair, never "False".
+        axiom_holds = eligibility_verdict(axiom_value)
+        pe_holds = eligibility_verdict(case.pe_outputs[COMPARED_POLICYENGINE_OUTPUT])
+        errors = [
+            f"{engine}: {INVALID_OUTPUT_ERROR}"
+            for engine, verdict in (("policyengine", pe_holds), ("axiom", axiom_holds))
+            if verdict is None
+        ]
         row = {
             "person_index": case.person_index,
             "state": case.state,
             "pe_is_medicaid_eligible": pe_holds,
             "axiom_is_medicaid_eligible": axiom_holds,
-            "match": axiom_holds == pe_holds,
+            "match": not errors and axiom_holds == pe_holds,
+            "error": "; ".join(errors),
             "pe_immigration_status_eligible": case.pe_outputs[
                 "is_medicaid_immigration_status_eligible"
             ],
@@ -1084,7 +1096,7 @@ def compare(
             rows_value = None
             if value is not None:
                 python_value = output_to_python(value)
-                rows_value = python_value == "holds" or python_value is True
+                rows_value = eligibility_verdict(python_value)
             row[f"axiom_{label}"] = rows_value
         rows.append(row)
     return rows
@@ -1105,6 +1117,7 @@ def summarize_by_pe_category(rows: list[dict[str, Any]]) -> list[dict[str, Any]]
         lambda: {
             "category": "",
             "compared": 0,
+            "uncompared": 0,
             "pe_eligible": 0,
             "axiom_eligible": 0,
             "mismatches": 0,
@@ -1116,6 +1129,9 @@ def summarize_by_pe_category(rows: list[dict[str, Any]]) -> list[dict[str, Any]]
         category = str(row["pe_medicaid_category"])
         item = summary[category]
         item["category"] = category
+        if row.get("error"):
+            item["uncompared"] += 1
+            continue
         item["compared"] += 1
         if row["pe_is_medicaid_eligible"]:
             item["pe_eligible"] += 1
@@ -1131,6 +1147,7 @@ def summarize_by_pe_category(rows: list[dict[str, Any]]) -> list[dict[str, Any]]
         summary.values(),
         key=lambda item: (
             -int(item["mismatches"]),
+            -int(item["uncompared"]),
             -int(item["pe_eligible"]),
             str(item["category"]),
         ),
@@ -1216,11 +1233,14 @@ def main(args: argparse.Namespace | None = None) -> None:
 
     rows = compare(cases, results, axiom_output_id_by_label=axiom_output_id_by_label)
     matches = sum(1 for row in rows if row["match"])
-    mismatches = len(rows) - matches
-    match_rate = matches / len(rows) if rows else 1.0
+    uncompared = sum(1 for row in rows if row["error"])
+    compared = len(rows) - uncompared
+    mismatches = compared - matches
+    match_rate = f"{matches / compared:.2%}" if compared else "n/a"
     print(
-        f"Compared {len(rows):,} people; matches={matches:,}; "
-        f"mismatches={mismatches:,}; match_rate={match_rate:.2%}."
+        f"Compared {compared:,} people; matches={matches:,}; "
+        f"mismatches={mismatches:,}; match_rate={match_rate}; "
+        f"uncompared (invalid answers)={uncompared:,}."
     )
     print_category_summary(rows)
     for row in [row for row in rows if not row["match"]][: args.max_differences]:
@@ -1229,6 +1249,7 @@ def main(args: argparse.Namespace | None = None) -> None:
             f"person_index={row['person_index']} state={row['state']} "
             f"pe={row['pe_is_medicaid_eligible']} "
             f"axiom={row['axiom_is_medicaid_eligible']} "
+            f"error={row['error'] or None} "
             f"immigration_ok={row['pe_immigration_status_eligible']} "
             f"ca_ffyp={row['pe_ca_ffyp_eligible']} "
             f"il_hbi={row['pe_il_hbi_eligible']} "

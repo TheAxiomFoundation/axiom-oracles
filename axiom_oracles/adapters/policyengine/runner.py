@@ -1178,6 +1178,18 @@ class PolicyEngineRunner(EngineAdapter):
             return _InvalidOutput("missing or nonfinite output")
         return total
 
+    @staticmethod
+    def _coerce_batch_values(value, size: int) -> list[float | bool]:
+        import numpy as np
+
+        array = np.asarray(value)
+        if array.size != size:
+            raise ValueError(f"expected {size} PolicyEngine values, got {array.size}")
+        if array.dtype == bool:
+            return [bool(item) for item in array.tolist()]
+        cleaned = np.nan_to_num(array, nan=0)
+        return [float(item) for item in cleaned.tolist()]
+
     def _result(
         self,
         household_id: int | str,

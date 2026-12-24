@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections import defaultdict
 from types import SimpleNamespace
 
 import numpy as np
@@ -13,6 +14,7 @@ from axiom_oracles.adapters.policyengine.runner import (
     PolicyEngineRunner,
     _InvalidOutput,
 )
+from axiom_oracles.bridges import medicaid_populace
 from axiom_oracles.bridges.snap_populace import (
     INVALID_OUTPUT_ERROR,
     add_snapscreener_results,
@@ -54,15 +56,11 @@ def _cases(period: str, count: int = 3) -> list[Case]:
 
 
 def _calculator(monkeypatch, tax, credit=0.0) -> None:
-    pe = SimpleNamespace(
-        us=SimpleNamespace(
-            model=None,
-            calculate_household=lambda **_: SimpleNamespace(
-                tax_unit={"tax": tax, "credit": credit}
-            ),
-        )
+    answer = SimpleNamespace(tax_unit={"tax": tax, "credit": credit})
+    us = SimpleNamespace(model=None, calculate_household=lambda **_: answer)
+    monkeypatch.setattr(
+        runner_module, "_policyengine", lambda: SimpleNamespace(us=us)
     )
-    monkeypatch.setattr(runner_module, "_policyengine", lambda: pe)
 
 
 def test_single_case_keeps_valid_outputs_beside_the_error(monkeypatch) -> None:
@@ -189,3 +187,36 @@ def test_snapscreener_ok_without_an_amount_is_not_zero(benefit) -> None:
     assert not invalid["pe_snapscreener_match"]
     assert zero["snapscreener_status"] == "OK" and zero["snapscreener_snap"] == 0
     assert zero["axiom_snapscreener_match"] and zero["pe_snapscreener_match"]
+
+
+def _judgment(outcome):
+    return {"outputs": {"eligible": {"kind": "judgment", "outcome": outcome}}}
+
+
+@pytest.mark.parametrize(
+    ("returned", "outcome", "match", "error"),
+    [
+        (NAN, "holds", False, f"policyengine: {INVALID_OUTPUT_ERROR}"),
+        (None, "not_holds", False, f"policyengine: {INVALID_OUTPUT_ERROR}"),
+        (False, "undetermined", False, f"axiom: {INVALID_OUTPUT_ERROR}"),
+        (False, None, False, f"axiom: {INVALID_OUTPUT_ERROR}"),
+        (True, "holds", True, ""),
+        (np.float32(0), "not_holds", True, ""),
+        (True, "not_holds", False, ""),
+    ],
+)
+def test_medicaid_compares_only_verdicts(returned, outcome, match, error) -> None:
+    case = medicaid_populace.PersonCase(
+        person_index=0, state="CO", inputs={},
+        pe_outputs=defaultdict(
+            lambda: "NONE", {medicaid_populace.COMPARED_POLICYENGINE_OUTPUT: returned}
+        ),
+    )
+    [row] = medicaid_populace.compare(
+        [case], [_judgment(outcome)], axiom_output_id_by_label={"eligible": "eligible"}
+    )
+    assert (row["match"], row["error"]) == (match, error)
+    [summary] = medicaid_populace.summarize_by_pe_category([row])
+    assert summary["compared"] == (0 if error else 1)
+    assert summary["uncompared"] == (1 if error else 0)
+    assert summary["mismatches"] == (0 if match or error else 1)

@@ -1814,10 +1814,12 @@ def is_finite_support(value: Any) -> bool:
     return False
 
 
-def require_support_value(value: Any, variable: str, spm_unit_id: int) -> None:
+def require_support_value(
+    value: Any, variable: str, entity_id: int, *, entity: str = "spm_unit"
+) -> None:
     if not is_finite_support(value):
         raise ValueError(
-            f"PolicyEngine spm_unit_{spm_unit_id} {variable}: missing or nonfinite "
+            f"PolicyEngine {entity}_{entity_id} {variable}: missing or nonfinite "
             f"output ({returned_value(value)!r})"
         )
 
