@@ -8,12 +8,16 @@ The mapping itself is data — these tests guard the loader behaviour.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
+import yaml
 
 from axiom_oracles.adapters.axiom.generic_inputs import project_case_inputs
 from axiom_oracles.adapters.axiom.populace_mapping_loader import (
+    _DEFAULT_MAPPING_PATH,
+    _first_matching_rule,
     load_populace_mapping_for_program,
 )
 from axiom_oracles.core.case import Concepts
@@ -201,6 +205,143 @@ def test_default_yaml_loads_against_ca_program(tmp_path: Path) -> None:
         "snap_total_monthly_unearned_income",
         "state_agency_rounds_thirty_percent_net_income_up",
     }.issubset(mapping)
+
+
+_SNAP_AMOUNT = "snap_gross_monthly_earned_income"
+_SNAP_EARNINGS = "household_has_earned_income_budgeted_for_snap"
+
+
+@pytest.fixture(scope="module")
+def snap_earnings_mapping():
+    return load_populace_mapping_for_program(_program([_SNAP_AMOUNT, _SNAP_EARNINGS]))
+
+
+@pytest.mark.parametrize(
+    "people, monthly, expected",
+    [
+        ([{Concepts.YEARLY_EARNED_INCOME: 1200}], 100, True),
+        ([{Concepts.SELF_EMPLOYMENT_INCOME: 1200}], 60, True),
+        ([{}, {Concepts.YEARLY_EARNED_INCOME: 1200}], 100, True),
+        ([{Concepts.YEARLY_EARNED_INCOME: 0}], 0, False),
+        ([{Concepts.SSI_BENEFITS: 1200}], 0, False),
+        ([{Concepts.SOCIAL_SECURITY_BENEFITS: 1200}], 0, False),
+        ([{Concepts.PENSION_INCOME: 1200}], 0, False),
+        ([{Concepts.UNEMPLOYMENT_INSURANCE_INCOME: 1200}], 0, False),
+        ([], 0, False),
+        ([{}], 0, False),
+        pytest.param(
+            [
+                {
+                    Concepts.YEARLY_EARNED_INCOME: 10_000,
+                    Concepts.SELF_EMPLOYMENT_INCOME: -12_000,
+                }
+            ],
+            233.33,
+            True,
+            id="scaled-loss",
+        ),
+        pytest.param(
+            [
+                {
+                    Concepts.YEARLY_EARNED_INCOME: 5_000,
+                    Concepts.SELF_EMPLOYMENT_INCOME: -12_000,
+                }
+            ],
+            -183.33,
+            False,
+            id="net-loss",
+        ),
+    ],
+)
+def test_snap_budgeted_earnings(snap_earnings_mapping, people, monthly, expected):
+    facts = {"__people__": people}
+    assert snap_earnings_mapping[_SNAP_AMOUNT](facts, None) == monthly
+    assert snap_earnings_mapping[_SNAP_EARNINGS](facts, None) is expected
+
+
+def test_snap_earnings_follow_scaled_total(snap_earnings_mapping):
+    hypothesis = pytest.importorskip("hypothesis")
+    from hypothesis import strategies as st
+
+    person = st.fixed_dictionaries(
+        {
+            Concepts.YEARLY_EARNED_INCOME: st.integers(0, 200_000),
+            Concepts.SELF_EMPLOYMENT_INCOME: st.integers(-200_000, 200_000),
+        }
+    )
+
+    @hypothesis.given(st.lists(person, max_size=4))
+    def check(people):
+        annual_cents = sum(
+            100 * p[Concepts.YEARLY_EARNED_INCOME]
+            + 60 * p[Concepts.SELF_EMPLOYMENT_INCOME]
+            for p in people
+        )
+        hypothesis.assume(abs(annual_cents) > 1)
+        facts = {"__people__": people}
+        monthly = snap_earnings_mapping[_SNAP_AMOUNT](facts, None)
+        earned = snap_earnings_mapping[_SNAP_EARNINGS](facts, None)
+        assert earned is (annual_cents > 0)
+        if monthly != 0:
+            assert earned is (monthly > 0)
+
+    check()
+
+
+def test_snap_earnings_rule_only_changes_its_exact_slot():
+    rules = yaml.safe_load(_DEFAULT_MAPPING_PATH.read_text())["mappings"]
+    added = _first_matching_rule(_SNAP_EARNINGS, rules)
+    assert added["match"] == {"kind": "exact", "value": _SNAP_EARNINGS}
+    previous = [rule for rule in rules if rule is not added]
+    assert _first_matching_rule(_SNAP_EARNINGS, previous) is None
+
+    cases = Path(__file__).resolve().parents[1] / "dashboard/public/data/cases"
+    names = {
+        slot.split("#input.")[-1]
+        for index in cases.glob("*-snap-ecps/index.json")
+        for slot in json.loads(index.read_text()).get("input_slots", [])
+    }
+    assert _SNAP_EARNINGS in names
+    for name in names - {_SNAP_EARNINGS}:
+        assert _first_matching_rule(name, rules) is _first_matching_rule(
+            name, previous
+        ), name
+
+
+def test_existing_positive_rules_keep_unscaled_answers():
+    rent = [
+        "household_has_verified_rental_obligation",
+        "budgetary_unit_has_obligation_to_pay_shelter_cost",
+    ]
+    ssi = [
+        "person_receives_ssi_benefits",
+        "person_is_receiving_or_deemed_receiving_ssi",
+        "person_is_ssi_beneficiary_or_deemed_ssi_beneficiary",
+    ]
+    exempt = "assistance_unit_is_exempt"
+    reports = "reports_earned_income"
+    both = "unit_has_both_earned_and_unearned_income"
+    mapping = load_populace_mapping_for_program(
+        _program([*rent, *ssi, exempt, reports, both])
+    )
+    for amount in (-1, 0, 1):
+        person = {Concepts.SSI_BENEFITS: amount, Concepts.YEARLY_EARNED_INCOME: amount}
+        facts = {Concepts.RENT_PAID: amount, "__people__": [person]}
+        for name in ssi:
+            assert mapping[name](facts, person) is (amount > 0)
+        for name in [*rent, exempt, reports, both]:
+            assert mapping[name](facts, None) is (amount > 0)
+
+    # The existing reporting rule still counts the whole loss.
+    facts = {
+        "__people__": [
+            {
+                Concepts.YEARLY_EARNED_INCOME: 10_000,
+                Concepts.SELF_EMPLOYMENT_INCOME: -12_000,
+            }
+        ]
+    }
+    assert mapping[reports](facts, None) is False
 
 
 def test_default_yaml_maps_snap_income_slots_separately() -> None:

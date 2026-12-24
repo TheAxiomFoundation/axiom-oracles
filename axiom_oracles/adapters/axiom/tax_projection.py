@@ -1461,8 +1461,8 @@ US_TAX_ORACLE_PROGRAM_RULES = (
         source=(
             "Oracle comparison bridge for Schedule D worksheet line 9: line 7 "
             "less line 8, without qualified dividends, as in PolicyEngine's "
-            "dwks09 since PolicyEngine/policyengine-us#9573. The bridge adds "
-            "Form 1040 line 7a to line 7, as Tax-Calculator's dwks9 does."
+            "dwks09 since PolicyEngine/policyengine-us#9573. Line 7 counts "
+            "Form 1040 line 7a's distributions as Schedule D line 13 does."
         ),
         # Line 7 is the smaller of the net long-term gain and the net gain, and
         # qualified dividends enter on line 10. PolicyEngine's dwks09 also
@@ -1470,22 +1470,21 @@ US_TAX_ORACLE_PROGRAM_RULES = (
         # (2026-09-23), so older versions, 1.752.2 and 1.764.6 included, count
         # them twice beside a short-term gain.
         #
-        # PolicyEngine-US 1.764.6's dwks09 takes line 7a instead of the
-        # Schedule D term whenever line 7a exceeds zero. That gives the same
-        # line 9 on a return without both, and the Schedule D fold leaves no
-        # return with both for the head and the spouse a Case records or
-        # names. It matters only on a Case that does neither, where
-        # _tax_filers pairs two adults the fold treats as separate returns:
-        # one adult's line 7a can sit beside the other's Schedule D gain.
-        # Adding keeps that gain in line 9, as the 1(h) long-term gain input
-        # below keeps it.
+        # Line 7a's distributions are long-term gain, so they are in both
+        # amounts and a loss nets against them, as in the 1(h) long-term gain
+        # input below. The Schedule D fold leaves no return with both for the
+        # head and the spouse a Case records or names. It matters only on a
+        # Case that does neither, where _tax_filers pairs two adults the fold
+        # treats as separate returns: one adult's line 7a can sit beside the
+        # other's Schedule D gain or loss. PolicyEngine-US 1.764.6's dwks09
+        # takes line 7a instead of the Schedule D term there.
         formula=(
             "max("
             "0, "
-            "non_sch_d_capital_gains "
-            "+ max("
+            "max("
             "0, "
-            "min("
+            "non_sch_d_capital_gains "
+            "+ min("
             "capital_gains_tax_long_term_capital_gains, "
             "net_capital_gains"
             ")"
@@ -2151,12 +2150,24 @@ US_TAX_ORACLE_PROGRAM_RULES = (
             "else: capital_loss_limit_joint_or_non_separate"
         ),
     ),
+    # 26 USC 1211(b) allows losses "to the extent of the gains", plus up to
+    # the limit, and a joint return combines the spouses' gains and losses
+    # (26 CFR 1.1211-1(b)(6)(iii)). Gross income counts each filer's net gain
+    # and line 7a, so the deduction covers a loss up to both. One filer has no
+    # gain left beside a net loss, so only the limit applies.
     _generated_tax_unit_rule(
         "limited_capital_loss",
         dtype="Money",
         unit="USD",
-        source="26 USC 1211(b), limited capital loss deduction",
-        formula="min(capital_loss_limit, capital_losses)",
+        source="26 USC 1211(b), capital losses allowed: the filers' capital gains plus the limit",
+        formula=(
+            "min("
+            "capital_losses, "
+            "positive_capital_gains_for_agi "
+            "+ non_sch_d_capital_gains_for_agi "
+            "+ capital_loss_limit"
+            ")"
+        ),
     ),
     _generated_tax_unit_rule(
         "business_loss_limit",
@@ -3960,8 +3971,8 @@ def _tax_unit_input_records(
     # 26 USC 1222(3) long-term capital gain for the encoded 1(h) module: a
     # capital gain dividend "shall be treated by the shareholders as a gain
     # from the sale or exchange of a capital asset held for more than 1 year"
-    # (852(b)(3)(B)), so line 7a joins Schedule D's long-term gain there. The
-    # bridge's own worksheet rules keep the two apart, as PolicyEngine does.
+    # (852(b)(3)(B)), so line 7a joins Schedule D's long-term gain there, as
+    # it does in the bridge's own worksheet line 9.
     section_1222_long_term_capital_gains = (
         capital_gains_tax_long_capital_gains + non_sch_d_capital_gains
     )

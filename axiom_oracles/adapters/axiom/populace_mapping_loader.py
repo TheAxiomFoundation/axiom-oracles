@@ -473,7 +473,9 @@ def _build_derived_mapper(scope: str, source: dict) -> Callable[..., Any]:
             return age >= 60 or disabled
 
         if transform == "positive":
-            value = _gather_facts(from_facts, case_facts, person_facts, aggregate)
+            value = _gather_facts(
+                from_facts, case_facts, person_facts, aggregate, scales=fact_scales
+            )
             return float(value) > 0
 
         if transform == "positive_to_constant":
