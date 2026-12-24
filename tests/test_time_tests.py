@@ -73,6 +73,17 @@ def test_xpassed(): pass
 def test_xpassed_strict(): pass
 """
 SHARES = """
+import importlib.util, pytest
+
+@pytest.fixture(scope="module", params=[1, 2])
+def turn(request): return request.param
+
+def test_turn(turn): pass
+def test_turn_again(turn): pass
+
+def test_scripts_directory_is_not_importable():
+    assert importlib.util.find_spec("time_tests") is None
+
 def test_dynamic(request):
     request.getfixturevalue("shared")
 
@@ -86,12 +97,13 @@ class TestOldStyle:
 
 @pytest.fixture(scope="module")
 def suite(tmp_path_factory):
-    """A committed four-file suite, and a function that times part of it."""
+    """A small committed suite, and a function that times part of it."""
     root = tmp_path_factory.mktemp("suite") / "repo"
     (root / "tests").mkdir(parents=True)
     for name, text in {
         "conftest.py": CONFTEST, "test_slow.py": SLOW,
         "test_outcomes.py": OUTCOMES, "test_shares.py": SHARES,
+        "test_absent.py": "import pytest\npytest.importorskip('no_such_module')\n",
     }.items():
         (root / "tests" / name).write_text(text)
     (root / "pytest.ini").write_text("[pytest]\ntestpaths = tests\n")
@@ -101,9 +113,9 @@ def suite(tmp_path_factory):
                   "-c", "commit.gpgsign=false", "commit", "-qm", "suite"]):
         subprocess.run(["git", *args], cwd=root, check=True)
 
-    def run(name: str, *selection: str, status: int = 1) -> dict:
+    def run(name: str, *selection: str, status: int = 1, **extra: str) -> dict:
         out = root.parent / f"{name}.json"
-        env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST")}
+        env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST")} | extra
         done = subprocess.run(
             [sys.executable, str(SCRIPT), "run", "--out", str(out), "--", "-q", *selection],
             cwd=root, env=env, capture_output=True, text=True, check=False,
@@ -123,7 +135,7 @@ def serial(suite):
 @pytest.fixture(scope="module")
 def parts(suite):
     return [suite("part-1", "tests/test_slow.py", "tests/test_shares.py"),
-            suite("part-2", "tests/test_outcomes.py")]
+            suite("part-2", "tests/test_outcomes.py", "tests/test_absent.py")]
 
 
 def test_times_each_phase_by_module(serial):
@@ -244,6 +256,16 @@ def test_compare_command_reports_and_exits(tmp_path, serial, parts, capsys):
     assert "not the full suite" in capsys.readouterr().out
 
 
-def test_full_suite_means_no_selection(serial, parts):
+def test_full_suite_means_no_selection(suite, serial, parts):
     assert serial["full_suite"] is True
     assert parts[0]["full_suite"] is False
+    assert suite("addopts", PYTEST_ADDOPTS="-k test_dynamic", status=0)["full_suite"] is False
+
+
+def test_each_setup_of_a_fixture_is_its_own_group(serial):
+    groups = time_tests._groups([serial])["module tests/test_shares.py::turn"]
+    assert [len(tests) for tests in groups.elements()] == [2, 2]
+
+
+def test_module_skipped_at_collection_is_recorded(serial):
+    assert serial["collection_problems"] == ["tests/test_absent.py: skipped"]
