@@ -1,4 +1,4 @@
-"""The parameter-oracle suites leave out statutory bases that are indexed (#763).
+"""No parameter-oracle row reads the indexed IRA catch-up base (#763).
 
 26 USC 219(b)(5)(B)(ii) prints $1,000 for the IRA catch-up amount and indexes
 it. Notice 2025-67 raises it to $1,100 for 2026, so the encoded base and
