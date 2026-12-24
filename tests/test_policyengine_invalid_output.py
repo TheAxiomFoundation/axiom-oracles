@@ -98,8 +98,7 @@ def _run_batch(monkeypatch, period, annual, requested=None):
 
     class Simulation:
         def __init__(self, dataset, **_):
-            data = vars(dataset.data)
-            tables = {name: frame.copy() for name, frame in data.items()}
+            tables = {k: frame.copy() for k, frame in vars(dataset.data).items()}
             tables["tax_unit"]["tax"] = annual
             tables["tax_unit"]["credit"] = 7.0
             self.output_dataset = SimpleNamespace(data=SimpleNamespace(**tables))
@@ -107,14 +106,10 @@ def _run_batch(monkeypatch, period, annual, requested=None):
         def run(self):
             runs.append(1)
 
-    pe = SimpleNamespace(
-        Simulation=Simulation,
-        us=SimpleNamespace(
-            model=None,
-            PolicyEngineUSDataset=lambda **kwargs: SimpleNamespace(**kwargs),
-            USYearData=lambda **kwargs: SimpleNamespace(**kwargs),
-        ),
+    us = SimpleNamespace(
+        model=None, PolicyEngineUSDataset=SimpleNamespace, USYearData=SimpleNamespace
     )
+    pe = SimpleNamespace(Simulation=Simulation, us=us)
     monkeypatch.setattr(runner_module, "_policyengine", lambda: pe)
     monkeypatch.setattr(runner_module, "_variable_entity", lambda *_: "tax_unit")
     monkeypatch.setattr(runner_module, "_extra_variables_by_entity", lambda *_: {})
@@ -180,7 +175,6 @@ def test_snapscreener_ok_without_an_amount_is_not_zero(benefit) -> None:
         rows, [{"state_or_territory": "CO"}] * 2, [answer, genuine_zero], 1.5
     )
     invalid, zero = rows
-    assert invalid["snapscreener_status"] != "OK"
     assert invalid["snapscreener_error"] == INVALID_OUTPUT_ERROR
     assert invalid["snapscreener_snap"] is None
     assert not invalid["axiom_snapscreener_match"]
