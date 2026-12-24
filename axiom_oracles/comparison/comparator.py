@@ -28,6 +28,10 @@ class VariableComparison:
     # Raw per-target values survive summed/partial comparisons for attestation.
     left_output_values: tuple[tuple[str, Value], ...] = ()
     right_output_values: tuple[tuple[str, Value], ...] = ()
+    # Configured targets the engine ran and left without a value, each with its
+    # reason. Unlike an engine error, this concerns this comparison alone.
+    left_undetermined: tuple[tuple[str, str], ...] = ()
+    right_undetermined: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
         # This is the comparison ID. The engine variable names above stay exact.
@@ -229,6 +233,8 @@ class Comparator:
             right_variables=self._observed_mapping_variables(mapping, right),
             left_output_values=self._mapping_output_values(mapping, left),
             right_output_values=self._mapping_output_values(mapping, right),
+            left_undetermined=self._mapping_undetermined(mapping, left),
+            right_undetermined=self._mapping_undetermined(mapping, right),
         )
 
     def _observed_mapping_variables(
@@ -254,6 +260,15 @@ class Comparator:
         key = self._mapping_key(mapping, result.engine)
         names = [key] if isinstance(key, str) else list(key or ())
         return tuple((name, result.get(name)) for name in dict.fromkeys(names))
+
+    def _mapping_undetermined(
+        self, mapping: ProgramMapping, result: EngineResult,
+    ) -> tuple[tuple[str, str], ...]:
+        return tuple(
+            (name, result.undetermined[name])
+            for name, value in self._mapping_output_values(mapping, result)
+            if value is None and name in result.undetermined
+        )
 
     def _mapped_value(self, mapping: ProgramMapping, result: EngineResult) -> Value:
         key = self._mapping_key(mapping, result.engine)

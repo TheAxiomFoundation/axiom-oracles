@@ -29,8 +29,12 @@ from collections import defaultdict
 from pathlib import Path
 
 from axiom_oracles.adapters.taxsim.pins import normalize_build_stamp
-from axiom_oracles.comparison.report import _percentage, _quality_flags
-from axiom_oracles.core.case import Concepts, canonical_concept_id
+from axiom_oracles.comparison.report import (
+    _percentage,
+    _quality_flags,
+    _sides_without_values,
+)
+from axiom_oracles.core.case import canonical_concept_id
 
 _SUM_SUMMARY = (
     "match_count",
@@ -84,10 +88,15 @@ def _concept_row(row: dict, field: str) -> dict:
     return result
 
 
-def _merge_snap_metrics(bucket: dict, aggregate: dict) -> None:
+def _merge_rates(bucket: dict, aggregate: dict) -> None:
+    # A native report writes null for a sum it didn't take. The whole run's sum
+    # is then unknown too, and neither 0 nor the other shards' part of it.
+    for key in ("left_weighted_sum", "right_weighted_sum", "weighted_difference"):
+        if key in bucket or key in aggregate:
+            values = (bucket.get(key, 0), aggregate.get(key, 0))
+            bucket[key] = None if None in values else sum(values)
     # The Colorado adapter also publishes denominator aliases and percentages.
-    for key in ("compared", "matched", "missing_both_count", "left_weighted_sum",
-                "right_weighted_sum", "weighted_difference", "left_positive_weight",
+    for key in ("compared", "matched", "missing_both_count", "left_positive_weight",
                 "right_positive_weight"):
         if key in bucket or key in aggregate:
             bucket[key] = (bucket.get(key) or 0) + (aggregate.get(key) or 0)
@@ -110,7 +119,9 @@ def _merge_snap_metrics(bucket: dict, aggregate: dict) -> None:
             bucket["right_positive_rate"] = _percentage(right, weight)
             bucket["positive_rate_difference"] = _percentage(left - right, weight)
             bucket["quality_flags"] = _quality_flags(
-                bucket["left_positive_rate"], bucket["right_positive_rate"]
+                bucket["left_positive_rate"],
+                bucket["right_positive_rate"],
+                no_values=_sides_without_values(bucket),
             )
         return
 
@@ -142,21 +153,23 @@ def merge(shards: list[dict]) -> dict:
     merged["case_count"] = sum(int(s.get("case_count") or 0) for s in shards)
     for key in ("cases", "mismatches", "errors"):
         merged[key] = [row for shard in shards for row in shard.get(key) or []]
+    # Present only when some shard has one, like summary.undetermined_count.
+    undetermined = [row for shard in shards for row in shard.get("undetermined") or []]
+    if undetermined:
+        merged["undetermined"] = undetermined
 
     summary = dict(first.get("summary") or {})
     for key in _SUM_SUMMARY:
         summary[key] = sum(
             int((s.get("summary") or {}).get(key) or 0) for s in shards
         )
-    # Present only when some shard had engine-error rows (the accumulator
-    # omits it at zero), so error-free merges keep their summary shape.
-    engine_errors = sum(
-        int((s.get("summary") or {}).get("engine_error_count") or 0)
-        for s in shards
-    )
-    summary.pop("engine_error_count", None)
-    if engine_errors:
-        summary["engine_error_count"] = engine_errors
+    # Present only when some shard had such rows (the accumulator omits them at
+    # zero), so merges of clean shards keep their summary shape.
+    for key in ("engine_error_count", "undetermined_count"):
+        count = sum(int((s.get("summary") or {}).get(key) or 0) for s in shards)
+        summary.pop(key, None)
+        if count:
+            summary[key] = count
     for key in (
         "mismatches_by_concept",
         "mismatches_by_kind",
@@ -202,8 +215,8 @@ def merge(shards: list[dict]) -> dict:
                     bucket[key] = (bucket.get(key) or 0) + (
                         aggregate.get(key) or 0
                     )
-            if concept in (Concepts.SNAP_BENEFIT, Concepts.SNAP_ELIGIBLE):
-                _merge_snap_metrics(bucket, aggregate)
+            # A rate or an alarm of the first shard can't stand for every case.
+            _merge_rates(bucket, aggregate)
     merged["aggregates"] = list(buckets.values())
     engine_identity = _merge_engine_identity(shards)
     _require_binaries_for_rows(

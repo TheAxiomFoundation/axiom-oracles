@@ -438,6 +438,21 @@ The CLI reports these validation failures and does not write the incomplete repo
 This validates
 comparison completeness, not the independence or authority of either engine.
 
+A missing value can have a reason that is not an engine error. When the Axiom
+engine runs a requested output and leaves it undetermined, or its answer has no
+value for the queried entity, the mismatch keeps its `missing_*` kind and gains
+`undetermined`: the engine, the side, and each output with its reason. The report
+lists these under `undetermined` and counts them in `summary.undetermined_count`.
+The case's other outputs are still judged. An engine error, by contrast, marks
+every pair of its case as `engine_error`. The Axiom engine refuses the whole case
+when an output reads an input that the case leaves out, so that is an engine error
+and not an undetermined output. Reports in which every value came back, and reports
+from before these fields existed, have none of the three. If an engine gives no value
+for an eligibility output in any case, for whatever reason, the report raises the
+alarm `no_values` and not one about a constant answer. A requested output has a value
+only if the engine answered it. With full evidence the engine also returns a trace of
+its steps, and an entry there never fills in for an answer.
+
 TAXSIM and PRD are exposed as package adapters rather than separate comparison
 systems. The TAXSIM adapter projects thin `Case` objects to TAXSIM rows from
 period, geography, age, relation, and earned-income facts, while still accepting
