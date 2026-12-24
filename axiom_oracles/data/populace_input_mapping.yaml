@@ -31,7 +31,7 @@
 #                  transform: weekly        (annual → weekly, ÷52, 2dp)
 #                  transform: hh_size       (len(people))
 #                  transform: elderly_or_disabled  (age ≥ 60 OR disabled)
-#                  transform: positive      (1/True if value > 0 else 0/False)
+#                  transform: positive      (True if the aggregated sum after scaling is > 0)
 #                  transform: positive_to_constant  (constant if value>0)
 #                  transform: all_people_any_positive  (every person has at
 #                              least one positive fact from from_facts)
@@ -82,6 +82,18 @@ mappings:
         # 2026-07 triage: 39771/66285, 18036/30061). Without this fact the
         # projection rendered business owners as zero-income households —
         # the verified root cause of every axiom-side AL SNAP residual.
+        - { fact: SELF_EMPLOYMENT_INCOME, scale: 0.6 }
+      aggregate: sum_over_people
+
+  # 18 NYCRR 387.14(a)(5)(i)(d): this fact must follow the SNAP
+  # earned-income amount above, including self-employment netting.
+  - match: { kind: exact, value: household_has_earned_income_budgeted_for_snap }
+    scope: household
+    source:
+      kind: derived
+      transform: positive
+      from_facts:
+        - YEARLY_EARNED_INCOME
         - { fact: SELF_EMPLOYMENT_INCOME, scale: 0.6 }
       aggregate: sum_over_people
 
