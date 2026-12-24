@@ -2,6 +2,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "bun:test";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import * as suites from "../src/utils/suites.js";
 import * as format from "../src/utils/format.js";
 import { countUnexplained } from "../src/utils/programs.js";
@@ -38,3 +40,20 @@ for (const name of ["programRows", "allPrograms"]) {
     assert.equal(rows(name, ["ssi-parameters"])[0].label, "SSI income exclusions");
   });
 }
+
+test("explained percentages reserve 100% for fully explained rows", () => {
+  const jsx = page.slice(page.indexOf("function ProgRow("), page.indexOf("\nconst programKeyOf"));
+  const compiled = new Bun.Transpiler({
+    loader: "jsx", tsconfig: { compilerOptions: { jsx: "react" } },
+  }).transformSync(jsx);
+  const Row = new Function("React", "REGION_LABELS", ...Object.keys(format),
+    compiled + "; return ProgRow;")(React, {}, ...Object.values(format));
+  for (const [explainedRate, unexplained, expected] of [
+    [99.96, 40, "99.96%"], [99.999, 1, "&gt;99.99%"], [100, 0, "100%"],
+  ]) {
+    const p = { households: 100000, total: 100000, mismatches: 1000, rate: 99,
+      explainedRate, unexplained };
+    const html = renderToStaticMarkup(React.createElement(Row, { p }));
+    assert.ok(html.includes(">" + expected + "</span>"), expected);
+  }
+});

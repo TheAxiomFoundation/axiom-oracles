@@ -7,7 +7,6 @@ import { causeFor, countUnexplained } from "../utils/programs";
 import {
   engineLabel,
   formatAgreementRate,
-  formatPct,
   formatProgramLabel,
   mismatchKindLabel,
 } from "../utils/format";
@@ -430,7 +429,7 @@ function ProgRow({ p, onOpenProgram }) {
               title="Counting disagreements with schema-validated dispositions as explained"
             >
               <span className="v2-prog-rate-value">
-                {formatPct(p.explainedRate, 1)}
+                {formatAgreementRate(p.explainedRate, p.unexplained ?? p.mismatches)}
               </span>
               <span className="v2-prog-unit">explained</span>
             </span>
