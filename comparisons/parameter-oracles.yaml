@@ -175,9 +175,9 @@ suites:
   # Federal IRC adjustment/deduction constants. Only unindexed statutory
   # amounts and OBBBA current-year figures are compared — the encoded
   # statutory BASES of indexed amounts (e.g. the 219(b) $5,000 deductible
-  # base, the 221 $50k/$100k MAGI threshold bases, the 223(b) $2,250/$4,500
-  # HSA bases) deliberately are not, because PolicyEngine holds the indexed
-  # current-year values, a different quantity by design.
+  # and $1,000 catch-up bases, the 221 $50k/$100k MAGI threshold bases, the
+  # 223(b) $2,250/$4,500 HSA bases) deliberately are not, because PolicyEngine
+  # holds the indexed current-year values, a different quantity by design.
   - suite: irs-adjustment-parameters
     category: tax
     locales: [US]
@@ -214,10 +214,6 @@ suites:
         rule: catch_up_age_threshold
         description: IRA catch-up contribution age threshold
         pe: gov.irs.gross_income.retirement_contributions.catch_up.age_threshold
-      - file: us/statutes/26/219/b.yaml
-        rule: catch_up_applicable_amount_base
-        description: IRA catch-up contribution amount ($100-rounded indexation holds it at the base)
-        pe: gov.irs.gross_income.retirement_contributions.catch_up.limit.ira
       - file: us/statutes/26/68.yaml
         axiom_formula: itemized_deduction_reduction_numerator / itemized_deduction_reduction_denominator
         rule: itemized_deduction_reduction_numerator
