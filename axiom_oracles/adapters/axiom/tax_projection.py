@@ -9,6 +9,7 @@ from ...core.filing import (
     SECTION_152_F_CHILD_RELATIONS as _SECTION_152_F_CHILD_RELATIONS,
     SeparateFiling,
     permanently_disabled,
+    qualifying_student,
     recorded_tax_filers,
     separate_filing,
 )
@@ -4397,6 +4398,9 @@ def _person_input_records(
         for name, value in _section_7703_person_inputs(
             person,
             is_dependent=is_dependent,
+            separate_filer=(
+                head if filing.separate.married_filing_separately else None
+            ),
         ).items():
             records.append(
                 _input_record_for_ref(
@@ -4541,11 +4545,13 @@ def _section_7703_person_inputs(
     person: Entity,
     *,
     is_dependent: bool,
+    separate_filer: Entity | None,
 ) -> dict[str, Any]:
     return {
         "person_is_child_within_federal_tax_child_definition": _section_7703_child(
             person,
             is_dependent=is_dependent,
+            separate_filer=separate_filer,
         ),
         "taxpayer_household_is_child_principal_place_of_abode": is_dependent,
         "child_principal_abode_fraction_of_taxable_year": 1 if is_dependent else 0,
@@ -4574,12 +4580,24 @@ def _section_152_c_qualifying_child(
     )
 
 
-def _section_7703_child(person: Entity, *, is_dependent: bool) -> bool:
-    """§7703(b)(1) requires a §152(f)(1) child and dependency entitlement."""
+def _section_7703_child(
+    person: Entity, *, is_dependent: bool, separate_filer: Entity | None
+) -> bool:
+    """§7703(b)(1) requires a §152(f)(1) child and dependency entitlement.
+
+    ``separate_filer`` is None unless the return is separate. §7703(b) decides
+    nothing on other returns, so they keep the narrower test without students.
+    """
     return (
         is_dependent
         and _relation(person) in _SECTION_152_F_CHILD_RELATIONS
-        and _hoh_qualifying_dependent(person)
+        and (
+            _hoh_qualifying_dependent(person)
+            or (
+                separate_filer is not None
+                and qualifying_student(person, filer=separate_filer)
+            )
+        )
     )
 
 
@@ -4776,6 +4794,7 @@ def _tax_unit_filing(case: Case, people: list[Entity]) -> _TaxUnitFiling:
         dependents=dependents,
         separate=separate,
         filing_status=_filing_status(
+            head=head,
             spouse=spouse,
             dependents=dependents,
             separate=separate,
@@ -4785,6 +4804,7 @@ def _tax_unit_filing(case: Case, people: list[Entity]) -> _TaxUnitFiling:
 
 def _filing_status(
     *,
+    head: Entity,
     spouse: Entity | None,
     dependents: tuple[Entity, ...] | list[Entity],
     separate: SeparateFiling,
@@ -4801,10 +4821,9 @@ def _filing_status(
     if separate.married_filing_separately:
         # 26 USC 2(c): a filer "not married" under 7703(b) is unmarried for
         # the head-of-household test in 2(b)(1); otherwise the separate
-        # filer is married and files code 2.
-        if _section_7703_b_applies(separate, dependents) and any(
-            _hoh_qualifying_dependent(dependent) for dependent in dependents
-        ):
+        # filer is married and files code 2. The child that 7703(b)(1) needs
+        # is also the qualifying child that 2(b)(1)(A)(i) needs.
+        if _section_7703_b_applies(separate, dependents, head=head):
             return 3
         return 2
     if any(_hoh_qualifying_dependent(dependent) for dependent in dependents):
@@ -4815,6 +4834,8 @@ def _filing_status(
 def _section_7703_b_applies(
     separate: SeparateFiling,
     dependents: tuple[Entity, ...] | list[Entity],
+    *,
+    head: Entity,
 ) -> bool:
     """26 USC 7703(b): a married separate filer who keeps a home for a child
     is "not considered as married" when the spouse was not a household member
@@ -4833,7 +4854,7 @@ def _section_7703_b_applies(
         separate.married_filing_separately
         and separate.spouse_absent_last_six_months
         and any(
-            _section_7703_child(dependent, is_dependent=True)
+            _section_7703_child(dependent, is_dependent=True, separate_filer=head)
             for dependent in dependents
         )
     )

@@ -95,6 +95,24 @@ SECTION_152_F_CHILD_RELATIONS = frozenset(
 )
 
 
+def qualifying_student(person: Entity, *, filer: Entity) -> bool:
+    """26 USC 152(c)(3)(A)(ii): a full-time student under 24, younger than the filer.
+
+    A qualifying child has no gross-income test. The relationship is for the
+    caller to check; abode and support are assumed met, as for a child under 19.
+    """
+    age = _age(person)
+    return (
+        bool(person.fact(Concepts.FULL_TIME_COLLEGE_STUDENT))
+        and age < 24
+        and age < _age(filer)
+    )
+
+
+def _age(person: Entity) -> int:
+    return int(float(person.fact(Concepts.PERSON_AGE, 0) or 0))
+
+
 @dataclass(frozen=True)
 class SeparateFiling:
     """Resolved separate-return facts for one Case (one tax unit)."""

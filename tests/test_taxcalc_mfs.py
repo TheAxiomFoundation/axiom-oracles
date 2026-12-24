@@ -7,6 +7,8 @@ the Axiom projection; every other separate return is ``MARS`` 3.
 
 from __future__ import annotations
 
+from itertools import permutations
+
 import pytest
 
 from axiom_oracles.adapters.axiom.tax_projection import attach_axiom_tax_inputs_to_case
@@ -22,13 +24,23 @@ MFS = Concepts.MARRIED_FILING_SEPARATELY
 LIVED_APART = Concepts.LIVED_APART_FROM_SPOUSE_ALL_YEAR
 ABSENT = Concepts.SPOUSE_ABSENT_LAST_SIX_MONTHS
 CHILD = ("Child", 8)
+GRANDCHILD = ("grandchild", 8)
 
 
-def _case(*others: tuple, wages: int = 40_000, age: int = 40, **facts) -> Case:
+def _young_adult(wages: int, *, student: bool = False, age: int = 20, relation="Child"):
+    facts = {Concepts.YEARLY_EARNED_INCOME: wages}
+    if student:
+        facts[Concepts.FULL_TIME_COLLEGE_STUDENT] = True
+    return (relation, age, facts)
+
+
+def _case(
+    *others: tuple, wages: int = 40_000, age: int = 40, year: int = 2026, **facts
+) -> Case:
     people = [("HeadOfHousehold", age, {Concepts.YEARLY_EARNED_INCOME: wages}), *others]
     return Case(
         case_id="separate",
-        period="2026",
+        period=str(year),
         metadata={"scope": {"type": "census_state", "geoid": "08"}},
         facts={Concepts.STATE_CODE: "CO", **facts},
         entities=tuple(
@@ -65,13 +77,48 @@ _SEPARATE = {
     # 7703(b)(1) needs a 152(f)(1) child: these dependents could make an
     # unmarried filer a head of household, but not a married one.
     "young dependent": ((("Dependent", 8),), {LIVED_APART: True}, 3, 2),
-    "grandchild": ((("grandchild", 8),), {LIVED_APART: True}, 3, 2),
+    "grandchild": ((GRANDCHILD,), {LIVED_APART: True}, 3, 2),
     # A child who fails the dependent tests does not make the filer unmarried.
     "grown child": ((("Child", 30),), {LIVED_APART: True}, 3, 2),
     "child, lived apart": ((CHILD,), {LIVED_APART: True}, 4, 3),
     "Step-child, lived apart": ((("Step-child", 8),), {LIVED_APART: True}, 4, 3),
     "Step son, lived apart": ((("Step son", 8),), {LIVED_APART: True}, 4, 3),
     "step_daughter, lived apart": ((("step_daughter", 8),), {LIVED_APART: True}, 4, 3),
+    "padded relation": (((" Child ", 8),), {LIVED_APART: True}, 4, 3),
+    # One dependent must be both the child and the one who qualifies.
+    "grown child and grandchild": (
+        (("Child", 30), GRANDCHILD), {LIVED_APART: True}, 3, 2,
+    ),
+    # One qualifying child is enough, whoever else lives there.
+    "child, grown child and grandchild": (
+        (CHILD, ("Child", 30), GRANDCHILD), {LIVED_APART: True}, 4, 3,
+    ),
+    # 152(c)(3)(A)(ii): a full-time student under 24 needs no income test.
+    "student child over the income limit": (
+        (_young_adult(6_000, student=True),), {LIVED_APART: True}, 4, 3,
+    ),
+    "student child and grandchild": (
+        (_young_adult(6_000, student=True), GRANDCHILD), {LIVED_APART: True}, 4, 3,
+    ),
+    "student child, spouse not absent": (
+        (_young_adult(6_000, student=True),), {ABSENT: False}, 3, 2,
+    ),
+    "student child aged 23": (
+        (_young_adult(6_000, student=True, age=23),), {LIVED_APART: True}, 4, 3,
+    ),
+    "student child aged 24": (
+        (_young_adult(6_000, student=True, age=24),), {LIVED_APART: True}, 3, 2,
+    ),
+    "student grandchild": (
+        (_young_adult(6_000, student=True, relation="grandchild"),),
+        {LIVED_APART: True}, 3, 2,
+    ),
+    "young adult child over the income limit": (
+        (_young_adult(6_000),), {LIVED_APART: True}, 3, 2,
+    ),
+    "young adult child under the income limit": (
+        (_young_adult(5_299),), {LIVED_APART: True}, 4, 3,
+    ),
     "child, spouse absent six months": ((CHILD,), {ABSENT: True}, 4, 3),
 }
 
@@ -79,10 +126,57 @@ _SEPARATE = {
 @pytest.mark.parametrize("name", _SEPARATE)
 def test_separate_return_filing_status(name) -> None:
     others, residence, mars, axiom_status = _SEPARATE[name]
-    case = _case(*others, **{MFS: True}, **residence)
+    for ordered in permutations(others):
+        case = _case(*ordered, **{MFS: True}, **residence)
 
-    assert taxcalc_input_for_case(case)["MARS"] == mars
-    assert _axiom_filing_status(case) == axiom_status
+        assert taxcalc_input_for_case(case)["MARS"] == mars
+        assert _axiom_filing_status(case) == axiom_status
+
+
+def test_a_student_no_younger_than_the_filer_is_not_a_qualifying_child() -> None:
+    # 152(c)(3)(A): "younger than the taxpayer claiming such individual".
+    facts = {MFS: True, LIVED_APART: True}
+    student = _young_adult(6_000, student=True, age=22, relation="Stepchild")
+
+    for age, mars, axiom_status in ((22, 3, 2), (23, 4, 3)):
+        case = _case(student, age=age, **facts)
+        assert taxcalc_input_for_case(case)["MARS"] == mars
+        assert _axiom_filing_status(case) == axiom_status
+
+
+def test_the_student_test_leaves_other_returns_alone() -> None:
+    # Only 7703(b) reads it: the population sets the student fact, and those
+    # returns keep the status and the Axiom input they had.
+    case = _case(_young_adult(6_000, student=True))
+    records = attach_axiom_tax_inputs_to_case(case).metadata["axiom_input_records"]
+
+    assert taxcalc_input_for_case(case)["MARS"] == 1
+    assert _axiom_filing_status(case) == 0
+    assert [
+        record["value"]
+        for record in records
+        if record["entity_id"] == "person-1"
+        and record["name"].endswith("person_is_child_within_federal_tax_child_definition")
+    ] == [False]
+
+
+@pytest.mark.parametrize("facts", [{MFS: True, LIVED_APART: True}, {}])
+def test_order_does_not_decide_whether_a_year_without_a_limit_runs(facts) -> None:
+    people = (GRANDCHILD, _young_adult(5_300), CHILD)
+    for ordered in permutations(people):
+        case = _case(*ordered, year=2028, **facts)
+        assert taxcalc_input_for_case(case)["MARS"] == 4
+
+    with pytest.raises(RuntimeError, match="gross income limit for 2028"):
+        taxcalc_input_for_case(_case(_young_adult(5_300), year=2028, **facts))
+
+
+def test_separate_return_reads_the_income_limit_of_its_year() -> None:
+    # Rev. Proc. 2024-40: $5,200 for 2025; Rev. Proc. 2025-32: $5,300 for 2026.
+    facts = {MFS: True, LIVED_APART: True}
+    for year, mars in ((2025, 3), (2026, 4)):
+        case = _case(_young_adult(5_250), year=year, **facts)
+        assert taxcalc_input_for_case(case)["MARS"] == mars
 
 
 def test_recorded_tax_unit_role_decides_the_child_as_in_axiom() -> None:
