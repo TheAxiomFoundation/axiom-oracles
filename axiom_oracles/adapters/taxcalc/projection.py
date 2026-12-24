@@ -5,7 +5,14 @@ from dataclasses import replace
 from typing import Any
 
 from ...core.case import Case, Concepts, Entity
-from ...core.filing import permanently_disabled, recorded_tax_filers
+from ...core.filing import (
+    SECTION_152_F_CHILD_RELATIONS,
+    SeparateFiling,
+    permanently_disabled,
+    qualifying_student,
+    recorded_tax_filers,
+    separate_filing,
+)
 from ...core.investment_income import (
     person_dividends,
     person_farm_rent,
@@ -93,11 +100,18 @@ def taxcalc_input_for_case(
             "Tax-Calculator projection requires at least one person entity."
         )
 
+    filing = separate_filing(case)
     # Line 7a joins Schedule D on a return that files one
     # (core/investment_income); the fold leaves roles, relations and ages
     # alone, so the filers are the same people before and after.
     people = with_schedule_d_fold(people, _filers(people, case_id=case.case_id))
     head, spouse = _filers(people, case_id=case.case_id)
+    if filing.married_filing_separately and spouse is not None:
+        raise RuntimeError(
+            f"Case {case.case_id!r} is a married-filing-separately return but "
+            f"carries a spouse entity ({spouse.entity_id!r}); a separate "
+            "return's Case holds the filer and dependents only."
+        )
     dependents = [
         person for person in people if person is not head and person is not spouse
     ]
@@ -131,7 +145,13 @@ def taxcalc_input_for_case(
     row: dict[str, Any] = {
         "RECID": record_id if record_id is not None else case.case_id,
         "FLPDYR": year,
-        "MARS": _mars(spouse=spouse, dependents=dependents, year=year),
+        "MARS": _mars(
+            head=head,
+            spouse=spouse,
+            dependents=dependents,
+            year=year,
+            filing=filing,
+        ),
         "XTOT": len(people),
         "EIC": min(3, sum(_is_eic_qualifying_child(dep) for dep in dependents)),
         "n24": sum(age < 17 for age in dependent_ages),
@@ -220,13 +240,19 @@ def _spouse(people: list[Entity], head: Entity) -> Entity | None:
 
 
 def _relation(entity: Entity) -> str:
-    return (
-        str(entity.fact(Concepts.HOUSEHOLD_RELATION, ""))
-        .strip()
-        .lower()
-        .replace(" ", "_")
-        .replace("-", "_")
+    return _normalized(entity.fact(Concepts.HOUSEHOLD_RELATION, ""))
+
+
+def _tax_relation(entity: Entity) -> str:
+    """The recorded tax-unit role when there is one, as in the Axiom projection."""
+    return _normalized(
+        entity.fact(Concepts.TAX_UNIT_RELATION)
+        or entity.fact(Concepts.HOUSEHOLD_RELATION, "")
     )
+
+
+def _normalized(relation: Any) -> str:
+    return str(relation).strip().lower().replace(" ", "_").replace("-", "_")
 
 
 def _age(entity: Entity | None) -> int:
@@ -240,21 +266,71 @@ def _is_eic_qualifying_child(entity: Entity) -> bool:
     return age < 19 or permanently_disabled(entity)
 
 
-def _mars(*, spouse: Entity | None, dependents: list[Entity], year: int) -> int:
+def _mars(
+    *,
+    head: Entity,
+    spouse: Entity | None,
+    dependents: list[Entity],
+    year: int,
+    filing: SeparateFiling,
+) -> int:
+    """``MARS``: 1 single, 2 joint, 3 separate, 4 head of household.
+
+    Tax-Calculator has no input for the lived-apart facts. It gives every
+    ``MARS`` 3 filer the $25,000 Social Security base amount, which 26 USC
+    86(c)(1)(C) denies one who lived with the spouse. It also tests no
+    ``MARS`` 3 filer for the qualifying child that 32(d)(2)(B) requires, so it
+    can give the EITC to a separate filer without one, living apart or not.
+    """
     if spouse is not None:
         return 2
-    if any(_hoh_qualifying_dependent(dependent, year) for dependent in dependents):
+    if filing.married_filing_separately:
+        # The child that 7703(b)(1) needs makes the filer a head of household.
+        return 4 if _considered_unmarried(head, filing, dependents, year) else 3
+    if _any_hoh_qualifying_dependent(dependents, year):
         return 4
     return 1
 
 
-def _hoh_qualifying_dependent(dependent: Entity, year: int) -> bool:
-    age = _age(dependent)
+def _considered_unmarried(
+    head: Entity, filing: SeparateFiling, dependents: list[Entity], year: int
+) -> bool:
+    """26 USC 7703(b), read as the Axiom projection reads it.
+
+    A separate filer who keeps a home for a child is "not considered as
+    married", and so can be a head of household, when the spouse was absent
+    for the last six months of the year. The two agree for 2026: the Axiom
+    projection applies the 2026 gross income limit to every year, this one the
+    limit of the Case's year.
+    """
+    if not filing.spouse_absent_last_six_months:
+        return False
+    children = [
+        dependent
+        for dependent in dependents
+        if _tax_relation(dependent) in SECTION_152_F_CHILD_RELATIONS
+    ]
+    return any(
+        qualifying_student(child, filer=head) for child in children
+    ) or _any_hoh_qualifying_dependent(children, year)
+
+
+def _any_hoh_qualifying_dependent(dependents: list[Entity], year: int) -> bool:
+    # Those who need no income test come first, so a year without a published
+    # limit stops the projection only when the limit decides the status.
+    return any(_needs_no_income_test(dependent) for dependent in dependents) or any(
+        _meets_young_adult_income_test(dependent, year) for dependent in dependents
+    )
+
+
+def _needs_no_income_test(dependent: Entity) -> bool:
     # A disabled dependent qualifies at any age and income (26 USC
     # 152(c)(3)(B)), as the Axiom projection of the same Case has it.
-    if age < 19 or permanently_disabled(dependent):
-        return True
-    if age >= _HOH_YOUNG_ADULT_DEPENDENT_AGE_LIMIT:
+    return _age(dependent) < 19 or permanently_disabled(dependent)
+
+
+def _meets_young_adult_income_test(dependent: Entity, year: int) -> bool:
+    if _age(dependent) >= _HOH_YOUNG_ADULT_DEPENDENT_AGE_LIMIT:
         return False
     if year not in _QUALIFYING_RELATIVE_LIMITS:
         raise RuntimeError(f"No qualifying-relative gross income limit for {year}.")

@@ -7,7 +7,8 @@ import { causeFor, countUnexplained } from "../utils/programs";
 import {
   engineLabel,
   formatAgreementRate,
-  formatPct,
+  formatExplainedRate,
+  formatProgramLabel,
   mismatchKindLabel,
 } from "../utils/format";
 import ProgramPage from "./ProgramPage";
@@ -420,7 +421,7 @@ function ProgRow({ p, onOpenProgram }) {
               title="Counting disagreements with schema-validated dispositions as explained"
             >
               <span className="v2-prog-rate-value">
-                {formatPct(p.explainedRate, 1)}
+                {formatExplainedRate(p.explainedRate, p.explainedOpen)}
               </span>
               <span className="v2-prog-unit">explained</span>
             </span>
@@ -463,7 +464,7 @@ function OracleRecord({ oracle, knownCauses, onOpenProgram, onBrowseHouseholds }
       if (!byProgram.has(key)) {
         byProgram.set(key, {
           key,
-          label: meta.label,
+          suites: new Set(),
           region: meta.region,
           total: 0,
           mismatches: 0,
@@ -473,6 +474,7 @@ function OracleRecord({ oracle, knownCauses, onOpenProgram, onBrowseHouseholds }
         });
       }
       const entry = byProgram.get(key);
+      entry.suites.add(report.suite);
       const m = reportMetric(report);
       const reportUnexplained = countUnexplained([report], knownCauses || []);
       entry.total += m.total;
@@ -486,6 +488,7 @@ function OracleRecord({ oracle, knownCauses, onOpenProgram, onBrowseHouseholds }
       .map((p) => ({
         ...p,
         rate: p.total > 0 ? ((p.total - p.mismatches) / p.total) * 100 : null,
+        label: formatProgramLabel(p.suites),
         explainedRate: resolveExplainedRate(p),
       }))
       .sort((a, b) => a.label.localeCompare(b.label));
@@ -722,7 +725,7 @@ export default function OraclesV2() {
       if (!byProgram.has(key)) {
         byProgram.set(key, {
           key,
-          label: meta.label,
+          suites: new Set(),
           region: meta.region,
           jurisdiction: meta.jurisdiction,
           total: 0,
@@ -734,6 +737,7 @@ export default function OraclesV2() {
         });
       }
       const entry = byProgram.get(key);
+      entry.suites.add(report.suite);
       const m = reportMetric(report);
       const reportUnexplained = countUnexplained(
         [report],
@@ -753,6 +757,7 @@ export default function OraclesV2() {
     return [...byProgram.values()].map((p) => ({
       ...p,
       rate: p.total > 0 ? ((p.total - p.mismatches) / p.total) * 100 : null,
+      label: formatProgramLabel(p.suites),
       explainedRate: resolveExplainedRate(p),
     }));
   }, [model]);
@@ -789,9 +794,7 @@ export default function OraclesV2() {
           : model.verification
       : [];
   const householdTitle = route.program
-    ? suiteMeta(
-        (householdReports[0] || {}).suite || route.program,
-      ).label
+    ? allPrograms.find((p) => p.key === route.program)?.label ?? suiteMeta(route.program).label
     : routeOracle
       ? `vs ${engineLabel(routeOracle.id)}`
       : "all programs";
