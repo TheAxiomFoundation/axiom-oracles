@@ -1464,24 +1464,32 @@ entries:
     - ecps-7171
   disposition: axiom_encoding_gap
   linked_issue: https://github.com/TheAxiomFoundation/rulespec-us/issues/1098
+  display:
+    title: "The comparison never says who has earnings; the state's 150% rule is in the program"
   evidence:
-    mechanism: 'New York''s broad-based categorical eligibility (SNAP state option;
-      PolicyEngine models gross screen x1.3 FPL (x1.5 with earned income, x2.0 with
-      dependent care, x2.0 for elderly/disabled households) and no net-income test
-      at 2026-01 per gov/hhs/tanf/non_cash parameters) is not in the composed us-ny/snap/fy-2026
-      program, which applies only the standard federal tests. Every selected row
-      was verified per-row on the pinned stack (PolicyEngine 4.18.9 / PolicyEngine-US
-      1.767.3 / PolicyEngine-Core 3.30.3): the committed comparison adapter reproduces
-      the report values, and the direct January 2026 simulation grants PolicyEngine
-      eligibility only via meets_snap_categorical_eligibility while the household
-      fails the standard gross/net test(s) the composed program applies. 40 cases
-      / 80 rows in this tail selection; sample ecps-4723 has January gross-income-to-poverty
-      ratio 1.3976 against the federal 1.3 screen (elderly/disabled per PolicyEngine:
-      False).'
+    mechanism: >-
+      The composed New York program has this rule.
+      us-ny:regulations/18-nycrr/387/14/a/5#ny_snap_earned_income_150_percent_categorical_path_satisfied
+      admits a household with earned income at or below 150% of poverty with no net income test, at
+      rulespec-us c13cdf7d, the commit compared here. It asks whether the household has earned
+      income (household_has_earned_income_budgeted_for_snap), and this comparison said so for none
+      of its 3,187 New York households, although 2,446 of them have positive monthly earned income.
+      So the rule could not apply. 39 of the 40 rows here have earned income and gross income above
+      130% and at or below 150% of Axiom's own poverty limit. The other, ecps-5219, is at 151%: it
+      is over 150% of the 2025 poverty guideline, which PolicyEngine uses in January, and under 150%
+      of the 2026 one, which it uses from October. Both engines give it a January benefit of $0, and
+      the comparison reads PolicyEngine's monthly yes-or-no answer as yes when it is yes in any
+      month of 2026 (axiom-oracles#441). PolicyEngine-US 1.767.3 reads the earnings itself and
+      applies the same 150% limit. So the rows point to the comparison and not to a missing rule. No
+      run has confirmed that yet, and the class can change only with a new run. Corrected in
+      December 2026: the earlier text said that the program lacks the rule.
     upstream_url: https://github.com/TheAxiomFoundation/rulespec-us/issues/1098
     sources:
     - dashboard/public/data/axiom-policyengine-ny-snap-ecps.json
     - axiom_oracles/adapters/policyengine/runner.py
+    - https://github.com/TheAxiomFoundation/rulespec-us/blob/c13cdf7dda5948e7a86ff0c317872f93743a2084/us-ny/regulations/18-nycrr/387/14/a/5.yaml
+    - https://github.com/PolicyEngine/policyengine-us/blob/49d19b239a593dbac8920ac6fd80cfe33372343a/policyengine_us/variables/gov/hhs/tanf/non_cash/meets_tanf_non_cash_gross_income_test.py
+    - https://github.com/TheAxiomFoundation/axiom-oracles/issues/441
   expires_on_source_change: true
 - id: ny-bbce-tail-2026-07-30-benefit
   concept: us:statutes/7/2014/u#snap_benefit
@@ -1530,24 +1538,27 @@ entries:
     - ecps-7171
   disposition: axiom_encoding_gap
   linked_issue: https://github.com/TheAxiomFoundation/rulespec-us/issues/1098
+  display:
+    title: "The comparison never says who has earnings; the state's 150% rule is in the program"
   evidence:
-    mechanism: 'New York''s broad-based categorical eligibility (SNAP state option;
-      PolicyEngine models gross screen x1.3 FPL (x1.5 with earned income, x2.0 with
-      dependent care, x2.0 for elderly/disabled households) and no net-income test
-      at 2026-01 per gov/hhs/tanf/non_cash parameters) is not in the composed us-ny/snap/fy-2026
-      program, which applies only the standard federal tests. Every selected row
-      was verified per-row on the pinned stack (PolicyEngine 4.18.9 / PolicyEngine-US
-      1.767.3 / PolicyEngine-Core 3.30.3): the committed comparison adapter reproduces
-      the report values, and the direct January 2026 simulation grants PolicyEngine
-      eligibility only via meets_snap_categorical_eligibility while the household
-      fails the standard gross/net test(s) the composed program applies. 40 cases
-      / 80 rows in this tail selection; sample ecps-4723 has January gross-income-to-poverty
-      ratio 1.3976 against the federal 1.3 screen (elderly/disabled per PolicyEngine:
-      False).'
+    mechanism: >-
+      The composed New York program has this rule.
+      us-ny:regulations/18-nycrr/387/14/a/5#ny_snap_earned_income_150_percent_categorical_path_satisfied
+      admits a household with earned income at or below 150% of poverty with no net income test, at
+      rulespec-us c13cdf7d, the commit compared here. It asks whether the household has earned
+      income (household_has_earned_income_budgeted_for_snap), and this comparison said so for none
+      of its 3,187 New York households, although 2,446 of them have positive monthly earned income.
+      So the rule could not apply. All 39 rows here have earned income and gross income above 130%
+      and at or below 150% of Axiom's own poverty limit. PolicyEngine-US 1.767.3 reads the earnings
+      itself and applies the same 150% limit. So the rows point to the comparison and not to a
+      missing rule. No run has confirmed that yet, and the class can change only with a new run.
+      Corrected in December 2026: the earlier text said that the program lacks the rule.
     upstream_url: https://github.com/TheAxiomFoundation/rulespec-us/issues/1098
     sources:
     - dashboard/public/data/axiom-policyengine-ny-snap-ecps.json
     - axiom_oracles/adapters/policyengine/runner.py
+    - https://github.com/TheAxiomFoundation/rulespec-us/blob/c13cdf7dda5948e7a86ff0c317872f93743a2084/us-ny/regulations/18-nycrr/387/14/a/5.yaml
+    - https://github.com/PolicyEngine/policyengine-us/blob/49d19b239a593dbac8920ac6fd80cfe33372343a/policyengine_us/variables/gov/hhs/tanf/non_cash/meets_tanf_non_cash_gross_income_test.py
   expires_on_source_change: true
 - id: ny-disability-projection-2026-07-30-eligibility
   concept: us:statutes/7/2014/o#snap_eligible

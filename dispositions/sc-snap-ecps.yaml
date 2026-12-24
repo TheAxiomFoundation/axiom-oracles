@@ -39,13 +39,16 @@ entries:
       households. It is at rulespec-us c13cdf7d, the commit compared here. PolicyEngine-US 1.767.3
       used 200% where every member is elderly or disabled; PolicyEngine/policyengine-us#12654
       corrected that to 130% on December 17, 2026. Of the 120 rows of this kind, 105 are above 130%
-      of poverty: there Axiom's answer, not eligible, agrees with the manual. One is over 200% in
-      January and under it from October, with a January benefit of $0 in both engines
-      (axiom-oracles#441). The other 14 are at or below 130%. For them the rule needs to know
-      whether the household gets the referral service, and the comparison never says; the rule's
-      income test also reads an income and a poverty level that nothing supplies. No run has tested
-      this yet, and the class can change only with a new run. Corrected in December 2026: the
-      earlier text said that the program lacks the rule.
+      and not above 200% of poverty: there Axiom's answer, not eligible, agrees with the manual. One
+      (ecps-29428) is over 200% in January and under it from October, with a January benefit of $0
+      in both engines (axiom-oracles#441); Axiom's answer agrees with the manual there too. The
+      other 14, from 7 households (ecps-28748, ecps-28770, ecps-28842, ecps-28852, ecps-29147,
+      ecps-29544 and ecps-29602), are at or below 130%, so the 200% limit does not explain them. For
+      them the rule needs to know whether the household gets the referral service and meets the
+      non-financial criteria, and the comparison never says; the rule's income test also reads an
+      income and a poverty level that nothing supplies. No run has tested this yet, and the class
+      can change only with a new run. Corrected in December 2026: the earlier text said that the
+      program lacks the rule.
     sources:
     - axiom_oracles/adapters/policyengine/runner.py
     - dashboard/public/data/axiom-policyengine-sc-snap-ecps.json
@@ -127,13 +130,16 @@ entries:
       households. It is at rulespec-us c13cdf7d, the commit compared here. PolicyEngine-US 1.767.3
       used 200% where every member is elderly or disabled; PolicyEngine/policyengine-us#12654
       corrected that to 130% on December 17, 2026. Of the 120 rows of this kind, 105 are above 130%
-      of poverty: there Axiom's answer, not eligible, agrees with the manual. One is over 200% in
-      January and under it from October, with a January benefit of $0 in both engines
-      (axiom-oracles#441). The other 14 are at or below 130%. For them the rule needs to know
-      whether the household gets the referral service, and the comparison never says; the rule's
-      income test also reads an income and a poverty level that nothing supplies. No run has tested
-      this yet, and the class can change only with a new run. Corrected in December 2026: the
-      earlier text said that the program lacks the rule.
+      and not above 200% of poverty: there Axiom's answer, not eligible, agrees with the manual. One
+      (ecps-29428) is over 200% in January and under it from October, with a January benefit of $0
+      in both engines (axiom-oracles#441); Axiom's answer agrees with the manual there too. The
+      other 14, from 7 households (ecps-28748, ecps-28770, ecps-28842, ecps-28852, ecps-29147,
+      ecps-29544 and ecps-29602), are at or below 130%, so the 200% limit does not explain them. For
+      them the rule needs to know whether the household gets the referral service and meets the
+      non-financial criteria, and the comparison never says; the rule's income test also reads an
+      income and a poverty level that nothing supplies. No run has tested this yet, and the class
+      can change only with a new run. Corrected in December 2026: the earlier text said that the
+      program lacks the rule.
     sources:
     - axiom_oracles/adapters/policyengine/runner.py
     - dashboard/public/data/axiom-policyengine-sc-snap-ecps.json
@@ -1098,13 +1104,16 @@ entries:
       households. It is at rulespec-us c13cdf7d, the commit compared here. PolicyEngine-US 1.767.3
       used 200% where every member is elderly or disabled; PolicyEngine/policyengine-us#12654
       corrected that to 130% on December 17, 2026. Of the 120 rows of this kind, 105 are above 130%
-      of poverty: there Axiom's answer, not eligible, agrees with the manual. One is over 200% in
-      January and under it from October, with a January benefit of $0 in both engines
-      (axiom-oracles#441). The other 14 are at or below 130%. For them the rule needs to know
-      whether the household gets the referral service, and the comparison never says; the rule's
-      income test also reads an income and a poverty level that nothing supplies. No run has tested
-      this yet, and the class can change only with a new run. Corrected in December 2026: the
-      earlier text said that the program lacks the rule.
+      and not above 200% of poverty: there Axiom's answer, not eligible, agrees with the manual. One
+      (ecps-29428) is over 200% in January and under it from October, with a January benefit of $0
+      in both engines (axiom-oracles#441); Axiom's answer agrees with the manual there too. The
+      other 14, from 7 households (ecps-28748, ecps-28770, ecps-28842, ecps-28852, ecps-29147,
+      ecps-29544 and ecps-29602), are at or below 130%, so the 200% limit does not explain them. For
+      them the rule needs to know whether the household gets the referral service and meets the
+      non-financial criteria, and the comparison never says; the rule's income test also reads an
+      income and a poverty level that nothing supplies. No run has tested this yet, and the class
+      can change only with a new run. Corrected in December 2026: the earlier text said that the
+      program lacks the rule.
     sources:
     - axiom_oracles/adapters/policyengine/runner.py
     - dashboard/public/data/axiom-policyengine-sc-snap-ecps.json
@@ -1133,13 +1142,16 @@ entries:
       households. It is at rulespec-us c13cdf7d, the commit compared here. PolicyEngine-US 1.767.3
       used 200% where every member is elderly or disabled; PolicyEngine/policyengine-us#12654
       corrected that to 130% on December 17, 2026. Of the 120 rows of this kind, 105 are above 130%
-      of poverty: there Axiom's answer, not eligible, agrees with the manual. One is over 200% in
-      January and under it from October, with a January benefit of $0 in both engines
-      (axiom-oracles#441). The other 14 are at or below 130%. For them the rule needs to know
-      whether the household gets the referral service, and the comparison never says; the rule's
-      income test also reads an income and a poverty level that nothing supplies. No run has tested
-      this yet, and the class can change only with a new run. Corrected in December 2026: the
-      earlier text said that the program lacks the rule.
+      and not above 200% of poverty: there Axiom's answer, not eligible, agrees with the manual. One
+      (ecps-29428) is over 200% in January and under it from October, with a January benefit of $0
+      in both engines (axiom-oracles#441); Axiom's answer agrees with the manual there too. The
+      other 14, from 7 households (ecps-28748, ecps-28770, ecps-28842, ecps-28852, ecps-29147,
+      ecps-29544 and ecps-29602), are at or below 130%, so the 200% limit does not explain them. For
+      them the rule needs to know whether the household gets the referral service and meets the
+      non-financial criteria, and the comparison never says; the rule's income test also reads an
+      income and a poverty level that nothing supplies. No run has tested this yet, and the class
+      can change only with a new run. Corrected in December 2026: the earlier text said that the
+      program lacks the rule.
     sources:
     - axiom_oracles/adapters/policyengine/runner.py
     - dashboard/public/data/axiom-policyengine-sc-snap-ecps.json
@@ -1830,13 +1842,16 @@ entries:
       households. It is at rulespec-us c13cdf7d, the commit compared here. PolicyEngine-US 1.767.3
       used 200% where every member is elderly or disabled; PolicyEngine/policyengine-us#12654
       corrected that to 130% on December 17, 2026. Of the 120 rows of this kind, 105 are above 130%
-      of poverty: there Axiom's answer, not eligible, agrees with the manual. One is over 200% in
-      January and under it from October, with a January benefit of $0 in both engines
-      (axiom-oracles#441). The other 14 are at or below 130%. For them the rule needs to know
-      whether the household gets the referral service, and the comparison never says; the rule's
-      income test also reads an income and a poverty level that nothing supplies. No run has tested
-      this yet, and the class can change only with a new run. Corrected in December 2026: the
-      earlier text said that the program lacks the rule.
+      and not above 200% of poverty: there Axiom's answer, not eligible, agrees with the manual. One
+      (ecps-29428) is over 200% in January and under it from October, with a January benefit of $0
+      in both engines (axiom-oracles#441); Axiom's answer agrees with the manual there too. The
+      other 14, from 7 households (ecps-28748, ecps-28770, ecps-28842, ecps-28852, ecps-29147,
+      ecps-29544 and ecps-29602), are at or below 130%, so the 200% limit does not explain them. For
+      them the rule needs to know whether the household gets the referral service and meets the
+      non-financial criteria, and the comparison never says; the rule's income test also reads an
+      income and a poverty level that nothing supplies. No run has tested this yet, and the class
+      can change only with a new run. Corrected in December 2026: the earlier text said that the
+      program lacks the rule.
     upstream_url: https://github.com/TheAxiomFoundation/rulespec-us/issues/1098
     sources:
     - dashboard/public/data/axiom-policyengine-sc-snap-ecps.json
@@ -1906,13 +1921,16 @@ entries:
       households. It is at rulespec-us c13cdf7d, the commit compared here. PolicyEngine-US 1.767.3
       used 200% where every member is elderly or disabled; PolicyEngine/policyengine-us#12654
       corrected that to 130% on December 17, 2026. Of the 120 rows of this kind, 105 are above 130%
-      of poverty: there Axiom's answer, not eligible, agrees with the manual. One is over 200% in
-      January and under it from October, with a January benefit of $0 in both engines
-      (axiom-oracles#441). The other 14 are at or below 130%. For them the rule needs to know
-      whether the household gets the referral service, and the comparison never says; the rule's
-      income test also reads an income and a poverty level that nothing supplies. No run has tested
-      this yet, and the class can change only with a new run. Corrected in December 2026: the
-      earlier text said that the program lacks the rule.
+      and not above 200% of poverty: there Axiom's answer, not eligible, agrees with the manual. One
+      (ecps-29428) is over 200% in January and under it from October, with a January benefit of $0
+      in both engines (axiom-oracles#441); Axiom's answer agrees with the manual there too. The
+      other 14, from 7 households (ecps-28748, ecps-28770, ecps-28842, ecps-28852, ecps-29147,
+      ecps-29544 and ecps-29602), are at or below 130%, so the 200% limit does not explain them. For
+      them the rule needs to know whether the household gets the referral service and meets the
+      non-financial criteria, and the comparison never says; the rule's income test also reads an
+      income and a poverty level that nothing supplies. No run has tested this yet, and the class
+      can change only with a new run. Corrected in December 2026: the earlier text said that the
+      program lacks the rule.
     upstream_url: https://github.com/TheAxiomFoundation/rulespec-us/issues/1098
     sources:
     - dashboard/public/data/axiom-policyengine-sc-snap-ecps.json
@@ -1996,13 +2014,16 @@ entries:
       households. It is at rulespec-us c13cdf7d, the commit compared here. PolicyEngine-US 1.767.3
       used 200% where every member is elderly or disabled; PolicyEngine/policyengine-us#12654
       corrected that to 130% on December 17, 2026. Of the 120 rows of this kind, 105 are above 130%
-      of poverty: there Axiom's answer, not eligible, agrees with the manual. One is over 200% in
-      January and under it from October, with a January benefit of $0 in both engines
-      (axiom-oracles#441). The other 14 are at or below 130%. For them the rule needs to know
-      whether the household gets the referral service, and the comparison never says; the rule's
-      income test also reads an income and a poverty level that nothing supplies. No run has tested
-      this yet, and the class can change only with a new run. Corrected in December 2026: the
-      earlier text said that the program lacks the rule.
+      and not above 200% of poverty: there Axiom's answer, not eligible, agrees with the manual. One
+      (ecps-29428) is over 200% in January and under it from October, with a January benefit of $0
+      in both engines (axiom-oracles#441); Axiom's answer agrees with the manual there too. The
+      other 14, from 7 households (ecps-28748, ecps-28770, ecps-28842, ecps-28852, ecps-29147,
+      ecps-29544 and ecps-29602), are at or below 130%, so the 200% limit does not explain them. For
+      them the rule needs to know whether the household gets the referral service and meets the
+      non-financial criteria, and the comparison never says; the rule's income test also reads an
+      income and a poverty level that nothing supplies. No run has tested this yet, and the class
+      can change only with a new run. Corrected in December 2026: the earlier text said that the
+      program lacks the rule.
     sources:
     - dashboard/public/data/axiom-policyengine-sc-snap-ecps.json
     - axiom_oracles/adapters/policyengine/runner.py
@@ -2032,13 +2053,16 @@ entries:
       households. It is at rulespec-us c13cdf7d, the commit compared here. PolicyEngine-US 1.767.3
       used 200% where every member is elderly or disabled; PolicyEngine/policyengine-us#12654
       corrected that to 130% on December 17, 2026. Of the 120 rows of this kind, 105 are above 130%
-      of poverty: there Axiom's answer, not eligible, agrees with the manual. One is over 200% in
-      January and under it from October, with a January benefit of $0 in both engines
-      (axiom-oracles#441). The other 14 are at or below 130%. For them the rule needs to know
-      whether the household gets the referral service, and the comparison never says; the rule's
-      income test also reads an income and a poverty level that nothing supplies. No run has tested
-      this yet, and the class can change only with a new run. Corrected in December 2026: the
-      earlier text said that the program lacks the rule.
+      and not above 200% of poverty: there Axiom's answer, not eligible, agrees with the manual. One
+      (ecps-29428) is over 200% in January and under it from October, with a January benefit of $0
+      in both engines (axiom-oracles#441); Axiom's answer agrees with the manual there too. The
+      other 14, from 7 households (ecps-28748, ecps-28770, ecps-28842, ecps-28852, ecps-29147,
+      ecps-29544 and ecps-29602), are at or below 130%, so the 200% limit does not explain them. For
+      them the rule needs to know whether the household gets the referral service and meets the
+      non-financial criteria, and the comparison never says; the rule's income test also reads an
+      income and a poverty level that nothing supplies. No run has tested this yet, and the class
+      can change only with a new run. Corrected in December 2026: the earlier text said that the
+      program lacks the rule.
     sources:
     - dashboard/public/data/axiom-policyengine-sc-snap-ecps.json
     - axiom_oracles/adapters/policyengine/runner.py
@@ -2055,23 +2079,21 @@ entries:
   kind: amount_difference
   disposition: axiom_encoding_gap
   display:
-    title: "The state's 130% rule is in the program; PolicyEngine used 200% for some households"
+    title: "The comparison never says who gets the referral service; the state's 130% rule is in the program"
   evidence:
     mechanism: >-
       The composed South Carolina program has this rule.
       us-sc:policies/dss/snap-policy-manual/page-44#expanded_categorically_eligible_household
       follows section 4.1(D) of the state's SNAP manual, which gives the qualifying referral service
       to households at or below 130% of poverty and names no higher limit for elderly or disabled
-      households. It is at rulespec-us c13cdf7d, the commit compared here. PolicyEngine-US 1.767.3
-      used 200% where every member is elderly or disabled; PolicyEngine/policyengine-us#12654
-      corrected that to 130% on December 17, 2026. Of the 120 rows of this kind, 105 are above 130%
-      of poverty: there Axiom's answer, not eligible, agrees with the manual. One is over 200% in
-      January and under it from October, with a January benefit of $0 in both engines
-      (axiom-oracles#441). The other 14 are at or below 130%. For them the rule needs to know
-      whether the household gets the referral service, and the comparison never says; the rule's
-      income test also reads an income and a poverty level that nothing supplies. No run has tested
-      this yet, and the class can change only with a new run. Corrected in December 2026: the
-      earlier text said that the program lacks the rule.
+      households. It is at rulespec-us c13cdf7d, the commit compared here. This household is at 117%
+      of poverty and over the federal net income limit, so the rule could admit it. The rule needs
+      to know whether the household gets the referral service and meets the non-financial criteria,
+      and the comparison never says; the rule's income test also reads an income and a poverty level
+      that nothing supplies. PolicyEngine-US 1.767.3 admits a household at or below 130% of
+      poverty, with no net income test. No run has tested this yet, and the class can change only
+      with a new run. Corrected in December 2026: the earlier text said that the program lacks the
+      rule.
     arithmetic:
     - expression: 23.84 - 0
       equals: 23.84
@@ -2095,23 +2117,21 @@ entries:
   kind: eligibility_right_only
   disposition: axiom_encoding_gap
   display:
-    title: "The state's 130% rule is in the program; PolicyEngine used 200% for some households"
+    title: "The comparison never says who gets the referral service; the state's 130% rule is in the program"
   evidence:
     mechanism: >-
       The composed South Carolina program has this rule.
       us-sc:policies/dss/snap-policy-manual/page-44#expanded_categorically_eligible_household
       follows section 4.1(D) of the state's SNAP manual, which gives the qualifying referral service
       to households at or below 130% of poverty and names no higher limit for elderly or disabled
-      households. It is at rulespec-us c13cdf7d, the commit compared here. PolicyEngine-US 1.767.3
-      used 200% where every member is elderly or disabled; PolicyEngine/policyengine-us#12654
-      corrected that to 130% on December 17, 2026. Of the 120 rows of this kind, 105 are above 130%
-      of poverty: there Axiom's answer, not eligible, agrees with the manual. One is over 200% in
-      January and under it from October, with a January benefit of $0 in both engines
-      (axiom-oracles#441). The other 14 are at or below 130%. For them the rule needs to know
-      whether the household gets the referral service, and the comparison never says; the rule's
-      income test also reads an income and a poverty level that nothing supplies. No run has tested
-      this yet, and the class can change only with a new run. Corrected in December 2026: the
-      earlier text said that the program lacks the rule.
+      households. It is at rulespec-us c13cdf7d, the commit compared here. This household is at 117%
+      of poverty and over the federal net income limit, so the rule could admit it. The rule needs
+      to know whether the household gets the referral service and meets the non-financial criteria,
+      and the comparison never says; the rule's income test also reads an income and a poverty level
+      that nothing supplies. PolicyEngine-US 1.767.3 admits a household at or below 130% of
+      poverty, with no net income test. No run has tested this yet, and the class can change only
+      with a new run. Corrected in December 2026: the earlier text said that the program lacks the
+      rule.
     arithmetic:
     - expression: 0.0 - 0.0
       equals: 0.0

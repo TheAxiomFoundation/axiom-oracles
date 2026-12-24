@@ -14,6 +14,9 @@ STATES = ("nc", "ny", "sc")
 YEAR_TITLE = "Likely a year read for a month; the state's 200% rule is in the program"
 EARNINGS_TITLE = "The comparison never says who has earnings; the state's 150% rule is in the program"
 SC_TITLE = "The state's 130% rule is in the program; PolicyEngine used 200% for some households"
+SC_REFERRAL_TITLE = (
+    "The comparison never says who gets the referral service; the state's 130% rule is in the program"
+)
 YEAR_ROWS = {
     "nc-bbce-gross-band-snap_eligible": 8,
     "nc-bbce-net-waiver-snap_eligible": 1,
@@ -97,7 +100,12 @@ def test_ny_earnings_inputs():
     data = [inputs(c) for c in cases("ny").values()]
     assert len(data) == 3187
     assert not any(i.get("household_has_earned_income_budgeted_for_snap") for i in data)
-    assert sum(i.get("snap_gross_monthly_earned_income", 0) > 0 for i in data) == 2483
+    # 37 more households have a negative amount: a loss is not earned income.
+    assert sum(i.get("snap_gross_monthly_earned_income", 0) > 0 for i in data) == 2446
+    for key in {NY_ELIGIBLE, NY_BENEFIT} & entries("ny").keys():
+        text = entries("ny")[key]["evidence"]["mechanism"]
+        assert "none of its 3,187 New York households" in text
+        assert "2,446 of them have positive monthly earned income" in text
 
 
 def test_ny_earnings_rows():
@@ -107,11 +115,12 @@ def test_ny_earnings_rows():
     for key, case in rows("ny", active):
         gross, limit, jan, oct_ = income(case)
         if gross <= 1.5 * limit:
+            assert gross > 1.3 * limit
             assert inputs(case)["snap_gross_monthly_earned_income"] > 0
             households.add(case["id"])
             within += 1
         else:
-            assert key == NY_ELIGIBLE
+            assert key == NY_ELIGIBLE and case["id"] == "ecps-5219"
             assert 1.5 * jan < gross < 1.5 * oct_
             assert_zero_benefit(case)
             above += 1
@@ -133,15 +142,18 @@ def test_sc_thresholds():
         expected[f"sc-bbce-tail-2026-08-12-{suffix}"] = (1, 0, 2)
         expected[f"sc-bbce-min-2026-08-12-28842-{suffix}"] = (0, 0, 1)
     counts = {k: [0, 0, 0] for k in expected if k in entries("sc")}
+    year_reads, within = set(), set()
     for key, case in rows("sc", counts):
         gross, _, jan, oct_ = income(case)
         if gross > 2 * jan:
             assert gross < 2 * oct_
             assert_zero_benefit(case)
+            year_reads.add(case["id"])
             counts[key][1] += 1
         elif gross > 1.3 * jan:
             counts[key][0] += 1
         else:
+            within.add(case["id"])
             counts[key][2] += 1
     for key, actual in counts.items():
         assert tuple(actual) == expected[key]
@@ -149,9 +161,16 @@ def test_sc_thresholds():
         assert tuple(map(sum, zip(*counts.values()))) == (105, 1, 14)
         for key in counts:
             text = entries("sc")[key]["evidence"]["mechanism"]
+            if "28842" in key:
+                # Its one household is at or below 130%: the 200% limit is not the cause.
+                assert "This household is at 117% of poverty" in text
+                assert "200%" not in text
+                continue
             assert "120 rows of this kind, 105" in text
-            assert "One is over 200%" in text
-            assert "The other 14" in text
+            named, others = text.split("The other 14, from 7 households")
+            assert "One (ecps-29428) is over 200%" in named
+            assert set(re.findall(r"ecps-\d+", named)) == year_reads
+            assert set(re.findall(r"ecps-\d+", others)) == within
 
 
 @pytest.mark.parametrize("state", STATES)
@@ -172,4 +191,6 @@ def test_bbce_titles(state):
         title = SC_TITLE if state == "sc" else YEAR_TITLE
         if key in (NY_ELIGIBLE, NY_BENEFIT):
             title = EARNINGS_TITLE
+        if key.startswith("sc-bbce-min-"):
+            title = SC_REFERRAL_TITLE
         assert entry.get("display") == {"title": title}, key
