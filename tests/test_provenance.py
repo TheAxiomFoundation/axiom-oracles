@@ -1033,9 +1033,10 @@ def test_resolve_rulespec_checkout_rejects_a_renamed_wrong_repository(
 
 def test_snap_qc_skip_reemit_never_resolves_recorded_root(tmp_path, monkeypatch):
     """NEGATIVE (cross-family review): a snap-qc skip re-emits the committed
-    report; with the CI materializer cloning the recorded rulespec_root path
-    fresh at main HEAD, resolving that path would stamp the re-emitted numbers
-    as fresh. The re-emit marker must suppress the path resolution (#296)."""
+    report. Reports from before #584 record a rulespec_root path; with the CI
+    materializer cloning that path fresh at main HEAD, resolving it would stamp
+    the re-emitted numbers as fresh, and so would the runner's own root. The
+    re-emit marker must suppress both (#296)."""
     run_comparison = _load_run_comparison()
     checkout = tmp_path / "rulespec-us"
     checkout.mkdir()
@@ -1053,13 +1054,14 @@ def test_snap_qc_skip_reemit_never_resolves_recorded_root(tmp_path, monkeypatch)
         "runner": {
             "type": "snap-qc-compare",
             "_reemitted_report": True,
+            "_snap_qc_rulespec_root": str(checkout),
             "parameters": {"jurisdiction": "us-az", "fiscal_year": 2024},
         },
     }
     block = run_comparison._build_run_provenance(config, "snap-qc-compare", output)
     assert "rulespecs" not in block
 
-    # A real (non-re-emitted) run keeps the recorded-root resolution.
+    # A real (non-re-emitted) run records the root its runner used.
     config["runner"].pop("_reemitted_report")
     block = run_comparison._build_run_provenance(config, "snap-qc-compare", output)
     assert block.get("rulespecs"), "real runs still record the root they used"
@@ -1143,7 +1145,8 @@ def test_snap_qc_run_without_fiscal_year_runs_and_records_fy2024(
 
     monkeypatch.setattr(run_comparison, "_snap_qc_skip_reason", probe)
     monkeypatch.setattr(snap_qc_compare, "run_snap_qc_comparison", fake_bridge)
-    runner = {"type": "snap-qc-compare", "parameters": {"jurisdiction": "us-co"}}
+    parameters = {"jurisdiction": "us-co", "rulespec_root": str(tmp_path)}
+    runner = {"type": "snap-qc-compare", "parameters": parameters}
     output = tmp_path / "r.json"
     run_comparison._run_snap_qc_compare(runner, output)
     provenance = run_comparison._build_run_provenance(

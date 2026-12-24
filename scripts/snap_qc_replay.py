@@ -35,7 +35,8 @@ Subcommands:
   compared; zero benefit mismatches, error cases and error rows; every stage
   concept the suite's replay compares (benefit included) listed once, and
   each compared on every case with no mismatch and no missing side; the
-  expected rulespec-us SHA and engine binary; and a QC CSV hash equal to the
+  expected rulespec-us SHA, and an engine whose recorded SHA-256 is that of
+  the expected binary's bytes; and a QC CSV hash equal to the
   fiscal year's pinned ``csv_sha256``, which a live report must record.
   On failure it names the suite and every failed check, plus the first
   benefit-mismatch cases or the replay's exception. The report records no
@@ -368,11 +369,22 @@ def check_report(
                 f"expected {expect_rulespec_sha}"
             )
     if expect_axiom_binary is not None:
-        used = (summary.get("provenance") or {}).get("axiom_binary")
-        if not used or Path(used).resolve() != expect_axiom_binary.resolve():
+        # By its bytes: a report names no local path, and a path would not
+        # show that the file there is still the engine that ran.
+        used = (provenance.get("engine") or {}).get("binary_sha256")
+        try:
+            expected = hashlib.sha256(expect_axiom_binary.read_bytes()).hexdigest()
+        except OSError as exc:
             failures.append(
-                f"ran engine binary {used or 'unknown'}, expected {expect_axiom_binary}"
+                f"cannot read the expected engine binary {expect_axiom_binary}: "
+                f"{exc.strerror}"
             )
+        else:
+            if used != expected:
+                failures.append(
+                    f"ran engine binary sha256 {used or 'unknown'}, expected "
+                    f"{expected} ({expect_axiom_binary})"
+                )
     return failures
 
 

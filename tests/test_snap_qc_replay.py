@@ -9,6 +9,7 @@ and the workflow invariants the replay depends on.
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import itertools
 import json
@@ -26,6 +27,9 @@ from hypothesis import strategies as st
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "snap-qc-replay.yml"
 SHA = "f" * 40
+#: Any readable file can stand in for the engine: ``check`` only hashes it.
+ENGINE_BIN = Path(__file__)
+ENGINE_SHA256 = hashlib.sha256(ENGINE_BIN.read_bytes()).hexdigest()
 
 
 def _load_script():
@@ -60,7 +64,7 @@ def _co_csv_sha256() -> str:
     return require_csv_pin(replay.fiscal_year(config)).csv_sha256
 
 
-def _exact_report(case_count: int = 3, *, binary: str = "/engine/bin") -> dict:
+def _exact_report(case_count: int = 3) -> dict:
     """A live, exact report in the shape snap_qc_compare._build_report emits.
 
     Its ``summary.provenance.qc_csv`` names the CSV the loader read, as
@@ -89,7 +93,6 @@ def _exact_report(case_count: int = 3, *, binary: str = "/engine/bin") -> dict:
             "error_case_count": 0,
             "stages": [],
             "provenance": {
-                "axiom_binary": binary,
                 "qc_csv": {
                     "file": "qc_pub_fy2024.csv",
                     "sha256": _co_csv_sha256(),
@@ -100,6 +103,7 @@ def _exact_report(case_count: int = 3, *, binary: str = "/engine/bin") -> dict:
         "mismatches": [],
         "errors": [],
         "provenance": {
+            "engine": {"commit": "e" * 40, "binary_sha256": ENGINE_SHA256},
             "rulespecs": [{"repo": "TheAxiomFoundation/rulespec-us", "sha": SHA}],
         },
     }
@@ -422,7 +426,7 @@ def test_fetch_puf_extracts_an_explicit_fy2023_from_a_verified_archive(
 def _check(report: dict, **kwargs) -> list[str]:
     kwargs.setdefault("expect_concepts", _CO_STAGE_CONCEPTS)
     kwargs.setdefault("expect_rulespec_sha", SHA)
-    kwargs.setdefault("expect_axiom_binary", Path("/engine/bin"))
+    kwargs.setdefault("expect_axiom_binary", ENGINE_BIN)
     return replay.check_report(report, suite="co-snap-qc", **kwargs)
 
 
@@ -543,10 +547,27 @@ def test_expected_stage_concepts_match_every_committed_report():
 
 
 def test_wrong_rulespec_sha_or_engine_fails():
-    report = _exact_report(binary="/other/engine")
+    report = _exact_report()
+    report["provenance"]["engine"]["binary_sha256"] = "0" * 64
     failures = _check(report, expect_rulespec_sha="a" * 40)
     assert any("expected " + "a" * 40 in f for f in failures)
-    assert any("ran engine binary /other/engine" in f for f in failures)
+    assert any("ran engine binary sha256 " + "0" * 64 in f for f in failures)
+
+
+@pytest.mark.parametrize("engine", [None, {}, {"commit": "e" * 40}])
+def test_a_report_that_names_no_engine_bytes_fails(engine):
+    # The old field, a path, no longer counts: it never said which bytes ran.
+    report = _exact_report()
+    report["provenance"]["engine"] = engine
+    report["summary"]["provenance"]["axiom_binary"] = str(ENGINE_BIN)
+    assert _check(report) == [
+        f"ran engine binary sha256 unknown, expected {ENGINE_SHA256} ({ENGINE_BIN})"
+    ]
+
+
+def test_an_expected_engine_that_cannot_be_read_fails(tmp_path):
+    [failure] = _check(_exact_report(), expect_axiom_binary=tmp_path / "gone")
+    assert failure.startswith(f"cannot read the expected engine binary {tmp_path}/gone")
 
 
 def test_wrong_suite_fails():
@@ -641,7 +662,7 @@ def test_check_passes_a_live_exact_report(tmp_path, monkeypatch, capsys):
             "--expect-rulespec-sha",
             SHA,
             "--expect-axiom-binary",
-            "/engine/bin",
+            str(ENGINE_BIN),
         ]
     )
     out = capsys.readouterr().out
@@ -816,7 +837,7 @@ def test_check_command_fails_a_report_that_compared_no_stage(tmp_path, capsys):
             "--expect-rulespec-sha",
             SHA,
             "--expect-axiom-binary",
-            "/engine/bin",
+            str(ENGINE_BIN),
         ]
     )
     out = capsys.readouterr().out

@@ -127,6 +127,7 @@ def test_build_overlay_rewrites_patches_and_records_provenance(tmp_path: Path) -
     ]
     assert set(provenance["file_sha256"]) == {MODULE_A, COMPOSITION, PARAM_FILE}
     assert all(len(digest) == 64 for digest in provenance["file_sha256"].values())
+    assert str(tmp_path) not in repr(provenance), "a report holds no local path"
 
 
 def test_build_overlay_raises_when_patch_from_value_drifted(tmp_path: Path) -> None:

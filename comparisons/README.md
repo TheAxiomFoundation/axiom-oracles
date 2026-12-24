@@ -443,6 +443,9 @@ The pinned UK PolicyEngine grids (`uk-national-insurance-pe`, `uk-fuel-duty`)
 publish these paths relative to the repository each names, so their reports
 don't carry the folder layout of the computer that ran them: matching roots
 read `.` and the engine executable `target/release/axiom-rules-engine`.
+SNAP QC replays do the same, and their config declares no engine checkout, so
+the executable keeps only its file name. `provenance.engine` names the engine
+by its commit and `binary_sha256`; the run's log names the local folders.
 The check compares raw Git blob identities without clean filters or line-ending
 normalization, so converted or smudged checkout bytes that differ from the
 commit count as dirty. `diff_sha256` hashes a canonical manifest of each
