@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
+from contextlib import nullcontext
 from types import SimpleNamespace
 
 import numpy as np
@@ -212,3 +213,54 @@ def test_medicaid_compares_only_verdicts(returned, outcome, match, error) -> Non
     assert summary["compared"] == (0 if error else 1)
     assert summary["uncompared"] == (1 if error else 0)
     assert summary["mismatches"] == (0 if match or error else 1)
+
+
+@pytest.mark.parametrize(
+    ("answers", "failure"),
+    [
+        ([(True, "holds"), (False, "not_holds")], None),
+        ([(True, "holds"), (True, "not_holds")], "1 .*mismatched.*, 0 .*invalid"),
+        ([(True, "holds"), (True, "undetermined")], "0 .*mismatched.*, 1 .*invalid"),
+        ([(True, "holds"), (NAN, "not_holds")], "0 .*mismatched.*, 1 .*invalid"),
+        ([(NAN, "holds"), (NAN, "holds")], "0 .*mismatched.*, 2 .*invalid"),
+    ],
+)
+@pytest.mark.parametrize("rate", [None, 0.9])
+def test_medicaid_switches_fail_on_invalid_answers(
+    monkeypatch, tmp_path, answers, failure, rate
+) -> None:
+    module = medicaid_populace
+    key = module.COMPARED_POLICYENGINE_OUTPUT
+    cases = [
+        module.PersonCase(i, "CO", {}, defaultdict(lambda: "NONE", {key: returned}))
+        for i, (returned, _) in enumerate(answers)
+    ]
+    for name, value in {
+        "resolve_workspace_root": tmp_path, "resolve_program_path": tmp_path,
+        "resolve_test_template_path": tmp_path, "load_base_inputs": {},
+        "load_policyengine_cases": cases, "resolve_axiom_binary": tmp_path,
+        "axiom_rules_env": {}, "compile_program": None,
+        "axiom_output_ids_by_label": {"eligible": "eligible"},
+        "run_axiom_person_cases": [_judgment(outcome) for _, outcome in answers],
+    }.items():
+        monkeypatch.setattr(module, name, lambda *_, _value=value, **__: _value)
+    argv = ["medicaid", "--program", "p", "--fail-on-mismatch"]
+    if rate is not None:
+        argv = [*argv[:3], "--min-match-rate", str(rate)]
+        failure = failure and "below required"
+    monkeypatch.setattr("sys.argv", argv)
+    with pytest.raises(SystemExit, match=failure) if failure else nullcontext():
+        module.main()
+
+
+def test_a_lost_or_doubled_row_is_not_a_smaller_or_larger_sum() -> None:
+    for ids in (["a"], ["a", "b", "b"], ["a", "a"]):
+        assert isinstance(
+            runner_module._entity_rows_value(ids, ["a", "b"], [100.0] * len(ids)),
+            _InvalidOutput,
+        )
+    assert runner_module._entity_rows_value(["b", "a"], ["a", "b"], [100, 50]) == 150
+    people = SimpleNamespace(person=[{"x": 100.0}, {}])
+    assert isinstance(
+        runner_module._household_result_value(people, "x"), _InvalidOutput
+    )

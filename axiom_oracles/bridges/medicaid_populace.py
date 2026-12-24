@@ -59,6 +59,10 @@ except ImportError:  # pragma: no cover - exercised only without optional oracle
 
 
 COMPARED_POLICYENGINE_OUTPUT = "is_medicaid_eligible"
+# The category is text; the others are only reported beside the comparison.
+_NOT_NUMERIC_AXIOM_INPUTS = {
+    "medicaid_category", "medicaid_income_level", "immigration", "ca_ffyp", "il_hbi"
+}
 COMPARED_AXIOM_OUTPUT_ID = "us:statutes/42/1396a/a/10#is_medicaid_eligible"
 AXIOM_COMPONENT_OUTPUT_IDS = {
     "parent": "us:regulations/42-cfr/435/110#parent_or_caretaker_relative_eligible",
@@ -829,13 +833,13 @@ def load_policyengine_cases(
             year,
             True,
             count,
-        ),
+        ).astype(bool),
         "ca_ffyp": calculate_or_default(
             sim, "ca_ffyp_eligible", year, False, count
-        ),
+        ).astype(bool),
         "il_hbi": calculate_or_default(
             sim, "il_hbi_eligible", year, False, count
-        ),
+        ).astype(bool),
     }
 
     cases: list[PersonCase] = []
@@ -843,7 +847,7 @@ def load_policyengine_cases(
         index = int(raw_index)
         # These become Axiom inputs, where NaN would read as True or as zero.
         for name, column in values.items():
-            if name != "medicaid_category":
+            if name not in _NOT_NUMERIC_AXIOM_INPUTS:
                 require_support_value(column[index], name, index, entity="person")
         age = float(values["age"][index])
         child_mandatory = bool(
@@ -1236,10 +1240,11 @@ def main(args: argparse.Namespace | None = None) -> None:
     uncompared = sum(1 for row in rows if row["error"])
     compared = len(rows) - uncompared
     mismatches = compared - matches
-    match_rate = f"{matches / compared:.2%}" if compared else "n/a"
+    # Over everyone, so an invalid answer lowers the rate instead of leaving it.
+    match_rate = matches / len(rows) if rows else 1.0
     print(
         f"Compared {compared:,} people; matches={matches:,}; "
-        f"mismatches={mismatches:,}; match_rate={match_rate}; "
+        f"mismatches={mismatches:,}; match_rate={match_rate:.2%}; "
         f"uncompared (invalid answers)={uncompared:,}."
     )
     print_category_summary(rows)
@@ -1277,8 +1282,11 @@ def main(args: argparse.Namespace | None = None) -> None:
         raise SystemExit(
             f"Match rate {match_rate:.1%} is below required {args.min_match_rate:.1%}"
         )
-    if args.fail_on_mismatch and mismatches:
-        raise SystemExit(f"{mismatches} Medicaid Microcosm rows mismatched")
+    if args.fail_on_mismatch and matches != len(rows):
+        raise SystemExit(
+            f"{mismatches} Medicaid Microcosm rows mismatched, "
+            f"{uncompared} had an invalid answer"
+        )
 
 
 if __name__ == "__main__":

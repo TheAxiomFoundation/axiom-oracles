@@ -822,7 +822,9 @@ class PolicyEngineRunner(EngineAdapter):
                 rows = frame[frame[id_column].isin(entity_ids)]
                 if variable not in rows:
                     raise KeyError(variable)
-                case_values[variable] = self._coerce_value(rows[variable].to_numpy())
+                case_values[variable] = _entity_rows_value(
+                    rows[id_column], entity_ids, rows[variable]
+                )
             annual_values_by_case.append(case_values)
 
         requested_values_by_case = self._requested_period_values(
@@ -1276,6 +1278,13 @@ def _namespaced_entity_id(prefix: str, entity_id: str) -> str:
     return f"{prefix}__{entity_id}"
 
 
+def _entity_rows_value(row_ids, entity_ids, values) -> float | bool | _InvalidOutput:
+    """Sum one case's output rows, refusing a lost or doubled entity."""
+    if sorted(map(str, row_ids)) != sorted(map(str, entity_ids)):
+        return _InvalidOutput("not one row per entity")
+    return PolicyEngineRunner._coerce_value(list(values))
+
+
 def _household_result_value(result, variable: str) -> float | bool | _InvalidOutput:
     for entity_name in ("tax_unit", "household", "spm_unit", "family", "marital_unit"):
         entity_result = _result_child(result, entity_name)
@@ -1287,11 +1296,10 @@ def _household_result_value(result, variable: str) -> float | bool | _InvalidOut
     people = _result_child(result, "person")
     if isinstance(people, Sequence) and not isinstance(people, str | bytes):
         values = [
-            _result_get(person, variable)
+            _result_get(person, variable) if _result_contains(person, variable) else None
             for person in people
-            if _result_contains(person, variable)
         ]
-        if values:
+        if any(_result_contains(person, variable) for person in people):
             return PolicyEngineRunner._coerce_value(values)
 
     raise KeyError(variable)
