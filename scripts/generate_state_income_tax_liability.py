@@ -1428,6 +1428,13 @@ def main(argv: list[str] | None = None) -> int:
             )
         else:
             runnable.append(state)
+    if not runnable:
+        # run_comparison.py copies the committed dashboard report after this
+        # script succeeds, so success without a new report would put today's
+        # date and pins on old numbers.
+        raise SystemExit(
+            f"no state grid was generated: {', '.join(selected_states)} skipped"
+        )
     pe = {
         case.case_id: (
             kentucky_values[case.case_id][0]

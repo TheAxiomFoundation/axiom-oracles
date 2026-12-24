@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 
 def _load_generator():
@@ -859,3 +860,98 @@ def test_taxsim_output_column_resolves_from_concept_mapping():
     assert generator._taxsim_output_column("UT") == "staxbc"
     assert generator._taxsim_output_column("KY") == "staxbc"
     assert generator._taxsim_output_column("IL") == "siitax"
+
+
+def _stub_grid_run(monkeypatch, tmp_path, axiom):
+    """Run main() on these Axiom values, writing under tmp_path."""
+    generator = _load_generator()
+    monkeypatch.setattr(
+        generator.taxsim_pins, "require_law_years", lambda *a, **k: None
+    )
+    monkeypatch.setattr(generator, "_taxsim_binary", lambda: None)
+    monkeypatch.setattr(generator, "_axiom_liabilities", lambda states: axiom)
+    for live in ("_kentucky", "_mississippi", "_utah"):  # these run the engine
+        monkeypatch.setattr(generator, f"{live}_axiom_liabilities", lambda *a: {})
+    monkeypatch.setattr(generator, "_policyengine_liability", lambda case: 1.0)
+    monkeypatch.setattr(
+        generator,
+        "_taxsim_liabilities",
+        lambda cases, recorder: {case.case_id: 1.0 for case in cases},
+    )
+    monkeypatch.setattr(generator, "rulespec_provenance", lambda roots: [])
+    monkeypatch.setattr(generator, "REPORTS", tmp_path / "reports")
+    monkeypatch.setattr(generator, "DASH_PUBLIC", tmp_path)
+    return generator
+
+
+@pytest.mark.parametrize("missing", [1, 6])
+def test_a_requested_state_without_its_grid_cases_is_a_failure(
+    monkeypatch, tmp_path, missing
+):
+    """Success here lets run_comparison.py put today's stamp on old numbers."""
+    axiom = {
+        ("IL", filing, wages): 1.0
+        for filing, wages in [
+            ("single", 30000),
+            ("single", 60000),
+            ("single", 150000),
+            ("married", 60000),
+            ("married", 120000),
+            ("married", 300000),
+        ][missing:]
+    }
+    generator = _stub_grid_run(monkeypatch, tmp_path, axiom)
+    committed = tmp_path / "axiom-policyengine-taxsim-il-income-tax-liability.json"
+    committed.write_text("old")
+
+    with pytest.raises(SystemExit, match="no state grid was generated: IL skipped"):
+        generator.main(["--state", "IL"])
+
+    assert committed.read_text() == "old"
+
+
+def test_an_all_state_run_still_writes_the_states_that_have_their_cases(
+    monkeypatch, tmp_path
+):
+    generator = _load_generator()
+    axiom = {
+        (case.state, case.filing, int(case.wages)): 1.0
+        for case in generator._grid(("CA",))
+    }
+    generator = _stub_grid_run(monkeypatch, tmp_path, axiom)
+    monkeypatch.setattr(generator, "_STATES", ("CA", "IL"))
+
+    assert generator.main([]) == 0
+
+    [written] = tmp_path.glob("axiom-policyengine-taxsim-*.json")
+    report = json.loads(written.read_text())
+    assert report["suite"] == "ca-income-tax-liability"
+    assert report["taxsim_law_year"] == generator.TAXSIM_YEAR
+
+
+# Committed grids whose TAXSIM column is 2024 law although their suite asks for
+# 2026. Their dates say July 2026, but the numbers are older: the generator
+# skipped these states and the runner copied the committed file (#266). Take a
+# state out when its report is generated again; never add one.
+_GRIDS_STILL_AT_2024_LAW = frozenset(
+    "AZ DC HI IA IL IN KS LA MI MO MT NC NE NJ NM OH OK PA SC VA VT WI WV".split()
+)
+
+
+def test_no_other_committed_grid_misses_the_law_year_its_suite_asks_for():
+    root = Path(__file__).parents[1]
+    checked = 0
+    for path in (root / "comparisons").glob("*-income-tax-liability.yaml"):
+        config = yaml.safe_load(path.read_text())
+        if config["runner"]["type"] != "state-income-tax-liability-grid":
+            continue
+        params = config["runner"]["parameters"]
+        report = json.loads(
+            (
+                root / "dashboard/public/data" / config["dashboard"]["filename"]
+            ).read_text()
+        )
+        checked += 1
+        if params["state"] not in _GRIDS_STILL_AT_2024_LAW:
+            assert report["taxsim_law_year"] == params["taxsim_law_year"], path.name
+    assert checked >= len(_GRIDS_STILL_AT_2024_LAW)
