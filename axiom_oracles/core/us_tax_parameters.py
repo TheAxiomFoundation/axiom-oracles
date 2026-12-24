@@ -41,6 +41,8 @@ def self_employment_income_after_section_164_f(
     filer. Section 1402(b) sets that tax: none on net earnings under $400, and
     the OASDI part only up to the contribution base less the filer's wages.
     """
+    if not contribution_base > 0:  # NaN too: it would silently drop the OASDI part
+        raise ValueError(f"invalid contribution base {contribution_base!r}")
     net = profit * (
         1 - 0.5 * (SELF_EMPLOYMENT_OASDI_RATE + SELF_EMPLOYMENT_MEDICARE_RATE)
     )

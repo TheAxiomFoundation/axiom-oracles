@@ -1,6 +1,7 @@
 import argparse
 import hashlib
 import json
+import math
 from pathlib import Path
 
 import pytest
@@ -771,6 +772,29 @@ def test_eitc_projection_identification_checks_the_fallback_filer(
     assert context.is_tax_unit_dependent is True
     # The fallback filer cannot be younger than themselves.
     assert context.qualifying_child_under_section_152_c is False
+
+
+def test_eitc_self_employment_base_is_reduced_by_fica_wages_only():
+    """1402(b)(1)(ii) subtracts "wages": 186,000 of pay less 6,000 of pre-tax
+    premiums leaves 4,500 of base, so 10,000 - 0.5 x (12.4% x 4,500 + 2.9% x
+    9,235) = 9,587.0925."""
+    person = {
+        "age": 40,
+        "is_tax_unit_head": True,
+        "is_tax_unit_head_or_spouse": True,
+        "employment_income_before_lsr": 186_000,
+        "pre_tax_health_insurance_premiums": 6_000,
+        "self_employment_income_before_lsr": 10_000,
+    }
+    kwargs = {"persons": [person], "contexts": project_tax_unit_person_contexts([person])}
+    projected = project_section_32_c_2_tax_unit_inputs(
+        **kwargs, contribution_base=184_500
+    )
+    assert projected[
+        "net_earnings_from_self_employment_after_self_employment_tax_deduction"
+    ] == pytest.approx(9_587.0925)
+    with pytest.raises(ValueError, match="invalid contribution base"):
+        project_section_32_c_2_tax_unit_inputs(**kwargs, contribution_base=math.nan)
 
 
 @pytest.mark.parametrize(

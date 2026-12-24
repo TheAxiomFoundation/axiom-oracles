@@ -17,7 +17,7 @@ deprecation aliases (see the bottom of this module).
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from pathlib import Path
 from typing import Any, Callable
 
@@ -146,12 +146,17 @@ def _build_derived_mapper(scope: str, source: dict) -> Callable[..., Any]:
     # from_facts accepts bare names and {fact: NAME, scale: <float>}.
     # In either from_facts or zero_facts, {net: [NAME, ...]} supplies one
     # signed amount per person before sum_positive_over_people floors it.
+    # {fact: NAME, floor_household_loss: true} counts a fact's household total
+    # only when it is positive, so its loss cannot reduce the other facts.
     from_facts = []
     fact_scales = {}
+    floored = set()
     for entry in source.get("from_facts", []):
         key = _fact_key(entry)
         if isinstance(entry, dict):
             fact_scales[key] = float(entry.get("scale", 1.0))
+            if entry.get("floor_household_loss"):
+                floored.add(key)
         from_facts.append(key)
     zero_keys = [_fact_key(entry) for entry in source.get("zero_facts", [])]
     aggregate = source.get("aggregate")
@@ -458,7 +463,7 @@ def _build_derived_mapper(scope: str, source: dict) -> Callable[..., Any]:
         if transform == "monthly":
             value = _gather_facts(
                 from_facts, case_facts, person_facts, aggregate,
-                scales=fact_scales,
+                scales=fact_scales, floored=floored,
             )
             return round(float(value) / 12, 2)
 
@@ -474,7 +479,8 @@ def _build_derived_mapper(scope: str, source: dict) -> Callable[..., Any]:
 
         if transform == "positive":
             value = _gather_facts(
-                from_facts, case_facts, person_facts, aggregate, scales=fact_scales
+                from_facts, case_facts, person_facts, aggregate,
+                scales=fact_scales, floored=floored,
             )
             return float(value) > 0
 
@@ -556,19 +562,24 @@ def _gather_facts(
     person_facts: Mapping[str, Any] | None,
     aggregate: str | None,
     scales: Mapping[_FactKey, float] | None = None,
+    floored: Collection[_FactKey] = (),
 ) -> float:
     """Read fact values either from a single person or summed over people."""
     scales = scales or {}
     if aggregate in ("sum_over_people", "sum_positive_over_people"):
         people = (case_facts or {}).get("__people__") or []
         total = 0.0
+        floored_totals = dict.fromkeys(floored, 0.0)
         for person in people:
             for key in fact_keys:
                 amount = _fact_amount(person, key) * scales.get(key, 1.0)
+                if key in floored_totals:
+                    floored_totals[key] += amount
+                    continue
                 if aggregate == "sum_positive_over_people" and amount <= 0:
                     continue
                 total += amount
-        return total
+        return total + sum(max(0.0, amount) for amount in floored_totals.values())
     facts = person_facts if person_facts is not None else (case_facts or {})
     return sum(_fact_amount(facts, key) for key in fact_keys)
 

@@ -2464,7 +2464,7 @@ def project_section_32_c_2_tax_unit_inputs(
             + money(person.get("sstb_self_employment_income_before_lsr", 0))
             + money(person.get("farm_operations_income", 0))
             + money(person.get("partnership_se_income", 0)),
-            money(person.get("employment_income_before_lsr", 0)),
+            project_fica_wages(person),
             contribution_base=contribution_base,
         )
         for person, context in zip(persons, contexts, strict=True)

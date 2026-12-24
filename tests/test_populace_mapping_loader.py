@@ -236,9 +236,9 @@ def snap_earnings_mapping():
                     Concepts.SELF_EMPLOYMENT_INCOME: -12_000,
                 }
             ],
-            233.33,
+            833.33,
             True,
-            id="scaled-loss",
+            id="loss-smaller-than-wages",
         ),
         pytest.param(
             [
@@ -247,9 +247,21 @@ def snap_earnings_mapping():
                     Concepts.SELF_EMPLOYMENT_INCOME: -12_000,
                 }
             ],
-            -183.33,
-            False,
-            id="net-loss",
+            416.67,
+            True,
+            id="loss-larger-than-wages",
+        ),
+        pytest.param(
+            [{Concepts.SELF_EMPLOYMENT_INCOME: -12_000}], 0, False, id="loss-only"
+        ),
+        pytest.param(
+            [
+                {Concepts.SELF_EMPLOYMENT_INCOME: 12_000},
+                {Concepts.SELF_EMPLOYMENT_INCOME: -2_000},
+            ],
+            500,
+            True,
+            id="two-businesses-net",
         ),
     ],
 )
@@ -272,12 +284,9 @@ def test_snap_earnings_follow_scaled_total(snap_earnings_mapping):
 
     @hypothesis.given(st.lists(person, max_size=4))
     def check(people):
-        annual_cents = sum(
-            100 * p[Concepts.YEARLY_EARNED_INCOME]
-            + 60 * p[Concepts.SELF_EMPLOYMENT_INCOME]
-            for p in people
-        )
-        hypothesis.assume(abs(annual_cents) > 1)
+        annual_cents = 100 * sum(
+            p[Concepts.YEARLY_EARNED_INCOME] for p in people
+        ) + 60 * max(0, sum(p[Concepts.SELF_EMPLOYMENT_INCOME] for p in people))
         facts = {"__people__": people}
         monthly = snap_earnings_mapping[_SNAP_AMOUNT](facts, None)
         earned = snap_earnings_mapping[_SNAP_EARNINGS](facts, None)
