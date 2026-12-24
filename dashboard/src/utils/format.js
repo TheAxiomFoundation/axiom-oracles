@@ -1,3 +1,14 @@
+import { FAMILY_LABELS, US_STATE_NAMES, suiteMeta } from "./suites.js";
+
+export function formatProgramLabel(suites) {
+  const meta = suiteMeta(suites.values().next().value);
+  if (suites.size === 1) return meta.label;
+
+  const family = FAMILY_LABELS[meta.family] || meta.family.replaceAll("_", " ");
+  const state = meta.region === "us" && US_STATE_NAMES[meta.jurisdiction];
+  return state ? `${state} ${family}` : family;
+}
+
 export function formatCurrency(value) {
   if (value == null) return "—";
   return value.toLocaleString("en-US", {

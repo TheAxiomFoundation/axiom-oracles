@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "test:labels": "bun test ./scripts/test-dashboard-labels.mjs",
     "dev": "node scripts/materialize-data.mjs && next dev",
     "build": "node scripts/materialize-data.mjs && next build",
     "start": "next start"

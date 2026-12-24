@@ -8,6 +8,7 @@ import {
   engineLabel,
   formatAgreementRate,
   formatPct,
+  formatProgramLabel,
   mismatchKindLabel,
 } from "../utils/format";
 import ProgramPage from "./ProgramPage";
@@ -472,7 +473,7 @@ function OracleRecord({ oracle, knownCauses, onOpenProgram, onBrowseHouseholds }
       if (!byProgram.has(key)) {
         byProgram.set(key, {
           key,
-          label: meta.label,
+          suites: new Set(),
           region: meta.region,
           total: 0,
           mismatches: 0,
@@ -482,6 +483,7 @@ function OracleRecord({ oracle, knownCauses, onOpenProgram, onBrowseHouseholds }
         });
       }
       const entry = byProgram.get(key);
+      entry.suites.add(report.suite);
       const m = reportMetric(report);
       const reportUnexplained = countUnexplained([report], knownCauses || []);
       entry.total += m.total;
@@ -495,6 +497,7 @@ function OracleRecord({ oracle, knownCauses, onOpenProgram, onBrowseHouseholds }
       .map((p) => ({
         ...p,
         rate: p.total > 0 ? ((p.total - p.mismatches) / p.total) * 100 : null,
+        label: formatProgramLabel(p.suites),
         explainedRate: resolveExplainedRate(p),
       }))
       .sort((a, b) => a.label.localeCompare(b.label));
@@ -731,7 +734,7 @@ export default function OraclesV2() {
       if (!byProgram.has(key)) {
         byProgram.set(key, {
           key,
-          label: meta.label,
+          suites: new Set(),
           region: meta.region,
           jurisdiction: meta.jurisdiction,
           total: 0,
@@ -743,6 +746,7 @@ export default function OraclesV2() {
         });
       }
       const entry = byProgram.get(key);
+      entry.suites.add(report.suite);
       const m = reportMetric(report);
       const reportUnexplained = countUnexplained(
         [report],
@@ -762,6 +766,7 @@ export default function OraclesV2() {
     return [...byProgram.values()].map((p) => ({
       ...p,
       rate: p.total > 0 ? ((p.total - p.mismatches) / p.total) * 100 : null,
+      label: formatProgramLabel(p.suites),
       explainedRate: resolveExplainedRate(p),
     }));
   }, [model]);
