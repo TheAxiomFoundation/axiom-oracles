@@ -6,6 +6,7 @@ from typing import Any
 from ...bridges.relation_binding import relation_tuple
 from ...core.case import Case, Concepts, Entity
 from ...core.filing import (
+    SECTION_152_F_CHILD_RELATIONS as _SECTION_152_F_CHILD_RELATIONS,
     SeparateFiling,
     permanently_disabled,
     recorded_tax_filers,
@@ -3107,11 +3108,6 @@ _HEAD_RELATIONS = {
     "self",
 }
 
-# §152(f)(1) is narrower than the descendant test under §152(c).
-_SECTION_152_F_CHILD_RELATIONS = {
-    "child", "daughter", "son", "stepchild", "stepson", "stepdaughter",
-    "adopted_child", "foster_child", "eligible_foster_child",
-}
 _SECTION_152_C_CHILD_RELATIONS = _SECTION_152_F_CHILD_RELATIONS | {"dependent", "grandchild"}
 _SECTION_152_C_SIBLING_RELATIONS = {
     "sibling", "brother", "sister", "stepsibling", "stepbrother", "stepsister",

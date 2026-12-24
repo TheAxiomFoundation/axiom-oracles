@@ -5,7 +5,13 @@ from dataclasses import replace
 from typing import Any
 
 from ...core.case import Case, Concepts, Entity
-from ...core.filing import permanently_disabled, recorded_tax_filers
+from ...core.filing import (
+    SECTION_152_F_CHILD_RELATIONS,
+    SeparateFiling,
+    permanently_disabled,
+    recorded_tax_filers,
+    separate_filing,
+)
 from ...core.investment_income import (
     person_dividends,
     person_farm_rent,
@@ -93,11 +99,18 @@ def taxcalc_input_for_case(
             "Tax-Calculator projection requires at least one person entity."
         )
 
+    filing = separate_filing(case)
     # Line 7a joins Schedule D on a return that files one
     # (core/investment_income); the fold leaves roles, relations and ages
     # alone, so the filers are the same people before and after.
     people = with_schedule_d_fold(people, _filers(people, case_id=case.case_id))
     head, spouse = _filers(people, case_id=case.case_id)
+    if filing.married_filing_separately and spouse is not None:
+        raise RuntimeError(
+            f"Case {case.case_id!r} is a married-filing-separately return but "
+            f"carries a spouse entity ({spouse.entity_id!r}); a separate "
+            "return's Case holds the filer and dependents only."
+        )
     dependents = [
         person for person in people if person is not head and person is not spouse
     ]
@@ -131,7 +144,9 @@ def taxcalc_input_for_case(
     row: dict[str, Any] = {
         "RECID": record_id if record_id is not None else case.case_id,
         "FLPDYR": year,
-        "MARS": _mars(spouse=spouse, dependents=dependents, year=year),
+        "MARS": _mars(
+            spouse=spouse, dependents=dependents, year=year, filing=filing
+        ),
         "XTOT": len(people),
         "EIC": min(3, sum(_is_eic_qualifying_child(dep) for dep in dependents)),
         "n24": sum(age < 17 for age in dependent_ages),
@@ -220,13 +235,19 @@ def _spouse(people: list[Entity], head: Entity) -> Entity | None:
 
 
 def _relation(entity: Entity) -> str:
-    return (
-        str(entity.fact(Concepts.HOUSEHOLD_RELATION, ""))
-        .strip()
-        .lower()
-        .replace(" ", "_")
-        .replace("-", "_")
+    return _normalized(entity.fact(Concepts.HOUSEHOLD_RELATION, ""))
+
+
+def _tax_relation(entity: Entity) -> str:
+    """The recorded tax-unit role when there is one, as in the Axiom projection."""
+    return _normalized(
+        entity.fact(Concepts.TAX_UNIT_RELATION)
+        or entity.fact(Concepts.HOUSEHOLD_RELATION, "")
     )
+
+
+def _normalized(relation: Any) -> str:
+    return str(relation).strip().lower().replace(" ", "_").replace("-", "_")
 
 
 def _age(entity: Entity | None) -> int:
@@ -240,12 +261,45 @@ def _is_eic_qualifying_child(entity: Entity) -> bool:
     return age < 19 or permanently_disabled(entity)
 
 
-def _mars(*, spouse: Entity | None, dependents: list[Entity], year: int) -> int:
+def _mars(
+    *,
+    spouse: Entity | None,
+    dependents: list[Entity],
+    year: int,
+    filing: SeparateFiling,
+) -> int:
+    """``MARS``: 1 single, 2 joint, 3 separate, 4 head of household.
+
+    Tax-Calculator has no input for the lived-apart facts. It gives every
+    ``MARS`` 3 filer the $25,000 Social Security base amount and the EITC, as
+    if the spouses lived apart, so a separate filer who lived with the spouse
+    can differ from the other engines there.
+    """
     if spouse is not None:
         return 2
+    if filing.married_filing_separately and not _considered_unmarried(
+        filing, dependents, year
+    ):
+        return 3
     if any(_hoh_qualifying_dependent(dependent, year) for dependent in dependents):
         return 4
     return 1
+
+
+def _considered_unmarried(
+    filing: SeparateFiling, dependents: list[Entity], year: int
+) -> bool:
+    """26 USC 7703(b), read as the Axiom projection reads it.
+
+    A separate filer who keeps a home for a child is "not considered as
+    married", and so can be a head of household, when the spouse was absent
+    for the last six months of the year.
+    """
+    return filing.spouse_absent_last_six_months and any(
+        _tax_relation(dependent) in SECTION_152_F_CHILD_RELATIONS
+        and _hoh_qualifying_dependent(dependent, year)
+        for dependent in dependents
+    )
 
 
 def _hoh_qualifying_dependent(dependent: Entity, year: int) -> bool:
