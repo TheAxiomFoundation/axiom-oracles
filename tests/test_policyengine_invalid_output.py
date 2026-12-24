@@ -82,7 +82,7 @@ def test_invalid_answer_never_matches_an_axiom_zero(monkeypatch) -> None:
     for returned, matches in ((NAN, False), (0.0, True)):
         _calculator(monkeypatch, returned)
         right = PolicyEngineRunner().run_case(_cases("2026")[0], ["tax"])
-        [household] = Comparator([mapping]).compare_results([axiom], [right])
+        [household] = Comparator([mapping]).compare([axiom], [right])
         [row] = household.comparisons
         assert row.matches is matches
         assert row.right_value == (0.0 if matches else None)
