@@ -314,7 +314,8 @@ def test_report_without_a_field_is_refused(serial, parts, field):
     ({"environment": None}, "environment"), ({"environment": {"python": "3"}}, "environment.platform"),
     ({"tests": None}, "tests"), ({"tests": [{"outcome": "passed", "fixtures": {}}]}, "tests[0].id"),
     ({"tests": [{"id": "a", "outcome": "passed", "fixtures": {"k": "1"}}]}, "tests[0].fixtures.k"),
-    ({"collected": [1]}, "collected[0]"), ({"clean": 1}, "clean"), ({"wall_seconds": True}, "wall_seconds"),
+    ({"collected": [1]}, "collected[0]"), ({"clean": 1}, "clean"), ({"exit_status": True}, "exit_status"),
+    ({"wall_seconds": True}, "wall_seconds"),
 ])
 def test_malformed_report_is_refused_by_file_and_field(tmp_path, serial, change, field, capsys):
     """Also when every report is malformed in the same way."""
@@ -385,7 +386,8 @@ def test_missing_output_directory_is_refused_before_the_run(tmp_path, monkeypatc
 
 
 @pytest.mark.parametrize(("field", "value"), [
-    ("revision", "0" * 40), ("revision", None), ("clean", False), ("environment", {}),
+    ("revision", "0" * 40), ("revision", None), ("clean", False), 
+    ("environment", {"python": "3", "platform": "other", "packages_sha256": "0"}),
     ("exit_status", 2), ("schema", 0), ("collected", []),
     ("collection_problems", ["tests/test_new.py: failed"]),
 ])

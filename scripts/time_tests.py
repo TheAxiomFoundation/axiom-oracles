@@ -275,7 +275,7 @@ def differences(serial: dict, parts: list[dict], names: list[str] | None = None)
             return [f"{name}: {bad}"]
         if report["schema"] != SCHEMA:
             return [f"{name}: not a version {SCHEMA} report"]
-        if not report["revision"] or not report["clean"]:
+        if not report["clean"]:
             found.append(f"{name}: not run on a clean commit")
         if report["exit_status"] not in (0, 1):
             found.append(f"{name}: pytest stopped with status {report['exit_status']}")
@@ -298,7 +298,7 @@ def differences(serial: dict, parts: list[dict], names: list[str] | None = None)
             for test in report["tests"]:
                 target[test["id"]][test["outcome"]] += 1
     for test in sorted(ran.keys() & expected.keys()):
-        if ran[test] == expected[test] and outcomes[test] != serial_outcomes[test]:
+        if outcomes[test] != serial_outcomes[test]:
             found.append(f"{test}: {dict(outcomes[test])}, "
                          f"{dict(serial_outcomes[test])} in the serial run")
     problems = Counter(p for part in parts for p in part["collection_problems"])
