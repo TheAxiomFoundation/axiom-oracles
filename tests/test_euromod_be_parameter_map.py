@@ -780,6 +780,11 @@ def test_bridge_inputs_that_may_miss_the_destination_are_refused(tmp_path, input
             '                    "input": [uncapped_daily_input],\n',
         ),
         (
+            '                    "inputs": bridge_inputs,\n',
+            "                    INPUTS: [capped_daily_input],\n"
+            '                    "input": [uncapped_daily_input],\n',
+        ),
+        (
             """\
             EUROMOD_TO_AXIOM_INPUT_BRIDGE: {
                 "yem": {
@@ -792,11 +797,17 @@ def test_bridge_inputs_that_may_miss_the_destination_are_refused(tmp_path, input
             '            "later": bridge_inputs,\n',
         ),
     ],
-    ids=["cleared-in-return", "unpacked-inputs", "captured-before-rebinding"],
+    ids=[
+        "cleared-in-return",
+        "unpacked-inputs",
+        "constant-key",
+        "captured-before-rebinding",
+    ],
 )
 def test_bridge_inputs_are_read_as_the_return_submits_them(tmp_path, old, new):
     binding = maternity_binding()
     inputs = MATERNITY_INPUTS
+    module_start = "from __future__ import annotations\n"
     if "bridge," in new:
         inputs = """\
     bridge_inputs = [capped_daily_input]
@@ -804,7 +815,11 @@ def test_bridge_inputs_are_read_as_the_return_submits_them(tmp_path, old, new):
     bridge_inputs = [uncapped_daily_input]
 """
     oracle = synthetic_suite(
-        tmp_path, binding.source, (old, new), (MATERNITY_INPUTS, inputs)
+        tmp_path,
+        binding.source,
+        (old, new),
+        (MATERNITY_INPUTS, inputs),
+        (module_start, module_start + 'INPUTS = "inputs"\n'),
     )
     with pytest.raises(ValueError, match="cannot find bridge 'yem'"):
         builder.oracle_evidence(oracle, binding)
@@ -901,6 +916,34 @@ def test_built_rows_must_be_returned_as_built(tmp_path, ending):
     )
     with pytest.raises(ValueError, match="cannot find input 'drgn1'"):
         builder.oracle_evidence(oracle, binding)
+
+
+@pytest.mark.parametrize(
+    ("caller", "cited"),
+    [
+        ("    rows = [_euromod_person_row(1)]\n    return [{}]\n", False),
+        ("    return []\n", False),
+        ("    return [_euromod_person_row(1)]\n", True),
+        ("    rows: list = [_euromod_person_row(1)]\n    return rows\n", True),
+    ],
+    ids=["not-returned", "not-called", "returned-directly", "annotated"],
+)
+def test_built_rows_must_be_returned_at_least_once(tmp_path, caller, cited):
+    binding = next(
+        item
+        for item in builder.EXTRA_BINDINGS
+        if item.policy == "bchba_be" and item.identifier == "drgn1"
+    )
+    source = 'def _euromod_person_row(region):\n    return {"drgn1": region}\n'
+    oracle = tmp_path / "oracle"
+    commit_fixture(oracle, {binding.source: f"{source}def rows():\n{caller}"})
+    if cited:
+        assert builder.oracle_evidence(builder.Snapshot(oracle), binding) == {
+            "identifier": f"{binding.source}:2"
+        }
+    else:
+        with pytest.raises(ValueError, match="cannot find input 'drgn1'"):
+            builder.oracle_evidence(builder.Snapshot(oracle), binding)
 
 
 def test_bare_annotation_before_a_named_bridge_is_followed(tmp_path):

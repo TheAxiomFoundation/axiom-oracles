@@ -1328,6 +1328,7 @@ def returns_rows_as_built(module, constructor, strings) -> bool:
                     accepted += len(built_rows(entry and entry[1], constructor))
                 case (
                     ast.Assign(targets=[ast.Name(id=name)], value=value)
+                    | ast.AnnAssign(target=ast.Name(id=name), value=value)
                     | ast.Expr(
                         value=ast.Call(
                             func=ast.Attribute(
@@ -1344,10 +1345,12 @@ def returns_rows_as_built(module, constructor, strings) -> bool:
                         gathered[name] += 1
                 case ast.Return(value=ast.Name(id=name)):
                     returned[name] += 1
+                case ast.Return(value=value):
+                    accepted += len(built_rows(value, constructor))
         for name, uses in gathered.items():
-            if mentions(function, name) != uses + returned[name]:
+            if not returned[name] or mentions(function, name) != uses + returned[name]:
                 return False
-    return accepted == mentions(module, constructor)
+    return 0 < accepted == mentions(module, constructor)
 
 
 def sole_return(function):
@@ -1542,8 +1545,8 @@ def record_bridge_inputs(call, functions):
 def bridge_input_lists(spec, function, strings, functions):
     """Return the input expressions of each branch, or nothing if one is unknown."""
     if isinstance(spec, ast.Dict):
-        if any(static_string(key, strings) is None for key in spec.keys):
-            # An unpacking or an unknown key may hold the "inputs" the CLI prefers.
+        if any(static_string(key, {}) is None for key in spec.keys):
+            # An unpacking or a key that is not a literal may hold the "inputs" the CLI prefers.
             return ()
         entry = dictionary_entry(spec, "inputs", {}) or dictionary_entry(
             spec, "input", {}
