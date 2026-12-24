@@ -160,6 +160,13 @@ def _build_derived_mapper(scope: str, source: dict) -> Callable[..., Any]:
         from_facts.append(key)
     zero_keys = [_fact_key(entry) for entry in source.get("zero_facts", [])]
     aggregate = source.get("aggregate")
+    if floored and (
+        transform not in ("monthly", "positive") or aggregate != "sum_over_people"
+    ):
+        raise ValueError(
+            "floor_household_loss needs transform monthly or positive and "
+            "aggregate sum_over_people"
+        )
     unearned_keys = [_resolve_concept(n) for n in source.get("unearned_facts", [])]
     constant = source.get("constant")
     geoids = tuple(str(value) for value in source.get("geoids", ()))

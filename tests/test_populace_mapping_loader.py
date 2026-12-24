@@ -17,6 +17,7 @@ import yaml
 from axiom_oracles.adapters.axiom.generic_inputs import project_case_inputs
 from axiom_oracles.adapters.axiom.populace_mapping_loader import (
     _DEFAULT_MAPPING_PATH,
+    _build_derived_mapper,
     _first_matching_rule,
     load_populace_mapping_for_program,
 )
@@ -269,6 +270,15 @@ def test_snap_budgeted_earnings(snap_earnings_mapping, people, monthly, expected
     facts = {"__people__": people}
     assert snap_earnings_mapping[_SNAP_AMOUNT](facts, None) == monthly
     assert snap_earnings_mapping[_SNAP_EARNINGS](facts, None) is expected
+
+
+@pytest.mark.parametrize(
+    "source", [{"transform": "sum", "aggregate": "sum_over_people"}, {"transform": "monthly"}]
+)
+def test_loss_floor_is_refused_where_it_would_be_ignored(source):
+    fact = {"fact": "SELF_EMPLOYMENT_INCOME", "floor_household_loss": True}
+    with pytest.raises(ValueError, match="floor_household_loss"):
+        _build_derived_mapper("household", {**source, "from_facts": [fact]})
 
 
 def test_snap_earnings_follow_scaled_total(snap_earnings_mapping):
