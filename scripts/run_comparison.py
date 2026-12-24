@@ -987,21 +987,22 @@ def _compared_nothing(report: dict, config: dict) -> bool:
     #355). That is zero cases, zero comparisons, or an engine error on every
     comparison. A suite with a dashboard copy must also record both counts. The
     tariff schedule compares single duties and has no cases: it records their
-    ``total`` and ``engine_errors`` instead. A grid whose config declares every output ``pending-encoding`` compares
-    nothing by design: it publishes its cases as "0 of N outputs compared".
+    ``total`` and ``engine_errors`` instead. A grid whose config declares every
+    output ``pending-encoding`` compares nothing by design: it publishes its
+    cases as "0 of N outputs compared".
     """
     summary = report.get("summary") or {}
     counts = [report.get("case_count")]
-    if "total" in summary and "comparison_count" not in summary:
-        summary = {
-            "comparison_count": summary["total"],
-            "engine_error_count": summary.get("engine_errors"),
-        }
-        counts = [count for count in counts if count is not None]
     outputs = config["runner"].get("parameters", {}).get("outputs")
     if not isinstance(outputs, dict) or any(
         entry.get("status") != "pending-encoding" for entry in outputs.values()
     ):
+        if "total" in summary and "comparison_count" not in summary:
+            summary = {
+                "comparison_count": summary["total"],
+                "engine_error_count": summary.get("engine_errors"),
+            }
+            counts = [count for count in counts if count is not None]
         compared = summary.get("comparison_count")
         counts.append(compared)
         errors = summary.get("engine_error_count")

@@ -171,6 +171,19 @@ def test_a_report_may_count_its_comparisons_as_a_total(summary, empty):
     assert module._compared_nothing({"summary": summary}, config) is empty
 
 
+def test_a_pending_grid_still_records_its_cases():
+    """Its report must say how many cases ran, whatever its total says."""
+    module = load_run_comparison_module()
+    outputs = {"benefit": {"status": "pending-encoding"}}
+    config = {
+        "runner": {"type": "fake", "parameters": {"outputs": outputs}},
+        "dashboard": {"filename": "made-up.json"},
+    }
+    report = {"summary": {"total": 0}}
+    assert module._compared_nothing(report, config) is True
+    assert module._compared_nothing({**report, "case_count": 37}, config) is False
+
+
 def test_the_committed_tariff_report_compared_something():
     module = load_run_comparison_module()
     report = json.loads(

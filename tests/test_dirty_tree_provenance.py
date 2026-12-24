@@ -1211,6 +1211,15 @@ def test_main_publishes_a_snap_qc_replay_that_names_its_engine_and_no_local_path
         return []
 
     monkeypatch.setattr(bridge, "_run_cases", execute)
+    # A run without cases is never published, so the report counts one comparison.
+    build_report = bridge._build_report
+
+    def one_comparison(**kwargs):
+        report = build_report(**kwargs)
+        report["case_count"] = report["summary"]["comparison_count"] = 1
+        return report
+
+    monkeypatch.setattr(bridge, "_build_report", one_comparison)
     monkeypatch.setenv("AXIOM_ORACLES_RUN_KIND", "weekly")
     output_dir = tmp_path / "reports"
     monkeypatch.setattr(
