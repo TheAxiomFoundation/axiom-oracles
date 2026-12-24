@@ -1187,6 +1187,36 @@ def scalar_token_line(
     return token_line(enumerate(lines, start.line + 1), path, identifier)
 
 
+def override_line(oracle: Snapshot, node: yaml.ScalarNode, identifier: str, path):
+    """Return the source line of the override that assigns ``identifier``."""
+    names = [(name, group) for name, group, _ in parse_constant_overrides(node.value)]
+    start = node.start_mark.index
+    raw = oracle.read(path)[start : node.end_mark.index]
+    # Blank the block header or the quotes; offsets keep their source lines.
+    if node.style in ("|", ">"):
+        header, newline, body = raw.partition("\n")
+        raw = " " * len(header) + newline + body
+    elif node.style is not None:
+        raw = f" {raw[1:-1]} "
+    located = []
+    offset = 0
+    for entry in raw.split(","):
+        if entry.strip():
+            key = entry.partition("=")[0]
+            name, _, group = " ".join(key.split()).partition("@")
+            position = offset + len(key) - len(key.lstrip())
+            line = node.start_mark.line + 1 + raw.count("\n", 0, position)
+            located.append(((name.strip(), group.strip()), line))
+        offset += len(entry) + 1
+    if [key for key, _ in located] != names:
+        raise ValueError(f"cannot locate the overrides in {node.value!r}")
+    # A repeated name and group takes its last value.
+    lines = [line for (name, _), line in dict(located).items() if name == identifier]
+    if not lines:
+        raise ValueError(f"missing override {identifier!r}")
+    return min(lines)
+
+
 def assignments(statements):
     for statement in statements:
         match statement:
@@ -1246,85 +1276,151 @@ def dictionary_entry(node, identifier, strings):
     return None
 
 
-def named_bridge_entries(statements, mapping_name, identifier, strings, entries):
-    # Track the final assignment of this key for each branch of a named bridge.
+ABSENT = "absent"
+
+
+def mentions(node, name) -> int:
+    return sum(
+        isinstance(child, ast.Name) and child.id == name for child in ast.walk(node)
+    )
+
+
+def sole_return(function):
+    """Return the function's only return statement when it runs on every path."""
+    match [node for node in ast.walk(function) if isinstance(node, ast.Return)]:
+        case [statement] if statement in function.body:
+            return statement
+    return None
+
+
+def submitted_states(function, name, update):
+    """Follow one local mapping or list to the return statement that submits it.
+
+    Return one state for each branch. ``None`` is a state that is not known.
+    """
+    submission = sole_return(function)
+    if (
+        submission is None
+        # The return itself may change the object if it uses it twice.
+        or mentions(submission, name) != 1
+        # A nested function may change the object wherever it is called.
+        or any(
+            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda))
+            and node is not function
+            and mentions(node, name)
+            for node in ast.walk(function)
+        )
+    ):
+        return {None}
+    before = function.body[: function.body.index(submission)]
+    return named_states(before, name, {None}, update)
+
+
+def named_states(statements, name, states, update):
     for statement in statements:
-        if isinstance(statement, ast.If):
+        if isinstance(statement, ast.If) and not mentions(statement.test, name):
             branches = (statement.body, statement.orelse)
             if isinstance(statement.test, ast.Constant):
                 branches = (
                     statement.body if statement.test.value else statement.orelse,
                 )
-            entries = set().union(
-                *(
-                    named_bridge_entries(
-                        body, mapping_name, identifier, strings, entries
-                    )
-                    for body in branches
-                )
+            states = set().union(
+                *(named_states(body, name, states, update) for body in branches)
             )
-            continue
+        elif mentions(statement, name):
+            # Any use that `update` does not support may mutate or alias it.
+            states = update(statement, states) or {None}
+    return states
+
+
+def bridge_entry(mapping, identifier, strings):
+    """Return this key's entry, ABSENT, or ``None`` when a key is not known."""
+    entry = dictionary_entry(mapping, identifier, strings)
+    if entry is None and isinstance(mapping, ast.Dict):
+        if all(static_string(key, strings) is not None for key in mapping.keys):
+            return ABSENT
+    return entry
+
+
+def named_bridge_entries(function, mapping_name, identifier, strings):
+    # Track the final assignment of this key for each branch of a named bridge.
+    def update(statement, entries):
         for target, value in assignments([statement]):
+            if mentions(value, mapping_name):
+                return None
             match target:
                 case ast.Name(id=name) if name == mapping_name:
-                    entries = {dictionary_entry(value, identifier, strings)}
-                    break
+                    return {bridge_entry(value, identifier, strings)}
                 case ast.Subscript(value=ast.Name(id=name), slice=key) if (
                     name == mapping_name
                 ):
                     resolved_key = static_string(key, strings)
-                    if resolved_key is None:
-                        entries = {None}
-                    elif resolved_key == identifier:
-                        entries = {(key, value)}
-                    break
-        else:
-            if any(
-                isinstance(node, ast.Name) and node.id == mapping_name
-                for node in ast.walk(statement)
-            ):
-                # Other uses may mutate or alias this dictionary.
-                entries = {None}
-    return entries
+                    if resolved_key == identifier:
+                        return {(key, value)}
+                    return entries if resolved_key is not None else None
+        return None
+
+    return submitted_states(function, mapping_name, update)
+
+
+def named_input_lists(function, list_name, functions):
+    # Track the final elements of a named input list for each branch.
+    def update(statement, lists):
+        match statement:
+            case ast.Expr(
+                value=ast.Call(
+                    func=ast.Attribute(value=ast.Name(id=name), attr="append"),
+                    args=[item],
+                    keywords=[],
+                )
+            ) if name == list_name and not mentions(item, list_name):
+                return {None if items is None else (*items, item) for items in lists}
+        for target, value in assignments([statement]):
+            if isinstance(target, ast.Name):
+                match value:
+                    case ast.List(elts=inputs) | ast.Tuple(elts=inputs):
+                        return {tuple(inputs)}
+                    case ast.Call() as call:
+                        return {tuple(record_bridge_inputs(call, functions))}
+        return None
+
+    return submitted_states(function, list_name, update)
 
 
 def returned_bridge_entries(function, identifier, strings):
-    for index, statement in enumerate(function.body):
-        if not isinstance(statement, ast.Return):
-            continue
-        call = statement.value
-        if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name):
-            return ()
-        keyword = {"Case": "metadata", "_single_worker_case": "metadata_extra"}.get(
-            call.func.id
-        )
-        if keyword is None:
-            return ()
-        metadata = next(
-            (arg.value for arg in call.keywords if arg.arg == keyword), None
-        )
-        bridge = dictionary_entry(metadata, "euromod_to_axiom_input_bridge", strings)
-        if bridge is None:
-            return ()
-        _, mapping = bridge
-        if isinstance(mapping, ast.Name):
-            entries = named_bridge_entries(
-                function.body[:index], mapping.id, identifier, strings, {None}
-            )
-        else:
-            entries = {dictionary_entry(mapping, identifier, strings)}
-        return entries - {None}
-    return ()
+    """Return the bridge entry of each branch, or nothing if one is unknown."""
+    submission = sole_return(function)
+    call = submission.value if submission else None
+    if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name):
+        return ()
+    keyword = {"Case": "metadata", "_single_worker_case": "metadata_extra"}.get(
+        call.func.id
+    )
+    if keyword is None:
+        return ()
+    metadata = next((arg.value for arg in call.keywords if arg.arg == keyword), None)
+    bridge = dictionary_entry(metadata, "euromod_to_axiom_input_bridge", strings)
+    if bridge is None:
+        return ()
+    _, mapping = bridge
+    if isinstance(mapping, ast.Name):
+        entries = named_bridge_entries(function, mapping.id, identifier, strings)
+    else:
+        entries = {bridge_entry(mapping, identifier, strings)}
+    return () if None in entries else entries - {ABSENT}
 
 
 def bridge_local_value(node, function):
     if isinstance(node, ast.Name):
+        use = (node.lineno, node.col_offset)
         for statement in reversed(function.body):
-            if statement.lineno >= node.lineno:
+            if (statement.lineno, statement.col_offset) > use:
                 continue
-            for target, value in assignments([statement]):
-                if isinstance(target, ast.Name) and target.id == node.id:
-                    return bridge_local_value(value, function)
+            if (statement.end_lineno, statement.end_col_offset) <= use:
+                for target, value in assignments([statement]):
+                    if isinstance(target, ast.Name) and target.id == node.id:
+                        return bridge_local_value(value, function)
+            # An enclosing statement may also rebind the name before this use.
             if any(
                 isinstance(child, ast.Name)
                 and child.id == node.id
@@ -1375,20 +1471,30 @@ def record_bridge_inputs(call, functions):
     return ()
 
 
-def bridge_input_expressions(spec, function, functions):
+def bridge_input_lists(spec, function, strings, functions):
+    """Return the input expressions of each branch, or nothing if one is unknown."""
     if isinstance(spec, ast.Dict):
         entry = dictionary_entry(spec, "inputs", {}) or dictionary_entry(
             spec, "input", {}
         )
         spec = entry[1] if entry else None
-    spec = bridge_local_value(spec, function)
+    if (
+        isinstance(spec, ast.Name)
+        and bridge_input_id(spec, function, strings, functions) is None
+    ):
+        # Statements before the return can change a named list.
+        submission = sole_return(function)
+        if submission is None or spec not in ast.walk(submission):
+            return ()
+        lists = named_input_lists(function, spec.id, functions)
+        return () if None in lists else lists
     match spec:
         case ast.List(elts=inputs) | ast.Tuple(elts=inputs):
-            return inputs
+            return (inputs,)
         case ast.Call() as call:
-            return record_bridge_inputs(call, functions) or (call,)
+            return (record_bridge_inputs(call, functions) or (call,),)
         case _:
-            return (spec,)
+            return ((spec,),)
 
 
 def bridge_input_id(node, function, strings, functions):
@@ -1417,11 +1523,12 @@ def bridge_identifier_line(oracle: Snapshot, binding: Binding, function, functio
         destination = f"{module}#input.{binding.input_name}"
     entries = returned_bridge_entries(function, binding.identifier, strings)
     if entries and all(
-        destination
-        in {
-            bridge_input_id(node, function, strings, functions)
-            for node in bridge_input_expressions(spec, function, functions)
-        }
+        (lists := bridge_input_lists(spec, function, strings, functions))
+        and all(
+            destination
+            in {bridge_input_id(node, function, strings, functions) for node in inputs}
+            for inputs in lists
+        )
         for _, spec in entries
     ):
         return min(key.lineno for key, _ in entries)
@@ -1461,19 +1568,19 @@ def suite_evidence(oracle: Snapshot, binding: Binding) -> dict:
         return {"identifier": f"{path}:{number}", "identifier_scope": "suite_docstring"}
 
     if binding.input_direction == SHARED_SCENARIO_INPUT:
+        # The return submits one EUROMOD row or a list of rows. Each row must
+        # hold the input itself, not in a mapping nested under another key.
+        submission = sole_return(function)
+        rows = submission.value if submission else None
         matches = [
-            key.lineno
-            for statement in function.body
-            if isinstance(statement, ast.Return)
-            for node in ast.walk(statement)
-            for key, _ in dictionary_items(node)
-            if static_string(key, {}) == identifier
+            dictionary_entry(row, identifier, {})
+            for row in (rows.elts if isinstance(rows, ast.List) else [rows])
         ]
-        if not matches:
+        if not matches or None in matches:
             raise ValueError(
                 f"{path}:{function.name}: cannot find input {identifier!r}"
             )
-        number = min(matches)
+        number = min(key.lineno for key, _ in matches)
     else:
         number = bridge_identifier_line(oracle, binding, function, functions)
     return {"identifier": f"{path}:{number}"}
@@ -1554,12 +1661,9 @@ def oracle_evidence(oracle: Snapshot, binding: Binding) -> dict:
             oracle.structure(path), "runner", "parameters", "euromod_constant_overrides"
         )
         try:
-            names = {name for name, _, _ in parse_constant_overrides(overrides.value)}
+            number = override_line(oracle, overrides, identifier, path)
         except ValueError as error:
             raise ValueError(f"{path}: {error}") from error
-        if identifier not in names:
-            raise ValueError(f"{path}: missing override {identifier!r}")
-        number = scalar_token_line(oracle, path, overrides, identifier)
         return {"identifier": f"{path}:{number}"}
     if path == UNIVERSE:
         policies = yaml_entry(oracle.structure(path), "policies")
