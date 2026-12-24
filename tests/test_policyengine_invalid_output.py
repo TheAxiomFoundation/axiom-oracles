@@ -95,7 +95,6 @@ def _run_batch(monkeypatch, period, annual, requested=None):
         SimpleNamespace(MicroDataFrame=lambda frame, weights: frame),
     )
     runs = []
-
     class Simulation:
         def __init__(self, dataset, **_):
             tables = {k: frame.copy() for k, frame in vars(dataset.data).items()}
@@ -136,8 +135,7 @@ def _run_batch(monkeypatch, period, annual, requested=None):
     results = PolicyEngineRunner().run_cases(
         _cases(period, len(annual)), ["tax", "credit"]
     )
-    # One bad value must not send the whole batch through bisection.
-    assert runs == [1]
+    assert runs == [1]  # one bad value does not bisect the batch
     return [(result.values, result.errors) for result in results]
 
 
