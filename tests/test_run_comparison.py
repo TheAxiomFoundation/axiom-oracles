@@ -4152,6 +4152,48 @@ def test_state_income_tax_grid_generation_fails_closed(monkeypatch, tmp_path):
     assert not output.exists()
 
 
+@pytest.mark.parametrize(
+    "report", [{"taxsim_law_year": 2024}, {}], ids=["2024 law", "no law year"]
+)
+def test_state_income_tax_grid_refuses_a_report_at_another_law_year(
+    monkeypatch, tmp_path, report
+):
+    run_comparison = load_run_comparison_module()
+    source = (
+        tmp_path
+        / "dashboard/public/data"
+        / "axiom-policyengine-taxsim-il-income-tax-liability.json"
+    )
+    source.parent.mkdir(parents=True)
+    source.write_text(json.dumps(report))
+    monkeypatch.setattr(run_comparison, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(run_comparison, "_require_taxsim_law_year", lambda *_: None)
+    monkeypatch.setattr(
+        run_comparison,
+        "_resolve_state_income_tax_grid_repos",
+        lambda _params=None: (tmp_path, tmp_path),
+    )
+    monkeypatch.setattr(
+        run_comparison.subprocess,
+        "run",
+        lambda cmd, **_: subprocess.CompletedProcess(cmd, 0),
+    )
+    output = tmp_path / "il.json"
+
+    def run(year):
+        run_comparison._run_state_income_tax_liability_grid(
+            {"parameters": {"state": "IL", "taxsim_law_year": year}}, output
+        )
+
+    with pytest.raises(SystemExit, match="but the suite asks for 2026"):
+        run(2026)
+    assert not output.exists()
+
+    source.write_text(json.dumps({"taxsim_law_year": 2026}))
+    run(2026)
+    assert json.loads(output.read_text()) == {"taxsim_law_year": 2026}
+
+
 def test_state_income_tax_grid_exposes_actual_repos_to_provenance(
     monkeypatch, tmp_path
 ):

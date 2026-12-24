@@ -3703,7 +3703,15 @@ def _run_state_income_tax_liability_grid(runner: dict, output: Path) -> None:
     env["AXIOM_RULES_REPO"] = str(axiom_rules_repo)
     subprocess.run(cmd, check=True, cwd=REPO_ROOT, env=env)
     source = REPO_ROOT / "dashboard" / "public" / "data" / f"{basename}.json"
-    output.write_text(source.read_text())
+    report_text = source.read_text()
+    if declared_year is not None:
+        law_year = json.loads(report_text).get("taxsim_law_year")
+        if str(law_year) != str(declared_year):
+            raise SystemExit(
+                f"{source.name} holds TAXSIM law year {law_year}, but the suite "
+                f"asks for {declared_year}"
+            )
+    output.write_text(report_text)
 
 
 def _state_ui_grid_pins(params: dict) -> tuple[str, str, str]:
