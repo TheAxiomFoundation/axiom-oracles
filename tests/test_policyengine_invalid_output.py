@@ -57,8 +57,8 @@ def _cases(period: str, count: int = 3) -> list[Case]:
     ]
 
 
-def _calculator(monkeypatch, tax, credit=0.0) -> None:
-    answer = SimpleNamespace(tax_unit={"tax": tax, "credit": credit})
+def _calculator(monkeypatch, tax, credit=0.0, people=()) -> None:
+    answer = SimpleNamespace(tax_unit={"tax": tax, "credit": credit}, person=people)
     us = SimpleNamespace(model=None, calculate_household=lambda **_: answer)
     monkeypatch.setattr(
         runner_module, "_policyengine", lambda: SimpleNamespace(us=us)
@@ -77,6 +77,30 @@ def test_household_keeps_valid_outputs_beside_the_error(monkeypatch) -> None:
     household = Household(people=(Person(age=30),))
     result = PolicyEngineRunner().run_household(household, ["tax", "credit"])
     assert (result.values, result.errors) == ({"credit": 0.0}, (ERROR,))
+
+
+@pytest.mark.parametrize(
+    ("benefits", "values", "errors"),
+    [
+        ([100.0, 50.0], {"benefit": 150.0}, ()),
+        ([100.0], {}, ("benefit: not one row per entity",)),
+        ([100.0, 50.0, 50.0], {}, ("benefit: not one row per entity",)),
+    ],
+    ids=["right", "lost", "doubled"],
+)
+def test_single_paths_count_the_people_they_sent(
+    monkeypatch, benefits, values, errors
+) -> None:
+    _calculator(monkeypatch, 0.0, people=[{"benefit": amount} for amount in benefits])
+    pair = (Entity("a", "person"), Entity("b", "person"))
+    case = Case(case_id="c0", period="2026", entities=pair)
+    household = Household(people=(Person(age=30), Person(age=5)))
+    runner = PolicyEngineRunner()
+    for result in (
+        runner.run_case(case, ["benefit"]),
+        runner.run_household(household, ["benefit"]),
+    ):
+        assert (result.values, result.errors) == (values, errors)
 
 
 @pytest.mark.parametrize("period", ["2026", "2026-01"])
@@ -261,6 +285,8 @@ def _judgment(outcome):
         (None, "not_holds", False, f"policyengine: {INVALID_OUTPUT_ERROR}"),
         (False, "undetermined", False, f"axiom: {INVALID_OUTPUT_ERROR}"),
         (False, None, False, f"axiom: {INVALID_OUTPUT_ERROR}"),
+        (NAN, "undetermined", False,
+         f"policyengine: {INVALID_OUTPUT_ERROR}; axiom: {INVALID_OUTPUT_ERROR}"),
         (True, "holds", True, ""),
         (np.float32(0), "not_holds", True, ""),
         (True, "not_holds", False, ""),
@@ -281,6 +307,21 @@ def test_medicaid_compares_only_verdicts(returned, outcome, match, error) -> Non
     assert summary["compared"] == (0 if error else 1)
     assert summary["uncompared"] == (1 if error else 0)
     assert summary["mismatches"] == (0 if match or error else 1)
+
+
+@pytest.mark.parametrize(
+    ("outcome", "verdict"),
+    [("holds", True), ("not_holds", False), ("undetermined", None)],
+)
+def test_medicaid_group_is_a_verdict_or_nothing(outcome, verdict) -> None:
+    result = _judgment("holds")
+    result["outputs"]["group"] = _judgment(outcome)["outputs"]["eligible"]
+    case = medicaid_populace.PersonCase(0, "CO", {}, defaultdict(lambda: True))
+    [row] = medicaid_populace.compare(
+        [case], [result],
+        axiom_output_id_by_label={"eligible": "eligible", "parent": "group"},
+    )
+    assert row["match"] and row["axiom_parent"] is verdict
 
 
 @pytest.mark.parametrize(
@@ -377,6 +418,17 @@ def test_medicaid_loader_keeps_an_invalid_answer(monkeypatch, invalid) -> None:
     answers = {medicaid_populace.COMPARED_POLICYENGINE_OUTPUT: [True, False, invalid]}
     cases = _load_medicaid(monkeypatch, positive_only=True, **answers)
     assert [case.person_index for case in cases] == [0, 2]
+    [key] = answers
+    verdict = medicaid_populace.eligibility_verdict
+    assert [verdict(case.pe_outputs[key]) for case in cases] == [True, None]
+
+
+def test_medicaid_loader_goes_on_without_a_value_it_only_reports(monkeypatch) -> None:
+    reported = ("medicaid_income_level", "is_medicaid_immigration_status_eligible",
+                "ca_ffyp_eligible", "il_hbi_eligible")
+    cases = _load_medicaid(monkeypatch, **{name: [0.0, NAN, 0.0] for name in reported})
+    assert [case.person_index for case in cases] == [0, 1, 2]
+    assert cases[1].inputs == cases[0].inputs  # none of them is an Axiom input
 
 
 @pytest.mark.parametrize(

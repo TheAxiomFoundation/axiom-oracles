@@ -246,7 +246,7 @@ def configure_parser(parser: argparse.ArgumentParser) -> argparse.ArgumentParser
     parser.add_argument(
         "--fail-on-mismatch",
         action="store_true",
-        help="Exit nonzero when any compared row mismatches.",
+        help="Exit nonzero when any row mismatches or has an invalid answer.",
     )
     parser.add_argument(
         "--min-match-rate",
