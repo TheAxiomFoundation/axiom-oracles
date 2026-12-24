@@ -1465,7 +1465,7 @@ entries:
   disposition: axiom_encoding_gap
   linked_issue: https://github.com/TheAxiomFoundation/rulespec-us/issues/1098
   display:
-    title: "The comparison never says who has earnings; the state's 150% rule is in the program"
+    title: "The comparison did not say who has earnings; the state's 150% rule is in the program"
   evidence:
     mechanism: >-
       The composed New York program has this rule.
@@ -1474,15 +1474,16 @@ entries:
       rulespec-us c13cdf7d, the commit compared here. It asks whether the household has earned
       income (household_has_earned_income_budgeted_for_snap), and this comparison said so for none
       of its 3,187 New York households, although 2,446 of them have positive monthly earned income.
-      So the rule could not apply. 39 of the 40 rows here have earned income and gross income above
-      130% and at or below 150% of Axiom's own poverty limit. The other, ecps-5219, is at 151%: it
-      is over 150% of the 2025 poverty guideline, which PolicyEngine uses in January, and under 150%
-      of the 2026 one, which it uses from October. Both engines give it a January benefit of $0, and
-      the comparison reads PolicyEngine's monthly yes-or-no answer as yes when it is yes in any
-      month of 2026 (axiom-oracles#441). PolicyEngine-US 1.767.3 reads the earnings itself and
-      applies the same 150% limit. So the rows point to the comparison and not to a missing rule. No
-      run has confirmed that yet, and the class can change only with a new run. Corrected in
-      December 2026: the earlier text said that the program lacks the rule.
+      So the rule could not apply. axiom-oracles#780 supplies the answer from the next run on. 39 of
+      the 40 rows here have earned income and gross income above 130% and at or below 150% of
+      Axiom's own poverty limit. The other, ecps-5219, is at 151%: it is over 150% of the 2025
+      poverty guideline, which PolicyEngine uses in January, and under 150% of the 2026 one, which
+      it uses from October. Both engines give it a January benefit of $0, and the comparison reads
+      PolicyEngine's monthly yes-or-no answer as yes when it is yes in any month of 2026
+      (axiom-oracles#441). PolicyEngine-US 1.767.3 reads the earnings itself and applies the same
+      150% limit. So the rows point to the comparison and not to a missing rule. No run has
+      confirmed that yet, and the class can change only with a new run. Corrected in December 2026:
+      the earlier text said that the program lacks the rule.
     upstream_url: https://github.com/TheAxiomFoundation/rulespec-us/issues/1098
     sources:
     - dashboard/public/data/axiom-policyengine-ny-snap-ecps.json
@@ -1539,7 +1540,7 @@ entries:
   disposition: axiom_encoding_gap
   linked_issue: https://github.com/TheAxiomFoundation/rulespec-us/issues/1098
   display:
-    title: "The comparison never says who has earnings; the state's 150% rule is in the program"
+    title: "The comparison did not say who has earnings; the state's 150% rule is in the program"
   evidence:
     mechanism: >-
       The composed New York program has this rule.
@@ -1548,11 +1549,12 @@ entries:
       rulespec-us c13cdf7d, the commit compared here. It asks whether the household has earned
       income (household_has_earned_income_budgeted_for_snap), and this comparison said so for none
       of its 3,187 New York households, although 2,446 of them have positive monthly earned income.
-      So the rule could not apply. All 39 rows here have earned income and gross income above 130%
-      and at or below 150% of Axiom's own poverty limit. PolicyEngine-US 1.767.3 reads the earnings
-      itself and applies the same 150% limit. So the rows point to the comparison and not to a
-      missing rule. No run has confirmed that yet, and the class can change only with a new run.
-      Corrected in December 2026: the earlier text said that the program lacks the rule.
+      So the rule could not apply. axiom-oracles#780 supplies the answer from the next run on. All
+      39 rows here have earned income and gross income above 130% and at or below 150% of Axiom's
+      own poverty limit. PolicyEngine-US 1.767.3 reads the earnings itself and applies the same 150%
+      limit. So the rows point to the comparison and not to a missing rule. No run has confirmed
+      that yet, and the class can change only with a new run. Corrected in December 2026: the
+      earlier text said that the program lacks the rule.
     upstream_url: https://github.com/TheAxiomFoundation/rulespec-us/issues/1098
     sources:
     - dashboard/public/data/axiom-policyengine-ny-snap-ecps.json

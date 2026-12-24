@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "dashboard/public/data"
 STATES = ("nc", "ny", "sc")
 YEAR_TITLE = "Likely a year read for a month; the state's 200% rule is in the program"
-EARNINGS_TITLE = "The comparison never says who has earnings; the state's 150% rule is in the program"
+EARNINGS_TITLE = "The comparison did not say who has earnings; the state's 150% rule is in the program"
 SC_TITLE = "The state's 130% rule is in the program; PolicyEngine used 200% for some households"
 SC_REFERRAL_TITLE = (
     "The comparison never says who gets the referral service; the state's 130% rule is in the program"
