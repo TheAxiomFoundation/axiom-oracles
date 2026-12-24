@@ -10,7 +10,7 @@ from axiom_oracles.adapters.policyengine.runner import (
     _batch_error_message,
 )
 from axiom_oracles.comparison.mappings import ProgramMapping
-from axiom_oracles.core.case import Case
+from axiom_oracles.core.case import Case, Entity
 from axiom_oracles.core.results import EngineResult
 
 
@@ -76,6 +76,20 @@ def test_runtime_error_logged_and_propagated(monkeypatch, caplog):
 def test_redaction_keeps_the_error_readable(facts, message, expected):
     case = Case("private", "2026", facts=facts)
     assert _batch_error_message(ValueError(message), [case]) == expected
+
+
+def test_redaction_covers_the_whole_case_and_logs_one_line():
+    # Each value begins the next one, so the longest has to be hidden first.
+    nested = [("1234567890" * 4)[:length] for length in range(4, 41)]
+    case = Case(
+        "private",
+        "2026",
+        facts={"pay": nested},
+        metadata={"source": {"row": "row-77"}},
+        entities=(Entity("member-9", "person", {"wages": 61234.5}),),
+    )
+    error = ValueError(f"row-77 member-9 61234.5 {nested[-1]}\nsecond line")
+    assert _batch_error_message(error, [case]) == " ".join(["[redacted]"] * 4)
 
 
 def test_an_unprintable_error_still_falls_back_to_single_cases(monkeypatch, caplog):

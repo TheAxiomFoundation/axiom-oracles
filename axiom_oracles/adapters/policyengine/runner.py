@@ -209,7 +209,11 @@ class PolicyEngineResults(list[EngineResult]):
 
 
 def _batch_error_message(exc: Exception, cases: Sequence[Case]) -> str:
-    """Remove input values echoed by projection or dependency errors."""
+    """The error's first line, without the input values it repeats unchanged.
+
+    A value that the error rounds, converts or formats another way is not
+    recognized, and stays in the message.
+    """
     message = str(exc).splitlines()
     if not message:
         return ""

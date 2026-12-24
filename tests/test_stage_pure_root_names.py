@@ -133,6 +133,7 @@ def test_a_workspace_of_several_countries_stages_only_what_is_asked(
     # The engine refuses a root that holds none of the jurisdictions.
     assert offered == ["rulespec-us"]
 
+    # Like a failed compile, so `compare` shows the message and no traceback.
     _program(program, "us:fixture", "us-zz:fixture")
-    with pytest.raises(ValueError, match="Cannot stage jurisdictions.*: us-zz$"):
+    with pytest.raises(RuntimeError, match="Cannot stage jurisdictions.*: us-zz$"):
         compile_program(program, workspace, engine, tmp_path, monkeypatch)

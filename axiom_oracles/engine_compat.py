@@ -211,7 +211,8 @@ def jurisdictions_by_root(
     A workspace can offer several countries' checkouts, and each holds only
     its own jurisdictions, so a name must be in one root, not in all of them.
     Roots holding none are left out: the engine rejects an empty root. Raises
-    ``ValueError`` naming every request that no root holds.
+    ``RuntimeError``, like a failed compile, naming every request that no root
+    holds.
     """
     split = [
         (Path(root), {name for name in jurisdictions if (Path(root) / name).is_dir()})
@@ -219,7 +220,7 @@ def jurisdictions_by_root(
     ]
     missing = jurisdictions.difference(*(held for _, held in split))
     if missing:
-        raise ValueError(
+        raise RuntimeError(
             f"Cannot stage jurisdictions from {', '.join(str(root) for root in roots)}: "
             f"{', '.join(sorted(missing))}"
         )
