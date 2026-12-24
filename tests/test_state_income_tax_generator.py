@@ -930,9 +930,10 @@ def test_an_all_state_run_still_writes_the_states_that_have_their_cases(
 
 
 # Committed grids whose TAXSIM column is 2024 law although their suite asks for
-# 2026. Their dates say July 2026, but the numbers are older: the generator
-# skipped these states and the runner copied the committed file (#266). Take a
-# state out when its report is generated again; never add one.
+# 2026. They are dated July 26 or 27, 2026, but hold the numbers from before
+# July 23, when the TAXSIM version was corrected: runs that generated nothing
+# copied the committed file and dated it (#266). Take a state out when its
+# report is generated again; never add one.
 _GRIDS_STILL_AT_2024_LAW = frozenset(
     "AZ DC HI IA IL IN KS LA MI MO MT NC NE NJ NM OH OK PA SC VA VT WI WV".split()
 )
