@@ -754,6 +754,18 @@ def main() -> int:
         preserve_existing_versioned = bool(
             config["runner"].get("_reemitted_report")
         )
+        if adapted is not None and _compared_nothing(adapted):
+            if not preserve_existing_versioned:
+                raise SystemExit(
+                    f"{config['name']}: the run compared nothing "
+                    f"(case_count {adapted.get('case_count')}); it was not "
+                    "published, and any committed report was left as it was"
+                )
+            # The runner skipped and had no committed report to copy. Its shell
+            # stays in reports/ as the record of the skip; a dashboard copy
+            # would present a suite that has never run.
+            print(f"Not publishing an empty dashboard report for {config['name']}")
+            dashboard_target = None
 
         # Publish the report and its dashboard copy as a pair under an
         # exclusive same-directory lock, so two same-day runs cannot
@@ -954,6 +966,20 @@ def _write_full_v2_report(adapted: dict, output: Path) -> Path:
     finally:
         Path(name).unlink(missing_ok=True)
     return target
+
+
+def _compared_nothing(report: dict) -> bool:
+    """Whether a v2 report records zero cases or zero comparisons.
+
+    Such a report carries no evidence, so a fresh stamp on it, or replacing a
+    committed report with it, would claim a run that did not happen (#262,
+    #355). A count the report does not record is not read as zero.
+    """
+    counts = (
+        report.get("case_count"),
+        (report.get("summary") or {}).get("comparison_count"),
+    )
+    return any(type(count) is int and count <= 0 for count in counts)
 
 
 def _guard_unclean_rulespec_trees(name: str, provenance: dict) -> None:
