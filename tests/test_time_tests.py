@@ -95,6 +95,14 @@ def raises(): raise RuntimeError
 @pytest.fixture
 def shared(shared): return shared
 
+@pytest.fixture(scope="module", name="twice")
+def twice_1(): pass
+
+@pytest.fixture(scope="module", name="twice")
+def twice_2(twice): pass
+
+def test_twice(twice): pass
+
 def test_skips(skips): pass
 def test_skips_again(skips): pass
 def test_raises(raises): pass
@@ -117,6 +125,8 @@ def test_scripts_directory_is_not_importable():
 def test_dynamic(request):
     if "LEAVE_FILE" in os.environ:
         open(os.environ["LEAVE_FILE"], "w").close()
+    if "REMOVE_FILE" in os.environ:
+        os.unlink(os.environ["REMOVE_FILE"])
     request.getfixturevalue("shared")
 
 class TestOldStyle:
@@ -277,6 +287,12 @@ def test_session_failure_in_one_part_is_caught(suite, serial, parts):
         "the session itself failed in only one of the serial run and the parts"]
 
 
+def test_collection_failure_explains_the_exit_status():
+    report = {"tests": [], "collection_problems": ["tests/test_a.py: failed"], "exit_status": 1}
+    assert not time_tests._session_failed(report)
+    assert time_tests._session_failed({**report, "collection_problems": []})
+
+
 def test_repeated_test_must_repeat_every_outcome(serial, parts):
     serial, parts = copy.deepcopy([serial, parts])
     for report, outcomes in ((serial, ["passed", "passed", "failed"]),
@@ -312,7 +328,7 @@ def test_unusable_or_mismatched_report_is_refused(serial, parts, field, value):
     changed = copy.deepcopy(parts)
     changed[1][field] = value
     assert time_tests.differences(serial, changed)
-    if field in ("revision", "clean", "schema") and not value:
+    if field == "exit_status" or (field in ("revision", "clean", "schema") and not value):
         # Also when both sides agree on the unusable value.
         assert time_tests.differences({**serial, field: value},
                                       [{**p, field: value} for p in parts])
@@ -321,10 +337,9 @@ def test_unusable_or_mismatched_report_is_refused(serial, parts, field, value):
 def test_uncommitted_change_marks_the_report(suite):
     extra = suite.root / "tests" / "extra.txt"
     extra.write_text("x")
-    try:
-        assert suite("dirty", "tests/test_shares.py", status=0)["clean"] is False
-    finally:
-        extra.unlink()
+    # The run removes the file again, so only its start was unclean.
+    dirty = suite("dirty", "tests/test_shares.py", status=0, REMOVE_FILE=str(extra))
+    assert dirty["clean"] is False and not extra.exists()
     # A file that a test leaves behind counts too.
     left = suite("left", "tests/test_shares.py", status=0, LEAVE_FILE=str(extra))
     extra.unlink()
@@ -357,6 +372,12 @@ def test_each_setup_of_a_fixture_is_its_own_group(serial):
     groups = next(
         g for k, g in time_tests._groups([serial]).items() if "::turn " in k)
     assert [len(tests) for tests in groups.elements()] == [2, 2]
+
+
+def test_only_shared_fixtures_are_recorded_each_by_its_definition(serial):
+    used = next(t["fixtures"] for t in serial["tests"] if t["id"].endswith("::test_twice"))
+    assert sorted(key.split("::")[1] for key in used) == ["twice (twice_1)", "twice (twice_2)"]
+    assert not any(k.startswith("function") for t in serial["tests"] for k in t["fixtures"])
 
 
 def test_module_skipped_at_collection_is_recorded(serial):

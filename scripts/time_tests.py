@@ -114,12 +114,12 @@ class Recorder:
         with self._phase(self._module, "teardown"):
             return (yield)
 
-    @contextmanager
-    def watch_fixtures(self):
+    def watch_fixtures(self) -> None:
         """Note which setup of a shared fixture each test uses.
 
         No hook reports the use of a fixture that is already set up, so this
-        wraps FixtureDef.execute, which pytest calls for every use.
+        wraps FixtureDef.execute, which pytest calls for every use, for the rest
+        of the process.
         """
         execute = pytest.FixtureDef.execute
 
@@ -132,10 +132,6 @@ class Recorder:
                     self.tests[-1]["fixtures"][_key(definition)] = self._instance[definition]
 
         pytest.FixtureDef.execute = watched
-        try:
-            yield
-        finally:
-            pytest.FixtureDef.execute = execute
 
     def pytest_runtest_logreport(self, report):
         test, outcome = self.tests[-1], _outcome(report)
@@ -196,9 +192,9 @@ def run(out: Path, args: list[str]) -> int:
     here = str(Path(__file__).resolve().parent)
     sys.path[:] = [entry for entry in sys.path if entry != here]
     recorder = Recorder()
+    recorder.watch_fixtures()
     start = time.perf_counter()
-    with recorder.watch_fixtures():
-        status = int(pytest.main(args, plugins=[recorder]))
+    status = int(pytest.main(args, plugins=[recorder]))
     wall = time.perf_counter() - start
     count = Counter(t["id"].split("::")[0] for t in recorder.tests)
     timed = sum(sum(phases.values()) for phases in recorder.seconds.values())
