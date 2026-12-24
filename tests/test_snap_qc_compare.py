@@ -507,6 +507,8 @@ def test_build_report_has_v2_shape_and_localizes_first_divergent_stage() -> None
         "repository": "TheAxiomFoundation/axiom-rules-engine",
         "commit": "a" * 40,
         "binary_sha256": "b" * 64,
+        "binary": "/somewhere/target/release/axiom-rules-engine",
+        "binary_path": "/somewhere/target/release/axiom-rules-engine",
     }
     report = sc._build_report(
         units=units,
@@ -519,8 +521,6 @@ def test_build_report_has_v2_shape_and_localizes_first_divergent_stage() -> None
         exclusion_log=exclusion_log,
         period=snap_microcosm.month_period(2026, 1),
         overlay_build=overlay_build,
-        rulespec_root=Path("/rulespec-us"),
-        axiom_binary=Path("/engine"),
         pins=None,
         engine=engine,
     )
@@ -535,7 +535,11 @@ def test_build_report_has_v2_shape_and_localizes_first_divergent_stage() -> None
     assert report["engines"] == {"left": "snap-qc", "right": "axiom"}
     assert report["locales"] == ["US-CO"]
     assert report["case_count"] == 2
-    assert report["provenance"]["engine"] == engine
+    assert report["provenance"]["engine"] == {
+        **engine,
+        "binary": "axiom-rules-engine",
+        "binary_path": "axiom-rules-engine",
+    }
 
     summary = report["summary"]
     assert summary["match_count"] == 1
@@ -551,7 +555,7 @@ def test_build_report_has_v2_shape_and_localizes_first_divergent_stage() -> None
     provenance = summary["provenance"]
     assert provenance["overlay"] == {"overlay": "us-co-snap-fy2024"}
     assert provenance["period"] == "2026-01"
-    assert provenance["axiom_binary"] == "/engine"
+    assert not {"axiom_binary", "rulespec_root"} & set(provenance)
     assert "759" in provenance["period_rationale"]
 
     assert len(report["mismatches"]) == 1
@@ -599,8 +603,6 @@ def test_report_provenance_records_the_csv_the_loader_read() -> None:
             exclusion_log=exclusion_log,
             period=snap_microcosm.month_period(2026, 1),
             overlay_build=SimpleNamespace(provenance={"overlay": "us-co-snap-fy2024"}),
-            rulespec_root=Path("/rulespec-us"),
-            axiom_binary=Path("/engine"),
             pins=snap_qc.SNAP_QC_PINS[2024],
             engine={
                 "repository": "TheAxiomFoundation/axiom-rules-engine",
@@ -676,9 +678,32 @@ def test_snap_cache_hit_receipt_hashes_executed_bytes_without_checkout(
     )
 
     assert executed == [digest]
+    assert str(tmp_path) not in json.dumps(report)
     assert report["provenance"]["engine"]["binary_sha256"] == digest
     assert report["provenance"]["engine"]["commit"] == "a" * 40
     assert not (binary.parents[2] / ".git").exists()
+
+
+def test_a_kept_overlay_is_named_in_the_log_and_not_in_the_report(
+    monkeypatch, tmp_path, capsys
+):
+    _stub_snap_runtime(monkeypatch, tmp_path)
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(sc, "_run_cases", lambda **_kwargs: [])
+    binary = tmp_path / "engine"
+    binary.write_bytes(b"engine")
+
+    report = sc.run_snap_qc_comparison(
+        fiscal_year=2024,
+        jurisdiction="us-co",
+        axiom_binary=binary,
+        rulespec_root=tmp_path / "rulespec-us",
+        keep_overlay=True,
+    )
+
+    [kept] = tmp_path.glob("snap-qc-overlay-*")
+    assert f"overlay kept at {kept}" in capsys.readouterr().err
+    assert str(tmp_path) not in json.dumps(report)
 
 
 def test_snap_rejects_engine_bytes_changed_during_execution(monkeypatch, tmp_path):

@@ -723,7 +723,7 @@ def main() -> int:
         if config["runner"].get("_repository_relative_paths"):
             provenance = repository_relative_paths(
                 provenance,
-                engine_root=config["runner"]["parameters"]["axiom_rules_repo"],
+                engine_root=config["runner"]["parameters"].get("axiom_rules_repo"),
             )
         compared_engines = {
             str(config["runner"]["parameters"].get("left", "")),
@@ -1270,26 +1270,19 @@ def _build_run_provenance(config: dict, runner_type: str, output: Path) -> dict:
             rulespec_paths.append(
                 str(Path(str(roots)) / f"rulespec-{str(country).lower()}")
             )
-    # The SNAP QC lane resolves its rulespec checkout inside the bridge (env
-    # fallback and workspace default), so read the root it actually ran
-    # against off the just-written report — otherwise the affected-rerun
+    # The SNAP QC lane finds its rulespec checkout by environment fallback and
+    # workspace default, and its report holds no local path, so the runner
+    # keeps the root it handed the bridge — otherwise the affected-rerun
     # staleness check has no SHA to diff for this suite. NEVER for a skip
-    # re-emit: the recorded root is a path, and resolving it against a
-    # freshly materialized clone would stamp re-emitted numbers as fresh.
+    # re-emit: it ran against no checkout, and a SHA read from one now would
+    # stamp re-emitted numbers as fresh.
     if (
         runner_type == "snap-qc-compare"
         and not rulespec_paths
         and not runner.get("_reemitted_report")
+        and runner.get("_snap_qc_rulespec_root")
     ):
-        try:
-            report_provenance = (
-                json.loads(output.read_text()).get("summary", {}).get("provenance", {})
-            )
-            ran_against = report_provenance.get("rulespec_root")
-            if ran_against:
-                rulespec_paths.append(str(ran_against))
-        except Exception:  # provenance must annotate, never fail a run
-            pass
+        rulespec_paths.append(runner["_snap_qc_rulespec_root"])
     # Workspace containers may contribute country children even when another
     # composition path already supplied a SHA. Stamp the compiler's normalized
     # children as well, retaining their raw origins and unknown SHA observations.
@@ -1613,8 +1606,8 @@ def _build_run_provenance(config: dict, runner_type: str, output: Path) -> dict:
         # into csv_sha256. A re-emit read no CSV in this run, so it records no
         # csv_sha256 beside the current pin. The bridge's own
         # summary.provenance carries the overlay identity (file sha256s,
-        # patches, module-id rewrites) and the local paths of the engine binary
-        # and rulespec root; it records no engine commit or binary hash
+        # patches, module-id rewrites). The engine block names the engine's
+        # commit and binary hash, and neither block holds a local path
         # (TheAxiomFoundation/axiom-oracles#584).
         oracle = {"name": "snap-qc", "fiscal_year": params.get("fiscal_year")}
         try:
@@ -5410,7 +5403,27 @@ def _run_snap_qc_compare(runner: dict, output: Path) -> None:
 
     # Imported here (not at module scope) so the script stays importable while
     # the bridge is mid-build; the skip path above already caught an ImportError.
-    from axiom_oracles.bridges.snap_qc_compare import run_snap_qc_comparison
+    from axiom_oracles.bridges.snap_qc_compare import (
+        resolve_rulespec_root,
+        resolve_workspace_root,
+        run_snap_qc_comparison,
+    )
+
+    # The bridge resolves both the same way. Resolving them here lets
+    # provenance read the commit of the checkout this run really used.
+    workspace_root = resolve_workspace_root(
+        _snap_qc_optional_path(
+            runner.get("workspace_root") or params.get("workspace_root")
+        )
+    )
+    rulespec_root = resolve_rulespec_root(
+        workspace_root,
+        _snap_qc_optional_path(
+            runner.get("rulespec_root") or params.get("rulespec_root")
+        ),
+    )
+    runner["_snap_qc_rulespec_root"] = str(rulespec_root)
+    runner["_repository_relative_paths"] = True
 
     raw_sample = params.get("sample_size")
     sample_size = None if raw_sample in (None, 0, "0") else int(raw_sample)
@@ -5422,16 +5435,12 @@ def _run_snap_qc_compare(runner: dict, output: Path) -> None:
         months=params.get("months"),
         tolerance=float(params.get("tolerance", 0.0)),
         stage_tolerance=float(params.get("stage_tolerance", 1.0)),
-        workspace_root=_snap_qc_optional_path(
-            runner.get("workspace_root") or params.get("workspace_root")
-        ),
-        # The AXIOM_SNAP_QC_RULESPEC_ROOT / AXIOM_SNAP_QC_AXIOM_BINARY env
-        # fallbacks live inside run_snap_qc_comparison itself (next to the
-        # loader's AXIOM_SNAP_QC_DATA_DIR); only explicit config values are
-        # threaded from here.
-        rulespec_root=_snap_qc_optional_path(
-            runner.get("rulespec_root") or params.get("rulespec_root")
-        ),
+        workspace_root=workspace_root,
+        rulespec_root=rulespec_root,
+        # The AXIOM_SNAP_QC_AXIOM_BINARY env fallback lives inside
+        # run_snap_qc_comparison itself (next to the loader's
+        # AXIOM_SNAP_QC_DATA_DIR); only an explicit config value is threaded
+        # from here.
         axiom_binary=_snap_qc_optional_path(
             runner.get("axiom_binary") or params.get("axiom_binary")
         ),

@@ -94,6 +94,7 @@ import csv
 import json
 import os
 import shutil
+import sys
 import tempfile
 from dataclasses import dataclass, field
 from datetime import date
@@ -106,6 +107,7 @@ import yaml
 
 from ..comparison.report import COMPARISON_REPORT_SCHEMA_VERSION, MismatchKind
 from . import snap_populace
+from ..provenance import repository_relative_paths
 from ..rulespec_roots import engine_env
 from .rulespec_overlay import build_overlay, load_overlay_spec, rewrite_output_ids
 from .snap_populace import (
@@ -1051,6 +1053,22 @@ def _entity_id(unit: Any) -> int:
 # --------------------------------------------------------------------------- #
 
 
+def resolve_rulespec_root(
+    workspace_root: Path, rulespec_root: str | Path | None = None
+) -> Path:
+    """The rulespec-us checkout a replay reads: ``rulespec_root``, else
+    ``AXIOM_SNAP_QC_RULESPEC_ROOT``, else the workspace's ``rulespec-us``.
+
+    The report holds no local path, so the comparison runner resolves the
+    checkout here as well, to record its commit.
+    """
+    if rulespec_root is None:
+        rulespec_root = os.environ.get("AXIOM_SNAP_QC_RULESPEC_ROOT") or None
+    if rulespec_root is None:
+        return workspace_root / "rulespec-us"
+    return Path(rulespec_root).expanduser()
+
+
 def run_snap_qc_comparison(
     *,
     fiscal_year: int,
@@ -1092,18 +1110,17 @@ def run_snap_qc_comparison(
     # Environment fallbacks live here, next to the loader's own
     # AXIOM_SNAP_QC_DATA_DIR, so the module CLI, the live test, and the
     # comparison runner all honor the same variables.
-    if rulespec_root is None:
-        rulespec_root = os.environ.get("AXIOM_SNAP_QC_RULESPEC_ROOT") or None
-    rulespec_root = (
-        Path(rulespec_root).expanduser()
-        if rulespec_root is not None
-        else workspace_root / "rulespec-us"
-    )
+    rulespec_root = resolve_rulespec_root(workspace_root, rulespec_root)
     if axiom_binary is None:
         axiom_binary = os.environ.get("AXIOM_SNAP_QC_AXIOM_BINARY") or None
     axiom_binary = resolve_axiom_binary(
         workspace_root,
         Path(axiom_binary).expanduser() if axiom_binary is not None else None,
+    )
+    # Where this run reads from belongs in its log, not in the report.
+    print(
+        f"SNAP QC replay: rules from {rulespec_root}, engine {axiom_binary}",
+        file=sys.stderr,
     )
     period = month_period(*NOMINAL_PERIOD)
     _validate_months(months, fiscal_year)
@@ -1174,17 +1191,15 @@ def run_snap_qc_comparison(
             exclusion_log=exclusion_log,
             period=period,
             overlay_build=build,
-            rulespec_root=rulespec_root,
-            axiom_binary=axiom_binary,
             pins=_pins_for(snap_qc_population, fiscal_year),
             engine=engine,
             child_support_convention=config.child_support_convention,
         )
     finally:
-        if not keep_overlay:
+        if keep_overlay:
+            print(f"SNAP QC overlay kept at {overlay_dir}", file=sys.stderr)
+        else:
             shutil.rmtree(overlay_dir, ignore_errors=True)
-    if keep_overlay:
-        report["summary"]["provenance"]["overlay_kept_at"] = str(overlay_dir)
     return report
 
 
@@ -1280,8 +1295,6 @@ def _build_report(
     exclusion_log: Any,
     period: snap_populace.Period,
     overlay_build: Any,
-    rulespec_root: Path,
-    axiom_binary: Path,
     pins: Any,
     engine: dict[str, Any] | None = None,
     child_support_convention: str = "deduction",
@@ -1417,9 +1430,7 @@ def _build_report(
         "provenance": _oracle_provenance(
             overlay_build=overlay_build,
             pins=pins,
-            axiom_binary=axiom_binary,
             period=period,
-            rulespec_root=rulespec_root,
             fiscal_year=fiscal_year,
             qc_csv=_qc_csv_provenance(exclusion_log),
         ),
@@ -1442,7 +1453,9 @@ def _build_report(
         "provenance": {
             "schema": "axiom_oracles.provenance.v1",
             "generated_by": f"axiom_oracles.bridges.snap_qc_compare::{suite}",
-            "engine": engine or {},
+            # The receipt names the executable's path on this machine; the
+            # commit and SHA-256 beside it are what identify the engine.
+            "engine": repository_relative_paths({"engine": engine or {}})["engine"],
             "oracle": {
                 "name": "snap-qc",
                 "fiscal_year": fiscal_year,
@@ -1551,9 +1564,7 @@ def _oracle_provenance(
     *,
     overlay_build: Any,
     pins: Any,
-    axiom_binary: Path,
     period: snap_populace.Period,
-    rulespec_root: Path,
     fiscal_year: int,
     qc_csv: dict | None = None,
 ) -> dict:
@@ -1561,8 +1572,6 @@ def _oracle_provenance(
         "overlay": overlay_build.provenance,
         "pins": _pin_dict(pins),
         "qc_csv": qc_csv,
-        "axiom_binary": str(axiom_binary),
-        "rulespec_root": str(rulespec_root),
         "fiscal_year": fiscal_year,
         "period": period.label,
         "period_rationale": (
