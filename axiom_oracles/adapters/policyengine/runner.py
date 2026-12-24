@@ -48,11 +48,9 @@ _MISSING_REQUESTED_PERIOD_VALUE = object()
 
 @dataclass(frozen=True)
 class _InvalidOutput:
-    """A PolicyEngine return that is no value: never a zero, always an error.
+    """A return that is no value, carried in its place to become an error.
 
-    It travels in place of the value, so one bad output neither fails the batch
-    nor hides the household's other outputs, and a bad annual sum gives way to
-    a valid value for the requested month.
+    Raising instead would fail the batch and hide the other outputs.
     """
 
     reason: str
