@@ -56,7 +56,7 @@ SE_COLUMNS = (
     "partnership_se_income",
 )
 PE_SECA_ALD = "self_employment_tax_ald_person"
-# The bridge's flat 26 USC 164(f) fraction (project_section_32_c_2_tax_unit_inputs).
+# The flat 26 USC 164(f) fraction the bridge used before #640.
 FLAT_SECA_FRACTION = 0.5 * (0.124 + 0.029) * (1 - 0.5 * (0.124 + 0.029))
 
 
@@ -212,10 +212,12 @@ def decompose(pe_data, decomposition_values, unit_ids):
 
 
 def patched_32_c_2(original, mechanisms: frozenset[str]):
-    def patched(*, persons, contexts):
-        inputs = original(persons=persons, contexts=contexts)
-        if not mechanisms:
-            return inputs
+    def patched(*, persons, contexts, contribution_base):
+        inputs = original(
+            persons=persons, contexts=contexts, contribution_base=contribution_base
+        )
+        # With no mechanism, this is the flat, floored input the analyzed
+        # reports used; the bridge itself no longer computes it (#640).
         filers = [
             person
             for person, context in zip(persons, contexts, strict=True)

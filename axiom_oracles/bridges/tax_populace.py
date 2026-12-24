@@ -26,6 +26,7 @@ from typing import Any
 
 import yaml
 
+from ..core.us_tax_parameters import self_employment_income_after_section_164_f
 from ..engine_identity import EngineIdentityError, engine_receipt, record_engine_receipt
 from .jurisdiction import jurisdiction_prefix
 from .relation_binding import (
@@ -1780,6 +1781,7 @@ def build_eitc_request(
         for name, value in project_section_32_c_2_tax_unit_inputs(
             persons=tax_unit_persons,
             contexts=contexts,
+            contribution_base=contribution_base,
         ).items():
             inputs.append(
                 input_record(
@@ -2448,32 +2450,26 @@ def project_section_32_c_2_tax_unit_inputs(
     *,
     persons: list[Any],
     contexts: list[PersonProjectionContext],
+    contribution_base: float,
 ) -> dict[str, Any]:
-    # For EITC earned income, the taxpayer determines net earnings from
-    # self-employment under section 1402(a), taking the section 164(f)
-    # deduction into account (26 USC 32(c)(2)(A)(ii)). Under section
-    # 164(f)(1), the taxpayer deducts one-half of the section 1401 SECA tax,
-    # other than the 1401(b)(2) Additional Medicare Tax. The bridge floors
-    # each filer's self-employment income at zero and approximates that
-    # deduction as 0.5 x 15.3% x 92.35% of the floored amount. It applies
-    # that flat share without the $400 net earnings threshold in section
-    # 1402(b)(2) or the Social Security contribution base in section
-    # 1402(b)(1). PolicyEngine-US 1.729.0 subtracts one-half of each
-    # non-dependent's computed self-employment tax (self_employment_tax_ald_person)
-    # when it computes EITC earned income. The axiom-oracles maintainers track
-    # replacing the flat share in axiom-oracles#640.
-    seca_deduction_fraction = 0.5 * (0.124 + 0.029) * (1 - 0.5 * (0.124 + 0.029))
+    # 26 USC 32(c)(2)(A)(ii): "the taxpayer's net earnings from self-employment
+    # ... determined with regard to the deduction allowed to the taxpayer by
+    # section 164(f)". Nothing there floors a loss, so it is netted against the
+    # other filer's amount and wages; it carries no SE tax. The deduction is
+    # taken per filer, on the tax section 1402(b) lets section 1401 impose. The
+    # Case projection computes this input with the same function (#622, #640).
     net_earnings_after_deduction = sum(
-        max(
-            0.0,
+        self_employment_income_after_section_164_f(
             money(person.get("self_employment_income_before_lsr", 0))
             + money(person.get("sstb_self_employment_income_before_lsr", 0))
             + money(person.get("farm_operations_income", 0))
             + money(person.get("partnership_se_income", 0)),
+            money(person.get("employment_income_before_lsr", 0)),
+            contribution_base=contribution_base,
         )
         for person, context in zip(persons, contexts, strict=True)
         if context.is_head or context.is_spouse
-    ) * (1 - seca_deduction_fraction)
+    )
     return {
         "employee_compensation_includible_in_gross_income": sum(
             money(person.get("employment_income_before_lsr", 0))

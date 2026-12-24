@@ -25,9 +25,8 @@ from ...core.us_tax_parameters import (
     EXCESS_BUSINESS_LOSS_THRESHOLD_JOINT_2026,
     OASDI_CONTRIBUTION_AND_BENEFIT_BASE_2026,
     QUALIFYING_RELATIVE_GROSS_INCOME_LIMIT_2026,
-    SELF_EMPLOYMENT_MEDICARE_RATE,
     SELF_EMPLOYMENT_NET_EARNINGS_EXEMPTION,
-    SELF_EMPLOYMENT_OASDI_RATE,
+    self_employment_income_after_section_164_f,
 )
 from .runner import (
     AXIOM_INPUT_RECORD_OVERLAYS_METADATA_KEY,
@@ -3892,14 +3891,10 @@ def _section_32_self_employment_earned_income(
     profit: float, wages: float, *, covered: bool = True
 ) -> float:
     """Signed Schedule C income less this filer's section 164(f) deduction."""
-    combined_rate = SELF_EMPLOYMENT_OASDI_RATE + SELF_EMPLOYMENT_MEDICARE_RATE
-    net = profit * (1 - 0.5 * combined_rate)
-    if not covered or net < SELF_EMPLOYMENT_NET_EARNINGS_EXEMPTION:
+    if not covered:
         return profit
-    remaining = max(0, OASDI_CONTRIBUTION_AND_BENEFIT_BASE_2026 - max(0, wages))
-    return profit - 0.5 * (
-        SELF_EMPLOYMENT_OASDI_RATE * min(net, remaining)
-        + SELF_EMPLOYMENT_MEDICARE_RATE * net
+    return self_employment_income_after_section_164_f(
+        profit, wages, contribution_base=OASDI_CONTRIBUTION_AND_BENEFIT_BASE_2026
     )
 
 
