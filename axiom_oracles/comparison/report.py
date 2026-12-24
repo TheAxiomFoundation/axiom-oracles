@@ -162,6 +162,8 @@ class ComparisonReportAccumulator:
         #: Executed-binary identity per engine (e.g. ``{"taxsim": {...}}``),
         #: written as the report's top-level ``engine_identity`` when set.
         self.engine_identity: dict | None = None
+        #: Batches each engine failed and re-ran in smaller pieces.
+        self.batch_failures: Counter[str] = Counter()
 
     @property
     def case_count(self) -> int:
@@ -339,6 +341,9 @@ class ComparisonReportAccumulator:
         # The same rule: absent when every engine gave every value.
         if self._undetermined_rows:
             summary["undetermined_count"] = len(self._undetermined_rows)
+        # Likewise present only when an engine's batch failed.
+        if self.batch_failures:
+            summary["batch_failures_by_engine"] = dict(sorted(self.batch_failures.items()))
         report = {
             **({"provenance": {
                 "relation_binding_diagnostics": self._relation_binding_diagnostics,

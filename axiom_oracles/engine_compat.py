@@ -50,7 +50,7 @@ from axiom_oracles.rulespec_roots import (
 ENGINE_ROOT_NAME = CANONICAL_ROOT_NAME
 
 #: Jurisdiction directory names inside a root (``us``, ``us-co``, ``uk``…).
-JURISDICTION_DIR_NAME = re.compile(r"^[a-z]{2}(-[a-z0-9]+)?$")
+JURISDICTION_DIR_NAME = re.compile(r"^[a-z]{2}(?:-[a-z0-9]+)*$")
 
 
 def import_prefixes(imports: list) -> set[str]:
@@ -184,14 +184,47 @@ def stage_pure_root(
     root = require_canonical_rulespec_root(root)
     staged = Path(stage_dir).resolve() / root.name
     staged.mkdir(parents=True, exist_ok=True)
+    failures = []
     for name in sorted(jurisdictions):
-        if not JURISDICTION_DIR_NAME.match(name):
-            continue
         source = root / name
         target = staged / name
-        if source.is_dir() and not target.exists():
-            shutil.copytree(source, target, symlinks=True)
+        if not JURISDICTION_DIR_NAME.fullmatch(name) or not source.is_dir():
+            failures.append(name)
+            continue
+        try:
+            if not target.exists():
+                shutil.copytree(source, target, symlinks=True)
+            elif not target.is_dir():
+                failures.append(name)
+        except OSError as exc:
+            failures.append(f"{name} ({exc})")
+    if failures:
+        raise ValueError(f"Cannot stage jurisdictions from {root}: {', '.join(failures)}")
     return staged
+
+
+def jurisdictions_by_root(
+    roots: list[Path], jurisdictions: set[str]
+) -> list[tuple[Path, set[str]]]:
+    """Which of the requested jurisdictions to stage from each root.
+
+    A workspace can offer several countries' checkouts, and each holds only
+    its own jurisdictions, so a name must be in one root, not in all of them.
+    Roots holding none are left out: the engine rejects an empty root. Raises
+    ``RuntimeError``, like a failed compile, naming every request that no root
+    holds.
+    """
+    split = [
+        (Path(root), {name for name in jurisdictions if (Path(root) / name).is_dir()})
+        for root in roots
+    ]
+    missing = jurisdictions.difference(*(held for _, held in split))
+    if missing:
+        raise RuntimeError(
+            f"Cannot stage jurisdictions from {', '.join(str(root) for root in roots)}: "
+            f"{', '.join(sorted(missing))}"
+        )
+    return [(root, held) for root, held in split if held]
 
 
 def _default_run(cmd: list[str], **kwargs):

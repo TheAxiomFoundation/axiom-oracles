@@ -65,6 +65,17 @@ def test_merge_errors_by_engine_preserves_object_contract() -> None:
     assert isinstance(with_errors["summary"]["errors_by_engine"], dict)
 
 
+def test_merge_adds_up_failed_batches() -> None:
+    merge = _load_merge_shard_reports().merge
+    shards = [_shard({}) for _ in range(3)]
+    assert "batch_failures_by_engine" not in merge(shards)["summary"]
+    shards[1]["summary"]["batch_failures_by_engine"] = {"policyengine": 2}
+    shards[2]["summary"]["batch_failures_by_engine"] = {"policyengine": 3}
+    assert merge(shards)["summary"]["batch_failures_by_engine"] == {"policyengine": 5}
+    # The first shard's own count must not stand for the whole run.
+    assert merge(shards[::-1])["summary"]["batch_failures_by_engine"] == {"policyengine": 5}
+
+
 def _binary(sha: str, *, rows: int = 1, **overrides) -> dict:
     return {
         "sha256": sha * 64,

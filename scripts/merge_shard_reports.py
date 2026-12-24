@@ -170,6 +170,11 @@ def merge(shards: list[dict]) -> dict:
         summary.pop(key, None)
         if count:
             summary[key] = count
+    batch_failures = _merge_count_objects(
+        [(s.get("summary") or {}).get("batch_failures_by_engine") or {} for s in shards]
+    )
+    if batch_failures:
+        summary["batch_failures_by_engine"] = batch_failures
     for key in (
         "mismatches_by_concept",
         "mismatches_by_kind",

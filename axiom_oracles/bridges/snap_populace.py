@@ -1912,6 +1912,7 @@ def compile_program(
         compile_with_engine,
         explicit_engine_roots,
         import_prefixes,
+        jurisdictions_by_root,
         stage_pure_root,
     )
 
@@ -1944,7 +1945,8 @@ def compile_program(
     if roots and jurisdictions:
         with_stage = tempfile.mkdtemp(prefix="snap-microcosm-roots-")
         staged_roots = [
-            stage_pure_root(root, jurisdictions, Path(with_stage)) for root in roots
+            stage_pure_root(root, held, Path(with_stage))
+            for root, held in jurisdictions_by_root(roots, jurisdictions)
         ]
     compile_with_engine(
         binary,
