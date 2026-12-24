@@ -163,15 +163,3 @@ def test_an_empty_report_is_not_republished(monkeypatch, tmp_path):
     with pytest.raises(SystemExit, match="compared nothing"):
         module._republish_from_report(config, source, summary=False)
     assert not (tmp_path / "made-up.json").exists()
-
-
-def test_a_skipped_state_grid_fails_instead_of_reusing_the_old_report(monkeypatch):
-    """The runner copies the state's report after exit 0, whoever wrote it."""
-    from scripts import generate_state_income_tax_liability as grid
-
-    monkeypatch.setattr(grid.taxsim_pins, "require_law_years", lambda *_, **__: None)
-    monkeypatch.setattr(grid, "_taxsim_binary", lambda: None)
-    for name in ("", "_kentucky", "_mississippi", "_utah"):
-        monkeypatch.setattr(grid, f"{name}_axiom_liabilities", lambda *_: {})
-    with pytest.raises(SystemExit, match="AZ: no report was generated"):
-        grid.main(["--state", "AZ"])

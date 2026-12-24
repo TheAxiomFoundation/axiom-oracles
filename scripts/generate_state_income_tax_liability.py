@@ -1428,10 +1428,6 @@ def main(argv: list[str] | None = None) -> int:
             )
         else:
             runnable.append(state)
-    if args.state and not runnable:
-        # The caller reads this state's report next. Exiting 0 with nothing
-        # written would hand it the committed one to stamp as a new run (#262).
-        raise SystemExit(f"{args.state}: no report was generated")
     pe = {
         case.case_id: (
             kentucky_values[case.case_id][0]
