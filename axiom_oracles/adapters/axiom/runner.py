@@ -7,7 +7,7 @@ import re
 import subprocess
 import tempfile
 from calendar import monthrange
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
@@ -266,9 +266,11 @@ class AxiomRulesRunner(EngineAdapter):
             output_aliases=output_aliases,
         )
         results = [_remap_output_aliases(result, output_aliases) for result in results]
-        if not missing_outputs:
-            return results
-        # Added last: candidate selection skips a candidate with errors.
+        held_outputs = [
+            output for output in output_targets if output not in missing_outputs
+        ]
+        # Added last: candidate selection skips a candidate with errors, and
+        # both reasons are about the names the caller asked for.
         explained = []
         for case, result in zip(cases, results, strict=True):
             wanted = list(output_targets)
@@ -281,7 +283,20 @@ class AxiomRulesRunner(EngineAdapter):
                 for output in dict.fromkeys(wanted)
                 if output in missing_outputs
             ]
-            explained.append(replace(result, errors=(*result.errors, *errors)))
+            explained.append(
+                replace(
+                    result,
+                    # Nobody queried an output the program lacks, so a value
+                    # under its name can only come from the trace.
+                    values={
+                        name: value
+                        for name, value in result.values.items()
+                        if name not in missing_outputs
+                    },
+                    errors=(*result.errors, *errors),
+                    undetermined=_undetermined_outputs(held_outputs, result),
+                )
+            )
         return explained
 
     def run_households(
@@ -484,6 +499,7 @@ class AxiomRulesRunner(EngineAdapter):
                 output_targets,
                 artifact_path,
                 allowed_program_refs=allowed_program_refs,
+                output_aliases=output_aliases,
             )
 
         overlay_count = len(overlays_by_case[0])
@@ -510,6 +526,7 @@ class AxiomRulesRunner(EngineAdapter):
                 input_record_overlays=[
                     overlays[index] for overlays in overlays_by_case
                 ],
+                output_aliases=output_aliases,
             )
             for index in range(overlay_count)
         ]
@@ -540,6 +557,7 @@ class AxiomRulesRunner(EngineAdapter):
         *,
         allowed_program_refs: "_AllowedProgramRefs | None" = None,
         input_record_overlays: list[list[dict[str, Any]]] | None = None,
+        output_aliases: Mapping[str, str] | None = None,
     ) -> list[EngineResult]:
         results: list[EngineResult] = []
         for start in range(0, len(cases), self.batch_size):
@@ -556,6 +574,7 @@ class AxiomRulesRunner(EngineAdapter):
                     artifact_path,
                     allowed_program_refs=allowed_program_refs,
                     input_record_overlays=overlay_chunk,
+                    output_aliases=output_aliases,
                 )
             )
         return results
@@ -568,6 +587,7 @@ class AxiomRulesRunner(EngineAdapter):
         *,
         allowed_program_refs: "_AllowedProgramRefs | None" = None,
         input_record_overlays: list[list[dict[str, Any]]] | None = None,
+        output_aliases: Mapping[str, str] | None = None,
     ) -> list[EngineResult]:
         request = self._batched_execution_request(
             cases,
@@ -622,6 +642,7 @@ class AxiomRulesRunner(EngineAdapter):
                 error=error,
                 allowed_program_refs=allowed_program_refs,
                 input_record_overlays=input_record_overlays,
+                output_aliases=output_aliases,
             )
             if isolated is not None:
                 return isolated
@@ -670,6 +691,7 @@ class AxiomRulesRunner(EngineAdapter):
                 for index, case in enumerate(cases)
             ]
 
+        requested = {*output_targets, *(output_aliases or {})}
         return [
             EngineResult(
                 engine=self.name,
@@ -677,6 +699,7 @@ class AxiomRulesRunner(EngineAdapter):
                 values=_values_from_query_result(
                     query_result,
                     include_trace=self.record_all_outputs,
+                    requested=requested,
                 ),
                 raw=case_raw(
                     {
@@ -700,6 +723,7 @@ class AxiomRulesRunner(EngineAdapter):
         error: str,
         allowed_program_refs: "_AllowedProgramRefs | None",
         input_record_overlays: list[list[dict[str, Any]]] | None,
+        output_aliases: Mapping[str, str] | None,
     ) -> list[EngineResult] | None:
         """Keep one case's engine error from failing its whole batch.
 
@@ -740,6 +764,7 @@ class AxiomRulesRunner(EngineAdapter):
                     if input_record_overlays is not None
                     else None
                 ),
+                output_aliases=output_aliases,
             )
 
         # Any error from the run alone confirms the suspect, including a
@@ -832,10 +857,12 @@ class AxiomRulesRunner(EngineAdapter):
             else:
                 payload = response
         raw: Any = payload
+        requested = {*output_targets, *(output_aliases or {})}
         if not aggregation:
             values = _values_from_response(
                 payload,
                 include_trace=self.record_all_outputs,
+                requested=requested,
             )
         else:
             values, components, aggregation_errors = _sum_query_results(
@@ -843,6 +870,7 @@ class AxiomRulesRunner(EngineAdapter):
                 queries,
                 aggregation,
                 include_trace=self.record_all_outputs,
+                requested=requested,
             )
             raw = {
                 **payload,
@@ -1347,6 +1375,32 @@ def _missing_outputs(
     return missing
 
 
+def _undetermined_outputs(
+    outputs: list[str],
+    result: EngineResult,
+) -> dict[str, str]:
+    """The outputs the engine ran and gave no value, and why.
+
+    The program holds each of them. When the engine or this adapter reported an
+    error, that error is the reason every value is missing, so there is nothing
+    to add.
+    """
+
+    if result.errors:
+        return {}
+    undetermined: dict[str, str] = {}
+    for output in outputs:
+        if result.values.get(output) is not None:
+            continue
+        undetermined[output] = (
+            f"the Axiom engine ran requested output `{output}` and left it undetermined"
+            if output in result.values
+            else f"the Axiom engine's answer gives requested output `{output}` no "
+            "value for the queried entity"
+        )
+    return undetermined
+
+
 def _result_selection_outputs(cases: list[Case]) -> list[str]:
     outputs = []
     for case in cases:
@@ -1833,12 +1887,17 @@ def _values_from_response(
     payload: Mapping[str, Any],
     *,
     include_trace: bool = False,
+    requested: Collection[str] = (),
 ) -> dict[str, Any]:
     values: dict[str, Any] = {}
     for result in payload.get("results", []):
         if not isinstance(result, Mapping):
             continue
-        values.update(_values_from_query_result(result, include_trace=include_trace))
+        values.update(
+            _values_from_query_result(
+                result, include_trace=include_trace, requested=requested
+            )
+        )
     return values
 
 
@@ -1848,11 +1907,13 @@ def _sum_query_results(
     aggregation: Mapping[str, tuple[str, ...]],
     *,
     include_trace: bool = False,
+    requested: Collection[str] = (),
 ) -> tuple[dict[str, Any], list[dict[str, Any]], tuple[str, ...]]:
     """Sum requested numeric outputs across ordered entity query results.
 
-    Keep evidence for each component. Only the case entity's intermediates
-    belong on the top-level result, where requested sums take precedence.
+    Keep evidence for each component, with its whole trace. Only the case
+    entity's intermediates belong on the top-level result, where a requested
+    output has the engine's answer or no value.
     """
 
     query_results = [
@@ -1865,7 +1926,11 @@ def _sum_query_results(
         entity_id = query["entity_id"]
         values = _values_from_query_result(result, include_trace=include_trace)
         if any(output not in aggregation for output in query["outputs"]):
-            aggregated.update(values)
+            aggregated.update(
+                _values_from_query_result(
+                    result, include_trace=include_trace, requested=requested
+                )
+            )
         if any(output in aggregation for output in query["outputs"]):
             evidence.setdefault(entity_id, {}).update(values)
             by_entity.setdefault(entity_id, {}).update(
@@ -1909,7 +1974,15 @@ def _values_from_query_result(
     result: Mapping[str, Any],
     *,
     include_trace: bool = False,
+    requested: Collection[str] = (),
 ) -> dict[str, Any]:
+    """The answers under ``outputs``, and with ``include_trace`` the intermediates.
+
+    A trace entry under a ``requested`` name is left out. Only ``outputs`` holds
+    the answers, so a requested output the engine didn't answer has no value,
+    with or without evidence (axiom-oracles#761).
+    """
+
     values: dict[str, Any] = {}
     if include_trace:
         # Explain mode's trace holds the derived rules the engine has
@@ -1919,14 +1992,16 @@ def _values_from_query_result(
         # under ``<rule>@entity:<hex id>``. Those stay out: evidence is
         # scoped to the queried entity (as the closure query was), and the
         # hex encodes the batch namespace, so it would vary with a case's
-        # position in its batch. The queried outputs are written last, so
-        # they win over a trace entry with the same key.
+        # position in its batch. The answers are written last, so they win
+        # over a trace entry with the same key.
         trace = result.get("trace")
         if isinstance(trace, Mapping):
             for trace_key, node in trace.items():
-                if isinstance(
-                    node, Mapping
-                ) and _TRACE_RELATED_ENTITY_MARKER not in str(trace_key):
+                if (
+                    isinstance(node, Mapping)
+                    and _TRACE_RELATED_ENTITY_MARKER not in str(trace_key)
+                    and str(trace_key) not in requested
+                ):
                     values[str(trace_key)] = _output_value(node)
     for output_key, output in result.get("outputs", {}).items():
         if not isinstance(output, Mapping):

@@ -1353,6 +1353,10 @@ export function accumulateExplainedRate(entry, metric, unexplained) {
       : ((metric.total - unexplained) / metric.total) * 100;
   entry.explainedWeighted = (entry.explainedWeighted || 0) + rate * metric.total;
   entry.explainedTotal = (entry.explainedTotal || 0) + metric.total;
+  // The count behind the rate above, from the same source as the rate.
+  entry.explainedOpen =
+    (entry.explainedOpen || 0) +
+    (metric.explainedRate != null ? metric.unexplainedCount || 0 : unexplained);
 }
 
 /** Finalize a group's weighted explained rate (null when nothing compared). */

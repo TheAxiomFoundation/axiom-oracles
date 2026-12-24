@@ -1,13 +1,13 @@
 {
  "suite": "nc-snap-ecps",
- "updated": "2026-08-12",
+ "updated": "2026-12-24",
  "entries": [
   {
    "id": "nc-bbce-gross-band-snap_eligible",
    "concept": "us:statutes/7/2014/o#snap_eligible",
    "kind": "eligibility_right_only",
    "disposition": "axiom_encoding_gap",
-   "mechanism": "North Carolina's broad-based categorical eligibility (SNAP state option;\nPolicyEngine models gross screen x2.0 FPL, x2.0 for elderly/disabled\nhouseholds, at 2026-01 per gov/hhs/tanf/non_cash parameters) is not in\nthe composed us-nc/snap/fy-2026 program, which applies only the standard\nfederal tests. Every selected row is verified per-row against axiom's\npersisted output surface: household gross income sits inside the band\nabove the federal 130 percent limit the composed program applies and at\nor below the state's BBCE screen, verified against axiom's own computed\ngross income and limit. Axiom-side modeling boundary, tracked for\nencoding in rulespec-us#1098. Requested-month selector audit retained 9 of 9 rows; vanished cases: none; materially moved rows: 0.",
+   "mechanism": "The composed North Carolina program has this rule. us-nc:policies/dhhs/fns/fns-220-categorical-eligibility/page-5#categorically_eligible_due_to_income_limit admits a household at or below 200% of poverty with no net income test, and programs/us-nc/snap/fy-2026.yaml uses it. Both are at rulespec-us c13cdf7d, the commit compared here. In all 13 rows of this kind, gross income is 0.2% to 2.6% above Axiom's own 200% limit, and both engines give a January benefit of $0. PolicyEngine-US 1.767.3 tests January against the 2025 poverty guideline and October to December against the 2026 one. Each of these households is over 200% of the first and under 200% of the second, and the comparison reads PolicyEngine's monthly yes-or-no answer as yes when it is yes in any month of 2026 (axiom-oracles#441). So the rows point to the comparison and not to a missing rule. No run has confirmed that yet, and the class can change only with a new run. Corrected in December 2026: the earlier text said that the program lacks the rule.",
    "cases": [
     "ecps-27162",
     "ecps-27290",
@@ -20,7 +20,10 @@
     "ecps-28361"
    ],
    "arithmetic": [],
-   "linked_issue": "https://github.com/TheAxiomFoundation/rulespec-us/issues/1098"
+   "linked_issue": "https://github.com/TheAxiomFoundation/rulespec-us/issues/1098",
+   "display": {
+    "title": "Likely a year read for a month; the state's 200% rule is in the program"
+   }
   },
   {
    "id": "tanf-zero-counterfactual-27158",
@@ -242,12 +245,15 @@
    "concept": "us:statutes/7/2014/o#snap_eligible",
    "kind": "eligibility_right_only",
    "disposition": "axiom_encoding_gap",
-   "mechanism": "North Carolina's broad-based categorical eligibility (SNAP state option;\nPolicyEngine models gross screen x2.0 FPL, x2.0 for elderly/disabled\nhouseholds, at 2026-01 per gov/hhs/tanf/non_cash parameters) is not in\nthe composed us-nc/snap/fy-2026 program, which applies only the standard\nfederal tests. Every selected row is verified per-row against axiom's\npersisted output surface: the household passes axiom's gross test and\nfails only the net-income test, which the state's BBCE waives. Axiom-\nside modeling boundary, tracked for encoding in rulespec-us#1098. Requested-month selector audit retained 1 of 1 rows; vanished cases: none; materially moved rows: 0.",
+   "mechanism": "The composed North Carolina program has this rule. us-nc:policies/dhhs/fns/fns-220-categorical-eligibility/page-5#categorically_eligible_due_to_income_limit admits a household at or below 200% of poverty with no net income test, and programs/us-nc/snap/fy-2026.yaml uses it. Both are at rulespec-us c13cdf7d, the commit compared here. In all 13 rows of this kind, gross income is 0.2% to 2.6% above Axiom's own 200% limit, and both engines give a January benefit of $0. PolicyEngine-US 1.767.3 tests January against the 2025 poverty guideline and October to December against the 2026 one. Each of these households is over 200% of the first and under 200% of the second, and the comparison reads PolicyEngine's monthly yes-or-no answer as yes when it is yes in any month of 2026 (axiom-oracles#441). So the rows point to the comparison and not to a missing rule. No run has confirmed that yet, and the class can change only with a new run. Corrected in December 2026: the earlier text said that the program lacks the rule.",
    "cases": [
     "ecps-27596"
    ],
    "arithmetic": [],
-   "linked_issue": "https://github.com/TheAxiomFoundation/rulespec-us/issues/1098"
+   "linked_issue": "https://github.com/TheAxiomFoundation/rulespec-us/issues/1098",
+   "display": {
+    "title": "Likely a year read for a month; the state's 200% rule is in the program"
+   }
   },
   {
    "id": "se-zero-counterfactual-27222-eligibility",
@@ -593,7 +599,7 @@
    "concept": "us:statutes/7/2014/o#snap_eligible",
    "kind": "eligibility_right_only",
    "disposition": "axiom_encoding_gap",
-   "mechanism": "Reverified per-row on PolicyEngine 4.18.9 / PolicyEngine-US 1.767.3 / PolicyEngine-Core 3.30.3 via exact-household requested-month replay: for every selected row January PolicyEngine grants broad-based categorical eligibility (meets_snap_categorical_eligibility=True) while a standard federal income test fails, and pays the resulting benefit (one/two-person minimums where net income leaves no normal allotment). The composed program applies only the standard federal tests, so Axiom is ineligible with zero benefit. Axiom-side modeling boundary. Per-row flags: ecps-27181: categorical=True, net_test=False, gross_test=True, January PE 0; ecps-27947: categorical=True, net_test=False, gross_test=True, January PE 0; ecps-28179: categorical=True, net_test=False, gross_test=False, January PE 0; ecps-28260: categorical=True, net_test=False, gross_test=True, January PE 0.",
+   "mechanism": "The composed North Carolina program has this rule. us-nc:policies/dhhs/fns/fns-220-categorical-eligibility/page-5#categorically_eligible_due_to_income_limit admits a household at or below 200% of poverty with no net income test, and programs/us-nc/snap/fy-2026.yaml uses it. Both are at rulespec-us c13cdf7d, the commit compared here. In all 13 rows of this kind, gross income is 0.2% to 2.6% above Axiom's own 200% limit, and both engines give a January benefit of $0. PolicyEngine-US 1.767.3 tests January against the 2025 poverty guideline and October to December against the 2026 one. Each of these households is over 200% of the first and under 200% of the second, and the comparison reads PolicyEngine's monthly yes-or-no answer as yes when it is yes in any month of 2026 (axiom-oracles#441). So the rows point to the comparison and not to a missing rule. No run has confirmed that yet, and the class can change only with a new run. Corrected in December 2026: the earlier text said that the program lacks the rule.",
    "cases": [
     "ecps-27181",
     "ecps-27947",
@@ -601,7 +607,10 @@
     "ecps-28260"
    ],
    "arithmetic": [],
-   "linked_issue": "https://github.com/TheAxiomFoundation/rulespec-us/issues/1098"
+   "linked_issue": "https://github.com/TheAxiomFoundation/rulespec-us/issues/1098",
+   "display": {
+    "title": "Likely a year read for a month; the state's 200% rule is in the program"
+   }
   },
   {
    "id": "nc-se-netting-2026-08-12-28618-benefit",

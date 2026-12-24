@@ -94,25 +94,37 @@ def test_an_unprintable_error_still_falls_back_to_single_cases(monkeypatch, capl
     assert "Unprintable: [unavailable]" in caplog.text
 
 
-def _compare(monkeypatch, tmp_path, failures, *args):
-    """``compare --output`` with stub engines; one failure count per batch."""
+def _compare(monkeypatch, tmp_path, failures, *args, silent=()):
+    """``compare --output`` with stub engines and one case per batch.
+
+    ``failures`` counts each case's failed batches. Axiom leaves the ``silent``
+    cases without a value.
+    """
     cli = importlib.import_module("axiom_oracles.cli")
     cases = [Case(i, "2026") for i in range(len(failures))]
     mapping = ProgramMapping(
         standard="us:test#tax", description="Tax", category="tax", comparison="amount",
         tolerance=1, targets={"axiom": "tax", "policyengine": "tax"},
     )
-    pending = iter(failures)
 
     class Runner:
         def __init__(self, engine):
             self.engine = engine
 
         def run_cases(self, batch, variables):
-            results = [EngineResult(self.engine, c.case_id, {"tax": 1.0}) for c in batch]
-            if self.engine == "policyengine":
-                results = PolicyEngineResults(results)
-                results.batch_failures = next(pending)
+            if self.engine == "axiom":
+                return [
+                    EngineResult(
+                        "axiom", c.case_id, {}, undetermined={"tax": "left open"}
+                    )
+                    if c.case_id in silent
+                    else EngineResult("axiom", c.case_id, {"tax": 1.0})
+                    for c in batch
+                ]
+            results = PolicyEngineResults(
+                EngineResult(self.engine, c.case_id, {"tax": 1.0}) for c in batch
+            )
+            results.batch_failures = sum(failures[c.case_id] for c in batch)
             return results
 
     monkeypatch.setattr(cli, "_load_population_cases", lambda **kwargs: cases)
@@ -139,3 +151,42 @@ def test_a_run_without_failed_batches_keeps_its_report_shape(monkeypatch, tmp_pa
     summary, echoed = _compare(monkeypatch, tmp_path, [0], "axiom", "policyengine")
     assert "batch_failures_by_engine" not in summary
     assert "re-run in smaller pieces" not in echoed
+
+
+@pytest.mark.parametrize("silent", [{1}, {1, 2}])
+def test_failed_batches_and_missing_values_are_both_reported(
+    monkeypatch, tmp_path, silent
+):
+    """Neither count may hide the other, in one run or in merged shards."""
+    from scripts.merge_shard_reports import merge
+
+    def report(*args):
+        _, echoed = _compare(
+            monkeypatch,
+            tmp_path,
+            [2, 0, 3, 0],
+            "axiom",
+            "policyengine",
+            *args,
+            silent=silent,
+        )
+        return json.loads((tmp_path / "report.json").read_text()), echoed
+
+    whole, echoed = report()
+    assert whole["summary"]["batch_failures_by_engine"] == {"policyengine": 5}
+    assert whole["summary"]["undetermined_count"] == len(silent)
+    assert {row["case_id"] for row in whole["undetermined"]} == silent
+    assert (
+        "Failed policyengine batches, re-run in smaller pieces: 5\n"
+        f"Without a value: {len(silent)} output(s); the mismatch rows say why\n"
+        "Mismatches:\n"
+    ) in echoed
+
+    # Only the first shard has failed batches; the second always lacks a value.
+    shards = [report("--case-shard", f"{index}/2")[0] for index in range(2)]
+    assert "batch_failures_by_engine" not in shards[1]["summary"]
+    for order in (shards, shards[::-1]):
+        merged = merge(order)
+        for key in ("batch_failures_by_engine", "undetermined_count", "mismatch_count"):
+            assert merged["summary"][key] == whole["summary"][key]
+        assert {row["case_id"] for row in merged["undetermined"]} == silent

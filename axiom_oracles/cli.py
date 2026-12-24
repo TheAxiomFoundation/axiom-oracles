@@ -411,7 +411,11 @@ def sanity_check(
             # judgment is unknown. A trace entry cannot stand in for it.
             values = engine_result.values
             target = mapping.target_for_engine(engine_name) if mapping else None
-            if isinstance(target, str) and target in values:
+            # The one requested concept: whatever is undetermined belongs to it.
+            undetermined = "; ".join(engine_result.undetermined.values())
+            if undetermined:
+                actual = None
+            elif isinstance(target, str) and target in values:
                 actual = values[target]
             else:
                 actual = next(
@@ -429,7 +433,7 @@ def sanity_check(
             # failure for a sanity check — it means the engine pipeline
             # didn't produce the value the comparison depends on.
             if actual is None and err is None:
-                err = (
+                err = undetermined or (
                     "engine returned no value for the requested concept "
                     f"(values={list(values)!r})"
                 )
@@ -2358,6 +2362,11 @@ def _echo_comparison_report(report: dict) -> None:
     )
     for engine, count in summary.get("batch_failures_by_engine", {}).items():
         click.echo(f"Failed {engine} batches, re-run in smaller pieces: {count}")
+    if summary.get("undetermined_count"):
+        click.echo(
+            f"Without a value: {summary['undetermined_count']} output(s); the "
+            "mismatch rows say why"
+        )
     if not summary["mismatch_count"]:
         return
     click.echo("Mismatches:")
@@ -2367,6 +2376,7 @@ def _echo_comparison_report(report: dict) -> None:
             click.echo(
                 f"{mismatch['case_id']}: {mismatch['description']} "
                 f"{mismatch['left']} != {mismatch['right']}"
+                f"{_undetermined_note(mismatch)}"
             )
         _echo_omitted_mismatches(
             summary["mismatch_count"],
@@ -2388,8 +2398,19 @@ def _echo_comparison_report(report: dict) -> None:
             click.echo(
                 f"  {mismatch['description']}: "
                 f"{mismatch['left']} != {mismatch['right']}"
+                f"{_undetermined_note(mismatch)}"
             )
             printed += 1
+
+
+def _undetermined_note(mismatch: dict) -> str:
+    """Why a printed mismatch has no value, when an engine left it undetermined."""
+    reasons: list[str] = []
+    record = mismatch.get("undetermined")
+    while record:
+        reasons.extend(record["outputs"].values())
+        record = record.get("other_side")
+    return f" ({'; '.join(reasons)})" if reasons else ""
 
 
 def _echo_omitted_mismatches(total_count: int, printed_count: int) -> None:

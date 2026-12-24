@@ -1,8 +1,8 @@
 """Tax-unit roles and separate-filing facts shared by Case projections.
 
-The TAXSIM, Axiom and PolicyEngine projections each need to know whether a
+The TAXSIM, Axiom, PolicyEngine and Tax-Calculator projections each need to know whether a
 Case is one spouse's separate return and, if so, whether the spouses lived
-apart. Reading the facts through :func:`separate_filing` keeps the three
+apart. Reading the facts through :func:`separate_filing` keeps the four
 engines on the same interpretation, so a projection disagreement cannot
 masquerade as an engine residue.
 """
@@ -82,6 +82,35 @@ def permanently_disabled(person: Entity) -> bool:
             Concepts.PERMANENTLY_AND_TOTALLY_DISABLED, person.fact(Concepts.DISABLED, False)
         )
     )
+
+
+# 26 USC 152(f)(1) children, which 26 USC 7703(b)(1) requires; narrower than
+# the descendant test under 152(c).
+SECTION_152_F_CHILD_RELATIONS = frozenset(
+    {
+        "child", "daughter", "son", "stepchild", "stepson", "stepdaughter",
+        "step_child", "step_son", "step_daughter",
+        "adopted_child", "foster_child", "eligible_foster_child",
+    }
+)
+
+
+def qualifying_student(person: Entity, *, filer: Entity) -> bool:
+    """26 USC 152(c)(3)(A)(ii): a full-time student under 24, younger than the filer.
+
+    A qualifying child has no gross-income test. The relationship is for the
+    caller to check; abode and support are assumed met, as for a child under 19.
+    """
+    age = _age(person)
+    return (
+        bool(person.fact(Concepts.FULL_TIME_COLLEGE_STUDENT))
+        and age < 24
+        and age < _age(filer)
+    )
+
+
+def _age(person: Entity) -> int:
+    return int(float(person.fact(Concepts.PERSON_AGE, 0) or 0))
 
 
 @dataclass(frozen=True)
