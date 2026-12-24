@@ -290,7 +290,7 @@ class AxiomRulesRunner(EngineAdapter):
                     values={
                         name: value
                         for name, value in result.values.items()
-                        if name not in missing_outputs or name not in wanted
+                        if name not in missing_outputs
                     },
                     errors=(*result.errors, *errors),
                     undetermined=_undetermined_outputs(held_outputs, result),

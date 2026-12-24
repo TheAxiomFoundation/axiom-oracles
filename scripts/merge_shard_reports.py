@@ -89,9 +89,14 @@ def _concept_row(row: dict, field: str) -> dict:
 
 
 def _merge_rates(bucket: dict, aggregate: dict) -> None:
+    # A native report writes null for a sum it didn't take. The whole run's sum
+    # is then unknown too, and neither 0 nor the other shards' part of it.
+    for key in ("left_weighted_sum", "right_weighted_sum", "weighted_difference"):
+        if key in bucket or key in aggregate:
+            values = (bucket.get(key, 0), aggregate.get(key, 0))
+            bucket[key] = None if None in values else sum(values)
     # The Colorado adapter also publishes denominator aliases and percentages.
-    for key in ("compared", "matched", "missing_both_count", "left_weighted_sum",
-                "right_weighted_sum", "weighted_difference", "left_positive_weight",
+    for key in ("compared", "matched", "missing_both_count", "left_positive_weight",
                 "right_positive_weight"):
         if key in bucket or key in aggregate:
             bucket[key] = (bucket.get(key) or 0) + (aggregate.get(key) or 0)
@@ -150,7 +155,6 @@ def merge(shards: list[dict]) -> dict:
         merged[key] = [row for shard in shards for row in shard.get(key) or []]
     # Present only when some shard has one, like summary.undetermined_count.
     undetermined = [row for shard in shards for row in shard.get("undetermined") or []]
-    merged.pop("undetermined", None)
     if undetermined:
         merged["undetermined"] = undetermined
 

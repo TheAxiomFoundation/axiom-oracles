@@ -386,28 +386,33 @@ def test_a_trace_entry_does_not_answer_a_requested_output(tmp_path, silence):
         ({"name": "fee"}, FEE),
     ],
 )
-@pytest.mark.parametrize("candidates", [0, 2])
+# Cases with unequal numbers of candidates run one by one, the others in batches.
+@pytest.mark.parametrize("candidates", [(0, 0), (2, 2), (2, 0)])
 def test_a_trace_entry_under_either_name_does_not_answer_an_alias(
     tmp_path, rule, requested, candidates
 ):
     queried = rule.get("id") or rule["name"]
-    metadata = {}
-    if candidates:
-        metadata = {
-            "axiom_input_record_overlays": [[]] * candidates,
-            "axiom_result_selection": {"strategy": "min", "output": ELIGIBLE},
-        }
-    [result] = _runner(
+    cases = [
+        _case(
+            f"case-{index}",
+            axiom_input_record_overlays=[[]] * count,
+            axiom_result_selection={"strategy": "min", "output": ELIGIBLE},
+        )
+        for index, count in enumerate(candidates)
+    ]
+
+    results = _runner(
         tmp_path,
         _silent_on(queried),
         [rule, *_rules(ELIGIBLE)],
         record_all_outputs=True,
         trace={queried: _scalar(7), requested: _scalar(8), STEP: _scalar(3)},
-    ).run_cases([_case(**metadata)], [requested, ELIGIBLE])
+    ).run_cases(cases, [requested, ELIGIBLE])
 
-    assert result.values == {STEP: 3, ELIGIBLE: 5}
-    assert result.errors == ()
-    assert result.undetermined == {requested: _unanswered(requested)}
+    for result in results:
+        assert result.values == {STEP: 3, ELIGIBLE: 5}
+        assert result.errors == ()
+        assert result.undetermined == {requested: _unanswered(requested)}
 
 
 def test_an_alias_stays_unanswered_when_another_case_fails(tmp_path):
@@ -741,6 +746,38 @@ def test_merged_shards_have_the_amounts_and_rates_of_the_whole_run(
     _assert_merged_is_whole(first, second, concept, "amount")
 
 
+@pytest.mark.parametrize("concept", [Concepts.SNAP_BENEFIT, "us:test#fee"])
+@pytest.mark.parametrize(
+    ("first", "second", "total"),
+    [(None, None, None), (None, 10, None), (10, None, None), (10, 0, 10)],
+)
+def test_a_sum_a_shard_did_not_take_stays_unknown(concept, first, second, total):
+    """The native tax reports write null for these sums. That is not 0."""
+    sums = ("left_weighted_sum", "right_weighted_sum", "weighted_difference")
+    shards = []
+    for start, value in enumerate((first, second)):
+        shard = _one_output_report([(1, 1)], concept, start, "amount")
+        shard["aggregates"][0].update(dict.fromkeys(sums, value))
+        shards.append(shard)
+
+    [row] = _script("merge_shard_reports").merge(shards)["aggregates"]
+
+    assert [row[key] for key in sums] == [total] * 3
+
+
+def test_a_concept_nobody_compared_raises_no_alarm():
+    """A shard can hold a concept's row and no comparison for it."""
+    shards = [_one_output_report([(True, True)], start=start) for start in range(2)]
+    for shard in shards:
+        for key, value in shard["aggregates"][0].items():
+            if key.endswith(("_count", "_weight")):
+                shard["aggregates"][0][key] = 0 * value
+
+    [row] = _script("merge_shard_reports").merge(shards)["aggregates"]
+
+    assert (row["comparison_count"], row["quality_flags"]) == (0, [])
+
+
 def test_undetermined_outputs_are_not_attested_or_counted_as_errors(tmp_path):
     cases = [_case("short"), _case("full", income=500)]
     left = _runner(tmp_path).run_cases(cases, [ELIGIBLE, FEE])
@@ -824,10 +861,13 @@ def test_merged_shards_keep_every_reason(shards, order):
 
 
 def test_merged_shards_without_the_field_keep_their_shape(shards):
+    # A count of 0 says the same as none.
+    shards[0]["summary"].update(engine_error_count=0, undetermined_count=0)
+
     merged = _script("merge_shard_reports").merge([shards[0]])
 
     assert "undetermined" not in merged
-    assert "undetermined_count" not in merged["summary"]
+    assert not {"undetermined_count", "engine_error_count"} & merged["summary"].keys()
 
 
 @pytest.mark.parametrize("with_cases", [True, False])
