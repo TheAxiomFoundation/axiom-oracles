@@ -3,8 +3,9 @@
 import { useMemo } from "react";
 import {
   engineLabel,
-  formatPct,
   formatAgreementRate,
+  formatExplainedRate,
+  formatProgramLabel,
   mismatchKindLabel,
 } from "../utils/format";
 import {
@@ -125,7 +126,7 @@ function VerdictCard({ report }) {
               className="mono pp-verdict-rate"
               title="Counting mismatches with schema-validated dispositions as explained"
             >
-              {formatPct(metric.explainedRate, 1)}
+              {formatExplainedRate(metric.explainedRate, metric.unexplainedCount)}
               <span className="pp-verdict-rate-label">explained</span>
             </div>
           )}
@@ -146,7 +147,7 @@ function VerdictCard({ report }) {
         )}
         {near && near.rate - metric.rate >= 1 && (
           <span className="mono pp-verdict-sub">
-            {formatPct(near.rate, 1)} within ${near.threshold}
+            {formatAgreementRate(near.rate, 1)} within ${near.threshold}
           </span>
         )}
       </div>
@@ -258,13 +259,12 @@ function ConceptTable({ programReports }) {
               {agg.weighted_match_rate != null &&
                 agg.match_rate != null &&
                 Math.abs(agg.weighted_match_rate - agg.match_rate) >= 0.3 &&
-                ` · ${formatPct(agg.weighted_match_rate, 1)} weighted`}
+                ` · ${formatAgreementRate(agg.weighted_match_rate, 1)} weighted`}
             </span>
-            <span
-              className="mono pp-concept-rate"
-
-            >
-              {formatPct(agg.match_rate, 1)}
+            {/* The 1 lets the rate alone decide: below 100 it never reads as
+                100%, also when every mismatch is an uncompared pair. */}
+            <span className="mono pp-concept-rate">
+              {formatAgreementRate(agg.match_rate, 1)}
             </span>
           </div>
         ))}
@@ -493,7 +493,7 @@ export default function ProgramPage({
           ← all programs
         </button>
         <h1 className="pp-title">
-          {meta.label}
+          {formatProgramLabel(new Set(programReports.map((r) => r.suite)))}
           <span className="mono pp-where"> · {where}</span>
         </h1>
       </div>

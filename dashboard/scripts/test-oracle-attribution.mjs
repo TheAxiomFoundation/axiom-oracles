@@ -30,12 +30,6 @@ assert.ok(globalThis.Bun?.YAML, "run with bun: the configs are parsed with Bun.Y
 const PLATFORM_MODELS = ["euromod", "ukmod", "southmod"];
 const JRC_REGIONS = new Set(["be", "dk", "de"]);
 
-// Oracles a committed report reaches the roster with but that have no
-// identity card yet. Shrink-only: the test fails if one gains an identity
-// (delete it here) or a new oracle arrives without one (give it an entry in
-// src/utils/oracleIdentity.js).
-const KNOWN_UNIDENTIFIED = new Set(["treasury-incomeexplorer"]);
-
 // A model root given as a bare environment variable names no model, so each
 // one is mapped here, citing where its release is pinned.
 const ENV_MODEL_ROOTS = {
@@ -316,18 +310,12 @@ assert.equal(crossCheckCount(ukCrossCheck, new Set(["euromod"])), 1);
 
 // ── Every oracle on the roster has an identity card ─────────────────────
 for (const id of roster.keys()) {
-  if (KNOWN_UNIDENTIFIED.has(id)) {
-    assert.ok(!ORACLE_IDENTITY[id], `${id} now has an identity: drop it from KNOWN_UNIDENTIFIED`);
-    continue;
-  }
   const identity = ORACLE_IDENTITY[id];
   assert.ok(identity, `oracle ${id} reaches the roster with no ORACLE_IDENTITY entry`);
   assert.ok(identity.org && identity.what && identity.url, `incomplete identity for ${id}`);
 }
-for (const id of KNOWN_UNIDENTIFIED) {
-  assert.ok(roster.has(id), `${id} no longer reaches the roster: drop it from KNOWN_UNIDENTIFIED`);
-}
 for (const id of PLATFORM_MODELS) assert.ok(roster.has(id), `no ${id} card on the roster`);
+assert.equal(engineLabel("treasury-incomeexplorer"), "New Zealand Treasury Income Explorer");
 assert.deepEqual(PLATFORM_MODELS.map(engineLabel), ["EUROMOD", "UKMOD", "SOUTHMOD"]);
 assert.equal(ORACLE_IDENTITY.euromod.org, "European Commission JRC");
 assert.equal(ORACLE_IDENTITY.ukmod.org, "University of Essex (CeMPA)");
