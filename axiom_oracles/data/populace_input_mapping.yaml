@@ -82,8 +82,9 @@ mappings:
         # 2026-07 triage: 39771/66285, 18036/30061). Without this fact the
         # projection rendered business owners as zero-income households —
         # the verified root cause of every axiom-side AL SNAP residual.
-        # Only farm losses offset other income (7 CFR 273.11(a)(2)). This fact
-        # is non-farm, so a loss counts as zero, never against wages (#433).
+        # Only a self-employed farmer's loss offsets other income (7 CFR
+        # 273.11(a)(2)(ii)). This fact is non-farm, so a household's net loss
+        # counts as zero, never against wages (#433).
         - { fact: SELF_EMPLOYMENT_INCOME, scale: 0.6, floor_household_loss: true }
       aggregate: sum_over_people
 

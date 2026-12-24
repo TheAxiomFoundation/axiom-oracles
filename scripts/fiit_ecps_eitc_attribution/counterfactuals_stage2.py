@@ -8,14 +8,14 @@ input to Axiom's 26 USC 32(c)(2) rules with every combination of two
 further mechanisms:
 
 - With ``se_loss``, stage 2 sums the filers' self-employment profits and
-  losses with no per-filer floor. The bridge floors each filer's amount at
-  zero, so a self-employment loss cannot offset wages. PolicyEngine-US
+  losses with no per-filer floor. The bridge the analyzed reports used, before #640,
+  floored each filer's amount at zero, so a loss could not offset wages. PolicyEngine-US
   1.729.0 sums wages and self-employment profits and losses across the
   non-dependents, subtracts their ``self_employment_tax_ald_person`` and
   floors the result at zero.
 - With ``seca``, stage 2 sums PolicyEngine's
   ``self_employment_tax_ald_person`` across the filers and deducts that sum
-  in place of the bridge's flat 0.5 x 15.3% x 92.35% deduction. PolicyEngine
+  in place of that bridge's flat 0.5 x 15.3% x 92.35% deduction. PolicyEngine
   computes ``self_employment_tax_ald_person`` as one-half of each person's
   self-employment tax. It sets that tax to zero below $400 of net earnings.
   At $400 or more, it applies the Social Security rate to net earnings up
