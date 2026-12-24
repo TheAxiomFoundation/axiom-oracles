@@ -23,6 +23,12 @@ import time, pytest
 def shared():
     time.sleep(0.2)
     return []
+
+@pytest.fixture(scope="module")
+def inner(): pass
+
+@pytest.fixture(scope="module")
+def wide(inner): pass
 """
 SLOW = """
 import time, pytest
@@ -103,6 +109,11 @@ def twice_2(twice): pass
 
 def test_twice(twice): pass
 
+@pytest.fixture(scope="module")
+def inner(): pytest.skip()
+
+def test_wide_stopped(wide): pass
+
 def test_skips(skips): pass
 def test_skips_again(skips): pass
 def test_raises(raises): pass
@@ -116,6 +127,7 @@ import importlib.util, os, pytest
 @pytest.fixture(scope="module", params=[1, 2])
 def turn(request): return request.param
 
+def test_wide(wide): pass
 def test_turn(turn): pass
 def test_turn_again(turn): pass
 
@@ -293,6 +305,16 @@ def test_collection_failure_explains_the_exit_status():
     assert time_tests._session_failed({**report, "collection_problems": []})
 
 
+@pytest.mark.parametrize(("outcome", "status"), [
+    ("xfailed", 0), ("setup-xfailed", 0), ("xpassed+teardown-xfailed", 0), ("failed", 1),
+    ("setup-failed", 1), ("failed+teardown-skipped", 1), ("xpassed-strict-failed", 1),
+])
+def test_only_a_failure_explains_the_exit_status(outcome, status):
+    report = {"tests": [{"outcome": outcome}], "collection_problems": [], "exit_status": status}
+    assert not time_tests._session_failed(report)
+    assert time_tests._session_failed({**report, "exit_status": 1 - status})
+
+
 def test_repeated_test_must_repeat_every_outcome(serial, parts):
     serial, parts = copy.deepcopy([serial, parts])
     for report, outcomes in ((serial, ["passed", "passed", "failed"]),
@@ -372,6 +394,13 @@ def test_each_setup_of_a_fixture_is_its_own_group(serial):
     groups = next(
         g for k, g in time_tests._groups([serial]).items() if "::turn " in k)
     assert [len(tests) for tests in groups.elements()] == [2, 2]
+
+
+def test_fixture_that_never_set_up_is_not_credited(serial):
+    """In test_uses.py `wide` stops at its own `inner`, after test_shares.py set `wide` up."""
+    used = {t["id"].split("::")[-1]: str(t["fixtures"]) for t in serial["tests"]}
+    assert "::wide " in used["test_wide"] and "::inner " in used["test_wide_stopped"]
+    assert "::wide " not in used["test_wide_stopped"]
 
 
 def test_only_shared_fixtures_are_recorded_each_by_its_definition(serial):

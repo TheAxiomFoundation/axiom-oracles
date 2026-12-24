@@ -39,7 +39,8 @@ run:
 - each outcome, including setup and teardown errors and unexpected passes (a
   `unittest` unexpected success is recorded as `failed`);
 - whether the session failed although its tests did not;
-- modules skipped or failed at collection;
+- modules skipped or failed at collection (a part that holds only such modules
+  is refused, because pytest exits 5 when it runs no tests);
 - which tests shared one setup of each class, module, package or session
   fixture. Splitting such a group between parts is a difference.
 

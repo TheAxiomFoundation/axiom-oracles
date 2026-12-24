@@ -18,6 +18,7 @@ import importlib.metadata
 import json
 import os
 import platform
+import re
 import subprocess
 import sys
 import time
@@ -98,6 +99,9 @@ class Recorder:
         phase = "session_setup" if fixturedef.scope == "session" else "fixture_setup"
         with self._phase(self._module, phase):
             return (yield)
+
+    def pytest_fixture_post_finalizer(self, fixturedef):
+        self._instance.pop(fixturedef, None)
 
     @pytest.hookimpl(wrapper=True, tryfirst=True)
     def pytest_runtest_setup(self):
@@ -230,7 +234,7 @@ def _groups(reports: list[dict]) -> dict[str, Counter]:
 
 def _session_failed(report: dict) -> bool:
     """Whether pytest's status says something its tests and collection don't."""
-    failed = any("failed" in t["outcome"] for t in report["tests"])
+    failed = any("failed" in re.split("[+-]", t["outcome"]) for t in report["tests"])
     failed |= any(p.endswith(": failed") for p in report["collection_problems"])
     return report["exit_status"] != int(failed)
 
