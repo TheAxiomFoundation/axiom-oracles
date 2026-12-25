@@ -203,6 +203,31 @@ def test_efrs_invalid_returns_serialize_as_absent_evidence(native_module, invali
     native = _efrs_native(**{
         "axiom_value" if engine == "axiom" else "oracle_value": invalid,
     })
+    if engine == "policyengine":
+        # An invalid PolicyEngine value is an error of its case, not a mismatch.
+        raw = native.to_json()
+        assert raw["compared_values"] == raw["mismatch_count"] == 0
+        assert raw["mismatches"] == []
+        assert raw["errors"] == [{
+            "engine": "policyengine", "case_id": "person_1", "surface": "personal-allowance",
+            "variable": "personal_allowance", "error": "missing_or_nonfinite_value",
+        }]
+        report = native_module._adapt_uk_efrs_to_v2(
+            json.loads(json.dumps(raw, allow_nan=False)), {}, suite="uk-tax-benefits-efrs",
+        )
+        assert _standard_json(report) is not None
+        assert report["errors"] == raw["errors"]
+        assert report["summary"]["error_count"] == 1
+        assert report["summary"]["errors_by_engine"] == {"policyengine": 1}
+        assert report["summary"]["comparison_count"] == 0
+        evidence = attest(report, oracle="policyengine")
+        assert not evidence.eligible
+        assert not evidence.binds(("personal_allowance",))
+        # A row that holds one anyway must still be written and read as absent.
+        native = _efrs_native()
+        native.mismatches[0] = replace(
+            native.mismatches[0], policyengine=invalid, diff=math.nan,
+        )
     raw = native.to_json()
     encoded = _standard_json(raw)
     assert encoded is not None
@@ -266,19 +291,36 @@ def test_efrs_finite_zero_returns_survive_strict_json(native_module, oracle_valu
     assert attest(report, oracle="policyengine").binds(("personal_allowance",))
 
 
-@settings(max_examples=30, deadline=None, database=None, derandomize=True)
-@example(returned_value=float("nan"))
-@given(returned_value=st.one_of(st.none(), st.floats(allow_nan=True, allow_infinity=True)))
-def test_efrs_serialization_follows_an_independent_finite_value_predicate(returned_value):
-    raw = _efrs_native(oracle_value=returned_value, axiom_value=0).to_json()
+@settings(max_examples=60, deadline=None, database=None, derandomize=True)
+@example(returned_value=float("nan"), engine="axiom")
+@example(returned_value=float("nan"), engine="policyengine")
+@example(returned_value=1.5, engine="axiom")
+@example(returned_value=1.5, engine="policyengine")
+@given(
+    returned_value=st.one_of(st.none(), st.floats(allow_nan=True, allow_infinity=True)),
+    engine=st.sampled_from(["axiom", "policyengine"]),
+)
+def test_efrs_serialization_follows_an_independent_finite_value_predicate(returned_value, engine):
+    values = {"axiom_value": 0, "oracle_value": 0}
+    values["axiom_value" if engine == "axiom" else "oracle_value"] = returned_value
+    raw = _efrs_native(**values).to_json()
     finite_return = returned_value is not None and math.isfinite(returned_value)
 
     assert _standard_json(raw) is not None
+    if engine == "policyengine" and not finite_return:
+        # An invalid PolicyEngine value is an error, never a compared value.
+        assert raw["compared_values"] == 0
+        assert raw["mismatches"] == []
+        [error] = raw["errors"]
+        assert (error["engine"], error["variable"]) == ("policyengine", "personal_allowance")
+        return
     assert raw["compared_values"] == 1
+    assert raw["errors"] == []
     if raw["mismatches"]:
+        sign = 1 if engine == "axiom" else -1
         expected_value = float(returned_value) if finite_return else None
-        expected_residual = -float(returned_value) if finite_return else None
-        assert raw["mismatches"][0]["policyengine"] == expected_value
+        expected_residual = sign * float(returned_value) if finite_return else None
+        assert raw["mismatches"][0][engine] == expected_value
         assert raw["mismatches"][0]["diff"] == expected_residual
     else:
         assert finite_return and returned_value == 0
