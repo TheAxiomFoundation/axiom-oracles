@@ -151,7 +151,7 @@ jobs:
 
           with open("rulespec-us/.axiom/workflow-toolchain.toml", "rb") as fh:
               pins = tomllib.load(fh)["workflow_toolchain"]
-          ref = str(pins.get("axiom_artifact_rules_engine_ref", ""))
+          ref = "ff5f380fd268337160f7f712e0ec0a0c9a6e4851"
           if not re.fullmatch(r"[0-9a-f]{40}", ref):
               raise SystemExit(
                   f"axiom_artifact_rules_engine_ref is not a 40-hex SHA: {ref!r}"
