@@ -5903,6 +5903,31 @@ mappings:
     candidate_priority: P4
     rationale: Axiom's Arizona Cash Assistance wrapper composes DES FAA5 payment-standard, needy-family, prospective-eligibility, and eligible-no-pay issuance rules, including the under-$10 no-pay boundary. PolicyEngine's az_tanf is a final monthly SPM-unit benefit gated by PE's demographic, immigration, resource, and income graph and does not share the DES eligible-no-pay issuance boundary, so this is not a one-to-one oracle target yet.
 
+  - legal_id: us-az:programs/snap/fy-2026#snap_benefit
+    country: us
+    program: snap
+    mapping_type: direct_variable
+    policyengine_variable: snap_normal_allotment
+    entity: spm_unit
+    period: month
+    unit: USD
+    comparison: money
+    tested_by_legal_ids:
+      - us:policies/usda/snap/state-plan-composition#snap_benefit
+    rationale: Arizona Nutrition Assistance FY 2026 program output, the monthly allotment issued to an eligible budgetary unit (the state-plan composition's snap_benefit, gated by the Arizona eligibility join). PolicyEngine's snap_normal_allotment is the same monthly regular-month allotment for an eligible SPM unit (zero when is_snap_eligible is false), before the take-up draw that PolicyEngine's snap applies, so snap is not the target. The az-snap-ecps suite compares the same pair (concept us:statutes/7/2014/u#snap_benefit). The Axiom budgetary unit is a Household compared on the PolicyEngine SPM unit.
+
+  - legal_id: us-az:programs/snap/fy-2026#snap_eligible
+    country: us
+    program: snap
+    mapping_type: direct_variable
+    policyengine_variable: is_snap_eligible
+    entity: spm_unit
+    period: month
+    comparison: boolean
+    tested_by_legal_ids:
+      - us-az:policies/des/faa5/na-eligibility-and-benefit-determination/fy-2026-benefit-calculation#snap_eligible
+    rationale: Arizona Nutrition Assistance FY 2026 program eligibility (na_budgetary_unit_is_eligible, the residency, eligible-member and categorical-or-ordinary income and resource join). PolicyEngine's is_snap_eligible is the monthly SPM-unit SNAP eligibility with the same structure (normal tests or categorical eligibility, and an eligible member). The az-snap-ecps suite compares the same pair (concept us:statutes/7/2014/o#snap_eligible). The program acknowledges this output incomplete because the Arizona categorical rules read supplied BCE and ECE status facts.
+
   - legal_id: us-al:policies/dhr/public-assistance-payment-manual/appendix-n/section-2/payment-computation#al_tanf_entitlement_amount
     country: us
     program: tanf
