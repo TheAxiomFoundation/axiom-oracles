@@ -69,6 +69,30 @@ def test_characters_outside_latin_have_their_own_file(family, characters):
         assert not any(_holds(value, character) for value in latin), character
 
 
+@pytest.mark.parametrize(
+    "name, family, weight, size",
+    [("sans", "Geist", "300 700", "104.76%"), ("mono", "JetBrains Mono", "400 600", "134.59%")],
+)
+def test_font_weights_and_fallback_metrics(name, family, weight, size):
+    definitions = LAYOUT.split("localFont({")[1:]
+    [latin] = [block.split("});")[0] for block in definitions if f"--font-{name}-latin" in block]
+    assert "adjustFontFallback: false" in latin
+    assert f'weight: "{weight}"' in latin
+
+    faces = re.findall(r"@font-face \{([^}]*)\}", FONTS)
+    extended = [face for face in faces if f'"{family} Extended"' in face]
+    assert extended and all(f"font-weight: {weight};" in face for face in extended)
+    [fallback] = [face for face in faces if f'"{family} Fallback"' in face]
+    assert f"size-adjust: {size};" in fallback
+
+
+def test_bold_headings_use_the_top_geist_weight():
+    styles = (DASHBOARD / "src/app/globals.css").read_text()
+    for selector in (".pp-title", ".pp-verdict-rate", ".tri-box-count"):
+        block = styles.split("\n" + selector + " {", 1)[1].split("}", 1)[0]
+        assert "font-weight: 700;" in block, selector
+
+
 def test_the_font_variables_end_in_the_metric_fallbacks():
     assert 'import "./fonts.css";' in LAYOUT
     for name, family in (("sans", "Geist"), ("mono", "JetBrains Mono")):
