@@ -111,7 +111,7 @@ def test_a_suite_without_a_dashboard_copy_is_checked_too(monkeypatch, tmp_path):
 @pytest.mark.parametrize("dashboard_copy", [False, True])
 def test_runner_writes_no_report(monkeypatch, tmp_path, dashboard_copy):
     outcome, published, target = _run(monkeypatch, tmp_path, None, dashboard_copy=dashboard_copy)
-    assert outcome == "made-up: no report was written"
+    assert outcome == "made-up: the run wrote no output file"
     assert published == []
     assert target.read_text() == COMMITTED
 

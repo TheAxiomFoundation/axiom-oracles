@@ -706,7 +706,7 @@ def main() -> int:
                 "reason above); the staged report was not published"
             )
         if not staging.exists() or staging.stat().st_size == 0:
-            raise SystemExit(f"{config['name']}: no report was written")
+            raise SystemExit(f"{config['name']}: the run wrote no output file")
         canonical_record = _canonical_record_path(config)
         producer_native_canonical = (
             staging.read_bytes()
@@ -4810,8 +4810,10 @@ def _run_us_tariff_grid(runner: dict, output: Path) -> None:
     except (subprocess.CalledProcessError, FileNotFoundError) as exc:
         if not committed.exists():
             raise
-        # No rules ran. Keep provenance from stamping the current checkout's
-        # SHA on copied results and making stale numbers look fresh (#296).
+        # Mark the re-emit so provenance never resolves a configured checkout
+        # path to a current SHA — stamping fresh SHAs onto the committed
+        # report's numbers would label a skipped run fresh (#296 review;
+        # sol review of #446 finding 2).
         runner["_reemitted_report"] = True
         print(f"us-tariff grid generation unavailable ({exc}); reusing {committed}.")
     else:
@@ -5398,10 +5400,9 @@ def _reemit_snap_qc_committed_report(
     if committed is not None and committed.exists():
         output.write_text(committed.read_text())
         return
-    # The file, binary and checkout probes put the local path last.
-    summary, _, path = reason.partition(" at ")
-    if path and summary.endswith(("not found", "not built", "SNAP COLA modules")):
-        reason = summary
+    # Each probe names what is missing first. A local path or an error's own
+    # text comes after " at " or in brackets, and isn't for a public report.
+    reason = re.split(r" at | \(", reason)[0]
     output.write_text(
         json.dumps(
             {
@@ -5463,10 +5464,8 @@ def _run_snap_qc_compare(runner: dict, output: Path) -> None:
 
     skip_reason = _snap_qc_skip_reason(runner, params, fiscal_year)
     if skip_reason is not None:
-        # Mark the re-emit so provenance never resolves the report-recorded
-        # rulespec_root PATH to its current SHA: with the CI workspace
-        # materializer cloning that path fresh at main HEAD, resolving it
-        # would stamp a skipped run's re-emitted numbers as fresh (#296).
+        # A re-emitted run used no checkout, so its provenance must record no
+        # RuleSpec commit: today's would make the old numbers look fresh (#296).
         runner["_reemitted_report"] = True
         _reemit_snap_qc_committed_report(runner, params, output, skip_reason)
         return

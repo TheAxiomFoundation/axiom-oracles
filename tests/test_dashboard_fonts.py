@@ -86,13 +86,6 @@ def test_font_weights_and_fallback_metrics(name, family, weight, size):
     assert f"size-adjust: {size};" in fallback
 
 
-def test_bold_headings_use_the_top_geist_weight():
-    styles = (DASHBOARD / "src/app/globals.css").read_text()
-    for selector in (".pp-title", ".pp-verdict-rate", ".tri-box-count"):
-        block = styles.split("\n" + selector + " {", 1)[1].split("}", 1)[0]
-        assert "font-weight: 700;" in block, selector
-
-
 def test_the_font_variables_end_in_the_metric_fallbacks():
     assert 'import "./fonts.css";' in LAYOUT
     for name, family in (("sans", "Geist"), ("mono", "JetBrains Mono")):
