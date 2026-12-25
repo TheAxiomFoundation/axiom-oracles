@@ -7,19 +7,25 @@
 # orders, read from the primary-source schedule in
 # reference/uk-fuel-duty-schedule/schedule.yaml (SI 2022/365 as continued, last
 # by SI 2026/1299 to 30 June 2027). The module is evaluated at each schedule
-# segment inside the fiscal year and day-weighted. Until rulespec-uk#349 encodes
-# the orders, the schedule is a primary-source input; the previous grid instead
-# fed PolicyEngine's own effective rate into both engines, so it could never
-# disagree.
+# segment inside the fiscal year and day-weighted. Until the module reads the
+# orders (rulespec-uk#349), the schedule is a primary-source input; the previous
+# grid instead fed PolicyEngine's own effective rate into both engines, so it could
+# never disagree.
+#
+# Both sides use the rates per litre that HMRC publishes. The operative charge, by
+# the order's percentage, is £0.01085 lower on 1,000 litres at the reduced rate, more
+# than the tolerance; the report states it for each row (operative_amount), and it
+# decides no match.
 #
 # The reference schedule is the law as read on 25 December 2026 (law_as_at in
 # schedule.yaml): 52.95p a litre to 30 June 2027, then the 57.95p standing rate.
 #
 # The oracle pin below is what the dispositions are bound to: PolicyEngine-UK
-# 3.23.0, the current PyPI release on the day of the run. PolicyEngine has dated
-# rates, day-weighted across each fiscal year by fiscal_year_blend, since 2.109.5
-# (its #1882 fix) and the extension to 30 June 2027 since 2.170.2; an earlier pin
-# would differ from the schedule above for a reason that is not current law.
+# 3.23.0, the current PyPI release when the pin was set on 25 December 2026 (3.23.1,
+# later that day, changes no fuel duty file). PolicyEngine has dated rates,
+# day-weighted across each fiscal year by fiscal_year_blend, since 2.109.5 (its
+# #1882 fix) and the extension to 30 June 2027 since 2.170.2; an earlier pin would
+# differ from the schedule above for a reason that is not current law.
 # From 1 July 2027 it applies the RPI rise announced at Budget 2026, which no
 # enacted instrument provides; the fiscal years that contain those days stay
 # divergent by design and are explained residuals (the statute governs).
@@ -42,8 +48,9 @@ description: >-
   Hydrocarbon Oil Duties Act 1979 s.6) against PolicyEngine-UK's fuel_duty on 1,000
   litres of petrol in each fiscal year from 2025-26 to 2028-29, on the law as at
   25 December 2026 (with SI 2026/1299). The temporary reduction comes from the
-  dated statutory schedule (reference/uk-fuel-duty-schedule) and both engines
-  day-weight the schedule across the fiscal year. One rural-relief row a year
+  dated statutory schedule (reference/uk-fuel-duty-schedule), at the rates per litre
+  that HMRC publishes, and both engines day-weight the schedule across the fiscal
+  year. One rural-relief row a year
   supplies PolicyEngine's relief rate to both engines.
 documentation: docs/uk-coverage-matrix.md
 

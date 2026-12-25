@@ -12,12 +12,13 @@ Each mismatch row in the report carries ``pe_mechanism``
   rise "is policy, not law"), so this is a documented difference of
   convention, not a defect.
 
-Every selected row is checked before it is explained. The Axiom value must be
-the reference schedule (re-read from reference/uk-fuel-duty-schedule, not
-trusted from the report) day-weighted over the fiscal year; the PolicyEngine
-value must be its own dated schedule (as the generator recorded it from
-PolicyEngine's parameter file) day-weighted the same way; and the two
-schedules must differ only from 1 July 2027, with PolicyEngine higher.
+Every selected row is checked before it is explained. Its Axiom segments must be
+the reference schedule's for the fiscal year (re-read from
+reference/uk-fuel-duty-schedule, not trusted from the report). Its PolicyEngine
+segments (as the generator recorded them from PolicyEngine's parameter file) must
+be the reference schedule's to 30 June 2027 and the generator's
+``ANNOUNCED_RATES`` after it, day for day. Each value must be its segments'
+day-weighted rate, less any supplied relief, on the row's litres.
 Selector bindings pin the rows' values, so a new pin or rerun that moves them
 expires the entries; rerun this script to rebuild them.
 
@@ -31,7 +32,7 @@ import json
 import re
 import sys
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
 
 import yaml
@@ -50,7 +51,8 @@ REPORT = REPO_ROOT / "dashboard" / "public" / "data" / "axiom-policyengine-uk-fu
 OUTPUT = REPO_ROOT / "dispositions" / f"{SUITE}.yaml"
 
 # PolicyEngine's dated rates and its notes on them, as released in 3.23.0 (a
-# source must name a full commit). Move it with the pin.
+# source must name a full commit). generate_uk_fuel_duty.ANNOUNCED_RATES holds
+# this file's rates from 1 July 2027. Move both with the pin.
 POLICYENGINE_PARAMETER = (
     "https://github.com/PolicyEngine/policyengine-uk/blob/"
     "df7b86a87aa5a6c5848e5464753f21a9076cd83e/"
@@ -101,10 +103,12 @@ KIND = {"rpi_indexation_not_enacted": "explained_residual"}
 
 
 def _mechanism_text(fiscal_year: str, schedule: dict) -> str:
+    from generate_uk_fuel_duty import ANNOUNCED_RATES
+
     read = date.fromisoformat(schedule["law_as_at"])
     return (
         f"Fiscal year {fiscal_year}: from 1 July 2027 PolicyEngine raises fuel duty with the "
-        "Retail Prices Index: to £0.6059 a litre, the rate HM Treasury published at Budget 2026 "
+        f"Retail Prices Index: to £{ANNOUNCED_RATES[0][1]:.4f} a litre, the rate HM Treasury published at Budget 2026 "
         "(OOTLAR Annex A), then by forecast RPI each 1 April from 2028. The government 'will "
         "also introduce legislation' for that rise (OOTLAR para. 2.18). The reference schedule "
         f"is the law as at {read.day} {read:%B %Y}, when no Finance Act or order provided it: "
@@ -112,9 +116,9 @@ def _mechanism_text(fiscal_year: str, schedule: dict) -> str:
         "charges £0.5795 a litre from 1 July 2027. "
         "PolicyEngine models announced policy by design; its parameter file says of the rise "
         "'That is policy, not law'. Both values are the "
-        "fiscal year's litres at a day-weighted rate: the Axiom value from the reference "
-        "schedule, the PolicyEngine value from its own dated parameter, which differs "
-        "only from 1 July 2027."
+        "fiscal year's litres at a day-weighted rate: the Axiom value from the published rates "
+        "in the reference schedule, the PolicyEngine value from its own dated parameter, which "
+        "differs only from 1 July 2027."
     )
 
 
@@ -123,43 +127,43 @@ def _weighted_expression(segments: list[dict], rate_key: str, days: int, relief:
     return f"(({terms}) / {days} - {relief!r}) * {litres!r}"
 
 
+def _segments_text(segments: list[dict], rate_key: str) -> str:
+    return (
+        ", ".join(f"{s['from']} to {s['to']} ({s['days']} days) at £{s[rate_key]}" for s in segments)
+        or "no segments"
+    )
+
+
 def _check_row(row: dict, schedule: dict) -> tuple[str, str]:
     """Refuse to disposition a row that does not reconcile on both sides."""
 
-    from generate_uk_fuel_duty import RPI_FORECAST_FROM, statutory_rate
+    from generate_uk_fuel_duty import _grid, announced_rise_segments, statutory_segments
 
+    case = next((c for c in _grid() if (c.case_id, c.label) == (row["case_id"], row["fiscal_year"])), None)
+    if case is None:
+        raise SystemExit(f"{row['case_id']}: not a case of the grid for {row['fiscal_year']}")
     problems = []
     relief = float(row.get("rural_relief") or 0.0)
     litres = float(row["litres"])
-    days = int(row["days"])
+    days = case.days
     axiom_segments = row["axiom_segments"]
     pe_segments = row["policyengine_dated_segments"]
-    if sum(int(s["days"]) for s in axiom_segments) != days:
-        problems.append("Axiom segments do not cover the fiscal year")
-    if sum(int(s["days"]) for s in pe_segments) != days:
-        problems.append("PolicyEngine segments do not cover the fiscal year")
-    for segment in axiom_segments:
-        statutory = statutory_rate(schedule, date.fromisoformat(segment["from"]))
-        if abs(float(segment["reference_rate"]) - statutory) > 1e-12:
-            problems.append(f"segment from {segment['from']}: {segment['reference_rate']} != schedule {statutory}")
-    differing_days = 0
-    for segment in pe_segments:
-        day = date.fromisoformat(segment["from"])
-        end = date.fromisoformat(segment["to"])
-        rate = float(segment["rate"])
-        while day <= end:
-            statutory = statutory_rate(schedule, day)
-            if abs(rate - statutory) > 1e-12:
-                differing_days += 1
-                if day < RPI_FORECAST_FROM or rate <= statutory:
-                    problems.append(
-                        f"PolicyEngine rate {rate} on {day} differs from the schedule "
-                        f"({statutory}) before {RPI_FORECAST_FROM} or is not above it"
-                    )
-                    break
-            day += timedelta(days=1)
-    if not differing_days:
-        problems.append("PolicyEngine's dated schedule equals the reference schedule")
+    # Equal lists are in order, without a gap, over the whole fiscal year, each
+    # with the days that its two dates span.
+    law = [{k: s[k] for k in ("from", "to", "days", "reference_rate")} for s in statutory_segments(schedule, case)]
+    if axiom_segments != law:
+        problems.append(
+            f"Axiom has {_segments_text(axiom_segments, 'reference_rate')}; "
+            f"the reference schedule has {_segments_text(law, 'reference_rate')}"
+        )
+    explained = announced_rise_segments(schedule, case)
+    if not explained or pe_segments != explained:
+        problems.append(
+            f"PolicyEngine has {_segments_text(pe_segments, 'rate')}; "
+            f"the announced rise explains {_segments_text(explained, 'rate')}"
+        )
+    if problems:
+        raise SystemExit(f"{row['case_id']}: " + "; ".join(problems))
     axiom_expr = _weighted_expression(axiom_segments, "reference_rate", days, relief, litres)
     pe_expr = _weighted_expression(pe_segments, "rate", days, relief, litres)
     for label, expression, value in (
@@ -232,8 +236,8 @@ HEADER = """\
 # GENERATED by scripts/build_uk_fuel_duty_dispositions.py from the committed
 # report; rerun it after regenerating the report. A row is explained only when
 # both values reconcile to their day-weighted schedules and the schedules differ
-# only by announced RPI uprating from 1 July 2027. Entries are selector-bound, so a
-# rerun or re-pin that moves the rows expires them.
+# only by the announced RPI rates that the generator holds. Entries are
+# selector-bound, so a rerun or re-pin that moves the rows expires them.
 """
 
 

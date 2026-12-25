@@ -36,6 +36,14 @@ EXPECTED_AMOUNTS = {
     "2027-28": (86 * 529.50 + 280 * 579.50) / 366,
     "2028-29": 579.50,
 }
+# The same by the order's operative percentage, 8.63% off £0.5795: £529.48915 on
+# 1,000 litres at the reduced rate.
+OPERATIVE_AMOUNTS = {
+    "2025-26": 529.48915,
+    "2026-27": 529.48915,
+    "2027-28": (86 * 529.48915 + 280 * 579.50) / 366,
+    "2028-29": 579.50,
+}
 # The first PolicyEngine-UK release on PyPI with SI 2026/1299's extension.
 FIRST_RELEASE_WITH_THE_EXTENSION = (2, 170, 2)
 
@@ -79,8 +87,49 @@ def test_report_states_the_law_date_of_its_schedule(report: dict, schedule: dict
     reference = report["reference_schedule"]
     assert REPO_ROOT / reference["path"] == SCHEDULE
     assert reference["law_as_at"] == schedule["law_as_at"] == "2026-12-25"
+    assert reference["rate_basis"] == generator.RATE_BASIS
     assert "superseded_by" not in reference
     assert "superseded_by" not in schedule
+
+
+def _report_on(schedule: dict, year: int = 2026) -> dict:
+    """The report for one fiscal year in which PolicyEngine applies the schedule."""
+    case = _fy(year)
+    amounts = [s["reference_rate"] * generator.LITRES for s in generator.statutory_segments(schedule, case)]
+    rate = generator.day_weighted(lambda d: generator.statutory_rate(schedule, d), case)
+    pe_row = {
+        "fuel_duty": rate * generator.LITRES,
+        "parameter_at_year_start": rate,
+        "parameter_mid_year": rate,
+        "rural_relief": 0.05,
+    }
+    pe_schedule = [(date.fromisoformat(p["effective_from"]), p["reference_rate"]) for p in schedule["periods"]]
+    return generator.build_report(
+        [case], {case.case_id: pe_row}, {case.case_id: amounts}, schedule, pe_schedule
+    )
+
+
+def test_a_superseded_schedule_says_so_in_the_report(schedule: dict) -> None:
+    notice = {"instrument": "SI 2027/1", "supersedes_from": "2027-07-01"}
+    assert _report_on({**schedule, "superseded_by": notice})["reference_schedule"]["superseded_by"] == notice
+
+
+def test_a_current_schedule_has_no_superseded_by_in_the_report(schedule: dict) -> None:
+    assert "superseded_by" not in _report_on(schedule)["reference_schedule"]
+
+
+def test_a_new_report_compares_the_published_rate_and_states_the_operative_amount(schedule: dict) -> None:
+    report = _report_on(schedule)
+    (row,) = report["cases"]
+    assert row["operative_amount"] == pytest.approx(OPERATIVE_AMOUNTS["2026-27"], abs=1e-6)
+    assert row["axiom"] == pytest.approx(EXPECTED_AMOUNTS["2026-27"], abs=1e-6)
+    assert row["axiom_vs_policyengine"]["match"]
+    assert report["mismatches"] == []
+
+
+def test_a_comparison_of_nothing_is_refused(schedule: dict) -> None:
+    with pytest.raises(ValueError, match="no cases"):
+        generator.build_report([], {}, {}, schedule, [])
 
 
 def test_the_pin_holds_the_order_the_schedule_applies(schedule: dict) -> None:
@@ -102,13 +151,49 @@ def test_the_report_ran_the_pinned_release(report: dict) -> None:
     assert report["provenance"]["oracle"]["policyengine_uk"] == pin
 
 
+def test_the_generator_defaults_to_the_pinned_release(monkeypatch) -> None:
+    config = yaml.safe_load((REPO_ROOT / "comparisons" / "uk-fuel-duty.yaml").read_text())
+    monkeypatch.delenv("POLICYENGINE_UK_VERSION", raising=False)
+    assert (
+        _load("generate_uk_fuel_duty").POLICYENGINE_UK_VERSION
+        == config["runner"]["parameters"]["policyengine_uk_version"]
+    )
+
+
+def test_the_report_has_each_case_of_the_grid_once(report: dict) -> None:
+    grid = generator._grid()
+    assert sorted((r["case_id"], r["fiscal_year"], r["rural"]) for r in report["cases"]) == sorted(
+        (c.case_id, c.label, c.rural) for c in grid
+    )
+    # The announced rise falls in 2027-28 and later, so those rows differ and no other.
+    assert sorted(m["case_id"] for m in report["mismatches"]) == sorted(
+        c.case_id for c in grid if c.end >= date(2027, 7, 1)
+    )
+
+
 def test_axiom_amounts_are_the_ones_worked_by_hand(report: dict) -> None:
-    assert {row["fiscal_year"] for row in report["cases"]} == set(EXPECTED_AMOUNTS)
     for row in report["cases"]:
         relief = 50.0 if row["rural"] else 0.0
         assert row["axiom"] == pytest.approx(
             EXPECTED_AMOUNTS[row["fiscal_year"]] - relief, abs=1e-6
         ), row["case_id"]
+        assert row["operative_amount"] == pytest.approx(
+            OPERATIVE_AMOUNTS[row["fiscal_year"]] - relief, abs=1e-6
+        ), row["case_id"]
+
+
+def test_the_operative_amount_decides_no_match(report: dict) -> None:
+    for row in report["cases"]:
+        compared = row["axiom_vs_policyengine"]
+        assert compared["difference"] == row["axiom"] - row["policyengine"]
+        assert compared["match"] == (abs(compared["difference"]) <= report["tolerance"]["absolute"])
+    # The gap is above the tolerance, so on the operative charge these would differ.
+    reduced = [r for r in report["cases"] if r["fiscal_year"] in ("2025-26", "2026-27")]
+    for row in reduced:
+        assert row["axiom_vs_policyengine"]["match"]
+        assert abs(row["operative_amount"] - row["policyengine"]) > report["tolerance"]["absolute"]
+    # An explanation stands for the compared amounts only.
+    assert not any("operative_amount" in m for m in report["mismatches"])
 
 
 def test_schedule_is_contiguous_and_covers_every_compared_fiscal_year(schedule: dict) -> None:
@@ -214,6 +299,66 @@ def test_forecast_only_difference_is_attributed(schedule: dict, year: int) -> No
     )
 
 
+def _classify_reconciled(schedule: dict, year: int, pe_schedule: list, pe_error: float = 0.0) -> str:
+    """The mechanism when each side is its own schedule, but for ``pe_error``."""
+    case = _fy(year)
+    reference = generator.day_weighted(lambda d: generator.statutory_rate(schedule, d), case)
+    pe_rate = generator.day_weighted(lambda d: generator.dated_rate(pe_schedule, d), case)
+    return generator.classify_mechanism(
+        case,
+        reference * generator.LITRES,
+        pe_rate * generator.LITRES + pe_error,
+        schedule,
+        pe_schedule,
+        0.0,
+    )
+
+
+@pytest.mark.parametrize(
+    "pe_schedule",
+    [
+        [(date(2022, 3, 23), 0.5295), (date(2027, 7, 1), 0.70)],
+        [(date(2022, 3, 23), 0.5295), (date(2027, 7, 1), 0.6059), (date(2028, 4, 1), 0.70)],
+        [(date(2022, 3, 23), 0.5295), (date(2027, 6, 30), 0.6059), (date(2028, 4, 1), 0.6321)],
+        [(date(2022, 3, 23), 0.5295), (date(2027, 7, 2), 0.6059), (date(2028, 4, 1), 0.6321)],
+        [
+            (date(2022, 3, 23), 0.5295),
+            (date(2027, 7, 1), 0.5795),
+            (date(2027, 8, 1), 0.6059),
+            (date(2028, 4, 1), 0.6321),
+        ],
+        [(date(2022, 3, 23), 0.5295), (date(2027, 7, 1), 0.5595)],
+    ],
+    ids=["70p", "70p-from-april-2028", "a-day-early", "a-day-late", "a-month-late", "lower"],
+)
+def test_only_the_announced_rates_on_their_days_are_attributed(schedule: dict, pe_schedule: list) -> None:
+    assert _classify_reconciled(schedule, 2027, pe_schedule) == "unreconciled"
+
+
+def test_a_year_without_an_announced_rate_is_not_attributed(schedule: dict) -> None:
+    assert _classify_reconciled(schedule, 2026, _pe_schedule_with_forecast()) == "unreconciled"
+
+
+def _with_enacted_rate(schedule: dict, rate: float) -> dict:
+    *before, last = schedule["periods"]
+    assert last["effective_from"] == "2027-07-01"
+    return {**schedule, "periods": [*before, {**last, "reference_rate": rate}]}
+
+
+@pytest.mark.parametrize("rate", [0.6059, 0.62])
+def test_a_rise_that_is_law_is_not_attributed(schedule: dict, rate: float) -> None:
+    enacted = _with_enacted_rate(schedule, rate)
+    assert _classify_reconciled(enacted, 2027, _pe_schedule_with_forecast()) == "unreconciled"
+
+
+@pytest.mark.parametrize("error", [0.5, -3.0])
+def test_an_amount_that_policyengines_file_does_not_give_is_not_attributed(
+    schedule: dict, error: float
+) -> None:
+    pe_schedule = _pe_schedule_with_forecast()
+    assert _classify_reconciled(schedule, 2027, pe_schedule, pe_error=error) == "unreconciled"
+
+
 @pytest.mark.parametrize("error", [0.5, -3.0, 100.0])
 def test_an_axiom_error_is_never_attributed_to_policyengine(schedule: dict, error: float) -> None:
     case = _fy(2027)
@@ -272,6 +417,110 @@ def test_builder_refuses_a_corrupted_row(tmp_path, monkeypatch, report: dict) ->
     monkeypatch.setattr(builder, "REPORT", corrupted)
     with pytest.raises(SystemExit, match=victim["case_id"]):
         builder.build()
+
+
+def _row_2027(report: dict) -> dict:
+    (row,) = [m for m in report["mismatches"] if m["case_id"] == "fd-fy2027-28"]
+    return json.loads(json.dumps(row))
+
+
+def _pe_segments(row: dict, *segments: tuple[str, str, int, float]) -> None:
+    """Give the row these PolicyEngine segments and the amount that they make."""
+    row["policyengine_dated_segments"] = [
+        {"from": start, "to": end, "days": days, "rate": rate} for start, end, days, rate in segments
+    ]
+    if segments:
+        row["right"] = sum(s[2] * s[3] for s in segments) / 366 * row["litres"]
+
+
+APRIL, JULY, STEP = (
+    ("2027-04-06", "2027-06-30", 86, 0.5295),
+    ("2027-07-01", "2028-03-31", 275, 0.6059),
+    ("2028-04-01", "2028-04-05", 5, 0.6321),
+)
+
+
+def test_builder_takes_the_row_as_the_report_has_it(report: dict, schedule: dict) -> None:
+    builder = _load("build_uk_fuel_duty_dispositions")
+    row = _row_2027(report)
+    builder._check_row(row, schedule)
+    # The rows below are built the same way, so only their change is refused.
+    _pe_segments(row, APRIL, JULY, STEP)
+    builder._check_row(row, schedule)
+
+
+@pytest.mark.parametrize(
+    "segments",
+    [
+        (APRIL, ("2027-07-01", "2028-04-05", 280, 0.70)),
+        (("2027-04-06", "2028-03-31", 361, 0.6059), STEP),
+        (("2027-04-06", "2027-04-01", 86, 0.5295), JULY, STEP),
+        (JULY, APRIL, STEP),
+        (APRIL, ("2027-07-02", "2028-03-31", 275, 0.6059), STEP),
+        (APRIL, ("2027-07-01", "2028-03-31", 274, 0.6059), STEP),
+        (APRIL, JULY),
+        (),
+    ],
+    ids=["70p", "rise-in-april", "ends-before-it-starts", "order", "gap", "days", "short-year", "empty"],
+)
+def test_builder_refuses_other_policyengine_segments(report: dict, schedule: dict, segments: tuple) -> None:
+    builder = _load("build_uk_fuel_duty_dispositions")
+    row = _row_2027(report)
+    _pe_segments(row, *segments)
+    has = "2027-0.*;" if segments else "no segments;"
+    said = f"^fd-fy2027-28: PolicyEngine has {has} the announced rise explains 2027-04-06 to"
+    with pytest.raises(SystemExit, match=said):
+        builder._check_row(row, schedule)
+
+
+@pytest.mark.parametrize("change", ["empty", "one-rate-all-year", "days"])
+def test_builder_refuses_other_axiom_segments(report: dict, schedule: dict, change: str) -> None:
+    builder = _load("build_uk_fuel_duty_dispositions")
+    row = _row_2027(report)
+    first = row["axiom_segments"][0]
+    if change == "empty":
+        row["axiom_segments"] = []
+    elif change == "one-rate-all-year":
+        row["axiom_segments"] = [{**first, "to": "2028-04-05", "days": 366}]
+        row["left"] = first["reference_rate"] * row["litres"]
+    else:
+        first["days"] = 85
+    with pytest.raises(SystemExit, match="^fd-fy2027-28: Axiom has .*; the reference schedule has 2027-04-06 to"):
+        builder._check_row(row, schedule)
+
+
+def test_builder_refuses_a_policyengine_amount_that_its_rates_do_not_give(
+    report: dict, schedule: dict
+) -> None:
+    builder = _load("build_uk_fuel_duty_dispositions")
+    row = _row_2027(report)
+    row["right"] += 1.0
+    with pytest.raises(SystemExit, match="PolicyEngine .* does not reconcile"):
+        builder._check_row(row, schedule)
+
+
+def test_builder_refuses_a_rise_that_is_law(report: dict, schedule: dict) -> None:
+    builder = _load("build_uk_fuel_duty_dispositions")
+    row = _row_2027(report)
+    enacted = _with_enacted_rate(schedule, 0.62)
+    row["axiom_segments"][-1]["reference_rate"] = 0.62
+    row["left"] = (86 * 0.5295 + 280 * 0.62) / 366 * row["litres"]
+    with pytest.raises(SystemExit, match="the announced rise explains no segments"):
+        builder._check_row(row, enacted)
+
+
+@pytest.mark.parametrize("change", [{"case_id": "fd-fy2030-31"}, {"fiscal_year": "2028-29"}])
+def test_builder_refuses_a_row_that_is_not_in_the_grid(report: dict, schedule: dict, change: dict) -> None:
+    builder = _load("build_uk_fuel_duty_dispositions")
+    with pytest.raises(SystemExit, match="not a case of the grid"):
+        builder._check_row({**_row_2027(report), **change}, schedule)
+
+
+def test_the_explanation_names_the_day_the_law_was_read(schedule: dict) -> None:
+    builder = _load("build_uk_fuel_duty_dispositions")
+    text = builder._mechanism_text("2027-28", {**schedule, "law_as_at": "2027-02-01"})
+    assert "the law as at 1 February 2027" in text
+    assert "to £0.6059 a litre" in text
 
 
 @pytest.mark.parametrize("sha", ["main", "3.23.0", "268bf066", None])

@@ -290,7 +290,7 @@
       "axiom_attributed_open": 0,
       "oracle_attributed": 0,
       "bridge_artifacts": 0,
-      "note": "Covered by the uk-fuel-duty case-grid suite, 1,000 litres of petrol in each fiscal year from 2025-26 to 2028-29. The module grounds the HODA 1979 s.6(1A) standing rate (\u00a30.5795/litre) and subtracts the temporary reduction in force on each date, taken from the orders in reference/uk-fuel-duty-schedule (law as at 25 December 2026) and not from PolicyEngine. Rural rows supply PolicyEngine's relief rate to both engines. The RPI rise that PolicyEngine applies from 1 July 2027, announced but not enacted, is an explained residual (matrix row 10 \u2192 HODA 1979 s.6).",
+      "note": "Covered by the uk-fuel-duty case-grid suite, 1,000 litres of petrol in each fiscal year from 2025-26 to 2028-29. The module grounds the HODA 1979 s.6(1A) standing rate (\u00a30.5795/litre) and subtracts the temporary reduction in force on each date, taken from the orders in reference/uk-fuel-duty-schedule (law as at 25 December 2026) at the rates HMRC publishes, and not from PolicyEngine. Rural rows supply PolicyEngine's relief rate to both engines. The RPI rise that PolicyEngine applies from 1 July 2027, announced but not enacted, is an explained residual (matrix row 10 \u2192 HODA 1979 s.6).",
       "status": "conformant",
       "output_attestation": "attested",
       "attested_outputs": [

@@ -30,6 +30,8 @@
       "days": 365,
       "fiscal_year": "2025-26",
       "litres": 1000.0,
+      "operative_amount": 529.489149999998,
+      "operative_day_weighted_rate": 0.529489149999998,
       "policyengine": 529.5,
       "policyengine_dated_day_weighted_rate": 0.5295000000000037,
       "policyengine_dated_segments": [
@@ -76,6 +78,8 @@
       "days": 365,
       "fiscal_year": "2025-26",
       "litres": 1000.0,
+      "operative_amount": 479.48914999999795,
+      "operative_day_weighted_rate": 0.529489149999998,
       "policyengine": 479.5000305175781,
       "policyengine_dated_day_weighted_rate": 0.5295000000000037,
       "policyengine_dated_segments": [
@@ -122,6 +126,8 @@
       "days": 365,
       "fiscal_year": "2026-27",
       "litres": 1000.0,
+      "operative_amount": 529.489149999998,
+      "operative_day_weighted_rate": 0.529489149999998,
       "policyengine": 529.5,
       "policyengine_dated_day_weighted_rate": 0.5295000000000037,
       "policyengine_dated_segments": [
@@ -168,6 +174,8 @@
       "days": 365,
       "fiscal_year": "2026-27",
       "litres": 1000.0,
+      "operative_amount": 479.48914999999795,
+      "operative_day_weighted_rate": 0.529489149999998,
       "policyengine": 479.5000305175781,
       "policyengine_dated_day_weighted_rate": 0.5295000000000037,
       "policyengine_dated_segments": [
@@ -214,6 +222,8 @@
       "days": 366,
       "fiscal_year": "2027-28",
       "litres": 1000.0,
+      "operative_amount": 567.7488166666644,
+      "operative_day_weighted_rate": 0.5677488166666644,
       "pe_mechanism": "rpi_indexation_not_enacted",
       "policyengine": 588.3060302734375,
       "policyengine_dated_day_weighted_rate": 0.5883060109289598,
@@ -273,6 +283,8 @@
       "days": 366,
       "fiscal_year": "2027-28",
       "litres": 1000.0,
+      "operative_amount": 517.7488166666644,
+      "operative_day_weighted_rate": 0.5677488166666644,
       "pe_mechanism": "rpi_indexation_not_enacted",
       "policyengine": 538.3060302734375,
       "policyengine_dated_day_weighted_rate": 0.5883060109289598,
@@ -324,6 +336,8 @@
       "days": 365,
       "fiscal_year": "2028-29",
       "litres": 1000.0,
+      "operative_amount": 579.4999999999976,
+      "operative_day_weighted_rate": 0.5794999999999976,
       "pe_mechanism": "rpi_indexation_not_enacted",
       "policyengine": 632.363037109375,
       "policyengine_dated_day_weighted_rate": 0.6323630136986322,
@@ -369,6 +383,8 @@
       "days": 365,
       "fiscal_year": "2028-29",
       "litres": 1000.0,
+      "operative_amount": 529.4999999999975,
+      "operative_day_weighted_rate": 0.5794999999999976,
       "pe_mechanism": "rpi_indexation_not_enacted",
       "policyengine": 582.363037109375,
       "policyengine_dated_day_weighted_rate": 0.6323630136986322,
@@ -639,7 +655,7 @@
       "version": null,
       "working_tree": "unresolved"
     },
-    "generated_at": "2026-12-25T19:32:55Z",
+    "generated_at": "2026-12-25T23:23:41Z",
     "generated_by": "scripts/run_comparison.py::uk-fuel-duty",
     "oracle": {
       "name": "policyengine",
@@ -649,7 +665,7 @@
       {
         "dirty": false,
         "repo": "TheAxiomFoundation/rulespec-uk",
-        "sha": "1c762996ae04239fba395ebac8713a05725be1ce",
+        "sha": "6e6647d1246cfe3cfc73cf872c09256c1535237e",
         "sha_toplevel": ".",
         "worktree_toplevel": "."
       }
@@ -659,7 +675,8 @@
   },
   "reference_schedule": {
     "law_as_at": "2026-12-25",
-    "path": "reference/uk-fuel-duty-schedule/schedule.yaml"
+    "path": "reference/uk-fuel-duty-schedule/schedule.yaml",
+    "rate_basis": "Both engines are compared on the rates per litre that HMRC publishes, column (D) of the orders' tables. The operative charge is the standing rate less the percentage in column (C), as rulespec-uk's uk/regulations/uksi/2022/365/3.yaml has it. On 1,000 litres at the reduced rate that is \u00a30.01085 less, more than this comparison's tolerance. Each row in cases states that amount as operative_amount; it decides no match and explains no row."
   },
   "schema_version": "axiom.comparison_report.v2.1",
   "scope": {
