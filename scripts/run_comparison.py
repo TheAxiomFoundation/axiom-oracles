@@ -4809,10 +4809,8 @@ def _run_us_tariff_grid(runner: dict, output: Path) -> None:
     except (subprocess.CalledProcessError, FileNotFoundError) as exc:
         if not committed.exists():
             raise
-        # Mark the re-emit so provenance never resolves a configured checkout
-        # path to a current SHA — stamping fresh SHAs onto the committed
-        # report's numbers would label a skipped run fresh (#296 review;
-        # sol review of #446 finding 2).
+        # No rules ran. Keep provenance from stamping the current checkout's
+        # SHA on copied results and making stale numbers look fresh (#296).
         runner["_reemitted_report"] = True
         print(f"us-tariff grid generation unavailable ({exc}); reusing {committed}.")
     else:
