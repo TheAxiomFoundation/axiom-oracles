@@ -195,9 +195,11 @@ class AxiomRulesRunner(EngineAdapter):
 
     def prepare_inferred_outputs(
         self, concepts: tuple[str, ...], temp_dir: Path
-    ) -> dict[str, list[str]]:
+    ) -> dict[str, dict[str, str]]:
         """Pin this comparison's program and identify unanswerable concepts.
 
+        Returns, for each such concept, its unanswerable outputs with the reason:
+        the program lacks the output, or holds its name twice or only under an id.
         The caller keeps temp_dir alive through the last batch. Verify supplied
         artifacts before inspecting them, preserving any caller-provided pin.
         """
@@ -214,9 +216,9 @@ class AxiomRulesRunner(EngineAdapter):
         aliases = _output_aliases_from_artifact(outputs, path)
         missing = _missing_outputs(outputs, aliases, path)
         return {
-            concept: absent
+            concept: reasons
             for concept, ids in targets.items()
-            if (absent := [output for output in ids if output in missing])
+            if (reasons := {output: missing[output] for output in ids if output in missing})
         }
 
     def run_cases(

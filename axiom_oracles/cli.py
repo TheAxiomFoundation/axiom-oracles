@@ -971,11 +971,19 @@ def compare(
             if "axiom" in (left, right) and not requested_concepts:
                 runner = left_runner if left == "axiom" else right_runner
                 if isinstance(runner, AxiomRulesRunner):
-                    omitted = runner.prepare_inferred_outputs(concept_ids, Path(report_dir))
+                    try:
+                        omitted = runner.prepare_inferred_outputs(
+                            concept_ids, Path(report_dir)
+                        )
+                    except RuntimeError as exc:
+                        raise click.ClickException(str(exc)) from exc
                 if omitted:
                     click.echo(
-                        f"Omitted {len(omitted)} concepts missing Axiom outputs: "
-                        + ", ".join(f"{key} ({', '.join(ids)})" for key, ids in omitted.items()),
+                        f"Omitted {len(omitted)} concepts the Axiom program can't answer:"
+                        + "".join(
+                            f"\n  {concept}: {'; '.join(reasons.values())}"
+                            for concept, reasons in omitted.items()
+                        ),
                         err=True,
                     )
                     mappings = [m for m in mappings if m.concept_id not in omitted]

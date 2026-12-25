@@ -112,7 +112,7 @@ class ComparisonReportAccumulator:
         case_rows_path: Path | None = None,
         include_inputs: bool = False,
         dataset_identity: dict[str, Any] | None = None,
-        omitted_axiom_outputs: dict[str, list[str]] | None = None,
+        omitted_axiom_outputs: dict[str, dict[str, str]] | None = None,
     ) -> None:
         self.omitted_axiom_outputs = omitted_axiom_outputs
         self.include_inputs = include_inputs
