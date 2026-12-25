@@ -4,7 +4,7 @@ import gc
 import logging
 import re
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from types import SimpleNamespace
 from typing import Any
@@ -46,6 +46,16 @@ _MONTHLY_NUMERIC_OUTPUT_VARIABLES = {
 }
 
 _MISSING_REQUESTED_PERIOD_VALUE = object()
+
+
+@dataclass(frozen=True)
+class _InvalidOutput:
+    """A return that is no value, carried in its place to become an error.
+
+    Raising instead would fail the batch and hide the other outputs.
+    """
+
+    reason: str
 
 _PERSON_INCOME_CONCEPT_TO_PE = {
     Concepts.DIVIDEND_INCOME: "dividend_income",
@@ -389,12 +399,7 @@ class PolicyEngineRunner(EngineAdapter):
                 except Exception as exc:
                     errors.append(f"{variable}: {exc}")
             if "-" not in requested_period or not annual_values:
-                return EngineResult(
-                    engine=self.name,
-                    household_id=case.case_id,
-                    values=annual_values,
-                    errors=tuple(errors),
-                )
+                return self._result(case.case_id, annual_values, errors)
             pe = _optional_policyengine()
             try:
                 requested_values = self._requested_period_values(
@@ -425,9 +430,7 @@ class PolicyEngineRunner(EngineAdapter):
                     )
                 except Exception as exc:
                     errors.append(f"{variable}: {exc}")
-            return EngineResult(
-                engine=self.name, household_id=case.case_id, values=values, errors=tuple(errors)
-            )
+            return self._result(case.case_id, values, errors)
         pe = _policyengine()
         values = {}
         errors = []
@@ -435,13 +438,14 @@ class PolicyEngineRunner(EngineAdapter):
             case,
             variables=variables,
         )
+        people_count = len(household_input["people"])
         try:
             result = pe.us.calculate_household(
                 **household_input,
                 extra_variables=variables,
             )
             annual_values = {
-                variable: _household_result_value(result, variable)
+                variable: _household_result_value(result, variable, people_count)
                 for variable in variables
             }
             requested_values = self._requested_period_values(
@@ -470,7 +474,7 @@ class PolicyEngineRunner(EngineAdapter):
                         **household_input,
                         extra_variables=[variable],
                     )
-                    annual_value = _household_result_value(result, variable)
+                    annual_value = _household_result_value(result, variable, people_count)
                     requested_values = self._requested_period_values(
                         pe,
                         [case],
@@ -492,12 +496,7 @@ class PolicyEngineRunner(EngineAdapter):
                 ) as exc:  # pragma: no cover - depends on PE variable set
                     errors.append(f"{variable}: {exc}")
 
-        return EngineResult(
-            engine=self.name,
-            household_id=case.case_id,
-            values=values,
-            errors=tuple(errors),
-        )
+        return self._result(case.case_id, values, errors)
 
     def run_household(
         self,
@@ -508,13 +507,14 @@ class PolicyEngineRunner(EngineAdapter):
         values = {}
         errors = []
         household_input = self._build_household_calculator_input(household)
+        people_count = len(household_input["people"])
         try:
             result = pe.us.calculate_household(
                 **household_input,
                 extra_variables=variables,
             )
             values = {
-                variable: _household_result_value(result, variable)
+                variable: _household_result_value(result, variable, people_count)
                 for variable in variables
             }
         except Exception:
@@ -524,18 +524,13 @@ class PolicyEngineRunner(EngineAdapter):
                         **household_input,
                         extra_variables=[variable],
                     )
-                    values[variable] = _household_result_value(result, variable)
+                    values[variable] = _household_result_value(result, variable, people_count)
                 except (
                     Exception
                 ) as exc:  # pragma: no cover - depends on PE variable set
                     errors.append(f"{variable}: {exc}")
 
-        return EngineResult(
-            engine=self.name,
-            household_id=household.household_id,
-            values=values,
-            errors=tuple(errors),
-        )
+        return self._result(household.household_id, values, errors)
 
     def _build_situation(self, household: Household) -> dict:
         year = household.year
@@ -901,7 +896,9 @@ class PolicyEngineRunner(EngineAdapter):
                 rows = frame[frame[id_column].isin(entity_ids)]
                 if variable not in rows:
                     raise KeyError(variable)
-                case_values[variable] = self._coerce_value(rows[variable].to_numpy())
+                case_values[variable] = _entity_rows_value(
+                    rows[id_column], entity_ids, rows[variable]
+                )
             annual_values_by_case.append(case_values)
 
         requested_values_by_case = self._requested_period_values(
@@ -927,11 +924,7 @@ class PolicyEngineRunner(EngineAdapter):
             values_by_case.append(case_values)
 
         return [
-            EngineResult(
-                engine=self.name,
-                household_id=case.case_id,
-                values=values_by_case[index],
-            )
+            self._result(case.case_id, values_by_case[index])
             for index, case in enumerate(cases)
         ]
 
@@ -1230,7 +1223,7 @@ class PolicyEngineRunner(EngineAdapter):
         return requested_period
 
     @staticmethod
-    def _coerce_value(value) -> float | bool:
+    def _coerce_value(value) -> float | bool | _InvalidOutput:
         import math
 
         if hasattr(value, "tolist"):
@@ -1241,6 +1234,8 @@ class PolicyEngineRunner(EngineAdapter):
             raw_values = [value]
         if not isinstance(raw_values, list):
             raw_values = [raw_values]
+        if not raw_values:
+            return _InvalidOutput("no value returned")
         if all(isinstance(item, bool) for item in raw_values):
             return any(raw_values)
         total = 0.0
@@ -1249,11 +1244,12 @@ class PolicyEngineRunner(EngineAdapter):
                 item = item.item()
             try:
                 number = float(item)
-            except (TypeError, ValueError):
-                continue
-            if math.isnan(number):
-                continue
+            except (TypeError, ValueError, OverflowError):
+                return _InvalidOutput(f"{type(item).__name__} is not a number")
             total += number
+        # One missing member makes the sum unknown, not smaller.
+        if not math.isfinite(total):
+            return _InvalidOutput("missing or nonfinite output")
         return total
 
     @staticmethod
@@ -1267,6 +1263,29 @@ class PolicyEngineRunner(EngineAdapter):
             return [bool(item) for item in array.tolist()]
         cleaned = np.nan_to_num(array, nan=0)
         return [float(item) for item in cleaned.tolist()]
+
+    def _result(
+        self,
+        household_id: int | str,
+        values: Mapping[str, Any],
+        errors: Sequence[str] = (),
+    ) -> EngineResult:
+        """Keep the valid values and report each invalid one as an error."""
+        invalid = [
+            f"{variable}: {value.reason}"
+            for variable, value in values.items()
+            if isinstance(value, _InvalidOutput)
+        ]
+        return EngineResult(
+            engine=self.name,
+            household_id=household_id,
+            values={
+                variable: value
+                for variable, value in values.items()
+                if not isinstance(value, _InvalidOutput)
+            },
+            errors=(*errors, *invalid),
+        )
 
     @staticmethod
     def _policyengine_variables(requested: Sequence[str]) -> list[str]:
@@ -1333,7 +1352,16 @@ def _namespaced_entity_id(prefix: str, entity_id: str) -> str:
     return f"{prefix}__{entity_id}"
 
 
-def _household_result_value(result, variable: str) -> float | bool:
+def _entity_rows_value(row_ids, entity_ids, values) -> float | bool | _InvalidOutput:
+    """Sum one case's output rows, refusing a lost or doubled entity."""
+    if sorted(map(str, row_ids)) != sorted(map(str, entity_ids)):
+        return _InvalidOutput("not one row per entity")
+    return PolicyEngineRunner._coerce_value(list(values))
+
+
+def _household_result_value(
+    result, variable: str, people_count: int
+) -> float | bool | _InvalidOutput:
     for entity_name in ("tax_unit", "household", "spm_unit", "family", "marital_unit"):
         entity_result = _result_child(result, entity_name)
         if _result_contains(entity_result, variable):
@@ -1344,11 +1372,12 @@ def _household_result_value(result, variable: str) -> float | bool:
     people = _result_child(result, "person")
     if isinstance(people, Sequence) and not isinstance(people, str | bytes):
         values = [
-            _result_get(person, variable)
+            _result_get(person, variable) if _result_contains(person, variable) else None
             for person in people
-            if _result_contains(person, variable)
         ]
-        if values:
+        if any(_result_contains(person, variable) for person in people):
+            if len(people) != people_count:
+                return _InvalidOutput("not one row per entity")
             return PolicyEngineRunner._coerce_value(values)
 
     raise KeyError(variable)

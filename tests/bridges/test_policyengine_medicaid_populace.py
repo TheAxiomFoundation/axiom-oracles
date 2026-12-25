@@ -475,6 +475,7 @@ def test_summarize_by_pe_category_counts_directional_mismatches():
         {
             "category": "SENIOR_OR_DISABLED",
             "compared": 2,
+            "uncompared": 0,
             "pe_eligible": 2,
             "axiom_eligible": 1,
             "mismatches": 1,
@@ -484,6 +485,7 @@ def test_summarize_by_pe_category_counts_directional_mismatches():
         {
             "category": "ADULT",
             "compared": 1,
+            "uncompared": 0,
             "pe_eligible": 0,
             "axiom_eligible": 1,
             "mismatches": 1,

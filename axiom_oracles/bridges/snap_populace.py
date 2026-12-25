@@ -1814,10 +1814,12 @@ def is_finite_support(value: Any) -> bool:
     return False
 
 
-def require_support_value(value: Any, variable: str, spm_unit_id: int) -> None:
+def require_support_value(
+    value: Any, variable: str, entity_id: int, *, entity: str = "spm_unit"
+) -> None:
     if not is_finite_support(value):
         raise ValueError(
-            f"PolicyEngine spm_unit_{spm_unit_id} {variable}: missing or nonfinite "
+            f"PolicyEngine {entity}_{entity_id} {variable}: missing or nonfinite "
             f"output ({returned_value(value)!r})"
         )
 
@@ -2245,7 +2247,14 @@ def add_snapscreener_results(
             and row.get("comparison_status", "comparable") == "comparable"
         )
         row["pe_snapscreener_comparable"] = eligible_in_primary_oracle
-        if result.get("status") != "OK":
+        snapscreener_snap = finite_number(result.get("estimated_monthly_benefit"))
+        if result.get("status") == "OK" and snapscreener_snap is None:
+            # An OK answer without an amount is not an estimate of zero.
+            row["snapscreener_status"] = "INVALID_OUTPUT"
+            row["snapscreener_error"] = "; ".join(
+                filter(None, (row["snapscreener_error"], INVALID_OUTPUT_ERROR))
+            )
+        if row["snapscreener_status"] != "OK":
             row["snapscreener_snap"] = None
             row["snapscreener_eligible"] = None
             row["axiom_snapscreener_difference"] = None
@@ -2253,7 +2262,6 @@ def add_snapscreener_results(
             row["axiom_snapscreener_match"] = False
             row["pe_snapscreener_match"] = False
             continue
-        snapscreener_snap = float(result.get("estimated_monthly_benefit") or 0)
         axiom_value = finite_number(row["axiom_snap_allotment"])
         pe_value = finite_number(row["pe_snap"])
         axiom_difference = (
@@ -2261,7 +2269,9 @@ def add_snapscreener_results(
         )
         pe_difference = None if pe_value is None else pe_value - snapscreener_snap
         row["snapscreener_snap"] = snapscreener_snap
-        row["snapscreener_eligible"] = bool(result.get("estimated_eligibility"))
+        row["snapscreener_eligible"] = eligibility_verdict(
+            result.get("estimated_eligibility")
+        )
         row["axiom_snapscreener_difference"] = axiom_difference
         row["pe_snapscreener_difference"] = pe_difference
         row["axiom_snapscreener_match"] = (
