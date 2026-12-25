@@ -1,140 +1,39 @@
 name: CI
 
-# Comparison only, not for merge. This branch replaces the CI workflow with a
-# run of four axiom-rules-engine commits over programs that weren't written for
-# the changes: before and after engine pull requests 353 and 354.
+# Comparison only, not for merge. Second part of the run of engine pull
+# requests 353 and 354, with the binaries that the first part built.
 on:
   workflow_dispatch:
 
 permissions:
   contents: read
-
-env:
-  REPOS: >-
-    rulespec-us=eedfc4737c820fc06f42a5d3b0acac8c15a8692b rulespec-uk=1c762996ae04239fba395ebac8713a05725be1ce rulespec-nz=d0e6ef2eec83e7f7ff75053233b4750524dfe1d9 rulespec-be=8d27fac8b54217682f842f6eb9164133784c173a rulespec-ca=7c4ab8265632c5f696c144d3cf58c1e435eb6321 rulespec-dk=3d75ab46064f854960274763754513edb6786654 rulespec-de=853ef165a1e0c33553a229cbbf666fa145817188 rulespec-et=11879db3bc9ee719acdab1d80c8b932b2e856995 rulespec-rw=f70b2e5ad1f041e5aab9114a541487e041d7ce90 rulespec-zm=1fa31587fa490ce5805d8302b0e12c59b8fc514f rulespec-gh=18d4eba031674b244cf2b14fb2c3ab9b5555bdb1 rulespec-ug=4e102c04959cec31b14ce71cfbc22efd4957ab0d rulespec-ng=7752c223a4b0bb541433c8ff4d2aaaafc8b14777 rulespec-tz=ae2df9b791fde1da0568b36520fcdfe8304b2482 rulespec-ec=7dae80021e5533fe79fcabb416f190b1ed507c4f rulespec-pe=4449050a0b741561f1c7c98f085b934090582580 rulespec-co=59e9de47c0ed71969a86ce66840f09996ef59420 rulespec-mz=3c6f9c0e665757a05f94c5c1090cfedcbc57cf2c rulespec-bo=d05f2f21277c89400e43141ec89c2f46430e234e rulespec-vn=5a87016a5da08e920d00f984d9d4e960ca5390a8 rulespec-eg=60aee6a2562ff0ec9b33a0db926e8b2be28f110e rulespec-es=38737ba835f2fad4eb034745c1f1bbecc7625345 rulespec-no=05da6352bcf7c6f8827e8972bbe9a5fb0e6a0f81 rulespec-ch=945f5e7ac3d6c1b152a77668aaf774fb64e6a4b1 rulespec-fr=a9164ac76221f64aa5e6d3b16b0c38ca200ce0e1
+  actions: read
 
 jobs:
-  engine:
+  more:
     runs-on: ubuntu-latest
-    timeout-minutes: 70
-    strategy:
-      fail-fast: false
-      matrix:
-        ref:
-          - c2bf7902766cc1ded7dd6b1c3ad1ecff22876214
-          - d51c2634d92517f40d4348264de0330a5848589c
-          - ac82bad532aeb06f3590fb1f0ce8b3f1e9b76ffa
-          - ba853644847fc3815e8ff176ead6954ce6434097
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
           path: oracles
-      - uses: actions/checkout@v4
-        with:
-          repository: TheAxiomFoundation/axiom-rules-engine
-          ref: ${{ matrix.ref }}
-          path: engine
-      - uses: actions/checkout@v4
-        with:
-          repository: TheAxiomFoundation/axiom-programs
-          ref: 4ee494f0fd1c10559559b17d00dee071022844b6
-          path: programs
-      - uses: dtolnay/rust-toolchain@3c5f7ea28cd621ae0bf5283f0e981fb97b8a7af9
-        with:
-          toolchain: stable
-      - name: Build the engine
-        run: cargo build --release --locked --bin axiom-rules-engine --manifest-path engine/Cargo.toml
-      - uses: actions/upload-artifact@v4
-        with:
-          name: engine-${{ matrix.ref }}
-          path: engine/target/release/axiom-rules-engine
-          retention-days: 14
-      - name: Fetch the rules
-        run: |
-          bash oracles/.before-after/clone.sh rules $REPOS
-          bash oracles/.before-after/clone.sh rules/nz-pinned rulespec-nz=c8ec92e855f835e8348803449836791aa56f5d38
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
-      - name: Run
-        run: python3 oracles/.before-after/one_engine.py engine/target/release/axiom-rules-engine rules oracles programs out.json 2700
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: sweep-${{ matrix.ref }}
-          path: out.json
-          retention-days: 14
-
-  companions:
-    needs: engine
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 75
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {name: uk, roots: "rulespec-uk/uk", sample: 100}
-          - {name: nz-dk-de, roots: "rulespec-nz/nz rulespec-dk/dk rulespec-de/de rulespec-et/et rulespec-gh/gh", sample: 45}
-          - {name: be, roots: "rulespec-be/be rulespec-be/be-vlg rulespec-be/be-wal rulespec-be/be-bru", sample: 40}
-          - {name: ca-africa, roots: "rulespec-ca/ca rulespec-rw/rw rulespec-zm/zm rulespec-ug/ug rulespec-ng/ng", sample: 40}
-          - {name: us, roots: "rulespec-us/us", sample: 100}
-          - {name: us-co, roots: "rulespec-us/us-co", sample: 100}
-          - {name: us-states, roots: "rulespec-us/us-ca rulespec-us/us-nc rulespec-us/us-sc rulespec-us/us-ma", sample: 35}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          path: oracles
-      - uses: actions/checkout@v4
-        with:
-          repository: TheAxiomFoundation/axiom-encode
-          ref: 3967aa6361bd9e1e355a4ee2d62a132495dce888
-          path: encode
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.14"
-      - uses: astral-sh/setup-uv@v5
-      - name: Install axiom-encode
-        run: uv sync --directory encode --locked --no-dev || uv sync --directory encode
       - uses: actions/download-artifact@v4
         with:
           pattern: engine-*
           path: binaries
-      - name: Fetch the rules and the engine sources, and bind each binary to its commit
+          run-id: 51835417535
+          github-token: ${{ github.token }}
+      - name: Run
         run: |
-          bash oracles/.before-after/clone.sh rules $REPOS
-          for sha in c2bf7902766cc1ded7dd6b1c3ad1ecff22876214 d51c2634d92517f40d4348264de0330a5848589c ac82bad532aeb06f3590fb1f0ce8b3f1e9b76ffa ba853644847fc3815e8ff176ead6954ce6434097; do
-            mkdir -p "engines/$sha"
-            bash oracles/.before-after/clone.sh "engines/$sha" "axiom-rules-engine=$sha"
-            mkdir -p "engines/$sha/axiom-rules-engine/target/release"
-            install -m 755 "binaries/engine-$sha/axiom-rules-engine" "engines/$sha/axiom-rules-engine/target/release/axiom-rules-engine"
-            encode/.venv/bin/python -c "import sys; from pathlib import Path; from axiom_encode.engine_binding import write_engine_binding_receipt as w; w(Path(sys.argv[1]).resolve(), sys.argv[2], 'release')" "engines/$sha/axiom-rules-engine/target/release/axiom-rules-engine" "$sha"
-          done
-      - name: Compare every companion case on both engines of each pair
-        env:
-          SAMPLE: ${{ matrix.sample }}
-        run: |
-          mkdir -p reports
-          for root in ${{ matrix.roots }}; do
-            paths=$(python3 oracles/.before-after/pick.py "rules/$root" "$SAMPLE")
-            for pair in 353:c2bf7902766cc1ded7dd6b1c3ad1ecff22876214:d51c2634d92517f40d4348264de0330a5848589c 354:ac82bad532aeb06f3590fb1f0ce8b3f1e9b76ffa:ba853644847fc3815e8ff176ead6954ce6434097; do
-              IFS=: read -r pr old new <<< "$pair"
-              (
-              name="$pr-${root##*/}"
-              timeout 2400 encode/.venv/bin/axiom-encode engine-pin-diff --root "rules/$root" \
-                --old-engine "engines/$old/axiom-rules-engine" --old-engine-ref "$old" \
-                --new-engine "engines/$new/axiom-rules-engine" --new-engine-ref "$new" \
-                --as-of 2026-12-25 --out-dir "$RUNNER_TEMP/diff-$name" $paths > "reports/$name.log" 2>&1 || echo "exit $? for $name" >> "reports/$name.log"
-              tail -c 1500 "reports/$name.log"
-              [ -f "$RUNNER_TEMP/diff-$name/report.json" ] && python3 oracles/.before-after/shrink.py "$RUNNER_TEMP/diff-$name/report.json" "reports/$name.json" || echo "no report for $name"
-              rm -rf "$RUNNER_TEMP/diff-$name"
-              ) &
-            done
-            wait
-          done
+          chmod +x binaries/*/axiom-rules-engine
+          bash oracles/.before-after/clone.sh rules rulespec-us=eedfc4737c820fc06f42a5d3b0acac8c15a8692b
+          python3 oracles/.before-after/more.py binaries rules oracles/.before-after/edges.json more.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: companions-${{ matrix.name }}
-          path: reports
+          name: more
+          path: more.json
           retention-days: 14

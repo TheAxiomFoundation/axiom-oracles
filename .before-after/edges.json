@@ -503,45 +503,6 @@
   "dataset": {
    "inputs": [
     {
-     "name": "vouched",
-     "entity": "Person",
-     "entity_id": "A",
-     "interval": {
-      "start": "2026-01-01",
-      "end": "2026-01-31"
-     },
-     "value": {
-      "kind": "bool",
-      "value": false
-     }
-    },
-    {
-     "name": "vouched",
-     "entity": "Person",
-     "entity_id": "B",
-     "interval": {
-      "start": "2026-01-01",
-      "end": "2026-01-31"
-     },
-     "value": {
-      "kind": "bool",
-      "value": false
-     }
-    },
-    {
-     "name": "vouched",
-     "entity": "Person",
-     "entity_id": "C",
-     "interval": {
-      "start": "2026-01-01",
-      "end": "2026-01-31"
-     },
-     "value": {
-      "kind": "bool",
-      "value": true
-     }
-    },
-    {
      "name": "approved",
      "entity": "Person",
      "entity_id": "A",
