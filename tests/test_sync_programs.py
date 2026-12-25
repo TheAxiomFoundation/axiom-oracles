@@ -97,6 +97,14 @@ def test_sync_keeps_text_that_cites_another_provision(tmp_path, monkeypatch, tex
         assert synced[concept_id]["encoding_note"] == text
 
 
+def test_other_program_keeps_its_title_42_citation(tmp_path):
+    text = "42 USC § 2014(o)"
+    program = {"id": "us:programs/other#eligible", "statute_label": text, "encoding_note": text}
+    path = tmp_path / "programs.json"
+    path.write_text(json.dumps({"programs": [program]}))
+    assert sync_programs.load_existing(path)[program["id"]] == program
+
+
 def test_the_published_programs_cite_no_retired_provision():
     path = sync_programs.REPO_ROOT / "dashboard/public/data/programs.json"
     programs = {p["id"]: p for p in json.loads(path.read_text())["programs"]}
@@ -104,7 +112,7 @@ def test_the_published_programs_cite_no_retired_provision():
     for concept_id, (rule, statute) in SNAP.items():
         assert programs[concept_id]["axiom_target"] == rule
         assert programs[concept_id]["statute_label"] == statute
-    text = json.dumps(list(programs.values()), ensure_ascii=False)
+    text = json.dumps([programs[key] for key in SNAP], ensure_ascii=False)
     assert not sync_programs._RETIRED_CITATION.search(text)
 
 

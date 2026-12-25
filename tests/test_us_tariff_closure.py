@@ -813,6 +813,11 @@ def test_full_reproduction_rejects_artifact_drift(tmp_path):
     assert "program source pin drift" in "; ".join(result.errors)
 
 
+def test_both_tariff_listings_use_the_helper():
+    """The next test shows that the helper reads every name."""
+    assert SCRIPT.read_text().count("_tree_paths(rulespec_root, ") == 2
+
+
 def test_tree_paths_keeps_a_module_whose_name_git_would_quote(tmp_path):
     """A quoted path matches no module prefix, so the module would be missing
     from the closure and from the counts it pins."""

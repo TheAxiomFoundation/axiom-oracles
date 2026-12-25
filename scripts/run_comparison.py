@@ -705,6 +705,8 @@ def main() -> int:
                 "committed report instead of executing on this host (skip "
                 "reason above); the staged report was not published"
             )
+        if not staging.exists() or staging.stat().st_size == 0:
+            raise SystemExit(f"{config['name']}: the run wrote no output file")
         canonical_record = _canonical_record_path(config)
         producer_native_canonical = (
             staging.read_bytes()
@@ -754,8 +756,7 @@ def main() -> int:
         preserve_existing_versioned = bool(
             config["runner"].get("_reemitted_report")
         )
-        # A suite with no dashboard copy is checked too; reading it also refuses
-        # a run that wrote no report at all.
+        # Check suites without a dashboard copy too.
         checked = adapted or _adapt_to_v2(
             staging, runner_type, config, suite=config["name"]
         )
@@ -5306,8 +5307,8 @@ def _snap_qc_cola_marker_reason(rulespec_root: Path, fiscal_year: int) -> str | 
     if cola_dir.is_dir() and any(cola_dir.glob("*.yaml")):
         return None
     return (
-        f"rulespec checkout at {rulespec_root} has no "
-        f"fy-{fiscal_year}-cola SNAP COLA modules"
+        f"rulespec checkout has no fy-{fiscal_year}-cola SNAP COLA modules "
+        f"at {rulespec_root}"
     )
 
 
@@ -5399,6 +5400,9 @@ def _reemit_snap_qc_committed_report(
     if committed is not None and committed.exists():
         output.write_text(committed.read_text())
         return
+    # Each probe names what is missing first. A local path or an error's own
+    # text comes after " at " or in brackets, and isn't for a public report.
+    reason = re.split(r" at | \(", reason)[0]
     output.write_text(
         json.dumps(
             {
@@ -5460,10 +5464,8 @@ def _run_snap_qc_compare(runner: dict, output: Path) -> None:
 
     skip_reason = _snap_qc_skip_reason(runner, params, fiscal_year)
     if skip_reason is not None:
-        # Mark the re-emit so provenance never resolves the report-recorded
-        # rulespec_root PATH to its current SHA: with the CI workspace
-        # materializer cloning that path fresh at main HEAD, resolving it
-        # would stamp a skipped run's re-emitted numbers as fresh (#296).
+        # A re-emitted run used no checkout, so its provenance must record no
+        # RuleSpec commit: today's would make the old numbers look fresh (#296).
         runner["_reemitted_report"] = True
         _reemit_snap_qc_committed_report(runner, params, output, skip_reason)
         return

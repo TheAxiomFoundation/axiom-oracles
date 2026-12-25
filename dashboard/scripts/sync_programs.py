@@ -165,7 +165,10 @@ def load_existing(programs_json: Path) -> dict[str, dict]:
     payload = json.loads(programs_json.read_text())
     programs = payload.get("programs", [])
     for program in programs:
-        # Curated text survives a sync, unless it cites a retired provision.
+        if canonical_concept_id(program["id"]) not in (
+            Concepts.SNAP_ELIGIBLE, Concepts.SNAP_BENEFIT
+        ):
+            continue
         for field in ("statute_label", "encoding_note"):
             if _RETIRED_CITATION.search(program.get(field) or ""):
                 del program[field]

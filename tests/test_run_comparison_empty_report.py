@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from contextlib import nullcontext
 
 import pytest
 import yaml
@@ -104,14 +103,17 @@ def test_a_run_that_compared_something_still_publishes(monkeypatch, tmp_path):
     assert served["provenance"]["generated_at"]
 
 
-@pytest.mark.parametrize("report", [_report(0, 0), None])
-def test_a_suite_without_a_dashboard_copy_is_checked_too(monkeypatch, tmp_path, report):
-    with pytest.raises(json.JSONDecodeError) if report is None else nullcontext():
-        outcome, published, _ = _run(
-            monkeypatch, tmp_path, report, dashboard_copy=False
-        )
-        assert "compared nothing" in outcome and published == []
-    assert not list((tmp_path / "reports").glob("made-up*"))
+def test_a_suite_without_a_dashboard_copy_is_checked_too(monkeypatch, tmp_path):
+    outcome, published, _ = _run(monkeypatch, tmp_path, _report(0, 0), dashboard_copy=False)
+    assert "compared nothing" in outcome and published == []
+
+
+@pytest.mark.parametrize("dashboard_copy", [False, True])
+def test_runner_writes_no_report(monkeypatch, tmp_path, dashboard_copy):
+    outcome, published, target = _run(monkeypatch, tmp_path, None, dashboard_copy=dashboard_copy)
+    assert outcome == "made-up: the run wrote no output file"
+    assert published == []
+    assert target.read_text() == COMMITTED
 
 
 def test_a_first_skip_does_not_replace_a_report_published_meanwhile(
