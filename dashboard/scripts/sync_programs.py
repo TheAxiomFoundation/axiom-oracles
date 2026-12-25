@@ -116,7 +116,7 @@ def jurisdiction_for(corpus_root: Path) -> dict:
         return {"label": "United Kingdom", "scope": "federal", "country": "UK"}
     if country == "ca":
         return {"label": "Federal (Canada)", "scope": "federal", "country": "CA"}
-    return {"label": corpus_root.name, "scope": "unknown"}
+    return {"label": corpus_root.name, "scope": "unknown", "country": country.upper()}
 
 
 def extract_rule_names(yaml_path: Path) -> set[str]:
@@ -145,7 +145,7 @@ def build_rule_index(corpus_roots: list[Path]) -> dict[str, list[dict]]:
             sys.stderr.write(f"warning: corpus root not found: {root}\n")
             continue
         jurisdiction = jurisdiction_for(root)
-        for yaml_path in root.rglob("*.yaml"):
+        for yaml_path in sorted(root.rglob("*.yaml")):
             if yaml_path.name.endswith(".test.yaml"):
                 continue
             for name in extract_rule_names(yaml_path):
@@ -214,20 +214,29 @@ def main() -> int:
 
         prior = existing.get(concept_id, {})
 
-        # Detect coverage by checking every alias of this concept across the
-        # corpus. Aliases default to the rule name in the axiom_target but can
-        # be hand-extended in programs.json (e.g., SNAP benefit also matches
-        # ``snap_allotment``, the actual output rule used by state encodings).
-        canonical_rule = (
-            axiom_target.split("#", 1)[1] if "#" in axiom_target else None
-        )
+        parts = axiom_target if isinstance(axiom_target, list) else [axiom_target]
+        names = [part["name"] if isinstance(part, dict) else part for part in parts]
+        rules = [name.split("#", 1)[-1] for name in names]
         aliases = list(prior.get("rule_aliases") or [])
-        if canonical_rule and canonical_rule not in aliases:
-            aliases.insert(0, canonical_rule)
+        # Keep curated bare-name aliases intact, but always search the target too.
+        if not aliases or isinstance(axiom_target, list) or "#" in names[0]:
+            aliases = [rule for rule in rules if rule not in aliases] + aliases
 
-        coverage = []
-        for alias in aliases:
-            coverage.extend(rule_index.get(alias, []))
+        if isinstance(axiom_target, list):
+            # Lists are sums. A single component cannot establish coverage.
+            matches = [rule_index.get(rule, []) for rule in rules]
+            complete = set.intersection(*[{e["corpus"] for e in group} for group in matches])
+            coverage = [e for group in matches for e in group if e["corpus"] in complete]
+        else:
+            country = None
+            if isinstance(axiom_target, dict):
+                country = axiom_target["scope"]["geoid"]
+            coverage = [
+                entry
+                for alias in dict.fromkeys(rules + aliases)
+                for entry in rule_index.get(alias, [])
+                if not country or entry.get("country") == country
+            ]
 
         # Dedupe coverage by (corpus, file), preferring entries where the
         # canonical alias matched (more precise) over later ones.
@@ -256,11 +265,13 @@ def main() -> int:
             "id": concept_id,
             "name": concept.get("description", concept_id),
             "category": concept.get("category"),
-            "axiom_ref": axiom_target.split("#", 1)[0],
+            "axiom_ref": " + ".join(name.split("#", 1)[0] for name in names),
             "axiom_target": axiom_target,
             "statute_label": prior.get(
                 "statute_label",
-                STATUTE_LABELS.get(concept_id, _statute_label(axiom_target)),
+                STATUTE_LABELS.get(
+                    concept_id, " + ".join(_statute_label(name) for name in names)
+                ),
             ),
             "comparison": concept.get("comparison"),
             "tolerance": concept.get("tolerance"),
