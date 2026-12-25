@@ -4,7 +4,9 @@ import json
 import math
 import os
 import subprocess
+import sys
 import tempfile
+import types
 from itertools import permutations
 from pathlib import Path
 from types import SimpleNamespace
@@ -895,19 +897,65 @@ def test_uk_grid_live_generation_is_not_marked(monkeypatch, tmp_path, runner_nam
     assert "_reemitted_report" not in runner
 
 
-def test_snap_qc_runner_writes_v2_shell_when_no_committed_report(monkeypatch, tmp_path):
+@pytest.mark.parametrize(
+    "case, reason",
+    [
+        ("bridge", "snap_qc_compare bridge unavailable"),
+        ("csv", "QC public-use file not found"),
+        ("engine", "engine resolution failed"),
+        ("binary", "axiom-rules-engine binary not built"),
+        ("root", "rulespec root not found"),
+        ("modules", "rulespec checkout has no fy-2024-cola SNAP COLA modules"),
+    ],
+)
+def test_snap_qc_runner_writes_v2_shell_when_no_committed_report(
+    monkeypatch, tmp_path, capsys, case, reason
+):
     """With nothing committed yet, the skip path writes a valid empty v2 report
-    recording the skip reason, so the weekly matrix never crashes on a first run."""
+    with the reason, so the weekly matrix never crashes on a first run. The probe
+    itself gives each reason, and no local path gets into the report."""
     run_comparison = load_run_comparison_module()
-
     monkeypatch.setattr(run_comparison, "DASHBOARD_DATA_DIR", tmp_path / "empty")
-    monkeypatch.setattr(
-        run_comparison, "_snap_qc_skip_reason", lambda *_a, **_k: "no engine here"
+
+    def module(name, **values):
+        made = types.ModuleType(f"axiom_oracles.bridges.{name}")
+        made.__file__ = str(tmp_path / f"{name}.py")
+        vars(made).update(values)
+        monkeypatch.setitem(sys.modules, made.__name__, made)
+        monkeypatch.setattr(f"axiom_oracles.bridges.{name}", made, raising=False)
+
+    def workspace(_raw):
+        if case == "engine":
+            raise PermissionError(13, "Permission denied", str(tmp_path))
+        return tmp_path
+
+    binary = tmp_path / "engine"
+    module(
+        "snap_populace",
+        resolve_workspace_root=workspace,
+        resolve_axiom_binary=lambda *_: binary,
     )
+    compare = {} if case == "bridge" else {"run_snap_qc_comparison": None}
+    module("snap_qc_compare", **compare)
+    if case != "csv":
+        monkeypatch.setattr(
+            "axiom_oracles.populations.snap_qc.qc_csv_path", lambda *_: tmp_path
+        )
+    if case in ("root", "modules"):
+        binary.touch()
+    if case == "modules":
+        (tmp_path / "rulespec-us").mkdir()
 
     output = tmp_path / "report.json"
     run_comparison._run_snap_qc_compare(
-        {"parameters": {"suite": "co-snap-qc", "dashboard_filename": "missing.json"}},
+        {
+            "parameters": {
+                "suite": "co-snap-qc",
+                "dashboard_filename": "missing.json",
+                "data_dir": str(tmp_path / "data"),
+                "rulespec_root": str(tmp_path / "rulespec-us"),
+            }
+        },
         output,
     )
 
@@ -915,7 +963,10 @@ def test_snap_qc_runner_writes_v2_shell_when_no_committed_report(monkeypatch, tm
     assert report["schema_version"] == "axiom.comparison_report.v2"
     assert report["suite"] == "co-snap-qc"
     assert report["case_count"] == 0
-    assert report["errors"] == ["skipped: no engine here"]
+    assert report["errors"] == [f"skipped: {reason}"]
+    assert str(tmp_path) not in output.read_text()
+    # The console names the place.
+    assert str(tmp_path) in capsys.readouterr().out
 
 
 def test_gettsim_synthetic_runner_registered_and_reemits_committed_report(

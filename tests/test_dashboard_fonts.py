@@ -45,6 +45,7 @@ def test_every_font_file_comes_from_a_locked_package():
     )
     assert len(files) == 11
     declared = json.loads((DASHBOARD / "package.json").read_text())["dependencies"]
+    assert not (DASHBOARD / "package-lock.json").exists()
     lock = (DASHBOARD / "bun.lock").read_text()
     for package in set(files):
         version = declared[package]
@@ -66,6 +67,23 @@ def test_characters_outside_latin_have_their_own_file(family, characters):
     for character in characters:
         assert any(_holds(value, character) for value in extended), character
         assert not any(_holds(value, character) for value in latin), character
+
+
+@pytest.mark.parametrize(
+    "name, family, weight, size",
+    [("sans", "Geist", "300 700", "104.76%"), ("mono", "JetBrains Mono", "400 600", "134.59%")],
+)
+def test_font_weights_and_fallback_metrics(name, family, weight, size):
+    definitions = LAYOUT.split("localFont({")[1:]
+    [latin] = [block.split("});")[0] for block in definitions if f"--font-{name}-latin" in block]
+    assert "adjustFontFallback: false" in latin
+    assert f'weight: "{weight}"' in latin
+
+    faces = re.findall(r"@font-face \{([^}]*)\}", FONTS)
+    extended = [face for face in faces if f'"{family} Extended"' in face]
+    assert extended and all(f"font-weight: {weight};" in face for face in extended)
+    [fallback] = [face for face in faces if f'"{family} Fallback"' in face]
+    assert f"size-adjust: {size};" in fallback
 
 
 def test_the_font_variables_end_in_the_metric_fallbacks():

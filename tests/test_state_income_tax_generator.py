@@ -953,6 +953,8 @@ def test_no_other_committed_grid_misses_the_law_year_its_suite_asks_for():
             ).read_text()
         )
         checked += 1
-        if params["state"] not in _GRIDS_STILL_AT_2024_LAW:
+        if params["state"] in _GRIDS_STILL_AT_2024_LAW:
+            assert report["taxsim_law_year"] != params["taxsim_law_year"], path.name
+        else:
             assert report["taxsim_law_year"] == params["taxsim_law_year"], path.name
     assert checked >= len(_GRIDS_STILL_AT_2024_LAW)
