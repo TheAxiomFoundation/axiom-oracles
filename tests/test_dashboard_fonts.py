@@ -45,6 +45,7 @@ def test_every_font_file_comes_from_a_locked_package():
     )
     assert len(files) == 11
     declared = json.loads((DASHBOARD / "package.json").read_text())["dependencies"]
+    assert not (DASHBOARD / "package-lock.json").exists()
     lock = (DASHBOARD / "bun.lock").read_text()
     for package in set(files):
         version = declared[package]
