@@ -449,7 +449,28 @@ jobs:
           AXIOM_RULES_ENGINE_BIN: ${{ runner.temp }}/medicaid-chip-engine/release/axiom-rules-engine
           AXIOM_RULESPEC_ROOT: ${{ github.workspace }}/.ci/rulespec-us
           AXIOM_REQUIRE_CO_MEDICAID_CHIP_TESTS: "1"
-        run: uv run pytest -q -ra tests/test_co_medicaid_chip_program.py
+        run: >-
+          uv run pytest -q -ra tests/test_co_medicaid_chip_program.py
+          --junitxml=${{ runner.temp }}/medicaid-chip.xml
+
+      # A skipped test passes pytest. So count what ran.
+      - name: Every household ran and nothing was skipped
+        env:
+          REPORT: ${{ runner.temp }}/medicaid-chip.xml
+          HOUSEHOLDS: "129"
+        run: |
+          python3 - <<'PY'
+          import os
+          import xml.etree.ElementTree as ET
+
+          cases = list(ET.parse(os.environ["REPORT"]).iter("testcase"))
+          skipped = [case.get("name") for case in cases if case.find("skipped") is not None]
+          name = "test_household_gets_the_answer_the_law_gives["
+          households = [case for case in cases if case.get("name").startswith(name)]
+          print(f"{len(cases)} tests, {len(households)} households, {len(skipped)} skipped")
+          if skipped or len(households) != int(os.environ["HOUSEHOLDS"]):
+              raise SystemExit(f"expected {os.environ['HOUSEHOLDS']} households and no skip: {skipped}")
+          PY
 
   # The GETTSIM adapter's live oracle tests skip when the optional dependency
   # is absent, and the dev sync above cannot install it (the gettsim extra is
