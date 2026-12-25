@@ -296,13 +296,13 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             ${{ runner.temp }}/relation-engine-target
-          key: relation-engine-${{ runner.os }}-1.94.1-97dee1004b2cb4006766746315037e8ba4e2cfad-6031295780586e255b37e2bc7d5df880897ad6b4
+          key: relation-engine-${{ runner.os }}-1.94.1-ac82bad532aeb06f3590fb1f0ce8b3f1e9b76ffa-6031295780586e255b37e2bc7d5df880897ad6b4
 
       - name: Checkout strict engine (mandatory relation typing and filtered kinds)
         uses: actions/checkout@v4
         with:
           repository: TheAxiomFoundation/axiom-rules-engine
-          ref: 97dee1004b2cb4006766746315037e8ba4e2cfad
+          ref: ac82bad532aeb06f3590fb1f0ce8b3f1e9b76ffa
           path: .ci/relation-engine-strict
           token: ${{ secrets.GITHUB_TOKEN }}
 
