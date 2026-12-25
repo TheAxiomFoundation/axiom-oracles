@@ -705,6 +705,8 @@ def main() -> int:
                 "committed report instead of executing on this host (skip "
                 "reason above); the staged report was not published"
             )
+        if not staging.exists() or staging.stat().st_size == 0:
+            raise SystemExit(f"{config['name']}: no report was written")
         canonical_record = _canonical_record_path(config)
         producer_native_canonical = (
             staging.read_bytes()
@@ -754,8 +756,7 @@ def main() -> int:
         preserve_existing_versioned = bool(
             config["runner"].get("_reemitted_report")
         )
-        # A suite with no dashboard copy is checked too; reading it also refuses
-        # a run that wrote no report at all.
+        # Check suites without a dashboard copy too.
         checked = adapted or _adapt_to_v2(
             staging, runner_type, config, suite=config["name"]
         )
