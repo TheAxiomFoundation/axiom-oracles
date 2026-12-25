@@ -531,11 +531,9 @@ outputs:
         "us-ks:programs/tanf/fy-2026#ks_tanf_extra",
         country="us",
     )
-    assert fallback is not None
-    assert fallback.legal_id == "us-ks:"
-    assert fallback.match_type == "prefix"
-    assert fallback.mapping_type == "not_comparable"
-    assert fallback.candidate_priority == "P4"
+    # The jurisdiction-wide "us-ks:" fallback was split by program (2026-12):
+    # an unmapped Kansas TANF program output is now unmapped, not hidden.
+    assert fallback is None
 
 
 def test_policyengine_coverage_classifies_new_york_tanf_program_output(tmp_path):
@@ -5064,17 +5062,82 @@ rules:
 """,
     )
 
+    _write_rulespec_file(
+        tmp_path / "rulespec-us" / "us-il/policies/dhs/csmm/pm-01-01.yaml",
+        """format: rulespec/v1
+rules:
+  - name: csmm_helper
+    kind: derived
+    versions:
+      - effective_from: '2026-01-01'
+        formula: '1'
+""",
+    )
+
     report = build_policyengine_coverage_report(tmp_path)
 
-    assert report["total_outputs"] == 1
-    assert report["status_counts"] == {"known_not_comparable": 1}
-    item = report["items"][0]
-    assert item["legal_id"] == (
-        "us-il:statutes/320/30/3#remaining_equity_deferral_capacity"
+    assert report["total_outputs"] == 2
+    items = {item["legal_id"]: item for item in report["items"]}
+    # PolicyEngine models the Senior Citizens Real Estate Tax Deferral
+    # (il_scretd), so the statute output is no longer hidden by a "us-il:"
+    # fallback: it is unmapped until it gets a reviewed mapping.
+    deferral = items["us-il:statutes/320/30/3#remaining_equity_deferral_capacity"]
+    assert deferral["status"] == "unmapped"
+    assert deferral["mapping_type"] is None
+    # The Cash, SNAP and Medical manual keeps the original classification.
+    manual = items["us-il:policies/dhs/csmm/pm-01-01#csmm_helper"]
+    assert manual["status"] == "known_not_comparable"
+    assert manual["candidate_priority"] == "P4"
+    assert "IL statutes" in str(manual["rationale"])
+
+
+_STATE_OUTPUTS_UNHIDDEN_BY_SPLIT = (
+    "us-al:statutes/40-18-15#x",
+    "us-az:policies/des/faa5/na-categorical-eligibility/basic-categorical-eligibility#x",
+    "us-az:statutes/43-1023#x",
+    "us-ca:policies/cdss/calworks/x#x",
+    "us-co:statutes/39/39-22-104#x",
+    "us-co:regulations/8-ccr-1403-1/3.111#x",
+    "us-fl:policies/dcf/ess-program-policy-manual/1400-technical-requirements-fs-tca/x#x",
+    "us-ga:policies/dfcs/snap/x#x",
+    "us-tx:policies/hhs/texas-works-handbook/x#x",
+    "us-ar:policies/income_tax/pilot_liability_pipeline#x",
+    "us-xx-new:policies/anything#x",
+)
+_STATE_OUTPUTS_KEPT_BY_SPLIT = (
+    "us-az:regulations/aac/title-6/x#x",
+    "us-ca:regulations/cdss/eas/x#x",
+    "us-co:regulations/9-ccr-2503-5/3.520.77#x",
+    "us-co:statutes/39/39-26-115#x",
+    "us-co:statutes/39/39-2-130#x",
+    "us-fl:policies/dcf/ess-program-policy-manual/2600-calculation-of-benefits/x#x",
+    "us-ct:policies/dss/upm/4520-10#x",
+    "us-ms:anything#x",
+)
+
+
+def test_state_blanket_prefixes_are_split_by_program():
+    """Whole-jurisdiction prefixes no longer hide programs PolicyEngine models.
+
+    Only "us-ms:" (no outputs) stays whole. Outputs under a state program that
+    PolicyEngine-US models are unmapped; directories whose program the path
+    does not settle keep a narrower not-comparable prefix.
+    """
+    registry = load_policyengine_registry()
+    whole = sorted(
+        mapping.legal_id
+        for mapping in registry.prefix_mappings
+        if mapping.country == "us" and mapping.legal_id.endswith(":")
     )
-    assert item["mapping_type"] == "not_comparable"
-    assert item["candidate_priority"] == "P4"
-    assert "IL statutes" in str(item["rationale"])
+    assert whole == ["us-ms:"]
+    for legal_id in _STATE_OUTPUTS_UNHIDDEN_BY_SPLIT:
+        assert registry.mapping_for_legal_id(legal_id, country="us") is None, legal_id
+    for legal_id in _STATE_OUTPUTS_KEPT_BY_SPLIT:
+        mapping = registry.mapping_for_legal_id(legal_id, country="us")
+        assert mapping is not None, legal_id
+        assert mapping.match_type == "prefix", legal_id
+        assert mapping.mapping_type == "not_comparable", legal_id
+        assert mapping.candidate_priority == "P4", legal_id
 
 
 def test_policyengine_coverage_classifies_medicaid_work_requirement_prefixes(tmp_path):
@@ -9909,14 +9972,16 @@ rules:
 
     report = build_policyengine_coverage_report(tmp_path, program="ccap")
 
-    assert report["status_counts"] == {"known_not_comparable": 1}
+    # PolicyEngine models Georgia CAPS (gov/states/ga/decal/caps), so the
+    # manual output is unmapped rather than hidden by a "us-ga:" fallback.
+    assert report["status_counts"] == {"unmapped": 1}
     item = report["items"][0]
     assert item["legal_id"] == (
         "us-ga:policies/decal/caps/appendix-a-income-limits"
         "#initial_eligibility_income_limit"
     )
     assert item["program"] == "ccap"
-    assert item["mapping_type"] == "not_comparable"
+    assert item["mapping_type"] is None
     assert item["tested"] is True
 
 
@@ -10655,14 +10720,33 @@ rules:
 """,
     )
 
+    _write_rulespec_file(
+        tmp_path / "rulespec-us-co" / "statutes/39/39-29-999.yaml",
+        """format: rulespec/v1
+rules:
+  - name: unmapped_colorado_severance_tax_output
+    kind: derived
+    versions:
+      - effective_from: '2024-01-01'
+        formula: '1'
+""",
+    )
+
     report = build_policyengine_coverage_report(tmp_path, program="tax")
 
-    assert report["total_outputs"] == 1
-    # The jurisdiction-wide `us-co:` prefix mapping classifies the output as
-    # not comparable (no exact mapping exists for it); program inference
-    # still runs because prefix entries carry no program.
-    assert report["status_counts"] == {"known_not_comparable": 1}
-    item = report["items"][0]
+    assert report["total_outputs"] == 2
+    items = {item["legal_id"]: item for item in report["items"]}
+    # Article 22 (income tax) has no Colorado prefix since the 2026-12 split:
+    # the output is unmapped, and program inference still tags it as tax.
+    # Other title 39 articles keep a not-comparable prefix per article.
+    severance = items[
+        "us-co:statutes/39/39-29-999#unmapped_colorado_severance_tax_output"
+    ]
+    assert severance["status"] == "known_not_comparable"
+    assert "outside article 22" in str(severance["rationale"])
+    assert report["status_counts"] == {"known_not_comparable": 1, "unmapped": 1}
+    item = items["us-co:statutes/39/39-22-999#unmapped_colorado_tax_output"]
+    assert item["status"] == "unmapped"
     assert item["legal_id"] == (
         "us-co:statutes/39/39-22-999#unmapped_colorado_tax_output"
     )

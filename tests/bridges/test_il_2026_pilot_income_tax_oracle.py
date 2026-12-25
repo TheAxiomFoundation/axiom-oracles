@@ -152,11 +152,9 @@ def test_il_2026_exact_records_precede_broad_state_fallback() -> None:
     assert exact.policyengine_variable == (
         "il_income_tax_before_non_refundable_credits"
     )
-    assert broad is not None
-    assert broad.legal_id == "us-il:"
-    assert broad.match_type == "prefix"
-    assert broad.mapping_type == "not_comparable"
-    assert broad.candidate_priority == "P4"
+    # The jurisdiction-wide "us-xx:" fallback was split by program (2026-12):
+    # this output is now unmapped, so rulespec-us declares it pending.
+    assert broad is None
 
 
 @pytest.mark.parametrize("program", [None, "tax"])

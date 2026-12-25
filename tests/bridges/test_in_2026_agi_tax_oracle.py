@@ -106,16 +106,9 @@ def test_indiana_exact_mapping_precedes_unchanged_broad_fallback() -> None:
     assert exact.match_type == "exact"
     assert exact.mapping_type == "direct_variable"
     assert exact.policyengine_variable == "in_agi_tax"
-    assert broad is not None
-    assert broad.legal_id == "us-in:"
-    assert broad.match_type == "prefix"
-    assert broad.mapping_type == "not_comparable"
-    assert broad.candidate_priority == "P4"
-    assert broad.rationale == (
-        "PolicyEngine-US does not model IN agency policy manuals or state "
-        "regulations at output granularity; comparable state outputs carry "
-        "exact mappings which take precedence over this prefix."
-    )
+    # The jurisdiction-wide "us-xx:" fallback was split by program (2026-12):
+    # this output is now unmapped, so rulespec-us declares it pending.
+    assert broad is None
 
 
 @pytest.mark.parametrize("program", [None, "tax"])

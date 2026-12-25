@@ -139,10 +139,9 @@ def test_ga_2026_exact_records_precede_the_broad_state_fallback() -> None:
     assert public.comparison == "money"
     assert public.candidate_priority is None
 
-    assert broad_fallback is not None
-    assert broad_fallback.match_type == "prefix"
-    assert broad_fallback.mapping_type == "not_comparable"
-    assert broad_fallback.candidate_priority == "P4"
+    # The jurisdiction-wide "us-xx:" fallback was split by program (2026-12):
+    # this output is now unmapped, so rulespec-us declares it pending.
+    assert broad_fallback is None
 
 
 @pytest.mark.parametrize("program", [None, "tax"])
