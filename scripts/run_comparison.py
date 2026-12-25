@@ -5306,8 +5306,8 @@ def _snap_qc_cola_marker_reason(rulespec_root: Path, fiscal_year: int) -> str | 
     if cola_dir.is_dir() and any(cola_dir.glob("*.yaml")):
         return None
     return (
-        f"rulespec checkout at {rulespec_root} has no "
-        f"fy-{fiscal_year}-cola SNAP COLA modules"
+        f"rulespec checkout has no fy-{fiscal_year}-cola SNAP COLA modules "
+        f"at {rulespec_root}"
     )
 
 
@@ -5399,6 +5399,10 @@ def _reemit_snap_qc_committed_report(
     if committed is not None and committed.exists():
         output.write_text(committed.read_text())
         return
+    # The file, binary and checkout probes put the local path last.
+    summary, _, path = reason.partition(" at ")
+    if path and summary.endswith(("not found", "not built", "SNAP COLA modules")):
+        reason = summary
     output.write_text(
         json.dumps(
             {

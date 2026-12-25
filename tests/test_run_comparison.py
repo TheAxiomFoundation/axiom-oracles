@@ -895,15 +895,29 @@ def test_uk_grid_live_generation_is_not_marked(monkeypatch, tmp_path, runner_nam
     assert "_reemitted_report" not in runner
 
 
-def test_snap_qc_runner_writes_v2_shell_when_no_committed_report(monkeypatch, tmp_path):
+@pytest.mark.parametrize("reason", [
+    "QC public-use file not found",
+    "axiom-rules-engine binary not built",
+    "rulespec root not found",
+    "rulespec checkout has no fy-2024-cola SNAP COLA modules",
+    "no engine here",
+    "engine resolution failed (stopped at startup)",
+])
+def test_snap_qc_runner_writes_v2_shell_when_no_committed_report(
+    monkeypatch, tmp_path, capsys, reason
+):
     """With nothing committed yet, the skip path writes a valid empty v2 report
     recording the skip reason, so the weekly matrix never crashes on a first run."""
     run_comparison = load_run_comparison_module()
 
     monkeypatch.setattr(run_comparison, "DASHBOARD_DATA_DIR", tmp_path / "empty")
-    monkeypatch.setattr(
-        run_comparison, "_snap_qc_skip_reason", lambda *_a, **_k: "no engine here"
-    )
+    if reason.startswith("rulespec checkout"):
+        full = run_comparison._snap_qc_cola_marker_reason(tmp_path, 2024)
+    elif reason == "no engine here" or reason.startswith("engine resolution"):
+        full = reason
+    else:
+        full = f"{reason} at {tmp_path / 'qc_pub_fy2024.csv'}"
+    monkeypatch.setattr(run_comparison, "_snap_qc_skip_reason", lambda *_: full)
 
     output = tmp_path / "report.json"
     run_comparison._run_snap_qc_compare(
@@ -915,7 +929,8 @@ def test_snap_qc_runner_writes_v2_shell_when_no_committed_report(monkeypatch, tm
     assert report["schema_version"] == "axiom.comparison_report.v2"
     assert report["suite"] == "co-snap-qc"
     assert report["case_count"] == 0
-    assert report["errors"] == ["skipped: no engine here"]
+    assert full in capsys.readouterr().out
+    assert report["errors"] == [f"skipped: {reason}"]
 
 
 def test_gettsim_synthetic_runner_registered_and_reemits_committed_report(
