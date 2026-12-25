@@ -148,6 +148,24 @@ def test_each_person_and_the_household_get_their_own_facts(data) -> None:
     }
 
 
+def test_the_newer_engine_gets_the_names_of_the_modules_that_read_the_inputs() -> None:
+    program = small_program()
+    program["derived"][-1].pop("id")
+    program["derived"][-1]["expr"]["condition"] = is_true("a_choice_of_the_program")
+    asked, _ = grid.inputs_asked(program, ["snap_benefit"])
+    assert asked["household_size"].request_names == {"us:test#input.household_size"}
+    assert asked["a_choice_of_the_program"].request_names == {"a_choice_of_the_program"}
+    values = {"household_size": {"h": 2}, "a_choice_of_the_program": {"h": False}}
+    names = [
+        [found["name"] for found in grid.request(program, values, [], 2, "2026-10", ["snap_benefit"], *more)["dataset"]["inputs"]]
+        for more in ([], [asked])
+    ]
+    assert names == [
+        ["us:program#input.household_size", "us:program#input.a_choice_of_the_program"],
+        ["us:test#input.household_size", "a_choice_of_the_program"],
+    ]
+
+
 def test_an_input_that_the_map_lacks_stops_the_run(data) -> None:
     program = small_program(size="something_new")
     with pytest.raises(grid.GridError, match="doesn't list.*something_new"):
@@ -417,14 +435,14 @@ def test_other_facts_block_the_state(data, change) -> None:
     assert row_of(results, "us-ca", "H1", "2026-09")["status"] == grid.FACTS_DIFFER
     verdict = results["state_verdicts"]["us-ca"]
     assert verdict["verdict"] == "not passed"
-    assert "1 rows: facts not the same" in verdict["reasons"]
+    assert "facts not the same: 1 row" in verdict["reasons"]
     assert grid.problems(results, data)
 
 
 def test_a_state_passes_only_without_an_open_fault_or_a_typed_result(data) -> None:
     axiom, pe = sides(data, "joined")
     verdict = grid.compare(data, axiom, pe, RUN)["state_verdicts"]["us-al"]
-    assert verdict["reasons"] == ["E1 stands (our program is wrong) in 1 rows", "typed in, not tested: household_is_categorically_eligible"]
+    assert verdict["reasons"] == ["E1 stands in 1 row: our program is wrong", "typed in, not tested: household_is_categorically_eligible"]
     clean = [{"status": grid.EQUAL}]
     assert grid.state_verdict(data["explanations"], {"typed_results": []}, clean) == {"verdict": "passed", "reasons": []}
 

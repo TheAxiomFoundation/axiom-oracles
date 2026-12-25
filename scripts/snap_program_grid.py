@@ -131,6 +131,9 @@ class Asked:
 
     yes_or_no: bool = False
     entities: set[str] = dataclasses.field(default_factory=set)
+    # The names under which a newer engine takes the input: by the module of a
+    # rule that reads it, or bare when that rule belongs to the program itself.
+    request_names: set[str] = dataclasses.field(default_factory=set)
 
 
 def inputs_asked(program: dict, outputs: list[str]) -> tuple[dict[str, Asked], set[str]]:
@@ -145,14 +148,17 @@ def inputs_asked(program: dict, outputs: list[str]) -> tuple[dict[str, Asked], s
     seen: set[str] = set()
     pending = list(outputs)
 
-    def walk(node: Any, entity: str) -> None:
+    def walk(node: Any, entity: str, owner: str | None) -> None:
         if isinstance(node, list):
             for item in node:
-                walk(item, entity)
+                walk(item, entity, owner)
         elif isinstance(node, dict):
             kind = node.get("kind")
             if kind in ("input", "input_or_else"):
-                asked.setdefault(node["name"], Asked()).entities.add(entity)
+                need = asked.setdefault(node["name"], Asked())
+                need.entities.add(entity)
+                module = owner.split("#", 1)[0] if owner and "#" in owner else ""
+                need.request_names.add(f"{module}#input.{node['name']}" if module else node["name"])
             if kind == "comparison":
                 sides = [node["left"], node["right"]]
                 if any(side["kind"] == "literal" and side["value"]["kind"] == "bool" for side in sides):
@@ -162,10 +168,10 @@ def inputs_asked(program: dict, outputs: list[str]) -> tuple[dict[str, Asked], s
             for key, value in node.items():
                 if isinstance(value, str) and value in rules:
                     pending.append(value)
-                walk(value, "Person" if key == "where" else entity)
+                walk(value, "Person" if key == "where" else entity, owner)
 
     for relation in program["relations"]:
-        walk(relation.get("derivation"), "Person")
+        walk(relation.get("derivation"), "Person", relation["name"])
     while pending:
         name = pending.pop()
         if name in seen:
@@ -174,7 +180,7 @@ def inputs_asked(program: dict, outputs: list[str]) -> tuple[dict[str, Asked], s
             raise GridError(f"the program has no rule named {name}")
         seen.add(name)
         body = {key: value for key, value in rules[name].items() if key not in ("name", "source")}
-        walk(body, "Person" if rules[name].get("entity") == "Person" else "Household")
+        walk(body, "Person" if rules[name].get("entity") == "Person" else "Household", rules[name].get("id"))
     return asked, seen
 
 
@@ -288,7 +294,11 @@ def step_rules(program_map: dict, program: dict) -> dict[str, str]:
     return dict(program_map["steps"])
 
 
-def request(program: dict, values: dict, relations: list[str], size: int, month: str, names: list[str]) -> dict:
+def request(
+    program: dict, values: dict, relations: list[str], size: int, month: str, names: list[str],
+    asked: dict[str, Asked] | None = None,
+) -> dict:
+    """The engine's request. With ``asked`` it names each input as a newer engine wants it."""
     interval = month_bounds(month)
     ids = {rule["name"]: rule.get("id", rule["name"]) for rule in program["derived"]}
 
@@ -300,7 +310,7 @@ def request(program: dict, values: dict, relations: list[str], size: int, month:
         "dataset": {
             "inputs": [
                 {
-                    "name": f"us:program#input.{name}",
+                    "name": min(asked[name].request_names) if asked else f"us:program#input.{name}",
                     "entity": "Household" if identifier == "h" else "Person",
                     "entity_id": identifier,
                     "interval": interval,
@@ -500,10 +510,12 @@ def run_state(data: dict, facts: dict, state: str, built: dict, engine: str, sec
     for household, case in facts["households"].items():
         for month in facts["months"]:
             values = program_inputs(program_map, facts, asked, household, state, month)
-            asked_for[household, month] = request(program, values, relations, case["people"], month, names)
-            for binary, target in ((engine, rows), (second, again)):
-                if binary:
-                    target.append({"state": state, "household": household, "month": month, **_attempt(binary, built["artifact"], asked_for[household, month], program, steps)})
+            key = {"state": state, "household": household, "month": month}
+            wanted = (program, values, relations, case["people"], month, names)
+            asked_for[household, month] = request(*wanted)
+            rows.append({**key, **_attempt(engine, built["artifact"], asked_for[household, month], program, steps)})
+            if second:
+                again.append({**key, **_attempt(second, built["artifact"], request(*wanted, asked), program, steps)})
     diagnostics = []
     for case in diagnostic_cases(data["explanations"], built["stamp"]["build"], state):
         changed = artifact
@@ -522,7 +534,7 @@ def run_state(data: dict, facts: dict, state: str, built: dict, engine: str, sec
         inputs_asked=len(asked),
         typed_results=sorted(name for name, (kind, _) in listed.items() if kind == "typed_result"),
         state_choices=sorted(name for name, (kind, _) in listed.items() if kind == "state_choice"),
-        facts_the_program_does_not_take=sorted(set(always) - used - {"work_program_hours"}),
+        facts_the_program_does_not_take=sorted(set(always) - used - {"work_program_hours", "other_income"}),
         state_utility_amounts=facts["states"][state]["utility_amounts"],
     )
     return {"program": built["stamp"], "rows": rows, "second_engine_rows": again, "diagnostics": diagnostics}
@@ -801,30 +813,40 @@ def compare_row(data: dict, facts: dict, key: tuple[str, str, str], build: str, 
     return {**row, "status": EXPLAINED}
 
 
+def _rows(count: int) -> str:
+    return f"{count} row" if count == 1 else f"{count} rows"
+
+
 def state_verdict(explanations: dict, program: dict, rows: list[dict]) -> dict:
     """Apart from the check: a State passes only when nothing of ours is open."""
     reasons = []
     for status in (ERROR, UNEXPLAINED, FACTS_DIFFER):
         if count := sum(row["status"] == status for row in rows):
-            reasons.append(f"{count} rows: {status}")
+            reasons.append(f"{status}: {_rows(count)}")
     for name, entry in explanations["explanations"].items():
         count = sum(row.get("explanation") == name for row in rows)
         if count and entry["who_is_wrong"] != "the law leaves a choice":
-            reasons.append(f"{name} stands ({entry['who_is_wrong']} is wrong) in {count} rows")
+            reasons.append(f"{name} stands in {_rows(count)}: {entry['who_is_wrong']} is wrong")
     if program["typed_results"]:
         reasons.append(f"typed in, not tested: {', '.join(program['typed_results'])}")
     return {"verdict": "not passed" if reasons else "passed", "reasons": reasons}
 
 
 def second_engine_report(axiom: dict) -> dict:
+    """The same built programs on the newer engine, apart from the comparison."""
     stamp, rows, again = axiom["stamp"]["second_engine"], axiom["rows"], axiom["second_engine_rows"]
     if not again:
         return stamp
-    differences = [
-        {key: first[key] for key in ("state", "household", "month")} | {"first": first.get("error", first.get("benefit")), "second": other.get("error", other.get("benefit"))}
+    others = [
+        {key: first[key] for key in ("state", "household", "month")}
+        | {"first": first.get("error", first.get("benefit")), "second": other.get("error", other.get("benefit"))}
         for first, other in zip(rows, again, strict=True) if first != other
     ]
-    return {**stamp, "rows": len(again), "rows_with_the_same_answer_and_steps": len(again) - len(differences), "differences": differences}
+    refused = sum("error" in other for other in again)
+    return {
+        **stamp, "rows": len(again), "rows_with_the_same_answer_and_steps": len(again) - len(others),
+        "rows_it_did_not_answer": refused, "rows_that_are_not_the_same": others,
+    }
 
 
 def compare(data: dict, axiom: dict, pe: dict, run: dict) -> dict:
@@ -981,7 +1003,7 @@ def summary(results: dict) -> str:
     lines += [f"- {state[3:].upper()}: {verdict['verdict']}. {'; '.join(verdict['reasons'])}" for state, verdict in results["state_verdicts"].items()]
     second = results["second_engine"]
     if "rows" in second:
-        lines += ["", f"The same built programs on engine `{second['commit'][:9]}`: {second['rows_with_the_same_answer_and_steps']} of {second['rows']} rows have the same answer and steps."]
+        lines += ["", f"The same built programs on engine `{second['commit'][:9]}`: {second['rows_with_the_same_answer_and_steps']} of {second['rows']} rows have the same answer and steps, and {second['rows_it_did_not_answer']} got no answer."]
     else:
         lines += ["", f"Second engine: {second.get('status')}"]
     return "\n".join(lines) + "\n"

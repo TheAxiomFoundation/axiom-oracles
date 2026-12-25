@@ -43,7 +43,7 @@ explanations:
     law: A State may round each step to a dollar, or keep the cents until net income. The two ways can end a dollar apart.
     source: 7 CFR 273.10(e)(1)(ii) and (e)(2)(ii)
     issue: https://github.com/TheAxiomFoundation/rulespec-us/issues/1302
-    sentence: Our program rounds the shelter cost to a dollar first and gives 559 dollars; PolicyEngine keeps the 50 cents until the end and gives 558. Both are allowed, and the State's own choice decides. The issue asks for Colorado's; the other ten aren't looked up yet.
+    sentence: Our program rounds the shelter cost to a dollar first and gives 559 dollars; PolicyEngine keeps the 50 cents until the end and gives 558. Both are allowed, and the State's own choice decides. The issue asks which way Colorado rounds; the other ten States aren't looked up yet.
     cases:
       - {when: joined, household: H4, month: "2026-10", programs: all, eligible: [true, true], benefit: [559, 558], first_step: [shelter_deduction, 597, 596.5], closing_change: [rounding]}
   E3:
