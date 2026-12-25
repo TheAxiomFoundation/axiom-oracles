@@ -1,0 +1,2424 @@
+{
+ "353 self-read, records without a loop": {
+  "program": {
+   "parameters": [],
+   "relations": [
+    {
+     "name": "sponsor_of",
+     "arity": 2,
+     "slot_entities": [
+      "Person",
+      "Person"
+     ]
+    },
+    {
+     "name": "selected",
+     "arity": 2,
+     "slot_entities": [
+      "Person",
+      "Person"
+     ],
+     "derivation": {
+      "source_relation": "sponsor_of",
+      "current_slot": 0,
+      "related_slot": 1,
+      "slot_entities": [
+       "Person",
+       "Person"
+      ],
+      "predicate": {
+       "kind": "or",
+       "items": [
+        {
+         "kind": "comparison",
+         "op": "eq",
+         "left": {
+          "kind": "input",
+          "name": "vouched"
+         },
+         "right": {
+          "kind": "literal",
+          "value": {
+           "kind": "bool",
+           "value": true
+          }
+         }
+        },
+        {
+         "kind": "comparison",
+         "op": "eq",
+         "left": {
+          "kind": "only_related",
+          "relation": "selected",
+          "current_slot": 0,
+          "related_slot": 1,
+          "value": {
+           "kind": "input",
+           "name": "approved"
+          }
+         },
+         "right": {
+          "kind": "literal",
+          "value": {
+           "kind": "bool",
+           "value": true
+          }
+         }
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "derived": [
+    {
+     "name": "total",
+     "entity": "Person",
+     "dtype": "integer",
+     "semantics": "scalar",
+     "expr": {
+      "kind": "count_related",
+      "relation": "selected",
+      "current_slot": 0,
+      "related_slot": 1
+     }
+    }
+   ]
+  },
+  "dataset": {
+   "inputs": [
+    {
+     "name": "vouched",
+     "entity": "Person",
+     "entity_id": "A",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": false
+     }
+    },
+    {
+     "name": "vouched",
+     "entity": "Person",
+     "entity_id": "B",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": false
+     }
+    },
+    {
+     "name": "vouched",
+     "entity": "Person",
+     "entity_id": "C",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": true
+     }
+    },
+    {
+     "name": "approved",
+     "entity": "Person",
+     "entity_id": "A",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": false
+     }
+    },
+    {
+     "name": "approved",
+     "entity": "Person",
+     "entity_id": "B",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": false
+     }
+    },
+    {
+     "name": "approved",
+     "entity": "Person",
+     "entity_id": "C",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": true
+     }
+    }
+   ],
+   "relations": [
+    {
+     "name": "sponsor_of",
+     "tuple": [
+      "A",
+      "B"
+     ],
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     }
+    },
+    {
+     "name": "sponsor_of",
+     "tuple": [
+      "B",
+      "C"
+     ],
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     }
+    }
+   ]
+  },
+  "queries": [
+   {
+    "entity_id": "A",
+    "period": {
+     "period_kind": "month",
+     "start": "2026-01-01",
+     "end": "2026-01-31"
+    },
+    "outputs": [
+     "total"
+    ]
+   }
+  ]
+ },
+ "353 self-read, records with a loop": {
+  "program": {
+   "parameters": [],
+   "relations": [
+    {
+     "name": "sponsor_of",
+     "arity": 2,
+     "slot_entities": [
+      "Person",
+      "Person"
+     ]
+    },
+    {
+     "name": "selected",
+     "arity": 2,
+     "slot_entities": [
+      "Person",
+      "Person"
+     ],
+     "derivation": {
+      "source_relation": "sponsor_of",
+      "current_slot": 0,
+      "related_slot": 1,
+      "slot_entities": [
+       "Person",
+       "Person"
+      ],
+      "predicate": {
+       "kind": "or",
+       "items": [
+        {
+         "kind": "comparison",
+         "op": "eq",
+         "left": {
+          "kind": "input",
+          "name": "vouched"
+         },
+         "right": {
+          "kind": "literal",
+          "value": {
+           "kind": "bool",
+           "value": true
+          }
+         }
+        },
+        {
+         "kind": "comparison",
+         "op": "eq",
+         "left": {
+          "kind": "only_related",
+          "relation": "selected",
+          "current_slot": 0,
+          "related_slot": 1,
+          "value": {
+           "kind": "input",
+           "name": "approved"
+          }
+         },
+         "right": {
+          "kind": "literal",
+          "value": {
+           "kind": "bool",
+           "value": true
+          }
+         }
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "derived": [
+    {
+     "name": "total",
+     "entity": "Person",
+     "dtype": "integer",
+     "semantics": "scalar",
+     "expr": {
+      "kind": "count_related",
+      "relation": "selected",
+      "current_slot": 0,
+      "related_slot": 1
+     }
+    }
+   ]
+  },
+  "dataset": {
+   "inputs": [
+    {
+     "name": "vouched",
+     "entity": "Person",
+     "entity_id": "A",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": false
+     }
+    },
+    {
+     "name": "vouched",
+     "entity": "Person",
+     "entity_id": "B",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": false
+     }
+    },
+    {
+     "name": "vouched",
+     "entity": "Person",
+     "entity_id": "C",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": false
+     }
+    },
+    {
+     "name": "approved",
+     "entity": "Person",
+     "entity_id": "A",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": false
+     }
+    },
+    {
+     "name": "approved",
+     "entity": "Person",
+     "entity_id": "B",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": false
+     }
+    },
+    {
+     "name": "approved",
+     "entity": "Person",
+     "entity_id": "C",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": false
+     }
+    }
+   ],
+   "relations": [
+    {
+     "name": "sponsor_of",
+     "tuple": [
+      "A",
+      "B"
+     ],
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     }
+    },
+    {
+     "name": "sponsor_of",
+     "tuple": [
+      "B",
+      "A"
+     ],
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     }
+    }
+   ]
+  },
+  "queries": [
+   {
+    "entity_id": "A",
+    "period": {
+     "period_kind": "month",
+     "start": "2026-01-01",
+     "end": "2026-01-31"
+    },
+    "outputs": [
+     "total"
+    ]
+   }
+  ]
+ },
+ "353 self-read behind an or that already holds": {
+  "program": {
+   "parameters": [],
+   "relations": [
+    {
+     "name": "sponsor_of",
+     "arity": 2,
+     "slot_entities": [
+      "Person",
+      "Person"
+     ]
+    },
+    {
+     "name": "selected",
+     "arity": 2,
+     "slot_entities": [
+      "Person",
+      "Person"
+     ],
+     "derivation": {
+      "source_relation": "sponsor_of",
+      "current_slot": 0,
+      "related_slot": 1,
+      "slot_entities": [
+       "Person",
+       "Person"
+      ],
+      "predicate": {
+       "kind": "or",
+       "items": [
+        {
+         "kind": "comparison",
+         "op": "eq",
+         "left": {
+          "kind": "literal",
+          "value": {
+           "kind": "bool",
+           "value": true
+          }
+         },
+         "right": {
+          "kind": "literal",
+          "value": {
+           "kind": "bool",
+           "value": true
+          }
+         }
+        },
+        {
+         "kind": "comparison",
+         "op": "eq",
+         "left": {
+          "kind": "only_related",
+          "relation": "selected",
+          "current_slot": 0,
+          "related_slot": 1,
+          "value": {
+           "kind": "input",
+           "name": "approved"
+          }
+         },
+         "right": {
+          "kind": "literal",
+          "value": {
+           "kind": "bool",
+           "value": true
+          }
+         }
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "derived": [
+    {
+     "name": "total",
+     "entity": "Person",
+     "dtype": "integer",
+     "semantics": "scalar",
+     "expr": {
+      "kind": "count_related",
+      "relation": "selected",
+      "current_slot": 0,
+      "related_slot": 1
+     }
+    }
+   ]
+  },
+  "dataset": {
+   "inputs": [
+    {
+     "name": "vouched",
+     "entity": "Person",
+     "entity_id": "A",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": false
+     }
+    },
+    {
+     "name": "vouched",
+     "entity": "Person",
+     "entity_id": "B",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": false
+     }
+    },
+    {
+     "name": "vouched",
+     "entity": "Person",
+     "entity_id": "C",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": true
+     }
+    },
+    {
+     "name": "approved",
+     "entity": "Person",
+     "entity_id": "A",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": false
+     }
+    },
+    {
+     "name": "approved",
+     "entity": "Person",
+     "entity_id": "B",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": false
+     }
+    },
+    {
+     "name": "approved",
+     "entity": "Person",
+     "entity_id": "C",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": true
+     }
+    }
+   ],
+   "relations": [
+    {
+     "name": "sponsor_of",
+     "tuple": [
+      "A",
+      "B"
+     ],
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     }
+    },
+    {
+     "name": "sponsor_of",
+     "tuple": [
+      "B",
+      "C"
+     ],
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     }
+    }
+   ]
+  },
+  "queries": [
+   {
+    "entity_id": "A",
+    "period": {
+     "period_kind": "month",
+     "start": "2026-01-01",
+     "end": "2026-01-31"
+    },
+    "outputs": [
+     "total"
+    ]
+   }
+  ]
+ },
+ "353 self-read in a relation that no rule reads": {
+  "program": {
+   "parameters": [],
+   "relations": [
+    {
+     "name": "sponsor_of",
+     "arity": 2,
+     "slot_entities": [
+      "Person",
+      "Person"
+     ]
+    },
+    {
+     "name": "selected",
+     "arity": 2,
+     "slot_entities": [
+      "Person",
+      "Person"
+     ],
+     "derivation": {
+      "source_relation": "sponsor_of",
+      "current_slot": 0,
+      "related_slot": 1,
+      "slot_entities": [
+       "Person",
+       "Person"
+      ],
+      "predicate": {
+       "kind": "or",
+       "items": [
+        {
+         "kind": "comparison",
+         "op": "eq",
+         "left": {
+          "kind": "input",
+          "name": "vouched"
+         },
+         "right": {
+          "kind": "literal",
+          "value": {
+           "kind": "bool",
+           "value": true
+          }
+         }
+        },
+        {
+         "kind": "comparison",
+         "op": "eq",
+         "left": {
+          "kind": "only_related",
+          "relation": "selected",
+          "current_slot": 0,
+          "related_slot": 1,
+          "value": {
+           "kind": "input",
+           "name": "approved"
+          }
+         },
+         "right": {
+          "kind": "literal",
+          "value": {
+           "kind": "bool",
+           "value": true
+          }
+         }
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "derived": [
+    {
+     "name": "seven",
+     "entity": "Person",
+     "dtype": "integer",
+     "semantics": "scalar",
+     "expr": {
+      "kind": "literal",
+      "value": {
+       "kind": "integer",
+       "value": 7
+      }
+     }
+    }
+   ]
+  },
+  "dataset": {
+   "inputs": [
+    {
+     "name": "vouched",
+     "entity": "Person",
+     "entity_id": "A",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": false
+     }
+    },
+    {
+     "name": "vouched",
+     "entity": "Person",
+     "entity_id": "B",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": false
+     }
+    },
+    {
+     "name": "vouched",
+     "entity": "Person",
+     "entity_id": "C",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": true
+     }
+    },
+    {
+     "name": "approved",
+     "entity": "Person",
+     "entity_id": "A",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": false
+     }
+    },
+    {
+     "name": "approved",
+     "entity": "Person",
+     "entity_id": "B",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": false
+     }
+    },
+    {
+     "name": "approved",
+     "entity": "Person",
+     "entity_id": "C",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": true
+     }
+    }
+   ],
+   "relations": [
+    {
+     "name": "sponsor_of",
+     "tuple": [
+      "A",
+      "B"
+     ],
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     }
+    },
+    {
+     "name": "sponsor_of",
+     "tuple": [
+      "B",
+      "C"
+     ],
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     }
+    }
+   ]
+  },
+  "queries": [
+   {
+    "entity_id": "A",
+    "period": {
+     "period_kind": "month",
+     "start": "2026-01-01",
+     "end": "2026-01-31"
+    },
+    "outputs": [
+     "seven"
+    ]
+   }
+  ]
+ },
+ "353 two relations that read each other": {
+  "program": {
+   "parameters": [],
+   "relations": [
+    {
+     "name": "sponsor_of",
+     "arity": 2,
+     "slot_entities": [
+      "Person",
+      "Person"
+     ]
+    },
+    {
+     "name": "selected",
+     "arity": 2,
+     "slot_entities": [
+      "Person",
+      "Person"
+     ],
+     "derivation": {
+      "source_relation": "sponsor_of",
+      "current_slot": 0,
+      "related_slot": 1,
+      "slot_entities": [
+       "Person",
+       "Person"
+      ],
+      "predicate": {
+       "kind": "or",
+       "items": [
+        {
+         "kind": "comparison",
+         "op": "eq",
+         "left": {
+          "kind": "input",
+          "name": "vouched"
+         },
+         "right": {
+          "kind": "literal",
+          "value": {
+           "kind": "bool",
+           "value": true
+          }
+         }
+        },
+        {
+         "kind": "comparison",
+         "op": "eq",
+         "left": {
+          "kind": "only_related",
+          "relation": "inner",
+          "current_slot": 0,
+          "related_slot": 1,
+          "value": {
+           "kind": "input",
+           "name": "approved"
+          }
+         },
+         "right": {
+          "kind": "literal",
+          "value": {
+           "kind": "bool",
+           "value": true
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "name": "inner",
+     "arity": 2,
+     "slot_entities": [
+      "Person",
+      "Person"
+     ],
+     "derivation": {
+      "source_relation": "sponsor_of",
+      "current_slot": 0,
+      "related_slot": 1,
+      "slot_entities": [
+       "Person",
+       "Person"
+      ],
+      "predicate": {
+       "kind": "or",
+       "items": [
+        {
+         "kind": "comparison",
+         "op": "eq",
+         "left": {
+          "kind": "input",
+          "name": "vouched"
+         },
+         "right": {
+          "kind": "literal",
+          "value": {
+           "kind": "bool",
+           "value": true
+          }
+         }
+        },
+        {
+         "kind": "comparison",
+         "op": "eq",
+         "left": {
+          "kind": "only_related",
+          "relation": "selected",
+          "current_slot": 0,
+          "related_slot": 1,
+          "value": {
+           "kind": "input",
+           "name": "approved"
+          }
+         },
+         "right": {
+          "kind": "literal",
+          "value": {
+           "kind": "bool",
+           "value": true
+          }
+         }
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "derived": [
+    {
+     "name": "total",
+     "entity": "Person",
+     "dtype": "integer",
+     "semantics": "scalar",
+     "expr": {
+      "kind": "count_related",
+      "relation": "selected",
+      "current_slot": 0,
+      "related_slot": 1
+     }
+    }
+   ]
+  },
+  "dataset": {
+   "inputs": [
+    {
+     "name": "vouched",
+     "entity": "Person",
+     "entity_id": "A",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": false
+     }
+    },
+    {
+     "name": "vouched",
+     "entity": "Person",
+     "entity_id": "B",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": false
+     }
+    },
+    {
+     "name": "vouched",
+     "entity": "Person",
+     "entity_id": "C",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": true
+     }
+    },
+    {
+     "name": "approved",
+     "entity": "Person",
+     "entity_id": "A",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": false
+     }
+    },
+    {
+     "name": "approved",
+     "entity": "Person",
+     "entity_id": "B",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": false
+     }
+    },
+    {
+     "name": "approved",
+     "entity": "Person",
+     "entity_id": "C",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": true
+     }
+    }
+   ],
+   "relations": [
+    {
+     "name": "sponsor_of",
+     "tuple": [
+      "A",
+      "B"
+     ],
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     }
+    },
+    {
+     "name": "sponsor_of",
+     "tuple": [
+      "B",
+      "C"
+     ],
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     }
+    }
+   ]
+  },
+  "queries": [
+   {
+    "entity_id": "A",
+    "period": {
+     "period_kind": "month",
+     "start": "2026-01-01",
+     "end": "2026-01-31"
+    },
+    "outputs": [
+     "total"
+    ]
+   }
+  ]
+ },
+ "353 one only_related read and one membership test": {
+  "program": {
+   "parameters": [],
+   "relations": [
+    {
+     "name": "sponsor_of",
+     "arity": 2,
+     "slot_entities": [
+      "Person",
+      "Person"
+     ]
+    },
+    {
+     "name": "selected",
+     "arity": 2,
+     "slot_entities": [
+      "Person",
+      "Person"
+     ],
+     "derivation": {
+      "source_relation": "sponsor_of",
+      "current_slot": 0,
+      "related_slot": 1,
+      "slot_entities": [
+       "Person",
+       "Person"
+      ],
+      "predicate": {
+       "kind": "or",
+       "items": [
+        {
+         "kind": "comparison",
+         "op": "eq",
+         "left": {
+          "kind": "input",
+          "name": "vouched"
+         },
+         "right": {
+          "kind": "literal",
+          "value": {
+           "kind": "bool",
+           "value": true
+          }
+         }
+        },
+        {
+         "kind": "relation_member",
+         "relation": "inner",
+         "current_slot": 0,
+         "related_slot": 1
+        }
+       ]
+      }
+     }
+    },
+    {
+     "name": "inner",
+     "arity": 2,
+     "slot_entities": [
+      "Person",
+      "Person"
+     ],
+     "derivation": {
+      "source_relation": "sponsor_of",
+      "current_slot": 0,
+      "related_slot": 1,
+      "slot_entities": [
+       "Person",
+       "Person"
+      ],
+      "predicate": {
+       "kind": "or",
+       "items": [
+        {
+         "kind": "comparison",
+         "op": "eq",
+         "left": {
+          "kind": "input",
+          "name": "vouched"
+         },
+         "right": {
+          "kind": "literal",
+          "value": {
+           "kind": "bool",
+           "value": true
+          }
+         }
+        },
+        {
+         "kind": "comparison",
+         "op": "eq",
+         "left": {
+          "kind": "only_related",
+          "relation": "selected",
+          "current_slot": 0,
+          "related_slot": 1,
+          "value": {
+           "kind": "input",
+           "name": "approved"
+          }
+         },
+         "right": {
+          "kind": "literal",
+          "value": {
+           "kind": "bool",
+           "value": true
+          }
+         }
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "derived": [
+    {
+     "name": "total",
+     "entity": "Person",
+     "dtype": "integer",
+     "semantics": "scalar",
+     "expr": {
+      "kind": "count_related",
+      "relation": "selected",
+      "current_slot": 0,
+      "related_slot": 1
+     }
+    }
+   ]
+  },
+  "dataset": {
+   "inputs": [
+    {
+     "name": "vouched",
+     "entity": "Person",
+     "entity_id": "A",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": false
+     }
+    },
+    {
+     "name": "vouched",
+     "entity": "Person",
+     "entity_id": "B",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": false
+     }
+    },
+    {
+     "name": "vouched",
+     "entity": "Person",
+     "entity_id": "C",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": true
+     }
+    },
+    {
+     "name": "approved",
+     "entity": "Person",
+     "entity_id": "A",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": false
+     }
+    },
+    {
+     "name": "approved",
+     "entity": "Person",
+     "entity_id": "B",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": false
+     }
+    },
+    {
+     "name": "approved",
+     "entity": "Person",
+     "entity_id": "C",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": true
+     }
+    }
+   ],
+   "relations": [
+    {
+     "name": "sponsor_of",
+     "tuple": [
+      "A",
+      "B"
+     ],
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     }
+    },
+    {
+     "name": "sponsor_of",
+     "tuple": [
+      "B",
+      "C"
+     ],
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     }
+    }
+   ]
+  },
+  "queries": [
+   {
+    "entity_id": "A",
+    "period": {
+     "period_kind": "month",
+     "start": "2026-01-01",
+     "end": "2026-01-31"
+    },
+    "outputs": [
+     "total"
+    ]
+   }
+  ]
+ },
+ "353 cycle that passes through a rule": {
+  "program": {
+   "parameters": [],
+   "relations": [
+    {
+     "name": "sponsor_of",
+     "arity": 2,
+     "slot_entities": [
+      "Person",
+      "Person"
+     ]
+    },
+    {
+     "name": "selected",
+     "arity": 2,
+     "slot_entities": [
+      "Person",
+      "Person"
+     ],
+     "derivation": {
+      "source_relation": "sponsor_of",
+      "current_slot": 0,
+      "related_slot": 1,
+      "slot_entities": [
+       "Person",
+       "Person"
+      ],
+      "predicate": {
+       "kind": "or",
+       "items": [
+        {
+         "kind": "comparison",
+         "op": "eq",
+         "left": {
+          "kind": "input",
+          "name": "vouched"
+         },
+         "right": {
+          "kind": "literal",
+          "value": {
+           "kind": "bool",
+           "value": true
+          }
+         }
+        },
+        {
+         "kind": "comparison",
+         "op": "gt",
+         "left": {
+          "kind": "derived",
+          "name": "z"
+         },
+         "right": {
+          "kind": "literal",
+          "value": {
+           "kind": "integer",
+           "value": 0
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "name": "inner",
+     "arity": 2,
+     "slot_entities": [
+      "Person",
+      "Person"
+     ],
+     "derivation": {
+      "source_relation": "sponsor_of",
+      "current_slot": 0,
+      "related_slot": 1,
+      "slot_entities": [
+       "Person",
+       "Person"
+      ],
+      "predicate": {
+       "kind": "or",
+       "items": [
+        {
+         "kind": "comparison",
+         "op": "eq",
+         "left": {
+          "kind": "input",
+          "name": "vouched"
+         },
+         "right": {
+          "kind": "literal",
+          "value": {
+           "kind": "bool",
+           "value": true
+          }
+         }
+        },
+        {
+         "kind": "comparison",
+         "op": "eq",
+         "left": {
+          "kind": "only_related",
+          "relation": "selected",
+          "current_slot": 0,
+          "related_slot": 1,
+          "value": {
+           "kind": "input",
+           "name": "approved"
+          }
+         },
+         "right": {
+          "kind": "literal",
+          "value": {
+           "kind": "bool",
+           "value": true
+          }
+         }
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "derived": [
+    {
+     "name": "total",
+     "entity": "Person",
+     "dtype": "integer",
+     "semantics": "scalar",
+     "expr": {
+      "kind": "count_related",
+      "relation": "selected",
+      "current_slot": 0,
+      "related_slot": 1
+     }
+    },
+    {
+     "name": "z",
+     "entity": "Person",
+     "dtype": "integer",
+     "semantics": "scalar",
+     "expr": {
+      "kind": "count_related",
+      "relation": "inner",
+      "current_slot": 0,
+      "related_slot": 1
+     }
+    }
+   ]
+  },
+  "dataset": {
+   "inputs": [
+    {
+     "name": "vouched",
+     "entity": "Person",
+     "entity_id": "A",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": false
+     }
+    },
+    {
+     "name": "vouched",
+     "entity": "Person",
+     "entity_id": "B",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": false
+     }
+    },
+    {
+     "name": "vouched",
+     "entity": "Person",
+     "entity_id": "C",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": true
+     }
+    },
+    {
+     "name": "approved",
+     "entity": "Person",
+     "entity_id": "A",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": false
+     }
+    },
+    {
+     "name": "approved",
+     "entity": "Person",
+     "entity_id": "B",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": false
+     }
+    },
+    {
+     "name": "approved",
+     "entity": "Person",
+     "entity_id": "C",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": true
+     }
+    }
+   ],
+   "relations": [
+    {
+     "name": "sponsor_of",
+     "tuple": [
+      "A",
+      "B"
+     ],
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     }
+    },
+    {
+     "name": "sponsor_of",
+     "tuple": [
+      "B",
+      "C"
+     ],
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     }
+    }
+   ]
+  },
+  "queries": [
+   {
+    "entity_id": "A",
+    "period": {
+     "period_kind": "month",
+     "start": "2026-01-01",
+     "end": "2026-01-31"
+    },
+    "outputs": [
+     "total"
+    ]
+   }
+  ]
+ },
+ "353 control, only_related of another relation": {
+  "program": {
+   "parameters": [],
+   "relations": [
+    {
+     "name": "sponsor_of",
+     "arity": 2,
+     "slot_entities": [
+      "Person",
+      "Person"
+     ]
+    },
+    {
+     "name": "inner",
+     "arity": 2,
+     "slot_entities": [
+      "Person",
+      "Person"
+     ],
+     "derivation": {
+      "source_relation": "sponsor_of",
+      "current_slot": 0,
+      "related_slot": 1,
+      "slot_entities": [
+       "Person",
+       "Person"
+      ],
+      "predicate": {
+       "kind": "comparison",
+       "op": "eq",
+       "left": {
+        "kind": "input",
+        "name": "vouched"
+       },
+       "right": {
+        "kind": "literal",
+        "value": {
+         "kind": "bool",
+         "value": true
+        }
+       }
+      }
+     }
+    },
+    {
+     "name": "selected",
+     "arity": 2,
+     "slot_entities": [
+      "Person",
+      "Person"
+     ],
+     "derivation": {
+      "source_relation": "sponsor_of",
+      "current_slot": 0,
+      "related_slot": 1,
+      "slot_entities": [
+       "Person",
+       "Person"
+      ],
+      "predicate": {
+       "kind": "or",
+       "items": [
+        {
+         "kind": "comparison",
+         "op": "eq",
+         "left": {
+          "kind": "input",
+          "name": "vouched"
+         },
+         "right": {
+          "kind": "literal",
+          "value": {
+           "kind": "bool",
+           "value": true
+          }
+         }
+        },
+        {
+         "kind": "comparison",
+         "op": "eq",
+         "left": {
+          "kind": "only_related",
+          "relation": "inner",
+          "current_slot": 0,
+          "related_slot": 1,
+          "value": {
+           "kind": "input",
+           "name": "approved"
+          }
+         },
+         "right": {
+          "kind": "literal",
+          "value": {
+           "kind": "bool",
+           "value": true
+          }
+         }
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "derived": [
+    {
+     "name": "total",
+     "entity": "Person",
+     "dtype": "integer",
+     "semantics": "scalar",
+     "expr": {
+      "kind": "count_related",
+      "relation": "selected",
+      "current_slot": 0,
+      "related_slot": 1
+     }
+    }
+   ]
+  },
+  "dataset": {
+   "inputs": [
+    {
+     "name": "vouched",
+     "entity": "Person",
+     "entity_id": "A",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": false
+     }
+    },
+    {
+     "name": "vouched",
+     "entity": "Person",
+     "entity_id": "B",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": false
+     }
+    },
+    {
+     "name": "vouched",
+     "entity": "Person",
+     "entity_id": "C",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": true
+     }
+    },
+    {
+     "name": "approved",
+     "entity": "Person",
+     "entity_id": "A",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": false
+     }
+    },
+    {
+     "name": "approved",
+     "entity": "Person",
+     "entity_id": "B",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": false
+     }
+    },
+    {
+     "name": "approved",
+     "entity": "Person",
+     "entity_id": "C",
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     },
+     "value": {
+      "kind": "bool",
+      "value": true
+     }
+    }
+   ],
+   "relations": [
+    {
+     "name": "sponsor_of",
+     "tuple": [
+      "A",
+      "B"
+     ],
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     }
+    },
+    {
+     "name": "sponsor_of",
+     "tuple": [
+      "B",
+      "C"
+     ],
+     "interval": {
+      "start": "2026-01-01",
+      "end": "2026-01-31"
+     }
+    }
+   ]
+  },
+  "queries": [
+   {
+    "entity_id": "A",
+    "period": {
+     "period_kind": "month",
+     "start": "2026-01-01",
+     "end": "2026-01-31"
+    },
+    "outputs": [
+     "total"
+    ]
+   }
+  ]
+ },
+ "354 the missing parameter is read": {
+  "program": {
+   "parameters": [
+    {
+     "name": "rate",
+     "unit": null,
+     "indexed_by": null,
+     "versions": [
+      {
+       "effective_from": "2026-01-01",
+       "values": {
+        "0": {
+         "kind": "integer",
+         "value": 10
+        }
+       }
+      }
+     ]
+    }
+   ],
+   "relations": [],
+   "derived": [
+    {
+     "name": "amount",
+     "entity": "Household",
+     "dtype": "integer",
+     "semantics": "scalar",
+     "expr": {
+      "kind": "parameter_lookup",
+      "parameter": "missing",
+      "index": {
+       "kind": "literal",
+       "value": {
+        "kind": "integer",
+        "value": 0
+       }
+      }
+     }
+    }
+   ]
+  },
+  "dataset": {
+   "inputs": [],
+   "relations": []
+  },
+  "queries": [
+   {
+    "entity_id": "h",
+    "period": {
+     "period_kind": "month",
+     "start": "2026-01-01",
+     "end": "2026-01-31"
+    },
+    "outputs": [
+     "amount"
+    ]
+   }
+  ]
+ },
+ "354 another rule names the missing parameter": {
+  "program": {
+   "parameters": [
+    {
+     "name": "rate",
+     "unit": null,
+     "indexed_by": null,
+     "versions": [
+      {
+       "effective_from": "2026-01-01",
+       "values": {
+        "0": {
+         "kind": "integer",
+         "value": 10
+        }
+       }
+      }
+     ]
+    }
+   ],
+   "relations": [],
+   "derived": [
+    {
+     "name": "amount",
+     "entity": "Household",
+     "dtype": "integer",
+     "semantics": "scalar",
+     "expr": {
+      "kind": "parameter_lookup",
+      "parameter": "rate",
+      "index": {
+       "kind": "literal",
+       "value": {
+        "kind": "integer",
+        "value": 0
+       }
+      }
+     }
+    },
+    {
+     "name": "other",
+     "entity": "Household",
+     "dtype": "integer",
+     "semantics": "scalar",
+     "expr": {
+      "kind": "parameter_lookup",
+      "parameter": "missing",
+      "index": {
+       "kind": "literal",
+       "value": {
+        "kind": "integer",
+        "value": 0
+       }
+      }
+     }
+    }
+   ]
+  },
+  "dataset": {
+   "inputs": [],
+   "relations": []
+  },
+  "queries": [
+   {
+    "entity_id": "h",
+    "period": {
+     "period_kind": "month",
+     "start": "2026-01-01",
+     "end": "2026-01-31"
+    },
+    "outputs": [
+     "amount"
+    ]
+   }
+  ]
+ },
+ "354 the asked rule skips the branch with it": {
+  "program": {
+   "parameters": [
+    {
+     "name": "rate",
+     "unit": null,
+     "indexed_by": null,
+     "versions": [
+      {
+       "effective_from": "2026-01-01",
+       "values": {
+        "0": {
+         "kind": "integer",
+         "value": 10
+        }
+       }
+      }
+     ]
+    }
+   ],
+   "relations": [],
+   "derived": [
+    {
+     "name": "amount",
+     "entity": "Household",
+     "dtype": "integer",
+     "semantics": "scalar",
+     "expr": {
+      "kind": "if",
+      "condition": {
+       "kind": "comparison",
+       "op": "eq",
+       "left": {
+        "kind": "literal",
+        "value": {
+         "kind": "bool",
+         "value": true
+        }
+       },
+       "right": {
+        "kind": "literal",
+        "value": {
+         "kind": "bool",
+         "value": true
+        }
+       }
+      },
+      "then_expr": {
+       "kind": "parameter_lookup",
+       "parameter": "rate",
+       "index": {
+        "kind": "literal",
+        "value": {
+         "kind": "integer",
+         "value": 0
+        }
+       }
+      },
+      "else_expr": {
+       "kind": "parameter_lookup",
+       "parameter": "missing",
+       "index": {
+        "kind": "literal",
+        "value": {
+         "kind": "integer",
+         "value": 0
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  "dataset": {
+   "inputs": [],
+   "relations": []
+  },
+  "queries": [
+   {
+    "entity_id": "h",
+    "period": {
+     "period_kind": "month",
+     "start": "2026-01-01",
+     "end": "2026-01-31"
+    },
+    "outputs": [
+     "amount"
+    ]
+   }
+  ]
+ },
+ "354 the asked parameter alone, another rule names a missing one": {
+  "program": {
+   "parameters": [
+    {
+     "name": "rate",
+     "unit": null,
+     "indexed_by": null,
+     "versions": [
+      {
+       "effective_from": "2026-01-01",
+       "values": {
+        "0": {
+         "kind": "integer",
+         "value": 10
+        }
+       }
+      }
+     ]
+    }
+   ],
+   "relations": [],
+   "derived": [
+    {
+     "name": "other",
+     "entity": "Household",
+     "dtype": "integer",
+     "semantics": "scalar",
+     "expr": {
+      "kind": "parameter_lookup",
+      "parameter": "missing",
+      "index": {
+       "kind": "literal",
+       "value": {
+        "kind": "integer",
+        "value": 0
+       }
+      }
+     }
+    }
+   ]
+  },
+  "dataset": {
+   "inputs": [],
+   "relations": []
+  },
+  "queries": [
+   {
+    "entity_id": "h",
+    "period": {
+     "period_kind": "month",
+     "start": "2026-01-01",
+     "end": "2026-01-31"
+    },
+    "outputs": [
+     "rate"
+    ]
+   }
+  ]
+ },
+ "354 a relation that no rule reads names it": {
+  "program": {
+   "parameters": [
+    {
+     "name": "rate",
+     "unit": null,
+     "indexed_by": null,
+     "versions": [
+      {
+       "effective_from": "2026-01-01",
+       "values": {
+        "0": {
+         "kind": "integer",
+         "value": 10
+        }
+       }
+      }
+     ]
+    }
+   ],
+   "relations": [
+    {
+     "name": "members",
+     "arity": 2,
+     "slot_entities": [
+      "Household",
+      "Person"
+     ]
+    },
+    {
+     "name": "selected",
+     "arity": 2,
+     "slot_entities": [
+      "Household",
+      "Person"
+     ],
+     "derivation": {
+      "source_relation": "members",
+      "current_slot": 0,
+      "related_slot": 1,
+      "predicate": {
+       "kind": "comparison",
+       "op": "gt",
+       "left": {
+        "kind": "parameter_lookup",
+        "parameter": "missing",
+        "index": {
+         "kind": "literal",
+         "value": {
+          "kind": "integer",
+          "value": 0
+         }
+        }
+       },
+       "right": {
+        "kind": "literal",
+        "value": {
+         "kind": "integer",
+         "value": 0
+        }
+       }
+      }
+     }
+    }
+   ],
+   "derived": [
+    {
+     "name": "amount",
+     "entity": "Household",
+     "dtype": "integer",
+     "semantics": "scalar",
+     "expr": {
+      "kind": "parameter_lookup",
+      "parameter": "rate",
+      "index": {
+       "kind": "literal",
+       "value": {
+        "kind": "integer",
+        "value": 0
+       }
+      }
+     }
+    }
+   ]
+  },
+  "dataset": {
+   "inputs": [],
+   "relations": []
+  },
+  "queries": [
+   {
+    "entity_id": "h",
+    "period": {
+     "period_kind": "month",
+     "start": "2026-01-01",
+     "end": "2026-01-31"
+    },
+    "outputs": [
+     "amount"
+    ]
+   }
+  ]
+ },
+ "354 control, every parameter is declared": {
+  "program": {
+   "parameters": [
+    {
+     "name": "rate",
+     "unit": null,
+     "indexed_by": null,
+     "versions": [
+      {
+       "effective_from": "2026-01-01",
+       "values": {
+        "0": {
+         "kind": "integer",
+         "value": 10
+        }
+       }
+      }
+     ]
+    },
+    {
+     "name": "limit",
+     "unit": null,
+     "indexed_by": null,
+     "versions": [
+      {
+       "effective_from": "2026-01-01",
+       "values": {
+        "0": {
+         "kind": "integer",
+         "value": 4
+        }
+       }
+      }
+     ]
+    }
+   ],
+   "relations": [],
+   "derived": [
+    {
+     "name": "amount",
+     "entity": "Household",
+     "dtype": "integer",
+     "semantics": "scalar",
+     "expr": {
+      "kind": "parameter_lookup",
+      "parameter": "rate",
+      "index": {
+       "kind": "literal",
+       "value": {
+        "kind": "integer",
+        "value": 0
+       }
+      }
+     }
+    },
+    {
+     "name": "other",
+     "entity": "Household",
+     "dtype": "integer",
+     "semantics": "scalar",
+     "expr": {
+      "kind": "parameter_lookup",
+      "parameter": "limit",
+      "index": {
+       "kind": "literal",
+       "value": {
+        "kind": "integer",
+        "value": 0
+       }
+      }
+     }
+    }
+   ]
+  },
+  "dataset": {
+   "inputs": [],
+   "relations": []
+  },
+  "queries": [
+   {
+    "entity_id": "h",
+    "period": {
+     "period_kind": "month",
+     "start": "2026-01-01",
+     "end": "2026-01-31"
+    },
+    "outputs": [
+     "amount",
+     "other"
+    ]
+   }
+  ]
+ },
+ "354 an earlier version of the rule names it": {
+  "program": {
+   "parameters": [
+    {
+     "name": "rate",
+     "unit": null,
+     "indexed_by": null,
+     "versions": [
+      {
+       "effective_from": "2026-01-01",
+       "values": {
+        "0": {
+         "kind": "integer",
+         "value": 10
+        }
+       }
+      }
+     ]
+    }
+   ],
+   "relations": [],
+   "derived": [
+    {
+     "name": "amount",
+     "entity": "Household",
+     "dtype": "integer",
+     "semantics": "scalar",
+     "expr": {
+      "kind": "parameter_lookup",
+      "parameter": "rate",
+      "index": {
+       "kind": "literal",
+       "value": {
+        "kind": "integer",
+        "value": 0
+       }
+      }
+     },
+     "versions": [
+      {
+       "effective_from": "2020-01-01",
+       "effective_to": "2025-12-31",
+       "semantics": "scalar",
+       "expr": {
+        "kind": "parameter_lookup",
+        "parameter": "missing",
+        "index": {
+         "kind": "literal",
+         "value": {
+          "kind": "integer",
+          "value": 0
+         }
+        }
+       }
+      },
+      {
+       "effective_from": "2026-01-01",
+       "semantics": "scalar",
+       "expr": {
+        "kind": "parameter_lookup",
+        "parameter": "rate",
+        "index": {
+         "kind": "literal",
+         "value": {
+          "kind": "integer",
+          "value": 0
+         }
+        }
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "dataset": {
+   "inputs": [],
+   "relations": []
+  },
+  "queries": [
+   {
+    "entity_id": "h",
+    "period": {
+     "period_kind": "month",
+     "start": "2026-01-01",
+     "end": "2026-01-31"
+    },
+    "outputs": [
+     "amount"
+    ]
+   }
+  ]
+ }
+}
