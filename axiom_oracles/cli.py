@@ -923,13 +923,6 @@ def compare(
                 err=True,
             )
 
-        # Check the complete selection before executing even the first batch.
-        if "axiom" in (left, right) and axiom_program is None:
-            try:
-                _require_itemization_scope(cases, concept_ids)
-            except RuntimeError as exc:
-                raise click.ClickException(str(exc)) from exc
-
         # Resolved once: small suites (or an explicit flag) persist full
         # evidence — raw input records AND the axiom engine's complete
         # output surface per case.
@@ -972,15 +965,48 @@ def compare(
             taxsim_pin_profile=taxsim_pin_profile,
         )
 
-        comparator = Comparator(mappings)
         stream_case_rows = output_path is not None or not json_output
         with tempfile.TemporaryDirectory(prefix="axiom-oracles-report-") as report_dir:
+            omitted = {}
+            if "axiom" in (left, right) and not requested_concepts:
+                runner = left_runner if left == "axiom" else right_runner
+                if isinstance(runner, AxiomRulesRunner):
+                    try:
+                        omitted = runner.prepare_inferred_outputs(
+                            concept_ids, Path(report_dir)
+                        )
+                    except RuntimeError as exc:
+                        raise click.ClickException(str(exc)) from exc
+                if omitted:
+                    click.echo(
+                        f"Omitted {len(omitted)} concepts the Axiom program can't answer:"
+                        + "".join(
+                            f"\n  {concept}: {'; '.join(reasons.values())}"
+                            for concept, reasons in omitted.items()
+                        ),
+                        err=True,
+                    )
+                    mappings = [m for m in mappings if m.concept_id not in omitted]
+                    if not mappings:
+                        raise click.ClickException("No comparable outputs in the Axiom program.")
+                    concept_ids = tuple(m.concept_id for m in mappings)
+                    cases = [replace(case, outputs=concept_ids) for case in cases]
+
+            # Check the complete selection before executing even the first batch.
+            if "axiom" in (left, right) and axiom_program is None:
+                try:
+                    _require_itemization_scope(cases, concept_ids)
+                except RuntimeError as exc:
+                    raise click.ClickException(str(exc)) from exc
+
+            comparator = Comparator(mappings)
             accumulator = ComparisonReportAccumulator(
                 suite_name=report_suite or suite_name,
                 population=population,
                 locales=case_locales,
                 scope=comparison_scope,
                 mappings=mappings,
+                omitted_axiom_outputs=omitted,
                 case_rows_path=Path(report_dir) / "cases.jsonl"
                 if stream_case_rows
                 else None,

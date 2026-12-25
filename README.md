@@ -425,8 +425,11 @@ tolerances and priorities, and `mismatches_by_kind` so downstream apps can rende
 the same report without duplicating comparison logic.
 
 Comparison mappings define the requested output surface, independently of which
-values the engines return. A missing value on either or both sides remains a
-mismatch; a summed target requires every component, including explicit zeroes.
+values the engines return. If neither the command nor the suite names an output,
+`compare` leaves out the concepts that the compiled Axiom program can't answer and
+lists each with its reason under `omitted_axiom_outputs`. A missing value
+on either or both sides remains a mismatch; a summed target requires every
+component, including explicit zeroes.
 Duplicate or unpaired result IDs and non-finite values raise `ValueError` instead
 of producing a partial agreement report. The report accumulator also checks that
 each submitted case and each requested output appears exactly once, including
