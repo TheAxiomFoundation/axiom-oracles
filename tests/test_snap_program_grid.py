@@ -6,6 +6,8 @@ import copy
 import importlib.util
 import json
 import math
+import os
+import re
 import subprocess
 import sys
 from decimal import Decimal
@@ -13,6 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("snap_program_grid", ROOT / "scripts/snap_program_grid.py")
@@ -20,7 +23,8 @@ grid = importlib.util.module_from_spec(SPEC)
 sys.modules["snap_program_grid"] = grid
 SPEC.loader.exec_module(grid)
 
-RUN = {"created_utc": "2026-12-25T00:00:00Z", "run_url": "https://example.invalid/run", "axiom_oracles_commit": "a" * 40}
+RUN = {"created_utc": "2026-12-25T00:00:00Z", "run_url": "https://example.invalid/run", "axiom_oracles_commit": "a" * 40, "axiom_oracles_head": "9" * 40}
+WORKFLOW = ROOT / ".github/workflows/snap-program-grid.yml"
 
 
 @pytest.fixture
@@ -245,6 +249,109 @@ def test_a_missing_or_endless_answer_is_an_error(data) -> None:
     assert grid.pe_number(596.5000003) == "596.5"
 
 
+def test_utility_amounts_are_read_from_the_build() -> None:
+    program = small_program()
+    table = {"name": "state_utility_amount", "unit": "USD", "versions": [
+        {"effective_from": "2025-10-01", "values": {}}, {"effective_from": "2026-10-01", "values": {}}, {"effective_from": "2027-10-01", "values": {}},
+    ]}
+    program["parameters"] += [table, {**table, "name": "unread_utility_amount"}, {**table, "name": "utility_count", "unit": None}]
+    assert grid.utility_amounts_read(program, ["snap_benefit"], "2026-10") == {}
+    program["derived"][2]["expr"] = {"kind": "add", "items": [{"kind": "parameter", "name": name} for name in ("state_utility_amount", "utility_count")]}
+    assert grid.utility_amounts_read(program, ["snap_benefit"], "2026-10") == {"state_utility_amount": "2026-10-01"}
+    assert grid.utility_amounts_read(program, ["snap_benefit"], "2026-09") == {"state_utility_amount": "2025-10-01"}
+
+
+def test_the_stamp_says_which_utility_amounts_were_read(data, tmp_path, monkeypatch) -> None:
+    program = small_program()
+    program["parameters"].append({"name": "state_utility_amount", "unit": "USD", "versions": [{"effective_from": "2025-10-01", "values": {}}]})
+    program["derived"][2]["expr"] = {"kind": "add", "items": [{"kind": "input", "name": "household_size"}, {"kind": "parameter", "name": "state_utility_amount"}]}
+    artifact = tmp_path / "program.json"
+    artifact.write_text(json.dumps({"program": program}))
+    data["program_inputs"] = small_map(data)
+    data["explanations"]["explanations"] = {}
+    monkeypatch.setattr(grid, "_attempt", lambda *_: {})
+    built = {"artifact": artifact, "stamp": {"build": "one_year"}}
+    stamp = grid.run_state(data, grid.without_law(data["households"]), "us-al", built, "engine", None)["program"]
+    assert stamp["state_utility_amounts"] == {
+        "month": "2026-10", "axiom_read_from_the_build": {"state_utility_amount": "2025-10-01"}, "policyengine_typed_in_not_read": "projected",
+    }
+
+
+# --- facts that a side never takes --------------------------------------------
+
+NOT_TAKEN = {
+    "us-al": "disqualified energy_assistance gave_property_away in_institution lives_in_state other_income resources utility_bills",
+    "us-az": "disqualified gave_property_away in_institution other_income",
+    "us-ca": "energy_assistance gave_property_away other_income",
+    "us-co": "disqualified excluded_income in_institution",
+    "us-fl": "disqualified energy_assistance gave_property_away in_institution lives_in_state other_income resources utility_bills",
+    "us-ga": "disqualified energy_assistance gave_property_away in_institution lives_in_state other_income resources utility_bills",
+    "us-ma": "disqualified gave_property_away in_institution lives_in_state other_income resources",
+    "us-nc": "disqualified energy_assistance gave_property_away in_institution lives_in_state other_income resources utility_bills",
+    "us-ny": "gave_property_away in_institution other_income",
+    "us-sc": "disqualified energy_assistance gave_property_away lives_in_state other_income resources utility_bills",
+    "us-tn": "disqualified energy_assistance gave_property_away in_institution lives_in_state other_income resources utility_bills",
+}
+
+
+def test_every_fact_that_a_side_never_takes_is_open_or_refused(data) -> None:
+    grid.validate_facts(data)
+    facts = data["households"]
+    assert {state: " ".join(grid.facts_program_does_not_take(data["program_inputs"], facts, state)) for state in facts["states"]} == NOT_TAKEN
+
+
+@pytest.mark.parametrize("fact", ["utility_bills", "disqualified", "energy_assistance"])
+def test_a_gap_that_nobody_names_is_refused(data, fact) -> None:
+    gap = data["explanations"]["never_asked"].pop(fact)
+    with pytest.raises(grid.GridError, match=f"never takes {fact}"):
+        grid.validate_facts(data)
+    data["explanations"]["never_asked"][fact] = {**gap, "issues": gap["issues"][1:]}
+    with pytest.raises(grid.GridError, match=f"us-al never takes {fact}"):
+        grid.validate_facts(data)
+
+
+def test_a_fact_that_policyengine_is_not_told_must_be_listed(data) -> None:
+    del data["policyengine_inputs"]["not_told"]["homeless"]
+    with pytest.raises(grid.GridError, match="not_told.*homeless"):
+        grid.validate_facts(data)
+
+
+@pytest.mark.parametrize("place", ["always", "household"])
+@pytest.mark.parametrize("fact, value", [("in_institution", True), ("gave_property_away", True), ("other_income", 100)])
+def test_a_program_refuses_a_stated_fact_that_it_never_takes(data, place, fact, value) -> None:
+    households = data["households"]
+    (households["always"] if place == "always" else households["households"]["H1"])[fact] = value
+    with pytest.raises(grid.GridError, match=f"us-al isn't told {fact}.*H1 says {value}"):
+        small_values(data, small_map(data), small_program())
+
+
+def test_a_household_that_policyengine_would_not_hear_is_refused(data) -> None:
+    pe_map, facts = data["policyengine_inputs"], grid.without_law(data["households"])
+    for fact, plain in pe_map["not_told"].items():
+        changed = copy.deepcopy(facts)
+        changed["households"]["H1"][fact] = not plain if isinstance(plain, bool) else 100
+        with pytest.raises(grid.GridError, match=f"PolicyEngine isn't told {fact}"):
+            grid.policyengine_situation(pe_map, changed, "H1", "us-ca")
+        grid.policyengine_situation(pe_map, changed, "H2", "us-ca")
+    facts["households"]["H1"]["utility_bills"] = True
+    assert grid.policyengine_situation(pe_map, facts, "H1", "us-ca")["spm_units"]["spm_unit"]["has_heating_expense"] == {"2026": True}
+
+
+def test_a_household_may_not_state_an_unknown_fact_or_unstated_aid(data) -> None:
+    data["households"]["households"]["H1"]["application_day"] = 10
+    with pytest.raises(grid.GridError, match="H1 states facts that the grid doesn't know.*application_day"):
+        grid.words(data["households"], "H1", "us-al", "2026-10")
+    data["households"]["households"]["H2"]["cash_assistance"] = True
+    with pytest.raises(grid.GridError, match="cash assistance needs a stated amount"):
+        grid.words(data["households"], "H2", "us-al", "2026-10")
+
+
+def test_georgia_is_told_who_pays_for_shelter(data) -> None:
+    kind, word = grid._listed(data["program_inputs"], "us-ga")["household_not_receiving_free_shelter_throughout_month"]
+    assert kind == "from_household"
+    assert [grid.words(data["households"], name, "us-ga", "2026-10")[word] for name in ("H1", "H2", "H3", "H4")] == [True, True, False, True]
+
+
 # --- PolicyEngine's side ------------------------------------------------------
 
 
@@ -329,6 +436,8 @@ def test_cash_aid_that_nobody_stated_is_read_back(data) -> None:
 # --- compare and check --------------------------------------------------------
 
 
+# Where PolicyEngine 2.277.2 let nobody in by a categorical route in the first runs.
+USES_THE_LIMITS = {"us-tn"}
 NO_SAVINGS_TEST = {"us-al", "us-fl", "us-ga", "us-ma", "us-nc", "us-sc", "us-tn"}
 
 
@@ -353,6 +462,7 @@ def sides(data: dict, build: str, joined: tuple[str, ...] = ()) -> tuple[dict, d
                 theirs.append({
                     **key, "eligible": True, "benefit": grid.plain(law["cents_kept"]["allotment"]), "steps": grid.law_column(law, "cents_kept"),
                     "read_back": {read: found if isinstance(found := words[word], str) else grid.plain(found) for read, word in data["policyengine_inputs"]["read_back"].items()},
+                    "also_read": {grid.CATEGORICAL_ROUTE: "0" if state in USES_THE_LIMITS else "1"},
                     "unearned_items_above_zero": {"alimony_income": grid.plain(case["alimony"])} if case["alimony"] else {},
                 })
         for entry_name, entry in explanations["explanations"].items():
@@ -369,13 +479,13 @@ def sides(data: dict, build: str, joined: tuple[str, ...] = ()) -> tuple[dict, d
             "axiom_corpus_commit": "f" * 40, "corpus_release": "release", "corpus_release_sha256": "0" * 64,
         },
         "files": grid.file_hashes(), "programs": {
-            state: {**program, "build": builds[state], "facts_the_program_does_not_take": ["resources"] if state in NO_SAVINGS_TEST else []}
+            state: {**program, "build": builds[state], "facts_the_program_does_not_take": NOT_TAKEN[state].split()}
             for state in facts["states"]
         },
         "rows": ours, "second_engine_rows": [], "diagnostics": diagnostics,
     }
     pins = data["policyengine_inputs"]["pins"]
-    pe = {"stamp": {**pins, "python": "3.13", "lock_sha256": "1" * 64}, "files": grid.file_hashes(), "rows": theirs}
+    pe = {"stamp": {**pins, "python": "3.13", "lock_sha256": grid.sha256(grid.GRID / "policyengine.lock")}, "files": grid.file_hashes(), "rows": theirs}
     return axiom, pe
 
 
@@ -391,15 +501,15 @@ def test_each_build_gives_its_own_table(data, build) -> None:
     count = results["counts"]
     assert (len(results["rows"]), count["scored"], count["unscored"]) == (88, 77, 11)
     assert count["equal"] + count["equal_answer_different_steps"] == {"joined": 55, "one_year": 33}[build]
-    assert count["explained"] == {"joined": {"E1": 11, "E2": 11}, "one_year": {"E1": 11, "E3": 22, "E4": 11}}[build]
+    assert count["explained"] == {"joined": {"E1": 11, "E2": 7, "E5": 4}, "one_year": {"E1": 11, "E3": 22, "E4": 11}}[build]
     assert "all 11" in grid.summary(results)
 
 
 @pytest.mark.parametrize(
     ("joined", "same", "explained"),
     [
-        (("us-ca", "us-ny"), 37, {"E1": 11, "E2": 2, "E3": 18, "E4": 9}),
-        (("us-al", "us-ca", "us-fl", "us-ga", "us-ma", "us-nc", "us-ny", "us-sc", "us-tn"), 51, {"E1": 11, "E2": 9, "E3": 4, "E4": 2}),
+        (("us-ca", "us-ny"), 37, {"E1": 11, "E3": 18, "E4": 9, "E5": 2}),
+        (("us-al", "us-ca", "us-fl", "us-ga", "us-ma", "us-nc", "us-ny", "us-sc", "us-tn"), 51, {"E1": 11, "E2": 5, "E3": 4, "E4": 2, "E5": 4}),
     ],
 )
 def test_each_program_is_held_to_its_own_build(data, joined, same, explained) -> None:
@@ -413,12 +523,111 @@ def test_each_program_is_held_to_its_own_build(data, joined, same, explained) ->
     assert "both fiscal years: " + " ".join(state[3:].upper() for state in joined) in grid.summary(results)
 
 
+def test_the_rounding_row_is_our_fault_where_the_state_keeps_cents(data) -> None:
+    results = grid.compare(data, *sides(data, "joined"), RUN)
+    named = {row["state"]: row["explanation"] for row in results["rows"] if (row["household"], row["month"]) == ("H4", "2026-10")}
+    assert {state for state, name in named.items() if name == "E5"} == {"us-ca", "us-ga", "us-nc", "us-ny"}
+    assert data["explanations"]["explanations"]["E5"]["who_is_wrong"] == "our program"
+    for row in results["rows"]:
+        if (row["state"], row["household"], row["month"]) == ("us-ny", "H4", "2026-10"):
+            row["explanation"] = "E2"
+    assert any(problem.startswith("us-ny: explained") for problem in grid.problems(results, data))
+
+
 def test_equal_totals_do_not_hide_two_wrong_states(data) -> None:
     results = grid.compare(data, *sides(data, "one_year", ("us-ca",)), RUN)
     results["programs"]["us-ca"]["build"], results["programs"]["us-ny"]["build"] = "one_year", "joined"
     found = grid.problems(results, data)
     assert "us-ca: equal: 3, expected 2" in found
     assert "us-ny: equal: 2, expected 3" in found
+
+
+def test_the_run_can_name_the_programs_that_list_both_years(data) -> None:
+    results = grid.compare(data, *sides(data, "one_year", ("us-ca", "us-ny")), RUN)
+    assert grid.problems(results, data, ["us-ny", "us-ca"]) == []
+    for other in (["us-ca"], ["us-ca", "us-ny", "us-ga"]):
+        assert any("programs that list both fiscal years: ['us-ca', 'us-ny']" in found for found in grid.problems(results, data, other))
+    # One year everywhere is a table of its own, so only the names catch a join that went missing.
+    results = grid.compare(data, *sides(data, "one_year"), RUN)
+    assert grid.problems(results, data) == []
+    assert any("both fiscal years: [], expected ['us-ca', 'us-ny']" in found for found in grid.problems(results, data, ["us-ca", "us-ny"]))
+
+
+@pytest.mark.parametrize("changed", [(0, 1), (0,), (1,)])
+def test_answers_from_other_files_are_refused(data, changed) -> None:
+    both = sides(data, "joined")
+    for side in changed:
+        both[side]["files"] = {**both[side]["files"], "households": "old", "program_inputs": "old"}
+    with pytest.raises(grid.GridError, match=r"ran with other files.*'households', 'program_inputs'"):
+        grid.compare(data, *both, RUN)
+
+
+def test_answers_from_another_lock_file_are_refused(data) -> None:
+    axiom, pe = sides(data, "joined")
+    pe["stamp"]["lock_sha256"] = "1" * 64
+    with pytest.raises(grid.GridError, match="another lock file"):
+        grid.compare(data, axiom, pe, RUN)
+
+
+@pytest.mark.parametrize("named", [[], ["resources"]])
+def test_our_side_may_not_shorten_the_list_of_facts_it_never_takes(data, named) -> None:
+    axiom, pe = sides(data, "joined")
+    axiom["programs"]["us-ga"]["facts_the_program_does_not_take"] = named
+    with pytest.raises(grid.GridError, match="us-ga: our side's list.*isn't the map's"):
+        grid.compare(data, axiom, pe, RUN)
+
+
+@pytest.mark.parametrize("side", [0, 1])
+@pytest.mark.parametrize("change", [{"benefit": "999"}, {"state": "us-tx"}])
+def test_a_row_twice_or_a_row_too_many_is_refused(data, side, change) -> None:
+    both = sides(data, "joined")
+    both[side]["rows"].insert(0, {**both[side]["rows"][0], **change})
+    with pytest.raises(grid.GridError, match="has a row twice, or a row that the grid doesn't ask for"):
+        grid.compare(data, *both, RUN)
+
+
+def test_results_from_other_files_do_not_pass(data) -> None:
+    results = grid.compare(data, *sides(data, "joined"), RUN)
+    results["stamp"]["files"] = {**results["stamp"]["files"], "explanations": "0" * 64}
+    assert "the results come from other fact or map files than the ones here" in grid.problems(results, data)
+
+
+@pytest.mark.parametrize("name", ["rulespec_us_commit", "axiom_oracles_commit", "axiom_oracles_head"])
+@pytest.mark.parametrize("value", ["PUT-THE-FULL-HASH-HERE", "main", "da9828ae8"])
+def test_a_stamp_without_a_full_commit_does_not_pass(data, name, value) -> None:
+    results = grid.compare(data, *sides(data, "joined"), RUN)
+    results["stamp"][name] = value
+    assert f"{name} is not a full commit: {value}" in grid.problems(results, data)
+
+
+def test_the_income_limits_that_policyengine_did_not_use_are_counted(data) -> None:
+    axiom, pe = sides(data, "joined")
+    results = grid.compare(data, axiom, pe, RUN)
+    route = results["policyengine_categorical_route"]
+    assert route["us-al"] == {"scored_rows": 7, "let_in_by_the_route": 7}
+    assert route["us-tn"] == {"scored_rows": 7, "let_in_by_the_route": 0}
+    text = grid.summary(results)
+    assert "on every scored row in 10 of 11 States (AL AZ CA CO FL GA MA NC NY SC)" in text
+    assert "don't show that it applies the federal income limits. It used them in TN" in text
+    assert "doesn't show that PolicyEngine applies the federal income limits" in " ".join(results["scope"].split())
+    for row in pe["rows"]:
+        row["also_read"] = {grid.CATEGORICAL_ROUTE: "1" if (row["state"], row["household"]) == ("us-az", "H1") else "0"}
+    assert "categorical route on some scored rows in AZ." in grid.summary(grid.compare(data, axiom, pe, RUN))
+    pe["rows"][0]["also_read"] = {}
+    with pytest.raises(grid.GridError, match="is missing for us-al H1 2026-09"):
+        grid.compare(data, axiom, pe, RUN)
+
+
+def test_the_summary_names_each_engine_with_its_role(data) -> None:
+    axiom, pe = sides(data, "joined")
+    axiom["stamp"]["second_engine"] = {"commit": "7" * 40}
+    axiom["second_engine_rows"] = copy.deepcopy(axiom["rows"])
+    text = grid.summary(grid.compare(data, axiom, pe, RUN))
+    assert "engine `bbbbbbbbb` compiled the programs and executed the scored rows" in text
+    assert "Engine `777777777` only executed the same built programs, apart from the scored rows: 88 of 88 rows" in text
+    axiom["stamp"]["engine_that_executed"] = {**axiom["stamp"]["engine_that_executed"], "commit": "8" * 40}
+    text = grid.summary(grid.compare(data, axiom, pe, RUN))
+    assert "engine `bbbbbbbbb` compiled the programs and engine `888888888` executed the scored rows" in text
 
 
 def test_the_other_builds_explanations_are_refused(data) -> None:
@@ -473,16 +682,21 @@ def test_other_facts_block_the_state(data, change) -> None:
 
 def test_a_state_passes_only_without_an_open_fault_or_a_typed_result(data) -> None:
     axiom, pe = sides(data, "joined")
-    verdict = grid.compare(data, axiom, pe, RUN)["state_verdicts"]["us-al"]
-    assert verdict["reasons"] == ["E1 stands in 1 row: our program is wrong", "the program doesn't test savings (rulespec-us#2871)", "typed in, not tested: household_is_categorically_eligible"]
+    verdict = grid.compare(data, axiom, pe, RUN)["state_verdicts"]["us-ca"]
+    assert verdict["reasons"] == [
+        "E1 stands in 1 row: our program is wrong",
+        "E5 stands in 1 row: our program is wrong",
+        "the program doesn't ask about energy aid, which can open the utility allowance (rulespec-us#4101)",
+        "typed in, not tested: household_is_categorically_eligible",
+    ]
     clean = [{"status": grid.EQUAL}]
     program = {"typed_results": [], "facts_the_program_does_not_take": []}
-    assert grid.state_verdict(data["explanations"], program, clean) == {"verdict": "passed", "reasons": []}
+    assert grid.state_verdict(data["explanations"], "us-al", program, clean) == {"verdict": "passed", "reasons": []}
 
 
 def test_a_program_that_does_not_test_savings_never_passes(data) -> None:
-    program = {"typed_results": [], "facts_the_program_does_not_take": ["resources", "utility_bills"]}
-    verdict = grid.state_verdict(data["explanations"], program, [{"status": grid.EQUAL}])
+    program = {"typed_results": [], "facts_the_program_does_not_take": ["resources", "in_institution"]}
+    verdict = grid.state_verdict(data["explanations"], "us-al", program, [{"status": grid.EQUAL}])
     assert verdict == {"verdict": "not passed", "reasons": ["the program doesn't test savings (rulespec-us#2871)"]}
     # Read from the map, which must hold exactly what each built program asks for.
     facts = grid.without_law(data["households"])
@@ -490,6 +704,23 @@ def test_a_program_that_does_not_test_savings_never_passes(data) -> None:
         listed = grid._listed(data["program_inputs"], state).values()
         asks = any(entry == "resources" if kind == "from_household" else kind == "not_so" and "resources" in entry["because"] for kind, entry in listed)
         assert asks is (state not in NO_SAVINGS_TEST)
+
+
+def test_a_verdict_names_every_gap_with_the_programs_own_issue(data) -> None:
+    def reasons(state: str) -> list[str]:
+        program = {"typed_results": [], "facts_the_program_does_not_take": NOT_TAKEN[state].split()}
+        return grid.state_verdict(data["explanations"], state, program, [{"status": grid.EQUAL}])["reasons"]
+
+    assert reasons("us-ga") == [
+        "the program doesn't test savings (rulespec-us#2871)",
+        "the program doesn't ask whether the household lives in the State (rulespec-us#2871)",
+        "the program doesn't ask whether a member is disqualified (rulespec-us#2871)",
+        "the program takes no utility bill, so no utility allowance reaches the benefit (rulespec-us#1249)",
+        "the program doesn't ask about energy aid, which can open the utility allowance (rulespec-us#1249)",
+    ]
+    assert reasons("us-co") == ["the program doesn't ask whether a member is disqualified (rulespec-us#2870)"]
+    assert reasons("us-ca") == ["the program doesn't ask about energy aid, which can open the utility allowance (rulespec-us#4101)"]
+    assert reasons("us-ny") == []
 
 
 def test_a_missing_answer_is_an_error_row(data) -> None:
@@ -534,6 +765,22 @@ def test_every_field_of_the_stamp_is_needed(data, path) -> None:
         holder = holder[parent]
     del holder[last]
     assert f"the stamp has no {path}" in grid.problems(results, data)
+
+
+def test_the_commands_stamp_both_commits_and_check_the_named_programs(data, tmp_path, monkeypatch) -> None:
+    axiom, pe = sides(data, "one_year", ("us-ca", "us-ny"))
+    for name, side in (("axiom", axiom), ("pe", pe)):
+        (tmp_path / name).write_text(json.dumps(side))
+    monkeypatch.setattr(grid, "git", lambda root, *args: "a" * 40 if args == ("rev-parse", "HEAD") else "")
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    results = tmp_path / "results.json"
+    assert grid.main([
+        "compare", "--axiom", str(tmp_path / "axiom"), "--policyengine", str(tmp_path / "pe"),
+        "--run-url", "https://example.invalid/run", "--oracles-head", "9" * 40, "--output", str(results),
+    ]) == 0
+    stamp = json.loads(results.read_text())["stamp"]
+    assert (stamp["axiom_oracles_commit"], stamp["axiom_oracles_head"]) == ("a" * 40, "9" * 40)
+    assert [grid.main(["check", str(results), "--both-years", names]) for names in ("us-ca us-ny", "", "us-ca")] == [0, 0, 1]
 
 
 # --- what the run refuses -----------------------------------------------------
@@ -594,6 +841,48 @@ def test_a_changed_rulespec_tree_is_refused(tmp_path) -> None:
     (tmp_path / "rule.yaml").write_text("a: 2\n")
     with pytest.raises(grid.GridError, match="has changes"):
         grid.clean_commit(tmp_path, commit)
+
+
+# --- the workflow -------------------------------------------------------------
+
+
+def chosen_commits(tmp_path, pinned: str, refs: str) -> subprocess.CompletedProcess:
+    """The first job's own script, with full hashes only, so it asks no server."""
+    (step,) = [step for step in yaml.safe_load(WORKFLOW.read_text())["jobs"]["refs"]["steps"] if step.get("id") == "refs"]
+    code = step["run"].split("<<'PY'\n", 1)[1].rsplit("PY", 1)[0]
+    environment = {**os.environ, "REFS": refs, "RULESPEC_US_4444": pinned, "BOTH_YEARS_4444": "us-ca us-ny", "GITHUB_OUTPUT": str(tmp_path / "output")}
+    return subprocess.run([sys.executable, "-c", code], env=environment, capture_output=True, text=True, check=False)
+
+
+def test_the_placeholder_stops_the_first_job(tmp_path) -> None:
+    for pinned in ("PUT-THE-FULL-HASH-HERE", "c" * 9):
+        ran = chosen_commits(tmp_path, pinned, f"{'d' * 40} {pinned}")
+        assert ran.returncode != 0
+        assert f"RULESPEC_US_4444 is not a full commit hash: {pinned}" in ran.stderr
+        assert not (tmp_path / "output").exists()
+    assert chosen_commits(tmp_path, "c" * 40, f"{'d' * 40} {'c' * 40}").returncode == 0
+    main, pinned = json.loads((tmp_path / "output").read_text().removeprefix("refs="))
+    assert main == {"ref": "d" * 40, "commit": "d" * 40, "name": "d" * 9, "both_years": ""}
+    assert pinned == {"ref": "c" * 40, "commit": "c" * 40, "name": "c" * 9, "both_years": "us-ca us-ny"}
+
+
+def test_the_workflow_names_the_commit_in_one_place() -> None:
+    text = WORKFLOW.read_text()
+    pinned = yaml.safe_load(text)["env"]["RULESPEC_US_4444"]
+    assert pinned == "PUT-THE-FULL-HASH-HERE" or grid.FULL_COMMIT.fullmatch(pinned)
+    assert text.count(pinned) == 1
+    assert set(re.findall(r"\b[0-9a-f]{40}\b", text)) <= {pinned}
+
+
+def test_the_workflow_hands_over_the_head_and_the_named_programs() -> None:
+    workflow = yaml.safe_load(WORKFLOW.read_text())
+    assert workflow["env"]["BOTH_YEARS_4444"] == "us-ca us-ny"
+    steps = {step.get("name"): step for step in workflow["jobs"]["compare"]["steps"]}
+    write, check = steps["Write the results file"], steps["Check the results"]
+    assert write["env"]["ORACLES_HEAD"] == "${{ github.event.pull_request.head.sha || github.sha }}"
+    assert '--oracles-head "$ORACLES_HEAD"' in write["run"]
+    assert check["env"]["BOTH_YEARS"] == "${{ matrix.rulespec.both_years }}"
+    assert '--both-years "$BOTH_YEARS"' in check["run"]
 
 
 # --- the map ------------------------------------------------------------------

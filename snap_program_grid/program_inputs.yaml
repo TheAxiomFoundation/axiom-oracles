@@ -88,6 +88,8 @@ from_household:
     verified_out_of_pocket_medical_expenses: [us-az]
   monthly_hours:
     member_abawd_monthly_work_hours: all
+  pays_for_shelter:  # Georgia's rule reads it only for a homeless household.
+    household_not_receiving_free_shelter_throughout_month: [us-ga]
   people:
     az_utility_allowance_participant_count: [us-az]
     household_size: all
@@ -353,7 +355,7 @@ not_so:
     names:
       - sponsored_noncitizen_household
   - because: {disqualified: false}
-    why: Nobody is disqualified, convicted, sought or in an institution, and nothing was given away.
+    why: Nobody is disqualified, convicted or sought.
     value: false
     programs: [us-ca]
     names:
@@ -364,11 +366,16 @@ not_so:
       - member_has_drug_felony_conviction
       - member_has_serious_crime_conviction
       - member_is_fleeing_felon
-      - member_is_institutionalized_in_nonexempt_facility
       - member_is_probation_or_parole_violator
       - member_not_in_compliance_with_serious_crime_sentence
-  - because: {disqualified: false}
-    why: Nobody is disqualified, convicted, sought or in an institution, and nothing was given away.
+  - because: {in_institution: false}
+    why: Nobody is, or was, in an institution.
+    value: false
+    programs: [us-ca]
+    names:
+      - member_is_institutionalized_in_nonexempt_facility
+  - because: {gave_property_away: false}
+    why: Nobody gave property away.
     value: false
     programs: [us-co]
     names:
@@ -379,7 +386,7 @@ not_so:
       - transferred_resources_sold_or_traded_at_or_near_fair_market_value
       - transferred_resources_would_not_affect_eligibility
   - because: {disqualified: false}
-    why: Nobody is disqualified, convicted, sought or in an institution, and nothing was given away.
+    why: Nobody is disqualified, convicted or sought.
     value: false
     programs: [us-ny]
     names:
@@ -387,8 +394,8 @@ not_so:
       - household_member_disqualified_for_failure_to_comply_with_work_requirements
       - household_member_disqualified_for_intentional_program_violation
       - household_member_ineligible_to_participate_in_snap
-  - because: {disqualified: false}
-    why: Nobody is disqualified, convicted, sought or in an institution, and nothing was given away.
+  - because: {in_institution: false}
+    why: Nobody is, or was, in an institution.
     value: false
     programs: [us-sc]
     names:
@@ -517,7 +524,6 @@ not_so:
       - household_due_to_lose_primary_nighttime_residence_within_imminent_loss_nighttime_residence_days
       - household_has_no_alternative_residence
       - household_lacks_resources_to_secure_permanent_housing
-      - household_not_receiving_free_shelter_throughout_month
       - household_reports_payments_to_family_or_friends_for_temporary_housing_less_than_temporary_accommodation_maximum_days
       - household_reports_payments_to_homeless_shelter
       - household_reports_payments_to_motel_hotel_or_extended_stay_for_temporary_lodging
@@ -833,6 +839,18 @@ typed_result:
     value: false
     programs: [us-ma]
     note: No categorical route is stated.
+
+# Facts that some programs never take, and the only value that a household may
+# then state. Anything else stops the run for such a program, because it would
+# answer without having heard the fact. Gaps that have an issue of their own are
+# in explanations.yaml, `never_asked`.
+#   excluded_income     Colorado works it out from its own list of incomes
+#   other_income        the programs take one sum, and this grid states only alimony
+only_as:
+  excluded_income: 0
+  other_income: 0
+  in_institution: false
+  gave_property_away: false
 
 # Pairs of inputs that state the same thing. They must agree, or the run stops.
 same_fact:

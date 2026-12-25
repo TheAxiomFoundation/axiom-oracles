@@ -31,22 +31,48 @@ explanations:
   E1:
     title: The minimum benefit is a dollar short from October 2026
     who_is_wrong: our program
-    law: USDA prints a minimum benefit of 25 dollars for one or two people in the 48 States and D.C. from October 1, 2026.
-    source: USDA, SNAP fiscal 2027 cost-of-living adjustments, page 5; 7 U.S.C. 2017(a)
+    law: >-
+      USDA prints a minimum benefit of 25 dollars for one or two people in the 48
+      States and D.C. from October 1, 2026. 7 CFR 273.10(e)(2)(ii)(C) says 8 percent
+      of the one-person maximum allotment, and 8 percent of 306 is 24.48, so 24. The
+      printed 25 governs, because the statute stands above the regulation - it takes
+      8 percent of the cost of the food plan for one person, as USDA determines it,
+      and 306 is that cost already rounded down. 30 percent of the four-person 1,023
+      is 306.90, and 8 percent of that is 24.55, so 25.
+    source: USDA, SNAP fiscal 2027 cost-of-living adjustments, page 5; 7 U.S.C. 2017(a) and 2012(u)(2); 7 CFR 273.10(e)(2)(ii)(C) and (e)(4)(ii)
     issue: https://github.com/TheAxiomFoundation/rulespec-us/issues/1394
-    sentence: The household should get 25 dollars, and our program gives 24, because it works the minimum out from the one-person allotment (8% of 306 is 24.48) and doesn't read the amount that USDA prints.
+    sentence: The household should get 25 dollars, and our program gives 24, because it takes 8% of the rounded one-person allotment (24.48) and doesn't read the amount that USDA prints.
     cases:
       - {when: joined, household: H3, month: "2026-10", programs: all, eligible: [true, true], benefit: [24, 25], first_step: [allotment, 24, 25], closing_change: [printed_minimum]}
       - {when: one_year, household: H3, month: "2026-10", programs: all, eligible: [true, true], benefit: [24, 25], first_step: [net_income, 1291, 1283], closing_change: [usda_2027_amounts, printed_minimum]}
   E2:
     title: The two calculators round at different steps
     who_is_wrong: the law leaves a choice
-    law: A State may round each step to a dollar, or keep the cents until net income. The two ways can end a dollar apart.
+    law: >-
+      A State rounds each income calculation to the nearest dollar, or follows its
+      cash aid program, which may keep the cents. Either way it may keep the cents of
+      the shelter costs and round only the final shelter deduction. For this household
+      that gives 559 - 900 less 303.50 is 596.50, rounded to 597. Keeping the cents
+      until net income gives 558. So does rounding every step, because half of 607
+      then counts as 304.
     source: 7 CFR 273.10(e)(1)(ii) and (e)(2)(ii)
     issue: https://github.com/TheAxiomFoundation/rulespec-us/issues/1302
-    sentence: Our program rounds the shelter cost to a dollar first and gives 559 dollars; PolicyEngine keeps the 50 cents until the end and gives 558. Both are allowed, and the State's own choice decides. The issue asks which way Colorado rounds; the other ten States aren't looked up yet.
+    sentence: Our program keeps the cents until the shelter deduction, rounds that amount and gives 559 dollars; PolicyEngine keeps the cents until net income and gives 558. The regulation allows both, and the State's own choice decides. This comparison doesn't settle that choice for these States; the issue asks it for Colorado.
     cases:
-      - {when: joined, household: H4, month: "2026-10", programs: all, eligible: [true, true], benefit: [559, 558], first_step: [shelter_deduction, 597, 596.5], closing_change: [rounding]}
+      - {when: joined, household: H4, month: "2026-10", programs: [us-al, us-az, us-co, us-fl, us-ma, us-sc, us-tn], eligible: [true, true], benefit: [559, 558], first_step: [shelter_deduction, 597, 596.5], closing_change: [rounding]}
+  E5:
+    title: Our program rounds the shelter deduction, but the State keeps the cents
+    who_is_wrong: our program
+    law: >-
+      These four States print that the cents stay in until net income. Then net income
+      is 10.50 (11 where the State rounds it), 30 percent of that is more than 3, and
+      the benefit is 558. The regulation allows this where the State's cash aid program
+      keeps the cents, a condition that wasn't checked here.
+    source: California MPP 63-503.31; Georgia DFCS SNAP manual 3610; 18 NYCRR 387.15(b); North Carolina FNS 360.04(D); 7 CFR 273.10(e)(1)(ii)
+    issue: https://github.com/TheAxiomFoundation/rulespec-us/issues/4468
+    sentence: The State keeps the cents until net income, so the household should get 558 dollars. Our program rounds the shelter deduction to 597 first and gives 559.
+    cases:
+      - {when: joined, household: H4, month: "2026-10", programs: [us-ca, us-ga, us-nc, us-ny], eligible: [true, true], benefit: [559, 558], first_step: [shelter_deduction, 597, 596.5], closing_change: [rounding]}
   E3:
     title: The program still pays last year's federal amounts in October 2026
     who_is_wrong: our program
@@ -66,20 +92,44 @@ explanations:
     law: USDA's fiscal 2027 amounts apply from October 1, 2026.
     source: USDA, SNAP fiscal 2027 cost-of-living adjustments, pages 3 to 6; 7 CFR 273.10(e)(1)(ii)
     issue: https://github.com/TheAxiomFoundation/rulespec-us/issues/1394
-    sentence: This program lists only fiscal 2026, so it still uses last year's amounts and pays 539 dollars. With this year's it pays 559, one of the two amounts that the law allows; the last dollar is E2's rounding.
+    sentence: This program lists only fiscal 2026, so it still uses last year's amounts and pays 539 dollars. With this year's it pays 559. The last dollar is rounding (E2 or E5).
     cases:
       - {when: one_year, household: H4, month: "2026-10", programs: all, eligible: [true, true], benefit: [539, 558], first_step: [shelter_deduction, 593, 596.5], closing_change: [usda_2027_amounts]}
 
-# What the rows can't show: a fact that no household here turns on, and that some
-# programs never ask for. The run reads that from the built program. Such a
-# State doesn't pass, whatever its rows say.
+# What the rows can't show: a fact that some programs never ask for. The run
+# reads from the built program which ones. Such a State doesn't pass, whatever
+# its rows say. Each program needs exactly one issue for its gap. Facts without
+# an issue are in program_inputs.yaml, `only_as`, and stop the run when stated.
 never_asked:
-  resources: {words: the program doesn't test savings, issue: https://github.com/TheAxiomFoundation/rulespec-us/issues/2871}
-  lives_in_state: {words: the program doesn't ask whether the household lives in the State, issue: https://github.com/TheAxiomFoundation/rulespec-us/issues/2871}
+  resources:
+    words: the program doesn't test savings
+    issues: [{programs: all, issue: https://github.com/TheAxiomFoundation/rulespec-us/issues/2871}]
+  lives_in_state:
+    words: the program doesn't ask whether the household lives in the State
+    issues: [{programs: all, issue: https://github.com/TheAxiomFoundation/rulespec-us/issues/2871}]
+  disqualified:
+    words: the program doesn't ask whether a member is disqualified
+    issues:
+      - {programs: [us-al, us-az, us-fl, us-ga, us-ma, us-nc, us-sc, us-tn], issue: https://github.com/TheAxiomFoundation/rulespec-us/issues/2871}
+      - {programs: [us-co], issue: https://github.com/TheAxiomFoundation/rulespec-us/issues/2870}
+  # Georgia's issue is closed, but the built program still takes no utility bill.
+  utility_bills:
+    words: the program takes no utility bill, so no utility allowance reaches the benefit
+    issues:
+      - {programs: [us-al, us-fl, us-nc, us-sc, us-tn], issue: https://github.com/TheAxiomFoundation/rulespec-us/issues/972}
+      - {programs: [us-ga], issue: https://github.com/TheAxiomFoundation/rulespec-us/issues/1249}
+  energy_assistance:
+    words: the program doesn't ask about energy aid, which can open the utility allowance
+    issues:
+      - {programs: [us-al, us-fl, us-nc, us-sc, us-tn], issue: https://github.com/TheAxiomFoundation/rulespec-us/issues/972}
+      - {programs: [us-ga], issue: https://github.com/TheAxiomFoundation/rulespec-us/issues/1249}
+      - {programs: [us-ca], issue: https://github.com/TheAxiomFoundation/rulespec-us/issues/4101}
 
 # The counts that one program must give, by its own build. `check` fails on any
 # other. The run's total is their sum: with eleven programs of one kind that is
 # 55 (joined) or 33 (one year) equal answers in 77 scored rows.
 expected:
   joined: {scored: 7, unscored: 1, equal: 3, equal_answer_different_steps: 2, explained: {E1: 1, E2: 1}}
+  # Four States print how they treat the cents, so the rounding row is E5 there.
+  joined_where_the_state_keeps_cents: {programs: [us-ca, us-ga, us-nc, us-ny], when: joined, explained: {E1: 1, E5: 1}}
   one_year: {scored: 7, unscored: 1, equal: 2, equal_answer_different_steps: 1, explained: {E1: 1, E3: 2, E4: 1}}

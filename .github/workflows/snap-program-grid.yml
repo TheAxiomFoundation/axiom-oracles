@@ -38,6 +38,12 @@ concurrency:
 
 env:
   PYTHONDONTWRITEBYTECODE: "1"
+  # The commit of rulespec-us#4444 that a pull request's run takes beside main:
+  # one full hash, in this place only. While it's the placeholder, the first job
+  # fails and nothing runs. At that commit exactly the programs named below list
+  # both fiscal years; the check fails on any other list.
+  RULESPEC_US_4444: 4226f1ad227545641bbfaa6337efef60bcf9fdeb
+  BOTH_YEARS_4444: us-ca us-ny
 
 jobs:
   refs:
@@ -50,11 +56,9 @@ jobs:
       - name: Resolve the commits once
         id: refs
         env:
-          # A pull request runs both kinds of build: main, and da9828ae, a commit
-          # of rulespec-us#4444 where all eleven programs list both fiscal
-          # years. That pull request now changes fewer programs, so this commit
-          # is not what will merge. Each program is held to its own build.
-          REFS: ${{ github.event_name == 'pull_request' && 'main da9828ae88c7339b3bdeaa88a5344a45e18566eb' || inputs.rulespec_us_ref }}
+          # A pull request runs main and the commit named above. Each program is
+          # held to the table of its own build.
+          REFS: ${{ github.event_name == 'pull_request' && format('main {0}', env.RULESPEC_US_4444) || inputs.rulespec_us_ref }}
         run: |
           python3 - <<'PY'
           import json
@@ -64,6 +68,9 @@ jobs:
 
           url = "https://github.com/TheAxiomFoundation/rulespec-us"
           found = []
+          pinned = os.environ["RULESPEC_US_4444"]
+          if pinned in os.environ["REFS"].split() and not re.fullmatch(r"[0-9a-f]{40}", pinned):
+              raise SystemExit(f"RULESPEC_US_4444 is not a full commit hash: {pinned}")
           for ref in os.environ["REFS"].split():
               commit = ref
               if not re.fullmatch(r"[0-9a-f]{40}", ref):
@@ -74,7 +81,11 @@ jobs:
                   if not listed:
                       raise SystemExit(f"rulespec-us has no branch or tag {ref!r}")
                   commit = listed[0]
-              found.append({"ref": ref, "commit": commit, "name": ref[:9] if commit == ref else re.sub(r"[^\w.-]", "-", ref)})
+              found.append({
+                  "ref": ref, "commit": commit,
+                  "name": ref[:9] if commit == ref else re.sub(r"[^\w.-]", "-", ref),
+                  "both_years": os.environ["BOTH_YEARS_4444"] if commit == pinned else "",
+              })
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               out.write(f"refs={json.dumps(found)}\n")
           print(json.dumps(found, indent=2))
@@ -290,11 +301,11 @@ jobs:
         env:
           RESULTS: out/snap-program-grid-${{ matrix.rulespec.name }}.json
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          ORACLES_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          ORACLES_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: >-
           python scripts/snap_program_grid.py compare
           --axiom out/axiom.json --policyengine out/policyengine.json
-          --run-url "$RUN_URL" --oracles-commit "$ORACLES_COMMIT" --output "$RESULTS"
+          --run-url "$RUN_URL" --oracles-head "$ORACLES_HEAD" --output "$RESULTS"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -305,4 +316,5 @@ jobs:
       - name: Check the results
         env:
           RESULTS: out/snap-program-grid-${{ matrix.rulespec.name }}.json
-        run: python scripts/snap_program_grid.py check "$RESULTS"
+          BOTH_YEARS: ${{ matrix.rulespec.both_years }}
+        run: python scripts/snap_program_grid.py check "$RESULTS" --both-years "$BOTH_YEARS"

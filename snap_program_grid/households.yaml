@@ -8,27 +8,36 @@
 # income, allotment and minimum benefit. So these rows test that chain once and
 # its wiring in eleven programs. They say nothing about a State's own rules.
 schema: axiom.snap_program_grid.households.v1
-scope: Federal chain and wiring only. Nothing here tests a State's own rules.
+scope: >-
+  Federal chain and wiring only. Nothing here tests a State's own rules. Where
+  PolicyEngine lets the household in by its categorical route, its federal income
+  tests don't decide, so an equal row there doesn't show that PolicyEngine applies
+  the federal income limits. The results count those rows for each State.
 months: ["2026-09", "2026-10"]
 
 # One county for each State, because PolicyEngine otherwise picks one, and some
 # counties have cash aid of their own. No county here does in PolicyEngine.
-# `utility_amounts` is what each side holds for October 2026. No household here
-# has a utility bill, so no row reads them.
+# `policyengine_utility_amounts` says what PolicyEngine US 2.277.2 holds for
+# October 2026: amounts that the State printed, or a projection. It's typed in
+# here, not read by the run. What our programs hold is read from the build. No
+# household here has a utility bill, so no row reads either.
 states:
-  us-al: {code: AL, county: MONTGOMERY_COUNTY_AL, utility_amounts: {axiom: none read, policyengine: projected}}
-  us-az: {code: AZ, county: MARICOPA_COUNTY_AZ, utility_amounts: {axiom: last year's, policyengine: projected}}
-  us-ca: {code: CA, county: SACRAMENTO_COUNTY_CA, utility_amounts: {axiom: last year's, policyengine: printed}}
-  us-co: {code: CO, county: DENVER_COUNTY_CO, utility_amounts: {axiom: last year's, policyengine: printed}}
-  us-fl: {code: FL, county: LEON_COUNTY_FL, utility_amounts: {axiom: none read, policyengine: projected}}
-  us-ga: {code: GA, county: FULTON_COUNTY_GA, utility_amounts: {axiom: none read, policyengine: projected}}
-  us-ma: {code: MA, county: SUFFOLK_COUNTY_MA, utility_amounts: {axiom: last year's, policyengine: printed}}
-  us-nc: {code: NC, county: WAKE_COUNTY_NC, utility_amounts: {axiom: none read, policyengine: printed}}
-  us-ny: {code: NY, county: ALBANY_COUNTY_NY, utility_amounts: {axiom: last year's, policyengine: printed}}
-  us-sc: {code: SC, county: RICHLAND_COUNTY_SC, utility_amounts: {axiom: none read, policyengine: printed}}
-  us-tn: {code: TN, county: DAVIDSON_COUNTY_TN, utility_amounts: {axiom: none read, policyengine: projected}}
+  us-al: {code: AL, county: MONTGOMERY_COUNTY_AL, policyengine_utility_amounts: projected}
+  us-az: {code: AZ, county: MARICOPA_COUNTY_AZ, policyengine_utility_amounts: projected}
+  us-ca: {code: CA, county: SACRAMENTO_COUNTY_CA, policyengine_utility_amounts: printed}
+  us-co: {code: CO, county: DENVER_COUNTY_CO, policyengine_utility_amounts: printed}
+  us-fl: {code: FL, county: LEON_COUNTY_FL, policyengine_utility_amounts: projected}
+  us-ga: {code: GA, county: FULTON_COUNTY_GA, policyengine_utility_amounts: projected}
+  us-ma: {code: MA, county: SUFFOLK_COUNTY_MA, policyengine_utility_amounts: printed}
+  us-nc: {code: NC, county: WAKE_COUNTY_NC, policyengine_utility_amounts: printed}
+  us-ny: {code: NY, county: ALBANY_COUNTY_NY, policyengine_utility_amounts: printed}
+  us-sc: {code: SC, county: RICHLAND_COUNTY_SC, policyengine_utility_amounts: printed}
+  us-tn: {code: TN, county: DAVIDSON_COUNTY_TN, policyengine_utility_amounts: projected}
 
-# True for every household and every person in it.
+# True for every household and every person in it. A household may state one of
+# these otherwise. A side that never takes the fact then stops the run, or the
+# State's verdict names it (`only_as` in program_inputs.yaml, `not_told` in
+# policyengine_inputs.yaml, `never_asked` in explanations.yaml).
 always:
   age: 30
   citizen: true
@@ -38,7 +47,9 @@ always:
   pregnant: false
   american_indian: false
   children: 0
-  disqualified: false
+  disqualified: false             # barred for a violation, a conviction or flight
+  in_institution: false
+  gave_property_away: false
   follows_work_rules: true
   work_program_hours: 20          # a week, for everybody
   other_work_exemption: false
@@ -111,6 +122,7 @@ amounts:
 #   cents_dropped  the shelter cost is rounded to a dollar and the cents of the
 #                  earnings deduction are dropped. Our rules do this.
 #   cents_kept     only net income is rounded. PolicyEngine does this.
+# No household here has cents in its earnings deduction, so no row tests that step.
 # Which one each State uses isn't settled here.
 law:
   H1:

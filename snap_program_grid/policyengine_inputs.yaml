@@ -32,6 +32,32 @@ inputs:
     state_code: {from: state_code}
     county: {from: county}
 
+# Facts that PolicyEngine isn't told, and the only value that a household may
+# state. Anything else stops the run, because PolicyEngine would answer without
+# having heard the fact. The list must be complete; the run checks it.
+not_told:
+  citizen: true
+  has_social_security_number: true
+  student: false
+  elderly_or_disabled: false
+  pregnant: false
+  american_indian: false
+  children: 0
+  disqualified: false
+  in_institution: false
+  gave_property_away: false
+  follows_work_rules: true
+  other_work_exemption: false
+  lives_in_state: true
+  homeless: false
+  first_month: false
+  energy_assistance: false
+  other_income: 0
+  excluded_income: 0
+  medical_costs: 0
+  care_costs: 0
+  child_support_paid: 0
+
 # The answer. Not `snap`, which also asks whether people claim it.
 answer:
   eligible: is_snap_eligible
@@ -58,5 +84,7 @@ read_back:
 unearned_lists: [unearned, unearned_spm_unit]
 unearned_stated: {alimony_income: alimony}
 
-# Kept in the results, not compared.
+# Kept in the results, not compared. The last one is 1 when PolicyEngine lets the
+# household in by a categorical route. Its federal tests of income and savings then
+# don't decide. The results count those rows for each State.
 also_read: [snap_standard_deduction, snap_max_allotment, snap_min_allotment, meets_snap_categorical_eligibility]
