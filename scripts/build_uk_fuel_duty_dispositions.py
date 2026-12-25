@@ -5,20 +5,19 @@ Each mismatch row in the report carries ``pe_mechanism``
 (scripts/generate_uk_fuel_duty.py). This script groups the reconciled rows by
 (fiscal year, mechanism) and writes one selector-bound entry per group:
 
-* ``rpi_indexation_not_enacted``: from 1 April 2027 PolicyEngine applies
-  forecast RPI uprating (Budget 2025 policy) that no enacted instrument
-  provides; the statute, as at 8 December 2026, holds s.6(1A) at £0.5795.
-  ``explained_residual``.
-  PolicyEngine models announced policy by design (its #1882 fix, PR #1883,
-  keeps the forecast steps "as a forecast, not law"), so this is a documented
-  difference of convention, not a defect.
+* ``rpi_indexation_not_enacted``: from 1 July 2027 PolicyEngine applies the
+  RPI rise announced at Budget 2026, which no enacted instrument provides; the
+  statute holds s.6(1A) at £0.5795. ``explained_residual``.
+  PolicyEngine models announced policy by design (its parameter file says the
+  rise "is policy, not law"), so this is a documented difference of
+  convention, not a defect.
 
 Every selected row is checked before it is explained. The Axiom value must be
 the reference schedule (re-read from reference/uk-fuel-duty-schedule, not
 trusted from the report) day-weighted over the fiscal year; the PolicyEngine
 value must be its own dated schedule (as the generator recorded it from
 PolicyEngine's parameter file) day-weighted the same way; and the two
-schedules must differ only from 1 April 2027, with PolicyEngine higher.
+schedules must differ only from 1 July 2027, with PolicyEngine higher.
 Selector bindings pin the rows' values, so a new pin or rerun that moves them
 expires the entries; rerun this script to rebuild them.
 
@@ -50,11 +49,21 @@ SUITE = "uk-fuel-duty"
 REPORT = REPO_ROOT / "dashboard" / "public" / "data" / "axiom-policyengine-uk-fuel-duty.json"
 OUTPUT = REPO_ROOT / "dispositions" / f"{SUITE}.yaml"
 
-FUEL_DUTY_PR = "https://github.com/PolicyEngine/policyengine-uk/pull/1883"
+# PolicyEngine's dated rates and its notes on them, as released in 3.23.0 (a
+# source must name a full commit). Move it with the pin.
+POLICYENGINE_PARAMETER = (
+    "https://github.com/PolicyEngine/policyengine-uk/blob/"
+    "df7b86a87aa5a6c5848e5464753f21a9076cd83e/"
+    "policyengine_uk/parameters/gov/hmrc/fuel_duty/petrol_and_diesel.yaml"
+)
 AXIOM_ENCODING_ISSUE = "https://github.com/TheAxiomFoundation/rulespec-uk/issues/349"
-BUDGET_2025_COSTINGS = (
-    "https://assets.publishing.service.gov.uk/media/692872fd2a37784b16ecf676/"
-    "Budget_2025-Policy_Costings.pdf"
+BUDGET_2026_OOTLAR = (
+    "https://www.gov.uk/government/publications/"
+    "budget-2026-overview-of-tax-legislation-and-rates-ootlar/"
+)
+BUDGET_2026_SOURCES = (
+    BUDGET_2026_OOTLAR + "budget-2026-overview-of-tax-legislation-and-rates-ootlar",
+    BUDGET_2026_OOTLAR + "annex-a-rates-and-allowances",
 )
 RULESPEC_UK = "TheAxiomFoundation/rulespec-uk"
 RULESPEC_SOURCE_PATHS = (
@@ -81,8 +90,8 @@ def sources(report: dict) -> list[str]:
         "reference/uk-fuel-duty-schedule/schedule.yaml",
         *(f"{blob}/{path}" for path in RULESPEC_SOURCE_PATHS),
         AXIOM_ENCODING_ISSUE,
-        BUDGET_2025_COSTINGS,
-        FUEL_DUTY_PR,
+        *BUDGET_2026_SOURCES,
+        POLICYENGINE_PARAMETER,
     ]
 
 
@@ -91,20 +100,21 @@ TOLERANCE = 0.01
 KIND = {"rpi_indexation_not_enacted": "explained_residual"}
 
 
-def _mechanism_text(fiscal_year: str) -> str:
+def _mechanism_text(fiscal_year: str, schedule: dict) -> str:
+    read = date.fromisoformat(schedule["law_as_at"])
     return (
-        f"Fiscal year {fiscal_year}: from 1 April 2027 PolicyEngine applies forecast RPI "
-        "uprating of fuel duty, which Budget 2025 announced ('by Retail Prices Index (RPI) "
-        "from April 2027'). The reference schedule is the law as at 8 December 2026, when no "
-        "Finance Act or order had amended HODA 1979 s.6(1A) or made a reduction or surcharge "
-        "for those days, so it charges £0.5795 a litre. (SI 2026/1299, made 9 December 2026, "
-        "has since extended the 52.95p rate to 30 June 2027; neither the reference schedule "
-        "nor the pinned PolicyEngine-UK release includes it.) "
-        "PolicyEngine models announced policy by design, and its #1882 fix (PR #1883) "
-        "keeps these forecast steps as 'a forecast, not law'. Both values are the "
+        f"Fiscal year {fiscal_year}: from 1 July 2027 PolicyEngine raises fuel duty with the "
+        "Retail Prices Index: to £0.6059 a litre, the rate HM Treasury published at Budget 2026 "
+        "(OOTLAR Annex A), then by forecast RPI each 1 April from 2028. The government 'will "
+        "also introduce legislation' for that rise (OOTLAR para. 2.18). The reference schedule "
+        f"is the law as at {read.day} {read:%B %Y}, when no Finance Act or order provided it: "
+        "SI 2026/1299 continues the £0.5295 rate to 30 June 2027, and HODA 1979 s.6(1A) "
+        "charges £0.5795 a litre from 1 July 2027. "
+        "PolicyEngine models announced policy by design; its parameter file says of the rise "
+        "'That is policy, not law'. Both values are the "
         "fiscal year's litres at a day-weighted rate: the Axiom value from the reference "
         "schedule, the PolicyEngine value from its own dated parameter, which differs "
-        "only from 1 April 2027."
+        "only from 1 July 2027."
     )
 
 
@@ -144,7 +154,7 @@ def _check_row(row: dict, schedule: dict) -> tuple[str, str]:
                 if day < RPI_FORECAST_FROM or rate <= statutory:
                     problems.append(
                         f"PolicyEngine rate {rate} on {day} differs from the schedule "
-                        f"({statutory}) before 1 April 2027 or is not above it"
+                        f"({statutory}) before {RPI_FORECAST_FROM} or is not above it"
                     )
                     break
             day += timedelta(days=1)
@@ -202,7 +212,7 @@ def build() -> dict:
                 "kind": "amount_difference",
                 "disposition": KIND[mechanism],
                 "evidence": {
-                    "mechanism": _mechanism_text(fiscal_year),
+                    "mechanism": _mechanism_text(fiscal_year, schedule),
                     "arithmetic": arithmetic,
                     "sources": sources(report),
                 },
@@ -222,7 +232,7 @@ HEADER = """\
 # GENERATED by scripts/build_uk_fuel_duty_dispositions.py from the committed
 # report; rerun it after regenerating the report. A row is explained only when
 # both values reconcile to their day-weighted schedules and the schedules differ
-# only by forecast uprating from 1 April 2027. Entries are selector-bound, so a
+# only by announced RPI uprating from 1 July 2027. Entries are selector-bound, so a
 # rerun or re-pin that moves the rows expires them.
 """
 

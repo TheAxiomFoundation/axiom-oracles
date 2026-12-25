@@ -21,8 +21,8 @@ The Axiom side takes nothing from PolicyEngine for the main rate:
 * The temporary reduction comes from the dated statutory schedule in
   ``reference/uk-fuel-duty-schedule/schedule.yaml``: the Excise Duties
   (Surcharges or Rebates) Act 1979 orders (SI 2022/365 as continued by SI
-  2023/329, 2024/300, 2025/228 and SI 2026/164 art. 3 as amended by SI
-  2026/555; SI 2026/164 art. 8). That schedule is not yet a rulespec module
+  2023/329, 2024/300 and 2025/228, SI 2026/164 art. 3 as amended by SI
+  2026/555, and SI 2026/1299 art. 2). That schedule is not yet a rulespec module
   (rulespec-uk#349); until it is, it is a primary-source input.
 * The engine evaluates the module once for each schedule segment inside the
   fiscal year, at the segment's start date and with its reduction; the harness
@@ -38,24 +38,21 @@ Each mismatch row carries ``pe_mechanism``. A row is attributed only when the
 Axiom value is the day-weighted reference schedule and the PolicyEngine value
 is the day-weighted schedule from PolicyEngine's own parameter file:
 
-* ``rpi_indexation_not_enacted``: the two schedules differ only from 1 April
-  2027, where PolicyEngine applies forecast RPI uprating (Budget 2025 policy;
-  PolicyEngine-UK#1883 keeps it as "a forecast, not law") that no enacted
-  instrument provides.
+* ``rpi_indexation_not_enacted``: the two schedules differ only from 1 July
+  2027, where PolicyEngine applies the RPI rise announced at Budget 2026 (its
+  parameter file calls it "policy, not law") that no enacted instrument provides.
 
-Anything else, including a schedule difference before April 2027, stays
-``unreconciled``. The reference schedule is the law as at 8 December 2026
-(``law_as_at``). SI 2026/1299, made the next day, extends the cut to 30 June
-2027; the pinned release predates it, so neither side applies it and the report
-says so in ``reference_schedule``.
+Anything else, including a schedule difference before 1 July 2027, stays
+``unreconciled``. The reference schedule is the law as read on its
+``law_as_at`` date, which the report repeats in ``reference_schedule``.
 
 Run locally (needs the pinned PolicyEngine-UK, a receipted axiom rules engine
 and a canonical rulespec-uk checkout)::
 
-    POLICYENGINE_UK_VERSION=2.109.5 RULESPEC_UK_CHECKOUT=/path/to/rulespec-uk \\
+    POLICYENGINE_UK_VERSION=3.23.0 RULESPEC_UK_CHECKOUT=/path/to/rulespec-uk \\
       AXIOM_RULES_ENGINE_BINARY=/path/to/axiom-rules-engine \\
       uv run --no-project --isolated --with-editable . \\
-      --with policyengine-uk==2.109.5 python scripts/generate_uk_fuel_duty.py
+      --with policyengine-uk==3.23.0 python scripts/generate_uk_fuel_duty.py
 """
 
 from __future__ import annotations
@@ -75,10 +72,11 @@ SCHEDULE = REPO_ROOT / "reference" / "uk-fuel-duty-schedule" / "schedule.yaml"
 
 FISCAL_YEARS = (2025, 2026, 2027, 2028)
 LITRES = 1000.0
-# Budget 2025: fuel duty to be uprated "by Retail Prices Index (RPI) from April
-# 2027" (policy, not an enacted instrument).
-RPI_FORECAST_FROM = date(2027, 4, 1)
-POLICYENGINE_UK_VERSION = os.environ.get("POLICYENGINE_UK_VERSION", "2.109.5")
+# Budget 2026: fuel duty rates to rise "in line with Retail Prices Index (RPI)
+# inflation from 1 July 2027" (OOTLAR para. 2.18; policy, not an enacted
+# instrument).
+RPI_FORECAST_FROM = date(2027, 7, 1)
+POLICYENGINE_UK_VERSION = os.environ.get("POLICYENGINE_UK_VERSION", "3.23.0")
 
 RULESPEC_UK = Path(
     os.environ.get("RULESPEC_UK_CHECKOUT")
@@ -358,7 +356,7 @@ def classify_mechanism(
     schedule (less any supplied relief) on the grid's litres; the PolicyEngine
     value is the day-weighted schedule from PolicyEngine's own parameter file
     (less the same relief); and every day on which the two schedules differ is
-    on or after 1 April 2027, with PolicyEngine higher.
+    on or after 1 July 2027, with PolicyEngine higher.
     """
 
     reference = day_weighted(lambda d: statutory_rate(schedule, d), case)
@@ -487,7 +485,6 @@ def build_report(
         "reference_schedule": {
             "path": SCHEDULE.relative_to(REPO_ROOT).as_posix(),
             "law_as_at": schedule["law_as_at"],
-            "superseded_by": schedule.get("superseded_by"),
         },
         "case_count": n,
         "summary": {

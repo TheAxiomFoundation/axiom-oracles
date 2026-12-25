@@ -25,9 +25,19 @@ EXPECTED_PERIODS = [
     ("2025-01-01", "2025-03-22", 8.63, 0.5295),
     ("2025-03-23", "2026-03-22", 8.63, 0.5295),
     ("2026-03-23", "2026-12-31", 8.63, 0.5295),
-    ("2027-01-01", "2027-02-28", 3.45, 0.5595),
-    ("2027-03-01", "2029-04-05", 0, 0.5795),
+    ("2027-01-01", "2027-06-30", 8.63, 0.5295),
+    ("2027-07-01", "2029-04-05", 0, 0.5795),
 ]
+# Worked by hand from the law, pounds on 1,000 litres. 2027-28 is 86 days (6
+# April to 30 June 2027) at £0.5295 and 280 days at £0.5795.
+EXPECTED_AMOUNTS = {
+    "2025-26": 529.50,
+    "2026-27": 529.50,
+    "2027-28": (86 * 529.50 + 280 * 579.50) / 366,
+    "2028-29": 579.50,
+}
+# The first PolicyEngine-UK release on PyPI with SI 2026/1299's extension.
+FIRST_RELEASE_WITH_THE_EXTENSION = (2, 170, 2)
 
 
 def _load(name: str):
@@ -68,20 +78,37 @@ def test_schedule_matches_the_reviewed_constants(schedule: dict) -> None:
 def test_report_states_the_law_date_of_its_schedule(report: dict, schedule: dict) -> None:
     reference = report["reference_schedule"]
     assert REPO_ROOT / reference["path"] == SCHEDULE
-    assert reference["law_as_at"] == schedule["law_as_at"] == "2026-12-08"
-    assert reference["superseded_by"] == schedule["superseded_by"]
-    assert schedule["superseded_by"]["instrument"].startswith("SI 2026/1299")
+    assert reference["law_as_at"] == schedule["law_as_at"] == "2026-12-25"
+    assert "superseded_by" not in reference
+    assert "superseded_by" not in schedule
 
 
-def test_the_pin_predates_the_order_the_schedule_leaves_out(schedule: dict) -> None:
-    # The schedule omits SI 2026/1299 only because the pinned release does. A
-    # re-pin to a release that models it must revise the periods as well.
+def test_the_pin_holds_the_order_the_schedule_applies(schedule: dict) -> None:
+    # The schedule applies SI 2026/1299, so a pin that predates PolicyEngine's
+    # copy of it would show differences that are not about current law.
+    assert any(
+        i["instrument"].startswith("SI 2026/1299 art. 2")
+        for p in schedule["periods"]
+        for i in p["instruments"]
+    )
     config = yaml.safe_load((REPO_ROOT / "comparisons" / "uk-fuel-duty.yaml").read_text())
     pin = config["runner"]["parameters"]["policyengine_uk_version"]
-    superseded = schedule["superseded_by"]
-    as_tuple = lambda v: tuple(int(x) for x in v.split("."))  # noqa: E731
-    assert as_tuple(pin) < as_tuple(superseded["policyengine_uk_first_release"])
-    assert schedule["law_as_at"] < superseded["made"] < superseded["supersedes_from"]
+    assert tuple(int(x) for x in pin.split(".")) >= FIRST_RELEASE_WITH_THE_EXTENSION
+
+
+def test_the_report_ran_the_pinned_release(report: dict) -> None:
+    config = yaml.safe_load((REPO_ROOT / "comparisons" / "uk-fuel-duty.yaml").read_text())
+    pin = config["runner"]["parameters"]["policyengine_uk_version"]
+    assert report["provenance"]["oracle"]["policyengine_uk"] == pin
+
+
+def test_axiom_amounts_are_the_ones_worked_by_hand(report: dict) -> None:
+    assert {row["fiscal_year"] for row in report["cases"]} == set(EXPECTED_AMOUNTS)
+    for row in report["cases"]:
+        relief = 50.0 if row["rural"] else 0.0
+        assert row["axiom"] == pytest.approx(
+            EXPECTED_AMOUNTS[row["fiscal_year"]] - relief, abs=1e-6
+        ), row["case_id"]
 
 
 def test_schedule_is_contiguous_and_covers_every_compared_fiscal_year(schedule: dict) -> None:
@@ -131,13 +158,13 @@ def test_every_axiom_row_is_the_day_weighted_schedule_less_supplied_relief(
             )
 
 
-def test_every_mismatch_is_explained_and_none_precedes_april_2027(report: dict) -> None:
+def test_every_mismatch_is_explained_and_none_precedes_july_2027(report: dict) -> None:
     assert {m["pe_mechanism"] for m in report["mismatches"]} <= {"rpi_indexation_not_enacted"}
-    # 2025-26 has no forecast day, so it must match.
-    assert all(m["fiscal_year"] != "2025-26" for m in report["mismatches"])
+    # No day of 2025-26 or 2026-27 has an announced rate, so both must match.
+    assert not {"2025-26", "2026-27"} & {m["fiscal_year"] for m in report["mismatches"]}
     for m in report["mismatches"]:
         for segment in m["policyengine_dated_segments"]:
-            if segment["to"] < "2027-04-01":
+            if segment["to"] < "2027-07-01":
                 assert any(
                     s["from"] <= segment["from"] and segment["to"] <= s["to"]
                     and s["reference_rate"] == segment["rate"]
@@ -166,15 +193,15 @@ def _fy(year: int):
 def _pe_schedule_with_forecast() -> list[tuple[date, float]]:
     return [
         (date(2022, 3, 23), 0.5295),
-        (date(2027, 1, 1), 0.5595),
-        (date(2027, 3, 1), 0.5795),
-        (date(2027, 4, 1), 0.5975),
-        (date(2028, 4, 1), 0.6154),
+        (date(2027, 7, 1), 0.6059),
+        (date(2028, 4, 1), 0.6321),
+        (date(2029, 4, 1), 0.6513),
     ]
 
 
-def test_forecast_only_difference_is_attributed(schedule: dict) -> None:
-    case = _fy(2026)
+@pytest.mark.parametrize("year", [2027, 2028])
+def test_forecast_only_difference_is_attributed(schedule: dict, year: int) -> None:
+    case = _fy(year)
     pe_schedule = _pe_schedule_with_forecast()
     reference = generator.day_weighted(lambda d: generator.statutory_rate(schedule, d), case)
     pe_rate = generator.day_weighted(lambda d: generator.dated_rate(pe_schedule, d), case)
@@ -189,7 +216,7 @@ def test_forecast_only_difference_is_attributed(schedule: dict) -> None:
 
 @pytest.mark.parametrize("error", [0.5, -3.0, 100.0])
 def test_an_axiom_error_is_never_attributed_to_policyengine(schedule: dict, error: float) -> None:
-    case = _fy(2026)
+    case = _fy(2027)
     pe_schedule = _pe_schedule_with_forecast()
     pe_rate = generator.day_weighted(lambda d: generator.dated_rate(pe_schedule, d), case)
     reference = generator.day_weighted(lambda d: generator.statutory_rate(schedule, d), case)
@@ -202,11 +229,27 @@ def test_an_axiom_error_is_never_attributed_to_policyengine(schedule: dict, erro
     )
 
 
-def test_a_schedule_difference_before_april_2027_is_not_attributed(schedule: dict) -> None:
-    case = _fy(2026)
-    # The superseded calendar-average style: one rate all year, differing from
-    # the dated schedule before April 2027.
-    pe_schedule = [(date(2026, 1, 1), 0.5345), (date(2027, 1, 1), 0.5925)]
+@pytest.mark.parametrize("year", [2026, 2027])
+@pytest.mark.parametrize(
+    "pe_schedule",
+    [
+        # Calendar-year averages, PolicyEngine-UK's style before 2.109.5.
+        [(date(2026, 1, 1), 0.5345), (date(2027, 1, 1), 0.5925)],
+        # The steps that SI 2026/1299 removed, as PolicyEngine-UK 2.109.5 had them.
+        [
+            (date(2022, 3, 23), 0.5295),
+            (date(2027, 1, 1), 0.5595),
+            (date(2027, 3, 1), 0.5795),
+            (date(2027, 4, 1), 0.5975),
+            (date(2028, 4, 1), 0.6154),
+        ],
+    ],
+    ids=["calendar-averages", "before-si-2026-1299"],
+)
+def test_a_schedule_difference_before_july_2027_is_not_attributed(
+    schedule: dict, pe_schedule: list, year: int
+) -> None:
+    case = _fy(year)
     reference = generator.day_weighted(lambda d: generator.statutory_rate(schedule, d), case)
     pe_rate = generator.day_weighted(lambda d: generator.dated_rate(pe_schedule, d), case)
     assert (
@@ -231,7 +274,7 @@ def test_builder_refuses_a_corrupted_row(tmp_path, monkeypatch, report: dict) ->
         builder.build()
 
 
-@pytest.mark.parametrize("sha", ["main", "2.109.5", "268bf066", None])
+@pytest.mark.parametrize("sha", ["main", "3.23.0", "268bf066", None])
 def test_sources_cite_rulespec_uk_only_at_a_full_commit(sha) -> None:
     builder = _load("build_uk_fuel_duty_dispositions")
     report = {"provenance": {"rulespecs": [{"repo": "TheAxiomFoundation/rulespec-uk", "sha": sha}]}}
