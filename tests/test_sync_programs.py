@@ -114,3 +114,60 @@ def test_the_published_programs_cite_no_retired_provision():
         assert programs[concept_id]["statute_label"] == statute
     text = json.dumps([programs[key] for key in SNAP], ensure_ascii=False)
     assert not sync_programs._RETIRED_CITATION.search(text)
+
+
+def test_sync_committed_targets(tmp_path, monkeypatch):
+    us = tmp_path / "rulespec-us"
+    be = tmp_path / "rulespec-be"
+    us.mkdir()
+    be.mkdir()
+    belgian = "belgium_pit_pilot_federal_and_local_tax_before_withholding"
+    (be / "tax.yaml").write_text(
+        f"rules: [{{name: {belgian}}}, {{name: capital_gains_tax}}]"
+    )
+    (us / "tax.yaml").write_text(json.dumps({"rules": [
+        {"name": name} for name in (
+            belgian, "income_tax_main_rates", "capital_gains_tax", "oasdi_wage_tax",
+            "income_tax", "snap_benefit",
+        )
+    ]}))
+    (us / "other.yaml").write_text("rules: [{name: snap_benefit}]")
+    output = tmp_path / "programs.json"
+    # Filesystem traversal order is unspecified.
+    rglob = type(us).rglob
+    monkeypatch.setattr(type(us), "rglob", lambda root, pat: sorted(rglob(root, pat), reverse=True))
+    argv = ["sync", "--corpus", us, "--corpus", be, "--output", output]
+    monkeypatch.setattr(sys, "argv", list(map(str, argv)))
+    assert sync_programs.main() == 0
+    first = output.read_bytes()
+    programs = {p["id"]: p for p in json.loads(first)["programs"]}
+    assert "us:tax/federal-income-tax#agi" not in programs
+    snap = programs["us:programs/snap#benefit"]
+    assert snap["tolerance"] == 7
+    assert snap["rule_aliases"] == ["snap_benefit"]
+    assert [c["file"] for c in snap["coverage"]] == ["other.yaml", "tax.yaml"]
+    [pilot] = [p for p in programs.values() if p["id"].endswith("#" + belgian)]
+    assert pilot["axiom_target"]["scope"]["geoid"] == "BE"
+    assert [c["corpus"] for c in pilot["coverage"]] == ["rulespec-be"]
+    tax = programs["us:tax/federal-income-tax#tax_before_credits"]
+    assert tax["rule_aliases"] == ["income_tax_main_rates", "capital_gains_tax"]
+    assert tax["axiom_ref"] == "us:statutes/26/1/j + us:statutes/26/1/h"
+    assert tax["statute_label"] == "26 USC § 1/j + 26 USC § 1/h"
+    assert tax["encoding_status"] == "present"
+    assert len(tax["coverage"]) == 1
+    assert programs["us:tax/payroll#employee_fica"]["encoding_status"] == "missing"
+    assert programs["us:tax/federal-income-tax#liability"]["encoding_status"] == "present"
+    monkeypatch.setattr(type(us), "rglob", rglob)
+    assert sync_programs.main() == 0
+    assert output.read_bytes() == first
+
+
+def test_bare_target_also_matches_with_curated_alias(tmp_path, monkeypatch):
+    key = "us:programs/snap#benefit"
+    program = _sync(tmp_path, monkeypatch, [{"id": key, "rule_aliases": ["other"]}])[key]
+    assert program["encoding_status"] == "present"
+    assert program["rule_aliases"] == ["other"]
+    # A target with a rule name adds that name to the curated ones.
+    monkeypatch.setitem(SNAP, key, ("us:statutes/7/2017/a#snap_benefit", ""))
+    program = _sync(tmp_path, monkeypatch, [{"id": key, "rule_aliases": ["other"]}])[key]
+    assert program["rule_aliases"] == ["snap_benefit", "other"]

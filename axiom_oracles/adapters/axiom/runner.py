@@ -39,6 +39,7 @@ from ...engine_compat import (
 from ...engine_identity import (
     VERIFIED_RECEIPT,
     EngineIdentityError,
+    artifact_sha256,
     engine_receipt,
     has_binding_receipt,
     record_engine_receipt,
@@ -192,6 +193,34 @@ class AxiomRulesRunner(EngineAdapter):
         result["engine_receipt"] = dict(self.engine_receipt or {})
         return result
 
+    def prepare_inferred_outputs(
+        self, concepts: tuple[str, ...], temp_dir: Path
+    ) -> dict[str, dict[str, str]]:
+        """Pin this comparison's program and identify unanswerable concepts.
+
+        Returns, for each such concept, its unanswerable outputs with the reason:
+        the program lacks the output, or holds its name twice or only under an id.
+        The caller keeps temp_dir alive through the last batch. Verify supplied
+        artifacts before inspecting them, preserving any caller-provided pin.
+        """
+        if self.compiled_artifact_path is None:
+            path = self._artifact_path(temp_dir, self._program_path(temp_dir))
+            self.compiled_artifact_sha256 = artifact_sha256(path)
+            self.compiled_artifact_path = path
+        else:
+            path = self.compiled_artifact_path
+            self._verify_supplied_artifact(path)
+
+        targets = _targets_by_concept(concepts)
+        outputs = list(dict.fromkeys(o for ids in targets.values() for o in ids))
+        aliases = _output_aliases_from_artifact(outputs, path)
+        missing = _missing_outputs(outputs, aliases, path)
+        return {
+            concept: reasons
+            for concept, ids in targets.items()
+            if (reasons := {output: missing[output] for output in ids if output in missing})
+        }
+
     def run_cases(
         self,
         cases: list[Case],
@@ -212,7 +241,7 @@ class AxiomRulesRunner(EngineAdapter):
         results: dict[int, EngineResult] = {}
         with tempfile.TemporaryDirectory(prefix="axiom-oracles-") as temp_dir:
             temp_path = Path(temp_dir)
-            program_path = self._program_path(temp_path)
+            program_path = None if self.compiled_artifact_path else self._program_path(temp_path)
             artifact_path = self._artifact_path(temp_path, program_path)
             for outputs, indices in groups.items():
                 group = self._run_cases_for_outputs(
@@ -1171,15 +1200,16 @@ def _strip_batch_namespace(error: str, index: int) -> str:
 def _output_targets(variables: list[str] | None) -> list[str]:
     """Axiom outputs for the requests; one without a mapped target stands for itself."""
 
-    if variables is None:
-        return []
+    targets = _targets_by_concept(variables or ())
+    return list(dict.fromkeys(o for ids in targets.values() for o in ids))
+
+
+def _targets_by_concept(variables: Collection[str]) -> dict[str, list[str]]:
     mappings = load_program_mappings()
-    targets: list[str] = []
-    for variable in variables:
-        targets.extend(
-            engine_targets_for_concepts([variable], "axiom", mappings) or [variable]
-        )
-    return list(dict.fromkeys(targets))
+    return {
+        variable: engine_targets_for_concepts([variable], "axiom", mappings) or [variable]
+        for variable in variables
+    }
 
 
 def _program_references(
