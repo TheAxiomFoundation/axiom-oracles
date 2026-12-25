@@ -178,6 +178,88 @@ def _engine_commands(runner):
     return commands
 
 
+def test_inference_reuses_verified_program(tmp_path):
+    from axiom_oracles.engine_identity import EngineIdentityError
+
+    runner = _runner(tmp_path)
+    assert runner.prepare_inferred_outputs((TAX, CREDIT), tmp_path) == {}
+    assert runner.run_cases(_cases(1), [TAX, CREDIT])[0].values == VALUES
+    runner.compiled_artifact_path.write_text("{}")
+    with pytest.raises(EngineIdentityError, match="hash mismatch"):
+        runner.run_cases(_cases(1), [TAX])
+    with pytest.raises(EngineIdentityError, match="hash mismatch"):
+        runner.prepare_inferred_outputs((TAX,), tmp_path)
+
+
+def test_inference_leaves_unlisted_rules_to_engine(tmp_path):
+    runner = _runner(tmp_path, program=[], engine_holds=set(VALUES))
+    assert runner.prepare_inferred_outputs((TAX,), tmp_path) == {}
+    assert runner.run_cases(_cases(1), [TAX])[0].values == {TAX: 100}
+
+
+@pytest.mark.parametrize("selection", ["inferred", "cli", "suite", "none-held"])
+def test_compare_program_outputs(tmp_path, monkeypatch, selection):
+    from click.testing import CliRunner
+
+    import axiom_oracles.cli as cli
+
+    pilot = "ca_pit_pilot_income_tax_liability"
+    mappings = cli.comparable_mappings("axiom", "policyengine", categories={"tax"})
+    omitted = {
+        m.concept_id: [m.target_for_engine("axiom")] for m in mappings
+        if m.concept_id != Concepts.FEDERAL_INCOME_TAX
+    }
+    missing = next(key for key, targets in omitted.items() if targets == [pilot])
+    cases = _cases()
+    if selection == "suite":
+        cases = [replace(case, outputs=(missing,)) for case in cases]
+    monkeypatch.setattr(cli, "_load_population_cases", lambda **kwargs: cases)
+    values = VALUES if selection == "none-held" else {"income_tax": 100}
+    runner = _runner(tmp_path, program=[{"name": k} for k in values], values=values)
+    commands = _engine_commands(runner)
+    seen = []
+
+    class Peer:
+        def run_cases(self, batch, variables):
+            seen.append((variables, batch[0].outputs))
+            return [
+                EngineResult("policyengine", c.case_id, {"income_tax": 200})
+                for c in batch
+            ]
+
+    monkeypatch.setattr(
+        cli, "_build_runner",
+        lambda engine, *args, **kwargs: runner if engine == "axiom" else Peer(),
+    )
+    output = tmp_path / "report.json"
+    args = [
+        "compare", "policyengine", "axiom", "--category", "tax",
+        "--axiom-program", __file__, "--comparison-batch-size", "1",
+        "--output", str(output),
+    ]
+    if selection == "cli":
+        args.extend(["--concept", missing])
+    run = CliRunner().invoke(cli.cli, args)
+    if selection == "none-held":
+        assert run.exit_code == 1 and "No comparable" in run.output, run.output
+        assert pilot in run.output and not output.exists() and not seen
+        return
+    assert run.exit_code == 0, (run.output, run.exception)
+    report = json.loads(output.read_text())
+    if selection in ("cli", "suite"):
+        assert _error(pilot) in json.dumps(report["errors"])
+        assert "omitted_axiom_outputs" not in report
+        return
+    assert not report["errors"]
+    assert report["summary"]["comparison_count"] == 2
+    assert report["summary"]["mismatch_count"] == 2
+    assert report["omitted_axiom_outputs"] == omitted
+    assert f"Omitted {len(omitted)}" in run.output and pilot in run.output
+    held = Concepts.FEDERAL_INCOME_TAX
+    assert seen == [([held], (held,))] * 2
+    assert len(commands) == 3
+
+
 DECLARED = [(TAX,), (CREDIT,), (TAX, CREDIT), (TAX, ABSENT), (ABSENT,), ()]
 
 

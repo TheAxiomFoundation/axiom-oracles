@@ -112,7 +112,9 @@ class ComparisonReportAccumulator:
         case_rows_path: Path | None = None,
         include_inputs: bool = False,
         dataset_identity: dict[str, Any] | None = None,
+        omitted_axiom_outputs: dict[str, list[str]] | None = None,
     ) -> None:
+        self.omitted_axiom_outputs = omitted_axiom_outputs
         self.include_inputs = include_inputs
         # File-level identity of the population's source dataset (e.g. the
         # taxsim-csv loader's sha256/rows/year override), emitted as the
@@ -377,6 +379,8 @@ class ComparisonReportAccumulator:
                if self._undetermined_rows else {}),
             "cases": self._stored_case_rows() if include_cases else [],
         }
+        if self.omitted_axiom_outputs:
+            report["omitted_axiom_outputs"] = self.omitted_axiom_outputs
         if self.engine_identity:
             report["engine_identity"] = self.engine_identity
         receipt = self._engine_receipt or (self.engine_identity or {}).get("axiom")
