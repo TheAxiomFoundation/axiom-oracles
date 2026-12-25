@@ -227,3 +227,95 @@ def test_uk_invalid_person_input_affects_only_its_benefit_unit():
     )
     [error] = report.errors
     assert error["case_id"] == "benunit_2" and error["variable"] == "in_work"
+
+
+def uk_report(surface, units):
+    """Compare units with Axiom results that agree with PolicyEngine's answers."""
+    data = {"persons": [], "person_ids": [], "benunits": units}
+    data["benunit_ids"] = [unit["benunit_id"] for unit in units]
+    request = uk.build_axiom_request(pe_data=data, year=2026, surface=surface)
+    [(name, spec)] = uk.SURFACE_SPECS[surface].outputs.items()
+    return uk.compare_outputs(
+        pe_data=data,
+        axiom_outputs_by_surface={
+            surface: [
+                {"outputs": {spec["axiom"]: {"value": {"value": 1835}}}}
+                for _ in request["queries"]
+            ]
+        },
+        tolerance=0.01,
+        relative_tolerance=0,
+    )
+
+
+@pytest.mark.parametrize("cap", [math.inf, math.nan, None, -math.inf])
+def test_uk_unit_exempt_from_the_benefit_cap_is_left_out(cap):
+    unit = {"benunit_region": "LONDON", "num_adults": 1, "num_children": 0}
+    report = uk_report(
+        "benefit-cap-relevant-amount",
+        [
+            {"benunit_id": 11, "benefit_cap": cap, **unit},
+            {"benunit_id": 12, "benefit_cap": 22_020, **unit},
+        ],
+    )
+    assert report.compared_values == 1 and not report.mismatches
+    expected = [] if cap == math.inf else [("benunit_11", "benefit_cap")]
+    assert [(e["case_id"], e["variable"]) for e in report.errors] == expected
+
+
+@pytest.mark.parametrize(
+    "surface", ["housing-benefit-entitlement", "housing-benefit-applicable-amount"]
+)
+@pytest.mark.parametrize("eligible", [False, True])
+def test_uk_unit_without_an_adult_is_left_out_unless_eligible(surface, eligible):
+    unit = dict.fromkeys(uk.SURFACE_SPECS[surface].pe_variables, 0)
+    unit |= {"eldest_adult_age": -math.inf, "housing_benefit_eligible": eligible}
+    report = uk_report(surface, [{"benunit_id": 11, **unit}])
+    assert report.compared_values == 0 and not report.mismatches
+    expected = [("benunit_11", "eldest_adult_age")] if eligible else []
+    assert [(e["case_id"], e["variable"]) for e in report.errors] == expected
+
+
+def test_uk_infinities_leave_other_surfaces_alone():
+    unit = {
+        "benunit_id": 11,
+        "uc_carer_element": 1835 * 12,
+        "benefit_cap": math.inf,
+        "eldest_adult_age": -math.inf,
+        "housing_benefit_eligible": False,
+    }
+    report = uk_report("universal-credit-carer-element", [unit])
+    assert report.compared_values == 1 and not report.errors
+
+
+def test_uk_program_runs_when_no_unit_applies(monkeypatch, tmp_path):
+    # A program that doesn't compile must show up even if no unit applies.
+    surface = "universal-credit-carer-element"
+    program = tmp_path / uk.SURFACE_SPECS[surface].program
+    program.parent.mkdir(parents=True)
+    program.touch()
+    monkeypatch.setattr(
+        uk,
+        "load_policyengine_uk_data",
+        lambda **kw: {"persons": [], "person_ids": [], "benunits": []},
+    )
+
+    def broken(*, request, **kw):
+        assert request["queries"] == []
+        raise RuntimeError("program does not compile")
+
+    monkeypatch.setattr(uk, "run_axiom_surface", broken)
+    with pytest.raises(RuntimeError, match="does not compile"):
+        uk.compare_uk_efrs(
+            workspace_root=tmp_path,
+            rulespec_root=tmp_path,
+            axiom_rules_path=None,
+            year=2026,
+            sample_size=0,
+            surface=surface,
+            dataset="",
+            data_folder=tmp_path,
+            populace_year=2024,
+            tolerance=0.01,
+            relative_tolerance=0,
+        )

@@ -2301,9 +2301,6 @@ def compare_uk_efrs(
             year=year,
             surface=selected_surface,
         )
-        if not request["queries"]:
-            surface_results[selected_surface] = []
-            continue
         surface_results[selected_surface] = run_axiom_surface(
             program=program,
             request=request,
@@ -6584,6 +6581,8 @@ def rows_for_surface(
 
     valid = []
     for row in pe_data.get(f"{spec.entity}s", []):
+        if outside_surface_by_infinity(row, surface):
+            continue
         invalid = invalid_policyengine_variable(row, spec.pe_variables)
         if not invalid and member_errors:
             invalid = member_errors.get(row["benunit_id"])
@@ -6600,6 +6599,23 @@ def rows_for_surface(
                 }
             )
     return applicable_rows({f"{spec.entity}s": valid}, surface)
+
+
+def outside_surface_by_infinity(row: Any, surface: str) -> bool:
+    """Whether an infinity that PolicyEngine UK uses on purpose rules a unit out.
+
+    ``benefit_cap`` is +inf for a benefit unit exempt from the cap.
+    ``eldest_adult_age`` is -inf for one without an adult, which matters only if
+    the unit is eligible for Housing Benefit. Rows hold every loaded variable,
+    so look only at the surfaces that ask for these two.
+    """
+    if surface == "benefit-cap-relevant-amount":
+        return row.get("benefit_cap") == math.inf
+    if "eldest_adult_age" in SURFACE_SPECS[surface].pe_variables:
+        return row.get("eldest_adult_age") == -math.inf and row.get(
+            "housing_benefit_eligible"
+        ) in (False, 0)
+    return False
 
 
 def applicable_rows(pe_data: dict[str, Any], surface: str) -> list[dict[str, Any]]:
