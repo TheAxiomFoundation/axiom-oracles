@@ -101,7 +101,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Mapping
 
-from axiom_oracles.engine_identity import engine_receipt
+from axiom_oracles.engine_identity import EngineIdentityError, engine_identity_failures, engine_receipt
 
 import yaml
 
@@ -1296,9 +1296,11 @@ def _build_report(
     period: snap_populace.Period,
     overlay_build: Any,
     pins: Any,
-    engine: dict[str, Any] | None = None,
+    engine: dict[str, Any],
     child_support_convention: str = "deduction",
 ) -> dict:
+    if failures := engine_identity_failures(engine):
+        raise EngineIdentityError(", ".join(failures))
     suite = suite_name(jurisdiction)
     locale = "-".join(part.upper() for part in jurisdiction.split("-"))
     aggregates = {label.label: _fresh_bucket() for label in _LABELS}
@@ -1455,7 +1457,7 @@ def _build_report(
             "generated_by": f"axiom_oracles.bridges.snap_qc_compare::{suite}",
             # The receipt names the executable's path on this machine; the
             # commit and SHA-256 beside it are what identify the engine.
-            "engine": repository_relative_paths({"engine": engine or {}})["engine"],
+            "engine": repository_relative_paths({"engine": engine})["engine"],
             "oracle": {
                 "name": "snap-qc",
                 "fiscal_year": fiscal_year,

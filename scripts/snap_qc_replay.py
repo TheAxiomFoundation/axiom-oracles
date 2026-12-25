@@ -35,7 +35,7 @@ Subcommands:
   compared; zero benefit mismatches, error cases and error rows; every stage
   concept the suite's replay compares (benefit included) listed once, and
   each compared on every case with no mismatch and no missing side; the
-  expected rulespec-us SHA, and an engine whose recorded SHA-256 is that of
+  expected rulespec-us SHA, an engine commit, and a SHA-256 matching
   the expected binary's bytes; and a QC CSV hash equal to the
   fiscal year's pinned ``csv_sha256``, which a live report must record.
   On failure it names the suite and every failed check, plus the first
@@ -368,10 +368,14 @@ def check_report(
                 f"ran against {RULESPEC_US} {ran_against or 'unknown'}, "
                 f"expected {expect_rulespec_sha}"
             )
+    from axiom_oracles.engine_identity import engine_identity_failures
+
+    engine = provenance.get("engine")
+    failures.extend(engine_identity_failures(engine))
     if expect_axiom_binary is not None:
         # By its bytes: a report names no local path, and a path would not
         # show that the file there is still the engine that ran.
-        used = (provenance.get("engine") or {}).get("binary_sha256")
+        used = engine.get("binary_sha256") if isinstance(engine, Mapping) else None
         try:
             expected = hashlib.sha256(expect_axiom_binary.read_bytes()).hexdigest()
         except OSError as exc:

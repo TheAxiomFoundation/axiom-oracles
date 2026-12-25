@@ -546,6 +546,20 @@ def test_expected_stage_concepts_match_every_committed_report():
         assert [row["id"] for row in committed["concepts"]] == list(expected.values()), name
 
 
+@pytest.mark.parametrize("field", ["commit", "binary_sha256"])
+@pytest.mark.parametrize("value", [None, "unknown", 42])
+def test_engine_identity_required_without_expected_binary(field, value):
+    report = _exact_report()
+    report["provenance"]["engine"][field] = value
+    assert any(field in f for f in _check(report, expect_axiom_binary=None))
+
+
+def test_matching_binary_does_not_excuse_a_missing_commit():
+    report = _exact_report()
+    del report["provenance"]["engine"]["commit"]
+    assert any("commit" in f for f in _check(report))
+
+
 def test_wrong_rulespec_sha_or_engine_fails():
     report = _exact_report()
     report["provenance"]["engine"]["binary_sha256"] = "0" * 64
@@ -560,9 +574,9 @@ def test_a_report_that_names_no_engine_bytes_fails(engine):
     report = _exact_report()
     report["provenance"]["engine"] = engine
     report["summary"]["provenance"]["axiom_binary"] = str(ENGINE_BIN)
-    assert _check(report) == [
-        f"ran engine binary sha256 unknown, expected {ENGINE_SHA256} ({ENGINE_BIN})"
-    ]
+    failures = _check(report)
+    assert "missing or invalid engine binary_sha256" in failures
+    assert f"ran engine binary sha256 unknown, expected {ENGINE_SHA256} ({ENGINE_BIN})" in failures
 
 
 def test_an_expected_engine_that_cannot_be_read_fails(tmp_path):
