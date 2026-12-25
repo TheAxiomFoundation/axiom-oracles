@@ -371,15 +371,15 @@ def build_overlay(
             )
 
     file_sha256 = {relative: _sha256(overlay_root / relative) for relative in changed}
-    # overlay_root (the per-run materialization tempdir) is deliberately NOT
-    # recorded: it is nondeterministic machine-local state that would make
-    # committed reports differ run-to-run; file_sha256 already pins the
-    # materialized content and rulespec_root pins the checkout replayed.
+    # Neither overlay_root (the per-run materialization tempdir) nor
+    # rulespec_root is recorded: both are paths on this machine, which would
+    # make committed reports differ run-to-run. file_sha256 pins the
+    # materialized content, and the report's provenance.rulespecs names the
+    # commit of the checkout replayed.
     provenance = {
         "overlay": spec.name,
         "schema": OVERLAY_SPEC_SCHEMA_VERSION,
         "program": spec.program,
-        "rulespec_root": str(rulespec_root),
         "module_id_rewrites": dict(spec.module_id_rewrites),
         "rewrite_counts": rewrite_counts,
         "patches": patch_records,

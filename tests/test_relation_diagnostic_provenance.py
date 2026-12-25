@@ -88,8 +88,10 @@ def test_registry_publication_keeps_relation_diagnostics(tmp_path, monkeypatch, 
 
     def runner(_config, output):
         output.write_text(json.dumps({
+            "case_count": 1,
             "schema_version": "axiom.comparison_report.v2", "suite": "test",
-            "cases": [], "mismatches": [], "summary": {"mismatch_count": 0},
+            "cases": [], "mismatches": [],
+            "summary": {"mismatch_count": 0, "comparison_count": 1},
             "provenance": {"obsolete_runner_key": True,
                            "relation_binding_diagnostics": diagnostics},
         }))

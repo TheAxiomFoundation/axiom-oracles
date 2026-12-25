@@ -33,3 +33,76 @@ def test_snap_sync_keeps_curated_program(tmp_path_factory, pair, reverse):
     assert program["coverage"] == [entry]
     assert program["id"] == pair[1]
     assert all(program[key] == value for key, value in curated.items())
+
+
+SNAP = {
+    "us:programs/snap#benefit": ("snap_benefit", "7 USC § 2017(a)"),
+    "us:programs/snap#eligible": ("snap_eligible", "7 USC § 2014"),
+}
+
+
+def _sync(tmp_path, monkeypatch, programs):
+    """Sync these prior programs against the two SNAP concepts."""
+    output = tmp_path / "programs.json"
+    output.write_text(json.dumps({"programs": programs}))
+    concepts = {key: {"targets": {"axiom": rule}} for key, (rule, _) in SNAP.items()}
+    mappings = tmp_path / "mappings.yaml"
+    mappings.write_text(json.dumps({"concepts": concepts}))
+    entry = {"corpus": "example", "file": "example", "label": "example"}
+    index = {name: [entry] for name, _ in SNAP.values()}
+    monkeypatch.setattr(sync_programs, "build_rule_index", lambda roots: index)
+    argv = ["--corpus", tmp_path, "--mappings", mappings, "--output", output]
+    monkeypatch.setattr(sys, "argv", ["sync", *map(str, argv)])
+    assert sync_programs.main() == 0
+    return {p["id"]: p for p in json.loads(output.read_text())["programs"]}
+
+
+@pytest.mark.parametrize(
+    "label", ["7 USC § 2014(u)", "7 USC § 2014/o", "7 U.S.C. 2014 (O)(1)", None]
+)
+def test_sync_drops_text_that_cites_a_retired_provision(tmp_path, monkeypatch, label):
+    note = "No file at us:statutes/7/2014/o in the provided corpus."
+    prior = [
+        {"id": old, "rule_aliases": [old.split("#")[1]], "encoding_note": note}
+        for old in LEGACY_CONCEPT_IDS
+    ]
+    for program in prior:
+        if label is not None:
+            program["statute_label"] = label
+
+    synced = _sync(tmp_path, monkeypatch, prior)
+
+    for concept_id, (rule, statute) in SNAP.items():
+        assert synced[concept_id]["axiom_target"] == rule
+        assert synced[concept_id]["statute_label"] == statute
+        assert synced[concept_id]["encoding_status"] == "present"
+        assert "encoding_note" not in synced[concept_id]
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["7 USC § 2014", "7 USC § 2014(n)", "7 USC § 2015(o)", "2014 U.S.C., title 7"],
+)
+def test_sync_keeps_text_that_cites_another_provision(tmp_path, monkeypatch, text):
+    curated = {"statute_label": text, "encoding_note": text}
+    prior = [
+        {"id": concept_id, "rule_aliases": [rule], **curated}
+        for concept_id, (rule, _) in SNAP.items()
+    ]
+
+    synced = _sync(tmp_path, monkeypatch, prior)
+
+    for concept_id in SNAP:
+        assert synced[concept_id]["statute_label"] == text
+        assert synced[concept_id]["encoding_note"] == text
+
+
+def test_the_published_programs_cite_no_retired_provision():
+    path = sync_programs.REPO_ROOT / "dashboard/public/data/programs.json"
+    programs = {p["id"]: p for p in json.loads(path.read_text())["programs"]}
+
+    for concept_id, (rule, statute) in SNAP.items():
+        assert programs[concept_id]["axiom_target"] == rule
+        assert programs[concept_id]["statute_label"] == statute
+    text = json.dumps(list(programs.values()), ensure_ascii=False)
+    assert not sync_programs._RETIRED_CITATION.search(text)

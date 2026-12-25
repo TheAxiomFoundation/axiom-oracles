@@ -723,7 +723,7 @@ def main() -> int:
         if config["runner"].get("_repository_relative_paths"):
             provenance = repository_relative_paths(
                 provenance,
-                engine_root=config["runner"]["parameters"]["axiom_rules_repo"],
+                engine_root=config["runner"]["parameters"].get("axiom_rules_repo"),
             )
         compared_engines = {
             str(config["runner"]["parameters"].get("left", "")),
@@ -754,6 +754,24 @@ def main() -> int:
         preserve_existing_versioned = bool(
             config["runner"].get("_reemitted_report")
         )
+        # A suite with no dashboard copy is checked too; reading it also refuses
+        # a run that wrote no report at all.
+        checked = adapted or _adapt_to_v2(
+            staging, runner_type, config, suite=config["name"]
+        )
+        if _compared_nothing(checked, config):
+            if not preserve_existing_versioned:
+                raise SystemExit(
+                    f"{config['name']}: the run compared nothing (case_count "
+                    f"{checked.get('case_count')}); refusing to publish it"
+                )
+            # The runner skipped and had no committed report to copy. Its shell
+            # stays in reports/ as the record of the skip; a dashboard copy
+            # would present a suite that has never run. Keep dashboard_target:
+            # it protects a real report published meanwhile.
+            print(f"Not publishing an empty dashboard report for {config['name']}")
+            adapted = None
+        del checked
 
         # Publish the report and its dashboard copy as a pair under an
         # exclusive same-directory lock, so two same-day runs cannot
@@ -867,6 +885,11 @@ def _republish_from_report(config: dict, source: Path, *, summary: bool) -> int:
                 "there is nothing to republish"
             )
         adapted = _adapt_raw_to_v2(raw, runner_type, config, suite=suite)
+        if _compared_nothing(adapted, config):
+            raise SystemExit(
+                f"--from-report {source} compared nothing; there is nothing "
+                "to republish"
+            )
         adapted["provenance"] = provenance
         _write_dashboard_report(
             adapted,
@@ -954,6 +977,40 @@ def _write_full_v2_report(adapted: dict, output: Path) -> Path:
     finally:
         Path(name).unlink(missing_ok=True)
     return target
+
+
+def _compared_nothing(report: dict, config: dict) -> bool:
+    """Whether a v2 report shows no comparison that ran.
+
+    Such a report carries no evidence, so a fresh stamp on it, or replacing a
+    committed report with it, would claim a run that did not happen (#262,
+    #355). That is zero cases, zero comparisons, or an engine error on every
+    comparison. A suite with a dashboard copy must also record both counts. The
+    tariff schedule compares single duties and has no cases: it records their
+    ``total`` and ``engine_errors`` instead. A grid whose config declares every
+    output ``pending-encoding`` compares nothing by design: it publishes its
+    cases as "0 of N outputs compared".
+    """
+    summary = report.get("summary") or {}
+    counts = [report.get("case_count")]
+    outputs = config["runner"].get("parameters", {}).get("outputs")
+    if not isinstance(outputs, dict) or any(
+        entry.get("status") != "pending-encoding" for entry in outputs.values()
+    ):
+        if "total" in summary and "comparison_count" not in summary:
+            summary = {
+                "comparison_count": summary["total"],
+                "engine_error_count": summary.get("engine_errors"),
+            }
+            counts = [count for count in counts if count is not None]
+        compared = summary.get("comparison_count")
+        counts.append(compared)
+        errors = summary.get("engine_error_count")
+        if type(errors) is int and type(compared) is int and errors >= compared:
+            return True
+    if not config.get("dashboard", {}).get("filename"):
+        counts = [count for count in counts if count is not None]
+    return any(type(count) is not int or count <= 0 for count in counts)
 
 
 def _guard_unclean_rulespec_trees(name: str, provenance: dict) -> None:
@@ -1270,26 +1327,19 @@ def _build_run_provenance(config: dict, runner_type: str, output: Path) -> dict:
             rulespec_paths.append(
                 str(Path(str(roots)) / f"rulespec-{str(country).lower()}")
             )
-    # The SNAP QC lane resolves its rulespec checkout inside the bridge (env
-    # fallback and workspace default), so read the root it actually ran
-    # against off the just-written report — otherwise the affected-rerun
+    # The SNAP QC lane finds its rulespec checkout by environment fallback and
+    # workspace default, and its report holds no local path, so the runner
+    # keeps the root it handed the bridge — otherwise the affected-rerun
     # staleness check has no SHA to diff for this suite. NEVER for a skip
-    # re-emit: the recorded root is a path, and resolving it against a
-    # freshly materialized clone would stamp re-emitted numbers as fresh.
+    # re-emit: it ran against no checkout, and a SHA read from one now would
+    # stamp re-emitted numbers as fresh.
     if (
         runner_type == "snap-qc-compare"
         and not rulespec_paths
         and not runner.get("_reemitted_report")
+        and runner.get("_snap_qc_rulespec_root")
     ):
-        try:
-            report_provenance = (
-                json.loads(output.read_text()).get("summary", {}).get("provenance", {})
-            )
-            ran_against = report_provenance.get("rulespec_root")
-            if ran_against:
-                rulespec_paths.append(str(ran_against))
-        except Exception:  # provenance must annotate, never fail a run
-            pass
+        rulespec_paths.append(runner["_snap_qc_rulespec_root"])
     # Workspace containers may contribute country children even when another
     # composition path already supplied a SHA. Stamp the compiler's normalized
     # children as well, retaining their raw origins and unknown SHA observations.
@@ -1613,8 +1663,8 @@ def _build_run_provenance(config: dict, runner_type: str, output: Path) -> dict:
         # into csv_sha256. A re-emit read no CSV in this run, so it records no
         # csv_sha256 beside the current pin. The bridge's own
         # summary.provenance carries the overlay identity (file sha256s,
-        # patches, module-id rewrites) and the local paths of the engine binary
-        # and rulespec root; it records no engine commit or binary hash
+        # patches, module-id rewrites). The engine block names the engine's
+        # commit and binary hash, and neither block holds a local path
         # (TheAxiomFoundation/axiom-oracles#584).
         oracle = {"name": "snap-qc", "fiscal_year": params.get("fiscal_year")}
         try:
@@ -3656,7 +3706,15 @@ def _run_state_income_tax_liability_grid(runner: dict, output: Path) -> None:
     env["AXIOM_RULES_REPO"] = str(axiom_rules_repo)
     subprocess.run(cmd, check=True, cwd=REPO_ROOT, env=env)
     source = REPO_ROOT / "dashboard" / "public" / "data" / f"{basename}.json"
-    output.write_text(source.read_text())
+    report_text = source.read_text()
+    if declared_year is not None:
+        law_year = json.loads(report_text).get("taxsim_law_year")
+        if str(law_year) != str(declared_year):
+            raise SystemExit(
+                f"{source.name} holds TAXSIM law year {law_year}, but the suite "
+                f"asks for {declared_year}"
+            )
+    output.write_text(report_text)
 
 
 def _state_ui_grid_pins(params: dict) -> tuple[str, str, str]:
@@ -5412,7 +5470,27 @@ def _run_snap_qc_compare(runner: dict, output: Path) -> None:
 
     # Imported here (not at module scope) so the script stays importable while
     # the bridge is mid-build; the skip path above already caught an ImportError.
-    from axiom_oracles.bridges.snap_qc_compare import run_snap_qc_comparison
+    from axiom_oracles.bridges.snap_qc_compare import (
+        resolve_rulespec_root,
+        resolve_workspace_root,
+        run_snap_qc_comparison,
+    )
+
+    # The bridge resolves both the same way. Resolving them here lets
+    # provenance read the commit of the checkout this run really used.
+    workspace_root = resolve_workspace_root(
+        _snap_qc_optional_path(
+            runner.get("workspace_root") or params.get("workspace_root")
+        )
+    )
+    rulespec_root = resolve_rulespec_root(
+        workspace_root,
+        _snap_qc_optional_path(
+            runner.get("rulespec_root") or params.get("rulespec_root")
+        ),
+    )
+    runner["_snap_qc_rulespec_root"] = str(rulespec_root)
+    runner["_repository_relative_paths"] = True
 
     raw_sample = params.get("sample_size")
     sample_size = None if raw_sample in (None, 0, "0") else int(raw_sample)
@@ -5424,16 +5502,12 @@ def _run_snap_qc_compare(runner: dict, output: Path) -> None:
         months=params.get("months"),
         tolerance=float(params.get("tolerance", 0.0)),
         stage_tolerance=float(params.get("stage_tolerance", 1.0)),
-        workspace_root=_snap_qc_optional_path(
-            runner.get("workspace_root") or params.get("workspace_root")
-        ),
-        # The AXIOM_SNAP_QC_RULESPEC_ROOT / AXIOM_SNAP_QC_AXIOM_BINARY env
-        # fallbacks live inside run_snap_qc_comparison itself (next to the
-        # loader's AXIOM_SNAP_QC_DATA_DIR); only explicit config values are
-        # threaded from here.
-        rulespec_root=_snap_qc_optional_path(
-            runner.get("rulespec_root") or params.get("rulespec_root")
-        ),
+        workspace_root=workspace_root,
+        rulespec_root=rulespec_root,
+        # The AXIOM_SNAP_QC_AXIOM_BINARY env fallback lives inside
+        # run_snap_qc_comparison itself (next to the loader's
+        # AXIOM_SNAP_QC_DATA_DIR); only an explicit config value is threaded
+        # from here.
         axiom_binary=_snap_qc_optional_path(
             runner.get("axiom_binary") or params.get("axiom_binary")
         ),

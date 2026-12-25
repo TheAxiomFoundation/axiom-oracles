@@ -6,6 +6,7 @@ import copy
 import hashlib
 import importlib.util
 import json
+import subprocess
 import sys
 from collections import Counter
 from pathlib import Path
@@ -810,3 +811,24 @@ def test_full_reproduction_rejects_artifact_drift(tmp_path):
     result = module.verify_artifact(artifact_path=artifact)
     assert not result.valid
     assert "program source pin drift" in "; ".join(result.errors)
+
+
+def test_tree_paths_keeps_a_module_whose_name_git_would_quote(tmp_path):
+    """A quoted path matches no module prefix, so the module would be missing
+    from the closure and from the counts it pins."""
+    module = _module()
+    prefix = module.MODULE_PREFIXES[0]
+    paths = sorted([f"{prefix}ch–01.yaml", f"{prefix}ch01.yaml", f"{prefix}é 1.yaml"])
+
+    def git(*args: str) -> str:
+        command = ["git", "-C", str(tmp_path), *args]
+        done = subprocess.run(command, capture_output=True, text=True, check=True)
+        return done.stdout.strip()
+
+    git("init", "-q")
+    blob = git("hash-object", "-w", str(SCRIPT))
+    for path in paths:
+        git("update-index", "--add", "--cacheinfo", f"100644,{blob},{path}")
+    git("-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-qm", "x")
+
+    assert sorted(module._tree_paths(tmp_path, "HEAD")) == paths

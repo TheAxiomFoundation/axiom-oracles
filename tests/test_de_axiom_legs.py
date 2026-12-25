@@ -273,6 +273,39 @@ def test_exact_ref_inspection_ignores_checkout_head(monkeypatch, tmp_path):
     assert observed[SGB_MODULE]["presence"] == "on-pinned-ref"
 
 
+@pytest.mark.parametrize("name", ["66.yaml", "66ä.yaml", "§ 66 – Höhe.yaml"])
+def test_a_present_artifact_is_never_pending_because_of_its_name(
+    monkeypatch, tmp_path, name
+):
+    """git quotes a path with non-ASCII letters unless asked not to; the quoted
+    form matched no artifact, so a file on the pinned ref read as pending."""
+    repo = tmp_path / "rulespec-de"
+    repo.mkdir()
+    _git(repo, "init", "--quiet")
+    present, absent = f"de/statutes/estg/{name}", f"de/statutes/sgb-5/{name}"
+    (tmp_path / "module").write_text("rules: {}\n", encoding="utf-8")
+    blob = _git(repo, "hash-object", "-w", str(tmp_path / "module"))
+    _git(repo, "update-index", "--add", "--cacheinfo", f"100644,{blob},{present}")
+    author = ("-c", "user.name=t", "-c", "user.email=t@example.test")
+    _git(repo, *author, "commit", "--quiet", "-m", "pin")
+    plan = {"outputs": [{"required_artifacts": [{"path": present}, {"path": absent}]}]}
+    config = {"runner": {"parameters": {"rulespec_root": str(repo)}}}
+    commit = _git(repo, "rev-parse", "HEAD")
+    tree = _git(repo, "rev-parse", "HEAD^{tree}")
+    monkeypatch.setattr(
+        legs, "_shared_contract", lambda _oracle: (plan, config, commit, tree)
+    )
+
+    artifacts = legs.inspect_pinned_ref("euromod", rulespec_root=repo)["artifacts"]
+
+    assert {row["path"]: row["presence"] for row in artifacts} == {
+        present: "on-pinned-ref",
+        absent: legs.PENDING_MARKER,
+    }
+    [row] = [row for row in artifacts if row["path"] == present]
+    assert row["sha256"] == hashlib.sha256(b"rules: {}\n").hexdigest()
+
+
 def _replaced_blob_contract(monkeypatch, repo, original, replacement):
     repo.mkdir()
     _git(repo, "init", "--quiet")

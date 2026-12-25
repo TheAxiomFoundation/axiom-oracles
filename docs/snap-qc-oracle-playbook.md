@@ -828,10 +828,11 @@ then each matched all 5,136 comparisons (six concepts × 856 reviews) at zero
 tolerance: 2026-07-12 against rulespec-us `2e3e0821`, 2026-07-13 against
 `04d9d7cc` and `c739eade`, and 2026-09-22 against `f43dec52`, which is the
 committed dashboard report today. The committed versions in between are
-re-emissions of those runs. The report provenance names
+re-emissions of those runs. The provenance of those reports names
 the rulespec-us SHA but records the engine binary and rulespec root only as
-absolute paths on the machine that ran it, with no engine commit
-(TheAxiomFoundation/axiom-oracles#584). The dispositions ledger
+absolute paths on the machine that ran it, with no engine commit. A replay
+now records the engine's commit and SHA-256 in `provenance.engine` and no
+local path (TheAxiomFoundation/axiom-oracles#584). The dispositions ledger
 for the suite is empty: every divergence either exposed a real defect (fixed
 upstream, in public pull requests) or a documented mapping subtlety (encoded
 in §7).

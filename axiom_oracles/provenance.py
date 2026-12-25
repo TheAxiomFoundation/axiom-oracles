@@ -541,7 +541,7 @@ def _repository_mismatch(entry: dict[str, Any]) -> bool:
 
 
 def repository_relative_paths(
-    block: dict[str, Any], *, engine_root: Path | str
+    block: dict[str, Any], *, engine_root: Path | str | None = None
 ) -> dict[str, Any]:
     """A copy of a provenance block without the folder layout of its computer.
 
@@ -550,7 +550,8 @@ def repository_relative_paths(
     a path under ``engine_root``. The run's own checks read the absolute
     paths, so call this after them. Roots that do not match stay as recorded,
     so the entry still reads as a mismatch. An executable outside
-    ``engine_root`` raises ``ValueError``.
+    ``engine_root`` raises ``ValueError``. Without an ``engine_root`` the
+    executable keeps only its file name; its SHA-256 is what identifies it.
     """
     block = dict(block)
     if block.get("rulespecs"):
@@ -561,9 +562,14 @@ def repository_relative_paths(
             for entry in block["rulespecs"]
         ]
     if block.get("engine"):
-        root = Path(engine_root).resolve()
+        root = None if engine_root is None else Path(engine_root).resolve()
+
+        def relative(value: str) -> str:
+            path = Path(value)
+            return path.name if root is None else path.relative_to(root).as_posix()
+
         block["engine"] = {
-            key: Path(value).relative_to(root).as_posix()
+            key: relative(value)
             if key in ("binary", "binary_path") and value
             else value
             for key, value in block["engine"].items()

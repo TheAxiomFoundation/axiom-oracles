@@ -860,6 +860,9 @@ def test_relative_paths_put_the_engine_under_its_own_checkout(tmp_path):
     assert block["engine"]["binary"] == str(binary), "the run's own block keeps its paths"
     with pytest.raises(ValueError):
         repository_relative_paths(block, engine_root=tmp_path / "elsewhere")
+    # No declared engine checkout: the file name, and never a guessed folder.
+    name = repository_relative_paths(block)["engine"]["binary"]
+    assert name == "axiom-rules-engine"
 
 
 def test_describe_rulespec_tree_names_the_state():
@@ -964,7 +967,8 @@ def _registry_suite(tmp_path, monkeypatch, run_comparison, rulespec_root):
     monkeypatch.setattr(run_comparison, "DASHBOARD_DATA_DIR", dashboard)
 
     def fake_runner(runner, output):
-        output.write_text(json.dumps({"compared_values": 1, "mismatch_count": 0}))
+        report = {"compared_values": 1, "mismatch_count": 0, "case_count": 1}
+        output.write_text(json.dumps({**report, "summary": {"comparison_count": 1}}))
 
     monkeypatch.setitem(run_comparison.RUNNERS, "fake-rw", fake_runner)
     output_dir = tmp_path / "reports"
@@ -1100,7 +1104,10 @@ def test_main_publishes_a_pinned_uk_grid_with_repository_relative_paths(
         if cmd[:2] != ["uv", "run"]:
             return real_run(cmd, **kwargs)
         assert "policyengine-uk==2.106.1" in cmd
-        generated.write_text(json.dumps({"summary": {"mismatch_count": 0}, "mismatches": []}))
+        summary = {"mismatch_count": 0, "comparison_count": 1}
+        generated.write_text(
+            json.dumps({"case_count": 1, "summary": summary, "mismatches": []})
+        )
 
     monkeypatch.setattr(run_comparison.subprocess, "run", generate)
     monkeypatch.setenv("AXIOM_ORACLES_RUN_KIND", "weekly")
@@ -1128,6 +1135,155 @@ def test_main_publishes_a_pinned_uk_grid_with_repository_relative_paths(
             "binary": "target/release/axiom-rules-engine",
             "binary_path": "target/release/axiom-rules-engine",
         }
+
+
+@pytest.mark.parametrize("found_by", ["environment", "config", "workspace"])
+def test_main_publishes_a_snap_qc_replay_that_names_its_engine_and_no_local_path(
+    run_comparison, tmp_path, monkeypatch, capsys, found_by
+):
+    """The real SNAP QC runner, bridge and provenance writer, with only the
+    data, the overlay and the engine's execution faked (#584)."""
+    from types import SimpleNamespace
+
+    from axiom_oracles.bridges import snap_qc_compare as bridge
+    from axiom_oracles.engine_identity import engine_receipt, record_engine_receipt
+    from axiom_oracles.populations import snap_qc
+
+    work = tmp_path / "work"
+    default = _repo(work / "rulespec-us", {"us/rule.yaml": "rate: 1\n"})
+    other = _repo(tmp_path / "other" / "rulespec-us", {"us/rule.yaml": "rate: 2\n"})
+    ran_against = default if found_by == "workspace" else other
+    binary = tmp_path / "engine" / "axiom-rules-engine"
+    binary.parent.mkdir()
+    binary.write_bytes(b"engine")
+    digest = hashlib.sha256(b"engine").hexdigest()
+    receipt = {"commit": "a" * 40, "binary_sha256": digest}
+    binary.with_name(binary.name + ".provenance.json").write_text(json.dumps(receipt))
+    parameters = {
+        "jurisdiction": "us-co",
+        "fiscal_year": 2024,
+        "sample_size": 0,
+        "workspace_root": str(work),
+        "axiom_binary": str(binary),
+    }
+    monkeypatch.delenv("AXIOM_SNAP_QC_RULESPEC_ROOT", raising=False)
+    if found_by == "environment":
+        monkeypatch.setenv("AXIOM_SNAP_QC_RULESPEC_ROOT", str(other))
+    elif found_by == "config":
+        parameters["rulespec_root"] = str(other)
+    comparisons = tmp_path / "comparisons"
+    comparisons.mkdir()
+    (comparisons / "co-snap-qc.yaml").write_text(
+        json.dumps(
+            {
+                "name": "co-snap-qc",
+                "runner": {"type": "snap-qc-compare", "parameters": parameters},
+                "artifacts": {"report_basename": "axiom-snapqc-co-snap"},
+                "dashboard": {"filename": "axiom-snapqc-co-snap.json"},
+            }
+        )
+    )
+    dashboard = tmp_path / "dashboard"
+    dashboard.mkdir()
+    monkeypatch.setattr(run_comparison, "COMPARISONS_DIR", comparisons)
+    monkeypatch.setattr(run_comparison, "DASHBOARD_DATA_DIR", dashboard)
+    monkeypatch.setattr(run_comparison, "_snap_qc_skip_reason", lambda *_a: None)
+    monkeypatch.setattr(snap_qc, "load_qc_units", lambda *_a, **_k: ([], None))
+    monkeypatch.setattr(bridge, "load_base_inputs", lambda _path: {})
+    monkeypatch.setattr(bridge, "_load_base_member", lambda *_a: {})
+    monkeypatch.setattr(bridge, "axiom_rules_env", lambda *_a: {})
+    overlaid = []
+
+    def overlay(_spec, root, destination, *, nominal_month):
+        overlaid.append(root)
+        built = Path(destination) / "rulespec-us"
+        built.mkdir()
+        return SimpleNamespace(
+            program_path=built / "p.yaml",
+            overlay_root=built,
+            provenance={"overlay": "x"},
+        )
+
+    monkeypatch.setattr(bridge, "build_overlay", overlay)
+
+    def execute(**kwargs):
+        record_engine_receipt(engine_receipt(kwargs["binary"]))
+        return []
+
+    monkeypatch.setattr(bridge, "_run_cases", execute)
+    # A run without cases is never published, so the report counts one comparison.
+    build_report = bridge._build_report
+
+    def one_comparison(**kwargs):
+        report = build_report(**kwargs)
+        report["case_count"] = report["summary"]["comparison_count"] = 1
+        return report
+
+    monkeypatch.setattr(bridge, "_build_report", one_comparison)
+    monkeypatch.setenv("AXIOM_ORACLES_RUN_KIND", "weekly")
+    output_dir = tmp_path / "reports"
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "run_comparison.py",
+            "co-snap-qc",
+            "--require-live",
+            "--output-dir",
+            str(output_dir),
+        ],
+    )
+
+    assert run_comparison.main() == 0
+
+    assert overlaid == [ran_against]
+    [report_path] = _published(output_dir)
+
+    def strings(value):
+        if isinstance(value, dict):
+            value = [*value, *value.values()]
+        if isinstance(value, list):
+            return [text for item in value for text in strings(item)]
+        return [value] if isinstance(value, str) else []
+
+    for path in (report_path, dashboard / "axiom-snapqc-co-snap.json"):
+        report = json.loads(path.read_text())
+        assert str(tmp_path) not in path.read_text()
+        assert not [text for text in strings(report) if text.startswith(("/", "~"))]
+        engine = report["provenance"]["engine"]
+        assert {field: engine[field] for field in receipt} == receipt
+        assert report["provenance"]["rulespecs"] == [
+            {
+                "repo": "TheAxiomFoundation/rulespec-us",
+                "sha": _head(ran_against),
+                "dirty": False,
+                "sha_toplevel": ".",
+                "worktree_toplevel": ".",
+            }
+        ]
+
+    # The run's log is where the local folders belong.
+    assert f"rules from {ran_against}, engine {binary}" in capsys.readouterr().err
+
+    # The replay gate reads the same field, and tells engines apart by bytes.
+    check = _load_script("snap_qc_replay.py").check_report
+
+    def engine_failures():
+        found = check(
+            report,
+            suite="co-snap-qc",
+            expect_concepts={},
+            expect_rulespec_sha=_head(ran_against),
+            expect_axiom_binary=binary,
+        )
+        return [
+            failure
+            for failure in found
+            if "engine" in failure or "ran against" in failure
+        ]
+
+    assert engine_failures() == []
+    binary.write_bytes(b"another engine at the same path")
+    assert len(engine_failures()) == 1
 
 
 def test_a_reemission_records_no_tree_state(run_comparison, tmp_path):

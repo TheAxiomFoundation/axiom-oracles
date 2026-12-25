@@ -124,7 +124,8 @@ def _weekly_suite(tmp_path: Path, monkeypatch, repo: Path):
 
     def runner(_config, output):
         executed.append((repo / "rule.yaml").read_bytes())
-        output.write_text(json.dumps({"compared_values": 1, "mismatch_count": 0}))
+        report = {"compared_values": 1, "mismatch_count": 0, "case_count": 1}
+        output.write_text(json.dumps({**report, "summary": {"comparison_count": 1}}))
 
     monkeypatch.setattr(module, "COMPARISONS_DIR", comparisons)
     monkeypatch.setattr(module, "DASHBOARD_DATA_DIR", dashboard)

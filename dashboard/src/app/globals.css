@@ -222,7 +222,7 @@ a.cite {
   color: var(--info);
   text-decoration: none;
   border-bottom: 1px dotted var(--info);
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono), "JetBrains Mono", monospace;
   font-size: 12.5px;
 }
 
@@ -256,7 +256,7 @@ a.cite:hover {
 
 .pp-title {
   font-size: 26px;
-  font-weight: 650;
+  font-weight: 700;
   letter-spacing: -0.015em;
   margin: 0;
 }
@@ -316,7 +316,7 @@ a.cite:hover {
 }
 .pp-verdict-rate {
   font-size: 30px;
-  font-weight: 650;
+  font-weight: 700;
   line-height: 1.1;
   color: var(--verdict);
   display: flex;
@@ -530,7 +530,7 @@ a.cite:hover {
 
 .tri-box-count {
   font-size: 21px;
-  font-weight: 650;
+  font-weight: 700;
   line-height: 1.1;
   color: var(--verdict);
   display: flex;

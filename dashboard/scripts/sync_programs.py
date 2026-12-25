@@ -42,7 +42,31 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from axiom_oracles.core.case import canonical_concept_id  # noqa: E402
+from axiom_oracles.core.case import (  # noqa: E402
+    LEGACY_CONCEPT_IDS,
+    Concepts,
+    canonical_concept_id,
+)
+
+# States compose these two outputs, so their targets name no statute. The law
+# does: 7 USC 2014 is headed "Eligible households", and 7 USC 2017(a) sets the
+# value of the allotment.
+STATUTE_LABELS = {
+    Concepts.SNAP_ELIGIBLE: "7 USC § 2014",
+    Concepts.SNAP_BENEFIT: "7 USC § 2017(a)",
+}
+
+# The retired concept IDs cite 7 USC 2014(o) and (u). Section 2014 ends at (n).
+_RETIRED_CITATION = re.compile(
+    "|".join(
+        rf"\b{section}\s*[/(]\s*{subsection}\b"
+        for section, subsection in (
+            concept_id.split("#", 1)[0].split("/")[-2:]
+            for concept_id in LEGACY_CONCEPT_IDS
+        )
+    ),
+    re.IGNORECASE,
+)
 
 
 # US state codes → display name. Add as new state repos land.
@@ -139,7 +163,13 @@ def load_existing(programs_json: Path) -> dict[str, dict]:
     if not programs_json.exists():
         return {}
     payload = json.loads(programs_json.read_text())
-    return {canonical_concept_id(p["id"]): p for p in payload.get("programs", [])}
+    programs = payload.get("programs", [])
+    for program in programs:
+        # Curated text survives a sync, unless it cites a retired provision.
+        for field in ("statute_label", "encoding_note"):
+            if _RETIRED_CITATION.search(program.get(field) or ""):
+                del program[field]
+    return {canonical_concept_id(p["id"]): p for p in programs}
 
 
 def main() -> int:
@@ -229,7 +259,8 @@ def main() -> int:
             "axiom_ref": axiom_target.split("#", 1)[0],
             "axiom_target": axiom_target,
             "statute_label": prior.get(
-                "statute_label", _statute_label(axiom_target)
+                "statute_label",
+                STATUTE_LABELS.get(concept_id, _statute_label(axiom_target)),
             ),
             "comparison": concept.get("comparison"),
             "tolerance": concept.get("tolerance"),

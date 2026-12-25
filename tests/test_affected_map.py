@@ -1038,9 +1038,9 @@ def test_snap_qc_map_repos_are_exactly_what_a_real_run_records(tmp_path):
     ).stdout.strip()
     config = yaml.safe_load((REPO / "comparisons/ny-snap-qc.yaml").read_text())
     output = tmp_path / "report.json"
-    output.write_text(
-        json.dumps({"summary": {"provenance": {"rulespec_root": str(checkout)}}})
-    )
+    output.write_text("{}")
+    # The live runner keeps the checkout it handed the bridge.
+    config["runner"]["_snap_qc_rulespec_root"] = str(checkout)
 
     provenance = rc._build_run_provenance(config, "snap-qc-compare", output)
 
