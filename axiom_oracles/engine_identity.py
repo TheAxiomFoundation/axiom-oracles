@@ -41,6 +41,16 @@ class EngineIdentityError(ValueError):
 VERIFIED_RECEIPT = "verified build receipt"
 
 
+def engine_identity_failures(engine: object) -> list[str]:
+    """Check the portable fields of a reported engine without a local binary."""
+    failures = []
+    for field, pattern in (("commit", _COMMIT), ("binary_sha256", _SHA256)):
+        value = engine.get(field) if isinstance(engine, Mapping) else None
+        if not isinstance(value, str) or not pattern.fullmatch(value):
+            failures.append(f"missing or invalid engine {field}")
+    return failures
+
+
 def record_engine_receipt(receipt: Mapping[str, Any]) -> None:
     """Record verified execution evidence for a parent that wraps a generator.
 

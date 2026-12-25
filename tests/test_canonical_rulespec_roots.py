@@ -14,6 +14,7 @@ reach the canonical checkout.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -807,11 +808,16 @@ def _snap_qc_overlay_run(monkeypatch, tmp_path, overlay_root):
     from types import SimpleNamespace
 
     from axiom_oracles.bridges import snap_qc_compare as sc
+    from axiom_oracles.engine_identity import engine_binding_receipt_path
     from axiom_oracles.populations import snap_qc
 
     binary = tmp_path / "engine" / "target" / "release" / "axiom-rules-engine"
     binary.parent.mkdir(parents=True)
     binary.write_bytes(b"fake engine")
+    engine_binding_receipt_path(binary).write_text(json.dumps({
+        "commit": "a" * 40,
+        "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
+    }))
     monkeypatch.setattr(sc, "resolve_workspace_root", lambda _: tmp_path)
     monkeypatch.setattr(sc, "resolve_axiom_binary", lambda _root, value: value)
     monkeypatch.setattr(sc, "load_overlay_spec", lambda _: SimpleNamespace(module_id_rewrites={}))

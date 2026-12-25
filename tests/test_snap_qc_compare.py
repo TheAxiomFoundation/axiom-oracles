@@ -684,6 +684,33 @@ def test_snap_cache_hit_receipt_hashes_executed_bytes_without_checkout(
     assert not (binary.parents[2] / ".git").exists()
 
 
+@pytest.mark.parametrize("field", ["commit", "binary_sha256"])
+@pytest.mark.parametrize("value", [None, "", "z" * 40])
+def test_snap_report_requires_engine_identity(field, value):
+    engine = {"commit": "a" * 40, "binary_sha256": "b" * 64}
+    engine[field] = value
+    with pytest.raises(ValueError, match=field):
+        sc._build_report(
+            units=[], results=[], jurisdiction="us-co",
+            output_id_by_label={label.label: label.label for label in sc._LABELS},
+            fiscal_year=2024, tolerance=0, stage_tolerance=1,
+            exclusion_log=None, period=snap_microcosm.month_period(2026, 1),
+            overlay_build=SimpleNamespace(provenance={}), pins=None, engine=engine,
+        )
+
+
+def test_snap_rejects_unbound_binary(monkeypatch, tmp_path):
+    _stub_snap_runtime(monkeypatch, tmp_path)
+    binary = tmp_path / "engine"
+    binary.write_bytes(b"engine")
+    monkeypatch.setattr(sc, "_run_cases", lambda **kwargs: [])
+    with pytest.raises(ValueError, match="commit"):
+        sc.run_snap_qc_comparison(
+            fiscal_year=2024, jurisdiction="us-co", axiom_binary=binary,
+            rulespec_root=tmp_path / "rulespec-us",
+        )
+
+
 def test_a_kept_overlay_is_named_in_the_log_and_not_in_the_report(
     monkeypatch, tmp_path, capsys
 ):
@@ -692,6 +719,10 @@ def test_a_kept_overlay_is_named_in_the_log_and_not_in_the_report(
     monkeypatch.setattr(sc, "_run_cases", lambda **_kwargs: [])
     binary = tmp_path / "engine"
     binary.write_bytes(b"engine")
+    engine_binding_receipt_path(binary).write_text(json.dumps({
+        "commit": "a" * 40,
+        "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
+    }))
 
     report = sc.run_snap_qc_comparison(
         fiscal_year=2024,
