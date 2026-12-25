@@ -359,6 +359,98 @@ jobs:
           --basetemp=${{ runner.temp }}/relation-engine-tests
           -ra
 
+  # Whole households through the Colorado Medicaid and CHIP program. The tests
+  # skip in the dev-only `test` job, which has no composer, engine or RuleSpec
+  # checkout. This job pins rulespec-us and takes the composer and the engine
+  # that it names for published programs, as snap-qc-replay.yml does. Missing
+  # prerequisites fail here.
+  medicaid-chip-live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout pinned rulespec-us
+        uses: actions/checkout@v4
+        with:
+          repository: TheAxiomFoundation/rulespec-us
+          ref: 6a784ac4ad28a50eb4efa87b12784e68ced97574
+          path: .ci/rulespec-us
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install package
+        run: uv sync --extra dev
+
+      - name: Resolve the composer and engine that rulespec-us pins
+        id: toolchain
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import tomllib
+
+          with open(".ci/rulespec-us/.axiom/workflow-toolchain.toml", "rb") as fh:
+              pins = tomllib.load(fh)["workflow_toolchain"]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              for key in ("axiom_compose_ref", "axiom_artifact_rules_engine_ref"):
+                  ref = str(pins.get(key, ""))
+                  if not re.fullmatch(r"[0-9a-f]{40}", ref):
+                      raise SystemExit(f"{key} is not a 40-hex SHA: {ref!r}")
+                  out.write(f"{key}={ref}\n")
+                  print(f"{key}: {ref}")
+          PY
+
+      - name: Install axiom-compose
+        env:
+          COMPOSE_REF: ${{ steps.toolchain.outputs.axiom_compose_ref }}
+        run: |
+          uv venv "$RUNNER_TEMP/axiom-compose"
+          uv pip install --python "$RUNNER_TEMP/axiom-compose/bin/python" \
+            "axiom-compose @ git+https://github.com/TheAxiomFoundation/axiom-compose@${COMPOSE_REF}"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@3c5f7ea28cd621ae0bf5283f0e981fb97b8a7af9
+        with:
+          toolchain: "1.94.1"
+
+      - name: Cache engine build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ${{ runner.temp }}/medicaid-chip-engine
+          key: medicaid-chip-engine-${{ runner.os }}-1.94.1-${{ steps.toolchain.outputs.axiom_artifact_rules_engine_ref }}
+
+      - name: Checkout engine source
+        uses: actions/checkout@v4
+        with:
+          repository: TheAxiomFoundation/axiom-rules-engine
+          ref: ${{ steps.toolchain.outputs.axiom_artifact_rules_engine_ref }}
+          path: .ci/axiom-rules-engine
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build engine
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/medicaid-chip-engine
+        run: cargo build --locked --release --manifest-path .ci/axiom-rules-engine/Cargo.toml --bin axiom-rules-engine
+
+      - name: Colorado Medicaid and CHIP households
+        env:
+          AXIOM_COMPOSE_BIN: ${{ runner.temp }}/axiom-compose/bin/axiom-compose
+          AXIOM_RULES_ENGINE_BIN: ${{ runner.temp }}/medicaid-chip-engine/release/axiom-rules-engine
+          AXIOM_RULESPEC_ROOT: ${{ github.workspace }}/.ci/rulespec-us
+          AXIOM_REQUIRE_CO_MEDICAID_CHIP_TESTS: "1"
+        run: uv run pytest -q -ra tests/test_co_medicaid_chip_program.py
+
   # The GETTSIM adapter's live oracle tests skip when the optional dependency
   # is absent, and the dev sync above cannot install it (the gettsim extra is
   # a declared uv conflict fork against the policyengine/taxsim extras). This
