@@ -144,6 +144,7 @@ def test_sync_committed_targets(tmp_path, monkeypatch):
     assert "us:tax/federal-income-tax#agi" not in programs
     snap = programs["us:programs/snap#benefit"]
     assert snap["tolerance"] == 7
+    assert snap["rule_aliases"] == ["snap_benefit"]
     assert [c["file"] for c in snap["coverage"]] == ["other.yaml", "tax.yaml"]
     [pilot] = [p for p in programs.values() if p["id"].endswith("#" + belgian)]
     assert pilot["axiom_target"]["scope"]["geoid"] == "BE"
@@ -166,3 +167,7 @@ def test_bare_target_also_matches_with_curated_alias(tmp_path, monkeypatch):
     program = _sync(tmp_path, monkeypatch, [{"id": key, "rule_aliases": ["other"]}])[key]
     assert program["encoding_status"] == "present"
     assert program["rule_aliases"] == ["other"]
+    # A target with a rule name adds that name to the curated ones.
+    monkeypatch.setitem(SNAP, key, ("us:statutes/7/2017/a#snap_benefit", ""))
+    program = _sync(tmp_path, monkeypatch, [{"id": key, "rule_aliases": ["other"]}])[key]
+    assert program["rule_aliases"] == ["snap_benefit", "other"]
