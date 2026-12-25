@@ -1,28 +1,44 @@
 name: CI
 
-# Comparison only, not for merge. Third part: the head of engine pull request
-# 354 with the test program of src/relation_typing.rs as it was at the base.
+# Comparison only, not for merge. Second part of the run of engine pull
+# requests 353 and 354, with the binaries that the first part built.
 on:
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
-  old-test:
+  more:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
-          repository: TheAxiomFoundation/axiom-rules-engine
-          ref: ba853644847fc3815e8ff176ead6954ce6434097
-          fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@3c5f7ea28cd621ae0bf5283f0e981fb97b8a7af9
+          path: oracles
+      - uses: actions/setup-python@v5
         with:
-          toolchain: stable
-      - name: Put the old file back and run its tests
+          python-version: "3.14"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: engine-*
+          path: binaries
+          run-id: 51835417535
+          github-token: ${{ github.token }}
+      - name: Install axiom-compose
         run: |
-          git checkout ac82bad532aeb06f3590fb1f0ce8b3f1e9b76ffa -- src/relation_typing.rs
-          git diff --cached --stat
-          cargo test --lib relation_typing 2>&1 | grep -E '^test |^test result|panicked|unknown parameter|error' || true
+          python3 -m venv compose
+          compose/bin/pip install -q "axiom-compose @ git+https://github.com/TheAxiomFoundation/axiom-compose@792e89fb7c30244c7ece613ae07e232e2acdac9b"
+      - name: Run
+        run: |
+          chmod +x binaries/*/axiom-rules-engine
+          bash oracles/.before-after/clone.sh rules rulespec-us=eedfc4737c820fc06f42a5d3b0acac8c15a8692b
+          compose/bin/python oracles/.before-after/compose_all.py rules/rulespec-us oracles composed
+          python3 oracles/.before-after/more.py binaries rules oracles/.before-after/edges.json more.json composed
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: more
+          path: more.json
+          retention-days: 14

@@ -1,10 +1,9 @@
-"""usage: more.py BINARIES_DIR RULES_DIR EDGES OUT ORACLES_DIR AXIOM_COMPOSE. Composed programs, made-up edges, and cyclic artifacts written by the older engine and read by both."""
+"""usage: more.py BINARIES_DIR RULES_DIR EDGES OUT COMPOSED_DIR. Composed programs, made-up edges, and cyclic artifacts written by the older engine and read by both."""
 import concurrent.futures as cf
-import hashlib, json, subprocess, sys, tempfile, time
+import hashlib, json, subprocess, sys, tempfile
 from pathlib import Path
 
-BINS, RULES, EDGES, OUT, ORACLES, COMPOSE = (Path(x).absolute() for x in sys.argv[1:7])
-END = time.monotonic() + 1500
+BINS, RULES, EDGES, OUT, COMPOSED = (Path(x).resolve() for x in sys.argv[1:6])
 TMP = Path(tempfile.mkdtemp(prefix="more-"))
 SHAS = {"353 before": "c2bf7902766cc1ded7dd6b1c3ad1ecff22876214", "353 after": "d51c2634d92517f40d4348264de0330a5848589c", "354 before": "ac82bad532aeb06f3590fb1f0ce8b3f1e9b76ffa", "354 after": "ba853644847fc3815e8ff176ead6954ce6434097"}
 BIN = {k: BINS / f"engine-{v}" / "axiom-rules-engine" for k, v in SHAS.items()}
@@ -24,38 +23,23 @@ def digest(path):
 report = {"programs": {}, "edges": {}, "cycles": {}, "engines": {k: json.loads(run(k, ["capabilities"])[1])["engine_build"] for k in BIN}}
 
 
-def program(path):
-    """Compose one saved program with axiom-compose, then compile the same composed text on every engine."""
-    base = ORACLES if path.is_relative_to(ORACLES) else RULES / "rulespec-us"
-    name = f"{'axiom-oracles' if base == ORACLES else 'rulespec-us'} {path.relative_to(base)}"
-    if time.monotonic() > END:
-        return name, {"unreached": True}
-    folder = TMP / "programs" / hashlib.sha256(name.encode()).hexdigest()[:12]
-    folder.mkdir(parents=True)
-    composed = folder / "composed.yaml"
-    roots = dict.fromkeys(["us", path.relative_to(base / "programs").parts[0]])
-    args = [COMPOSE, path, "-o", composed]
-    for root in roots:
-        args += ["--rulespec-root", RULES / "rulespec-us" / root]
-    try:
-        p = subprocess.run([str(a) for a in args], capture_output=True, text=True, timeout=600)
-    except subprocess.TimeoutExpired:
-        return name, {"compose": "timeout"}
-    if p.returncode:
-        return name, {"compose": clean(p.stderr)[-300:]}
+def program(item):
+    name, entry = item
+    if "file" not in entry:
+        return name, entry
     row = {}
     for which in BIN:
-        out = folder / (which.replace(" ", "-") + ".json")
-        code, _, err = run(which, ["compile-composed", "--program", composed, "--rulespec-root", RULES / "rulespec-us", "--output", out])
-        row[which] = {"error": clean(err).replace(folder.name, "X")} if code else {"artifact": digest(out), "rules": len(json.loads(out.read_text())["program"]["derived"])}
+        out = TMP / f"{Path(entry['file']).stem}-{which.replace(' ', '-')}.json"
+        code, _, err = run(which, ["compile-composed", "--program", COMPOSED / entry["file"], "--rulespec-root", RULES / "rulespec-us", "--output", out])
+        row[which] = {"error": clean(err)} if code else {"artifact": digest(out), "rules": len(json.loads(out.read_text())["program"]["derived"])}
         out.unlink(missing_ok=True)
     return name, row
 
 
-paths = sorted((ORACLES / "programs").rglob("*.yaml")) + [p for p in sorted((RULES / "rulespec-us/programs").rglob("*.yaml")) if not p.name.endswith(".test.yaml")]
+index = json.loads((COMPOSED / "index.json").read_text())
+report["how"] = index.pop("how")
 with cf.ThreadPoolExecutor(4) as pool:
-    report["programs"] = dict(pool.map(program, paths))
-print({k: v for k, v in list(report["programs"].items())[:12]})
+    report["programs"] = dict(pool.map(program, index.items()))
 
 for name, cell in json.loads(EDGES.read_text()).items():
     for mode in ("explain", "fast"):
