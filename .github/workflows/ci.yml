@@ -26,11 +26,15 @@ jobs:
           path: binaries
           run-id: 51835417535
           github-token: ${{ github.token }}
+      - name: Install axiom-compose
+        run: |
+          python3 -m venv compose
+          compose/bin/pip install -q "axiom-compose @ git+https://github.com/TheAxiomFoundation/axiom-compose@fabe0b3b3fd6e90d3e8f075516f9b668f524f711"
       - name: Run
         run: |
           chmod +x binaries/*/axiom-rules-engine
           bash oracles/.before-after/clone.sh rules rulespec-us=eedfc4737c820fc06f42a5d3b0acac8c15a8692b
-          python3 oracles/.before-after/more.py binaries rules oracles/.before-after/edges.json more.json
+          python3 oracles/.before-after/more.py binaries rules oracles/.before-after/edges.json more.json oracles compose/bin/axiom-compose
       - uses: actions/upload-artifact@v4
         if: always()
         with:
