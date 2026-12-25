@@ -1,0 +1,306 @@
+name: SNAP program grid
+
+# Runs written households through the eleven real State SNAP programs of
+# rulespec-us and through PolicyEngine US, and compares both with the law's
+# answers worked out by hand. See scripts/snap_program_grid.py.
+#
+#   axiom         rulespec-us at one commit; the composer and the engine at that
+#                 commit's own pins (.axiom/workflow-toolchain.toml); the
+#                 programs built with rulespec-us's own tool. The engine recipe
+#                 and its receipt are the ones of snap-qc-replay.yml.
+#   policyengine  a separate job with its own locked environment, so neither
+#                 side can see the other's answer.
+#   compare       one results file for each rulespec-us commit, and the check.
+#
+# Nothing is committed. The results are uploaded with the run.
+
+on:
+  pull_request:
+    paths:
+      - "snap_program_grid/**"
+      - "scripts/snap_program_grid.py"
+      - "tests/test_snap_program_grid.py"
+      - "axiom_oracles/engine_identity.py"
+      - ".github/workflows/snap-program-grid.yml"
+  workflow_dispatch:
+    inputs:
+      rulespec_us_ref:
+        description: "rulespec-us branch, tag, or full commit"
+        required: false
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: snap-program-grid-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+  refs:
+    name: Choose rulespec-us commits
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      refs: ${{ steps.refs.outputs.refs }}
+    steps:
+      - name: Resolve the commits once
+        id: refs
+        env:
+          # A pull request runs both builds: main, and the head of
+          # rulespec-us#4444, whose programs list both fiscal years.
+          REFS: ${{ github.event_name == 'pull_request' && 'main da9828ae88c7339b3bdeaa88a5344a45e18566eb' || inputs.rulespec_us_ref }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+
+          url = "https://github.com/TheAxiomFoundation/rulespec-us"
+          found = []
+          for ref in os.environ["REFS"].split():
+              commit = ref
+              if not re.fullmatch(r"[0-9a-f]{40}", ref):
+                  listed = subprocess.run(
+                      ["git", "ls-remote", url, f"refs/heads/{ref}", f"refs/tags/{ref}"],
+                      check=True, capture_output=True, text=True,
+                  ).stdout.split()
+                  if not listed:
+                      raise SystemExit(f"rulespec-us has no branch or tag {ref!r}")
+                  commit = listed[0]
+              found.append({"ref": ref, "commit": commit, "name": ref[:9] if commit == ref else re.sub(r"[^\w.-]", "-", ref)})
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"refs={json.dumps(found)}\n")
+          print(json.dumps(found, indent=2))
+          PY
+
+  axiom:
+    name: Our programs (${{ matrix.rulespec.name }})
+    needs: refs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        rulespec: ${{ fromJson(needs.refs.outputs.refs) }}
+    steps:
+      - name: Checkout axiom-oracles
+        uses: actions/checkout@v4
+        with:
+          path: axiom-oracles
+
+      - name: Checkout rulespec-us
+        uses: actions/checkout@v4
+        with:
+          repository: TheAxiomFoundation/rulespec-us
+          ref: ${{ matrix.rulespec.commit }}
+          path: rulespec-us
+
+      - name: Resolve composer and engine pins
+        id: toolchain
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import tomllib
+
+          with open("rulespec-us/.axiom/workflow-toolchain.toml", "rb") as fh:
+              pins = tomllib.load(fh)["workflow_toolchain"]
+          image = os.environ.get("ImageOS") or os.environ["RUNNER_OS"]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              for name, key in (
+                  ("composer", "axiom_compose_ref"),
+                  ("engine", "axiom_artifact_rules_engine_ref"),
+                  ("second_engine", "axiom_rules_engine_ref"),
+              ):
+                  ref = str(pins.get(key, ""))
+                  if not re.fullmatch(r"[0-9a-f]{40}", ref):
+                      raise SystemExit(f"{key} is not a full commit: {ref!r}")
+                  out.write(f"{name}={ref}\n")
+                  print(f"{name}: {ref}")
+              out.write(f"cache_prefix=axiom-rules-engine-receipt-v1-release-{image}\n")
+          PY
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: axiom-oracles/uv.lock
+
+      - name: Install axiom-oracles and the pinned composer
+        working-directory: axiom-oracles
+        env:
+          COMPOSER: ${{ steps.toolchain.outputs.composer }}
+        run: |
+          uv sync
+          uv pip install "axiom-compose @ git+https://github.com/TheAxiomFoundation/axiom-compose@${COMPOSER}"
+
+      - name: Restore engine binary
+        id: engine-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            engine/target/release/axiom-rules-engine
+            engine/target/release/axiom-rules-engine.provenance.json
+          key: ${{ steps.toolchain.outputs.cache_prefix }}-${{ steps.toolchain.outputs.engine }}
+
+      - name: Restore second engine binary
+        id: second-engine-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            second-engine/target/release/axiom-rules-engine
+            second-engine/target/release/axiom-rules-engine.provenance.json
+          key: ${{ steps.toolchain.outputs.cache_prefix }}-second-${{ steps.toolchain.outputs.second_engine }}
+
+      - name: Checkout axiom-rules-engine
+        if: steps.engine-cache.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: TheAxiomFoundation/axiom-rules-engine
+          ref: ${{ steps.toolchain.outputs.engine }}
+          path: engine
+
+      - name: Checkout the second axiom-rules-engine
+        if: steps.second-engine-cache.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: TheAxiomFoundation/axiom-rules-engine
+          ref: ${{ steps.toolchain.outputs.second_engine }}
+          path: second-engine
+
+      - name: Install Rust toolchain
+        if: steps.engine-cache.outputs.cache-hit != 'true' || steps.second-engine-cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build axiom-rules-engine
+        if: steps.engine-cache.outputs.cache-hit != 'true'
+        working-directory: axiom-oracles
+        run: >-
+          uv run --no-sync python -m axiom_oracles.engine_identity build
+          --repo ../engine --binary ../engine/target/release/axiom-rules-engine
+          -- cargo build --release --locked --bin axiom-rules-engine -j 4
+
+      # The engine at the validation pin runs the same built programs, reported
+      # apart. It doesn't decide the check, so its build may fail.
+      - name: Build the second axiom-rules-engine
+        if: steps.second-engine-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        working-directory: axiom-oracles
+        run: >-
+          uv run --no-sync python -m axiom_oracles.engine_identity build
+          --repo ../second-engine --binary ../second-engine/target/release/axiom-rules-engine
+          -- cargo build --release --locked --bin axiom-rules-engine -j 4
+
+      - name: Verify engine receipt against executable bytes
+        working-directory: axiom-oracles
+        run: >-
+          uv run --no-sync python -m axiom_oracles.engine_identity inspect
+          ../engine/target/release/axiom-rules-engine
+          --expect-commit '${{ steps.toolchain.outputs.engine }}'
+
+      - name: Build the programs and run the households
+        working-directory: axiom-oracles
+        env:
+          RULESPEC_COMMIT: ${{ matrix.rulespec.commit }}
+          RULESPEC_REF: ${{ matrix.rulespec.ref }}
+        run: >-
+          uv run --no-sync python scripts/snap_program_grid.py axiom
+          --rulespec-root ../rulespec-us
+          --rulespec-commit "$RULESPEC_COMMIT" --rulespec-ref "$RULESPEC_REF"
+          --engine ../engine/target/release/axiom-rules-engine
+          --second-engine ../second-engine/target/release/axiom-rules-engine
+          --output ../out/axiom.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axiom-${{ matrix.rulespec.name }}
+          path: out/axiom.json
+          if-no-files-found: error
+
+  policyengine:
+    name: PolicyEngine US
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: snap_program_grid/policyengine.lock
+
+      - name: Install the locked versions
+        run: |
+          uv venv --python 3.13 "$RUNNER_TEMP/policyengine"
+          uv pip install --python "$RUNNER_TEMP/policyengine/bin/python" \
+            --require-hashes -r snap_program_grid/policyengine.lock
+
+      - name: Run the households
+        run: >-
+          "$RUNNER_TEMP/policyengine/bin/python" scripts/snap_program_grid.py policyengine
+          --output out/policyengine.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: policyengine
+          path: out/policyengine.json
+          if-no-files-found: error
+
+  compare:
+    name: Compare (${{ matrix.rulespec.name }})
+    needs: [refs, axiom, policyengine]
+    # One commit's failure doesn't hide the other commit's results.
+    if: ${{ !cancelled() && needs.refs.result == 'success' && needs.policyengine.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        rulespec: ${{ fromJson(needs.refs.outputs.refs) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - run: pip install pyyaml==6.0.3
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: axiom-${{ matrix.rulespec.name }}
+          path: out
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: policyengine
+          path: out
+
+      - name: Write the results file
+        env:
+          RESULTS: out/snap-program-grid-${{ matrix.rulespec.name }}.json
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ORACLES_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: >-
+          python scripts/snap_program_grid.py compare
+          --axiom out/axiom.json --policyengine out/policyengine.json
+          --run-url "$RUN_URL" --oracles-commit "$ORACLES_COMMIT" --output "$RESULTS"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snap-program-grid-${{ matrix.rulespec.name }}
+          path: out/snap-program-grid-${{ matrix.rulespec.name }}.json
+          if-no-files-found: error
+
+      - name: Check the results
+        env:
+          RESULTS: out/snap-program-grid-${{ matrix.rulespec.name }}.json
+        run: python scripts/snap_program_grid.py check "$RESULTS"

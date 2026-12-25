@@ -1,0 +1,168 @@
+# Written households for the SNAP program grid: the facts, and the law's answer.
+#
+# Both calculators get the facts only. The runner drops `law` before either side
+# starts. The answers were worked out by hand from USDA's two tables and
+# 7 CFR 273.9(d) and 273.10(e), before any run. No program output is used.
+#
+# All eleven programs share one federal chain for deductions, shelter, net
+# income, allotment and minimum benefit. So these rows test that chain once and
+# its wiring in eleven programs. They say nothing about a State's own rules.
+schema: axiom.snap_program_grid.households.v1
+scope: Federal chain and wiring only. Nothing here tests a State's own rules.
+months: ["2026-09", "2026-10"]
+
+# One county for each State, because PolicyEngine otherwise picks one, and some
+# counties have cash aid of their own. No county here does in PolicyEngine.
+# `utility_amounts` is what each side holds for October 2026. No household here
+# has a utility bill, so no row reads them.
+states:
+  us-al: {code: AL, county: MONTGOMERY_COUNTY_AL, utility_amounts: {axiom: none read, policyengine: projected}}
+  us-az: {code: AZ, county: MARICOPA_COUNTY_AZ, utility_amounts: {axiom: last year's, policyengine: projected}}
+  us-ca: {code: CA, county: SACRAMENTO_COUNTY_CA, utility_amounts: {axiom: last year's, policyengine: printed}}
+  us-co: {code: CO, county: DENVER_COUNTY_CO, utility_amounts: {axiom: last year's, policyengine: printed}}
+  us-fl: {code: FL, county: LEON_COUNTY_FL, utility_amounts: {axiom: none read, policyengine: projected}}
+  us-ga: {code: GA, county: FULTON_COUNTY_GA, utility_amounts: {axiom: none read, policyengine: projected}}
+  us-ma: {code: MA, county: SUFFOLK_COUNTY_MA, utility_amounts: {axiom: last year's, policyengine: printed}}
+  us-nc: {code: NC, county: WAKE_COUNTY_NC, utility_amounts: {axiom: none read, policyengine: printed}}
+  us-ny: {code: NY, county: ALBANY_COUNTY_NY, utility_amounts: {axiom: last year's, policyengine: printed}}
+  us-sc: {code: SC, county: RICHLAND_COUNTY_SC, utility_amounts: {axiom: none read, policyengine: printed}}
+  us-tn: {code: TN, county: DAVIDSON_COUNTY_TN, utility_amounts: {axiom: none read, policyengine: projected}}
+
+# True for every household and every person in it.
+always:
+  age: 30
+  citizen: true
+  has_social_security_number: true
+  student: false
+  elderly_or_disabled: false
+  pregnant: false
+  american_indian: false
+  children: 0
+  disqualified: false
+  follows_work_rules: true
+  work_program_hours: 20          # a week, for everybody
+  other_work_exemption: false
+  lives_in_state: true
+  homeless: false
+  first_month: false
+  resources: 0
+  utility_bills: false
+  energy_assistance: false
+  cash_assistance: false
+  other_income: 0
+  excluded_income: 0
+  medical_costs: 0
+  care_costs: 0
+  child_support_paid: 0
+
+# Money is a month's. The first person has the wages, the alimony and the rent.
+# `weekly_hours` are the first person's hours of paid work.
+households:
+  H1:
+    about: Two people at the shelter limit.
+    people: 2
+    wages: 2000
+    weekly_hours: 25
+    alimony: 0
+    rent: 1500
+  H2:
+    about: Two people whose income is under the new federal limit and over the old one.
+    people: 2
+    wages: 2320
+    weekly_hours: 28
+    alimony: 0
+    rent: 1500
+  H3:
+    about: One person who gets the minimum benefit.
+    people: 1
+    wages: 0
+    weekly_hours: 0
+    alimony: 1500
+    rent: 0
+  H4:
+    about: Two people for whom the two rounding rules differ by a dollar.
+    people: 2
+    wages: 1030
+    weekly_hours: 12
+    alimony: 0
+    rent: 900
+
+# USDA's amounts for the 48 States and D.C., by household size where they differ.
+amounts:
+  "2026-09":
+    source: USDA, SNAP fiscal 2026 cost-of-living adjustments and income eligibility standards, October 1, 2025 to September 30, 2026
+    maximum_allotment: {1: 298, 2: 546}
+    minimum_benefit: 24
+    standard_deduction: {1: 209, 2: 209}
+    shelter_limit: 744
+    gross_income_limit: {1: 1696, 2: 2292}
+    net_income_limit: {1: 1305, 2: 1763}
+  "2026-10":
+    source: USDA, SNAP fiscal 2027 cost-of-living adjustments, pages 3 to 6, October 1, 2026 to September 30, 2027
+    maximum_allotment: {1: 306, 2: 562}
+    minimum_benefit: 25
+    standard_deduction: {1: 217, 2: 217}
+    shelter_limit: 769
+    gross_income_limit: {1: 1729, 2: 2345}
+    net_income_limit: {1: 1330, 2: 1804}
+
+# The law's answer. 7 CFR 273.10(e)(1)(ii) and (e)(2)(ii) leave a State a choice
+# of rounding, so each answer has two columns:
+#   cents_dropped  the shelter cost is rounded to a dollar and the cents of the
+#                  earnings deduction are dropped. Our rules do this.
+#   cents_kept     only net income is rounded. PolicyEngine does this.
+# Which one each State uses isn't settled here.
+law:
+  H1:
+    "2026-09":
+      scored: true
+      by_hand: 2,000 - 400 - 209 = 1,391. Half is 695.50. 1,500 - 695.50 = 804.50, limit 744. Net 647. 30% is 194.10, up to 195. 546 - 195 = 351.
+      eligible: true
+      cents_dropped: {gross_income: 2000, earned_income_deduction: 400, shelter_deduction: 744, net_income: 647, allotment: 351}
+      cents_kept: {gross_income: 2000, earned_income_deduction: 400, shelter_deduction: 744, net_income: 647, allotment: 351}
+    "2026-10":
+      scored: true
+      by_hand: 2,000 - 400 - 217 = 1,383. Half is 691.50. 1,500 - 691.50 = 808.50, limit 769. Net 614. 30% is 184.20, up to 185. 562 - 185 = 377.
+      eligible: true
+      cents_dropped: {gross_income: 2000, earned_income_deduction: 400, shelter_deduction: 769, net_income: 614, allotment: 377}
+      cents_kept: {gross_income: 2000, earned_income_deduction: 400, shelter_deduction: 769, net_income: 614, allotment: 377}
+  H2:
+    "2026-09":
+      scored: false
+      why_not: The State's own income limit decides, and this piece doesn't test it. The row is run as October's twin.
+      by_hand: 2,320 is over the federal limit of 2,292. If a State's route lets the household in - 2,320 - 464 - 209 = 1,647. Half is 823.50. 1,500 - 823.50 = 676.50. Net 970 or 971. 30% is 291, or 291.30 up to 292. 546 less that is 255 or 254.
+      eligible: open
+      cents_dropped: {gross_income: 2320, earned_income_deduction: 464, shelter_deduction: 677, net_income: 970, allotment: 255}
+      cents_kept: {gross_income: 2320, earned_income_deduction: 464, shelter_deduction: 676.5, net_income: 971, allotment: 254}
+    "2026-10":
+      scored: true
+      by_hand: 2,320 is under the limit of 2,345. 2,320 - 464 - 217 = 1,639. Half is 819.50. 1,500 - 819.50 = 680.50. Net 958 or 959, under 1,804. 30% is 287.40 or 287.70, both up to 288. 562 - 288 = 274.
+      eligible: true
+      cents_dropped: {gross_income: 2320, earned_income_deduction: 464, shelter_deduction: 681, net_income: 958, allotment: 274}
+      cents_kept: {gross_income: 2320, earned_income_deduction: 464, shelter_deduction: 680.5, net_income: 959, allotment: 274}
+  H3:
+    "2026-09":
+      scored: true
+      by_hand: 1,500 - 209 = 1,291, under the limit of 1,305. 30% is 387.30, more than 298. So the minimum benefit, 24.
+      eligible: true
+      cents_dropped: {gross_income: 1500, earned_income_deduction: 0, shelter_deduction: 0, net_income: 1291, allotment: 24}
+      cents_kept: {gross_income: 1500, earned_income_deduction: 0, shelter_deduction: 0, net_income: 1291, allotment: 24}
+    "2026-10":
+      scored: true
+      by_hand: 1,500 - 217 = 1,283, under the limit of 1,330. 30% is 384.90, more than 306. So the minimum benefit, printed as 25.
+      eligible: true
+      cents_dropped: {gross_income: 1500, earned_income_deduction: 0, shelter_deduction: 0, net_income: 1283, allotment: 25}
+      cents_kept: {gross_income: 1500, earned_income_deduction: 0, shelter_deduction: 0, net_income: 1283, allotment: 25}
+  H4:
+    "2026-09":
+      scored: true
+      by_hand: 1,030 - 206 - 209 = 615. Half is 307.50. 900 - 307.50 = 592.50. Net 22 or 23. 30% is 6.60 or 6.90, both up to 7. 546 - 7 = 539.
+      eligible: true
+      cents_dropped: {gross_income: 1030, earned_income_deduction: 206, shelter_deduction: 593, net_income: 22, allotment: 539}
+      cents_kept: {gross_income: 1030, earned_income_deduction: 206, shelter_deduction: 592.5, net_income: 23, allotment: 539}
+    "2026-10":
+      scored: true
+      by_hand: 1,030 - 206 - 217 = 607. Half is 303.50. 900 - 303.50 = 596.50. Net 10 or 11. 30% is 3, or 3.30 up to 4. 562 less that is 559 or 558.
+      eligible: true
+      cents_dropped: {gross_income: 1030, earned_income_deduction: 206, shelter_deduction: 597, net_income: 10, allotment: 559}
+      cents_kept: {gross_income: 1030, earned_income_deduction: 206, shelter_deduction: 596.5, net_income: 11, allotment: 558}

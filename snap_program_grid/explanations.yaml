@@ -1,0 +1,75 @@
+# Why a scored row differs. A row counts as explained only while both answers
+# and the first step that parts are exactly as written here. When an answer
+# moves, the explanation lapses and the check fails.
+#
+# `when` is read from the build, not from a branch name:
+#   joined    the program reads USDA's amounts of both fiscal years
+#   one_year  the program reads fiscal 2026 only, also in October 2026
+schema: axiom.snap_program_grid.explanations.v1
+
+# Changes that are made in a copy of the built program, for a diagnostic run
+# only. The reported answers stay as they were. After the change, every step
+# must be the law's, not only the benefit.
+changes:
+  printed_minimum:
+    words: The minimum benefit for one or two people is the 25 dollars that USDA prints.
+    rules: {snap_minimum_benefit: 25}
+  usda_2027_amounts:
+    words: The federal tables hold USDA's amounts for October 2026.
+    parameters:
+      snap_maximum_allotment_table: {1: 306, 2: 562}
+      snap_standard_deduction_48_states_dc_table: {1: 217, 2: 217}
+      snap_maximum_excess_shelter_deduction_48_states_dc: {0: 769}
+      snap_gross_income_limit_130_percent_fpl_48_states_dc_table: {1: 1729, 2: 2345}
+      snap_net_income_limit_100_percent_fpl_48_states_dc_table: {1: 1330, 2: 1804}
+  rounding:
+    words: The same facts by hand, once with the cents dropped and once with the cents kept (households.yaml, law).
+    by_hand: true
+
+explanations:
+  E1:
+    title: The minimum benefit is a dollar short from October 2026
+    who_is_wrong: our program
+    law: USDA prints a minimum benefit of 25 dollars for one or two people in the 48 States and D.C. from October 1, 2026.
+    source: USDA, SNAP fiscal 2027 cost-of-living adjustments, page 5; 7 U.S.C. 2017(a)
+    issue: https://github.com/TheAxiomFoundation/rulespec-us/issues/1394
+    sentence: The household should get 25 dollars, and our program gives 24, because it works the minimum out from the one-person allotment (8% of 306 is 24.48) and doesn't read the amount that USDA prints.
+    cases:
+      - {when: joined, household: H3, month: "2026-10", programs: all, eligible: [true, true], benefit: [24, 25], first_step: [allotment, 24, 25], closing_change: [printed_minimum]}
+      - {when: one_year, household: H3, month: "2026-10", programs: all, eligible: [true, true], benefit: [24, 25], first_step: [net_income, 1291, 1283], closing_change: [usda_2027_amounts, printed_minimum]}
+  E2:
+    title: The two calculators round at different steps
+    who_is_wrong: the law leaves a choice
+    law: A State may round each step to a dollar, or keep the cents until net income. The two ways can end a dollar apart.
+    source: 7 CFR 273.10(e)(1)(ii) and (e)(2)(ii)
+    issue: https://github.com/TheAxiomFoundation/rulespec-us/issues/1302
+    sentence: Our program rounds the shelter cost to a dollar first and gives 559 dollars; PolicyEngine keeps the 50 cents until the end and gives 558. Both are allowed, and the State's own choice decides. The issue asks for Colorado's; the other ten aren't looked up yet.
+    cases:
+      - {when: joined, household: H4, month: "2026-10", programs: all, eligible: [true, true], benefit: [559, 558], first_step: [shelter_deduction, 597, 596.5], closing_change: [rounding]}
+  E3:
+    title: Our programs still pay last year's federal amounts in October 2026
+    who_is_wrong: our program
+    law: USDA's fiscal 2027 amounts apply from October 1, 2026.
+    source: USDA, SNAP fiscal 2027 cost-of-living adjustments, pages 3 to 6; 7 U.S.C. 2012(u), 2014(c) and 2014(e)
+    issue: https://github.com/TheAxiomFoundation/rulespec-us/pull/4444
+    sentence: In October 2026 our program still uses the amounts that ended on September 30, so it pays too little, or refuses a household whose income is under the new limit.
+    cases:
+      - {when: one_year, household: H1, month: "2026-10", programs: all, eligible: [true, true], benefit: [351, 377], first_step: [shelter_deduction, 744, 769], closing_change: [usda_2027_amounts]}
+      - {when: one_year, household: H2, month: "2026-10", programs: [us-al, us-az, us-ca, us-co, us-fl, us-ga, us-ma, us-sc, us-tn], eligible: [false, true], benefit: [0, 274], first_step: [shelter_deduction, 677, 680.5], closing_change: [usda_2027_amounts]}
+      # These two let the household in by a route of their own, so it gets a
+      # benefit, but last year's.
+      - {when: one_year, household: H2, month: "2026-10", programs: [us-nc, us-ny], eligible: [true, true], benefit: [255, 274], first_step: [shelter_deduction, 677, 680.5], closing_change: [usda_2027_amounts]}
+  E4:
+    title: Last year's amounts, for the household where rounding matters too
+    who_is_wrong: our program
+    law: USDA's fiscal 2027 amounts apply from October 1, 2026.
+    source: USDA, SNAP fiscal 2027 cost-of-living adjustments, pages 3 to 6; 7 CFR 273.10(e)(1)(ii)
+    issue: https://github.com/TheAxiomFoundation/rulespec-us/pull/4444
+    sentence: Our program still uses last year's amounts and pays 539 dollars. With this year's it pays 559, one of the two amounts that the law allows; the last dollar is E2's rounding.
+    cases:
+      - {when: one_year, household: H4, month: "2026-10", programs: all, eligible: [true, true], benefit: [539, 558], first_step: [shelter_deduction, 593, 596.5], closing_change: [usda_2027_amounts]}
+
+# The counts that each build must give. `check` fails on any other.
+expected:
+  joined: {scored: 77, unscored: 11, equal: 33, equal_answer_different_steps: 22, explained: {E1: 11, E2: 11}}
+  one_year: {scored: 77, unscored: 11, equal: 22, equal_answer_different_steps: 11, explained: {E1: 11, E3: 22, E4: 11}}
