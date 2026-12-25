@@ -41,6 +41,24 @@ report["how"] = index.pop("how")
 with cf.ThreadPoolExecutor(4) as pool:
     report["programs"] = dict(pool.map(program, index.items()))
 
+# Modules that carry module.kind: the plain compile command refuses them, so they go through compile-composed from outside the checkout.
+def kept(item):
+    i, name = item
+    copy = TMP / f"kept-{i}.yaml"
+    copy.write_bytes((RULES / name).read_bytes())
+    row = {}
+    for which in BIN:
+        out = TMP / f"kept-{i}-{which.replace(' ', '-')}.json"
+        code, _, err = run(which, ["compile-composed", "--program", copy, "--rulespec-root", RULES / name.split("/")[0], "--output", out])
+        row[which] = {"error": clean(err)} if code else {"artifact": digest(out), "rules": len(json.loads(out.read_text())["program"]["derived"])}
+        out.unlink(missing_ok=True)
+    return name, row
+
+
+names = json.loads(Path(__file__).with_name("composed-in-tree.json").read_text())
+with cf.ThreadPoolExecutor(4) as pool:
+    report["kept"] = dict(pool.map(kept, enumerate(names)))
+
 for name, cell in json.loads(EDGES.read_text()).items():
     for mode in ("explain", "fast"):
         for which in BIN:
