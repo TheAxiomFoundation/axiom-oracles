@@ -50,8 +50,10 @@ jobs:
       - name: Resolve the commits once
         id: refs
         env:
-          # A pull request runs both builds: main, and the head of
-          # rulespec-us#4444, whose programs list both fiscal years.
+          # A pull request runs both kinds of build: main, and da9828ae, a commit
+          # of rulespec-us#4444 where all eleven programs list both fiscal
+          # years. That pull request now changes fewer programs, so this commit
+          # is not what will merge. Each program is held to its own build.
           REFS: ${{ github.event_name == 'pull_request' && 'main da9828ae88c7339b3bdeaa88a5344a45e18566eb' || inputs.rulespec_us_ref }}
         run: |
           python3 - <<'PY'

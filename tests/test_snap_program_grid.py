@@ -329,10 +329,13 @@ def test_cash_aid_that_nobody_stated_is_read_back(data) -> None:
 # --- compare and check --------------------------------------------------------
 
 
-def sides(data: dict, build: str) -> tuple[dict, dict]:
-    """Both sides' files as the expected table has them."""
+NO_SAVINGS_TEST = {"us-al", "us-fl", "us-ga", "us-ma", "us-nc", "us-sc", "us-tn"}
+
+
+def sides(data: dict, build: str, joined: tuple[str, ...] = ()) -> tuple[dict, dict]:
+    """Both sides' files as the expected tables have them; ``joined`` programs list both years."""
     facts, explanations = data["households"], data["explanations"]
-    cases = [case for entry in explanations["explanations"].values() for case in entry["cases"] if case["when"] == build]
+    builds = {state: "joined" if state in joined else build for state in facts["states"]}
     last_year = facts["amounts"]["2026-09"]
     ours, theirs, diagnostics = [], [], []
     for state in facts["states"]:
@@ -341,7 +344,7 @@ def sides(data: dict, build: str) -> tuple[dict, dict]:
                 law = facts["law"][name][month]
                 key = {"state": state, "household": name, "month": month}
                 words = grid.words(facts, name, state, month)
-                amounts = facts["amounts"][month] if build == "joined" else last_year
+                amounts = facts["amounts"][month] if builds[state] == "joined" else last_year
                 amounts = {**amounts, "minimum_benefit": 24}
                 steps = by_formula(case, amounts, True)
                 gross = case["wages"] + case["alimony"]
@@ -354,18 +357,21 @@ def sides(data: dict, build: str) -> tuple[dict, dict]:
                 })
         for entry_name, entry in explanations["explanations"].items():
             for case in entry["cases"]:
-                if case in cases and grid._applies(case["programs"], state) and case["closing_change"] != ["rounding"]:
+                if case["when"] == builds[state] and grid._applies(case["programs"], state) and case["closing_change"] != ["rounding"]:
                     steps = grid.law_column(facts["law"][case["household"]][case["month"]], "cents_dropped")
                     diagnostics.append({"state": state, "explanation": entry_name, "household": case["household"], "month": case["month"], "changes": case["closing_change"], "eligible": True, "benefit": steps["allotment"], "steps": steps})
     engine = {"commit": "b" * 40, "version": "0", "binary_sha256": "c" * 64, "source_status": "verified build receipt", "repository": "engine"}
-    program = {field: "x" for field in grid.PROGRAM_STAMP} | {"build": build, "years_joined": [], "typed_results": ["household_is_categorically_eligible"]}
+    program = {field: "x" for field in grid.PROGRAM_STAMP} | {"years_joined": [], "typed_results": ["household_is_categorically_eligible"]}
     axiom = {
         "stamp": {
             "rulespec_us_commit": "d" * 40, "rulespec_us_ref": "main", "axiom_compose_commit": "e" * 40,
             "engine_that_compiled": engine, "engine_that_executed": engine, "second_engine": {"status": "not run"},
             "axiom_corpus_commit": "f" * 40, "corpus_release": "release", "corpus_release_sha256": "0" * 64,
         },
-        "files": grid.file_hashes(), "programs": {state: dict(program) for state in facts["states"]},
+        "files": grid.file_hashes(), "programs": {
+            state: {**program, "build": builds[state], "facts_the_program_does_not_take": ["resources"] if state in NO_SAVINGS_TEST else []}
+            for state in facts["states"]
+        },
         "rows": ours, "second_engine_rows": [], "diagnostics": diagnostics,
     }
     pins = data["policyengine_inputs"]["pins"]
@@ -387,6 +393,32 @@ def test_each_build_gives_its_own_table(data, build) -> None:
     assert count["equal"] + count["equal_answer_different_steps"] == {"joined": 55, "one_year": 33}[build]
     assert count["explained"] == {"joined": {"E1": 11, "E2": 11}, "one_year": {"E1": 11, "E3": 22, "E4": 11}}[build]
     assert "all 11" in grid.summary(results)
+
+
+@pytest.mark.parametrize(
+    ("joined", "same", "explained"),
+    [
+        (("us-ca", "us-ny"), 37, {"E1": 11, "E2": 2, "E3": 18, "E4": 9}),
+        (("us-al", "us-ca", "us-fl", "us-ga", "us-ma", "us-nc", "us-ny", "us-sc", "us-tn"), 51, {"E1": 11, "E2": 9, "E3": 4, "E4": 2}),
+    ],
+)
+def test_each_program_is_held_to_its_own_build(data, joined, same, explained) -> None:
+    results = grid.compare(data, *sides(data, "one_year", joined), RUN)
+    assert grid.problems(results, data) == []
+    count = results["counts"]
+    assert (count["scored"], count["equal"] + count["equal_answer_different_steps"], count["explained"]) == (77, same, explained)
+    assert set(results["builds"]["joined"]) == set(joined)
+    assert row_of(results, "us-ny", "H1", "2026-10")["status"] == grid.EQUAL
+    assert row_of(results, "us-az", "H1", "2026-10")["explanation"] == "E3"
+    assert "both fiscal years: " + " ".join(state[3:].upper() for state in joined) in grid.summary(results)
+
+
+def test_equal_totals_do_not_hide_two_wrong_states(data) -> None:
+    results = grid.compare(data, *sides(data, "one_year", ("us-ca",)), RUN)
+    results["programs"]["us-ca"]["build"], results["programs"]["us-ny"]["build"] = "one_year", "joined"
+    found = grid.problems(results, data)
+    assert "us-ca: equal: 3, expected 2" in found
+    assert "us-ny: equal: 2, expected 3" in found
 
 
 def test_the_other_builds_explanations_are_refused(data) -> None:
@@ -442,9 +474,22 @@ def test_other_facts_block_the_state(data, change) -> None:
 def test_a_state_passes_only_without_an_open_fault_or_a_typed_result(data) -> None:
     axiom, pe = sides(data, "joined")
     verdict = grid.compare(data, axiom, pe, RUN)["state_verdicts"]["us-al"]
-    assert verdict["reasons"] == ["E1 stands in 1 row: our program is wrong", "typed in, not tested: household_is_categorically_eligible"]
+    assert verdict["reasons"] == ["E1 stands in 1 row: our program is wrong", "the program doesn't test savings (rulespec-us#2871)", "typed in, not tested: household_is_categorically_eligible"]
     clean = [{"status": grid.EQUAL}]
-    assert grid.state_verdict(data["explanations"], {"typed_results": []}, clean) == {"verdict": "passed", "reasons": []}
+    program = {"typed_results": [], "facts_the_program_does_not_take": []}
+    assert grid.state_verdict(data["explanations"], program, clean) == {"verdict": "passed", "reasons": []}
+
+
+def test_a_program_that_does_not_test_savings_never_passes(data) -> None:
+    program = {"typed_results": [], "facts_the_program_does_not_take": ["resources", "utility_bills"]}
+    verdict = grid.state_verdict(data["explanations"], program, [{"status": grid.EQUAL}])
+    assert verdict == {"verdict": "not passed", "reasons": ["the program doesn't test savings (rulespec-us#2871)"]}
+    # Read from the map, which must hold exactly what each built program asks for.
+    facts = grid.without_law(data["households"])
+    for state in facts["states"]:
+        listed = grid._listed(data["program_inputs"], state).values()
+        asks = any(entry == "resources" if kind == "from_household" else kind == "not_so" and "resources" in entry["because"] for kind, entry in listed)
+        assert asks is (state not in NO_SAVINGS_TEST)
 
 
 def test_a_missing_answer_is_an_error_row(data) -> None:

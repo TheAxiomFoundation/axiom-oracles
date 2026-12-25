@@ -2,7 +2,8 @@
 # and the first step that parts are exactly as written here. When an answer
 # moves, the explanation lapses and the check fails.
 #
-# `when` is read from the build, not from a branch name:
+# `when` is read from each program's own build, not from a branch name. One
+# rulespec-us commit can hold programs of both kinds:
 #   joined    the program reads USDA's amounts of both fiscal years
 #   one_year  the program reads fiscal 2026 only, also in October 2026
 schema: axiom.snap_program_grid.explanations.v1
@@ -47,12 +48,12 @@ explanations:
     cases:
       - {when: joined, household: H4, month: "2026-10", programs: all, eligible: [true, true], benefit: [559, 558], first_step: [shelter_deduction, 597, 596.5], closing_change: [rounding]}
   E3:
-    title: Our programs still pay last year's federal amounts in October 2026
+    title: The program still pays last year's federal amounts in October 2026
     who_is_wrong: our program
     law: USDA's fiscal 2027 amounts apply from October 1, 2026.
     source: USDA, SNAP fiscal 2027 cost-of-living adjustments, pages 3 to 6; 7 U.S.C. 2012(u), 2014(c) and 2014(e)
-    issue: https://github.com/TheAxiomFoundation/rulespec-us/pull/4444
-    sentence: In October 2026 our program still uses the amounts that ended on September 30, so it pays too little, or refuses a household whose income is under the new limit.
+    issue: https://github.com/TheAxiomFoundation/rulespec-us/issues/1394
+    sentence: This program lists only fiscal 2026. In October 2026 it still uses the amounts that ended on September 30, so it pays too little, or refuses a household whose income is under the new limit.
     cases:
       - {when: one_year, household: H1, month: "2026-10", programs: all, eligible: [true, true], benefit: [351, 377], first_step: [shelter_deduction, 744, 769], closing_change: [usda_2027_amounts]}
       - {when: one_year, household: H2, month: "2026-10", programs: [us-al, us-az, us-ca, us-co, us-fl, us-ga, us-ma, us-sc, us-tn], eligible: [false, true], benefit: [0, 274], first_step: [shelter_deduction, 677, 680.5], closing_change: [usda_2027_amounts]}
@@ -64,12 +65,21 @@ explanations:
     who_is_wrong: our program
     law: USDA's fiscal 2027 amounts apply from October 1, 2026.
     source: USDA, SNAP fiscal 2027 cost-of-living adjustments, pages 3 to 6; 7 CFR 273.10(e)(1)(ii)
-    issue: https://github.com/TheAxiomFoundation/rulespec-us/pull/4444
-    sentence: Our program still uses last year's amounts and pays 539 dollars. With this year's it pays 559, one of the two amounts that the law allows; the last dollar is E2's rounding.
+    issue: https://github.com/TheAxiomFoundation/rulespec-us/issues/1394
+    sentence: This program lists only fiscal 2026, so it still uses last year's amounts and pays 539 dollars. With this year's it pays 559, one of the two amounts that the law allows; the last dollar is E2's rounding.
     cases:
       - {when: one_year, household: H4, month: "2026-10", programs: all, eligible: [true, true], benefit: [539, 558], first_step: [shelter_deduction, 593, 596.5], closing_change: [usda_2027_amounts]}
 
-# The counts that each build must give. `check` fails on any other.
+# What the rows can't show: a fact that no household here turns on, and that some
+# programs never ask for. The run reads that from the built program. Such a
+# State doesn't pass, whatever its rows say.
+never_asked:
+  resources: {words: the program doesn't test savings, issue: https://github.com/TheAxiomFoundation/rulespec-us/issues/2871}
+  lives_in_state: {words: the program doesn't ask whether the household lives in the State, issue: https://github.com/TheAxiomFoundation/rulespec-us/issues/2871}
+
+# The counts that one program must give, by its own build. `check` fails on any
+# other. The run's total is their sum: with eleven programs of one kind that is
+# 55 (joined) or 33 (one year) equal answers in 77 scored rows.
 expected:
-  joined: {scored: 77, unscored: 11, equal: 33, equal_answer_different_steps: 22, explained: {E1: 11, E2: 11}}
-  one_year: {scored: 77, unscored: 11, equal: 22, equal_answer_different_steps: 11, explained: {E1: 11, E3: 22, E4: 11}}
+  joined: {scored: 7, unscored: 1, equal: 3, equal_answer_different_steps: 2, explained: {E1: 1, E2: 1}}
+  one_year: {scored: 7, unscored: 1, equal: 2, equal_answer_different_steps: 1, explained: {E1: 1, E3: 2, E4: 1}}

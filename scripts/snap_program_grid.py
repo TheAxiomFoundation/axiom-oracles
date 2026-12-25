@@ -827,6 +827,9 @@ def state_verdict(explanations: dict, program: dict, rows: list[dict]) -> dict:
         count = sum(row.get("explanation") == name for row in rows)
         if count and entry["who_is_wrong"] != "the law leaves a choice":
             reasons.append(f"{name} stands in {_rows(count)}: {entry['who_is_wrong']} is wrong")
+    for fact, gap in explanations["never_asked"].items():
+        if fact in program["facts_the_program_does_not_take"]:
+            reasons.append(f"{gap['words']} ({gap['issue'].split('github.com/TheAxiomFoundation/')[1].replace('/issues/', '#')})")
     if program["typed_results"]:
         reasons.append(f"typed in, not tested: {', '.join(program['typed_results'])}")
     return {"verdict": "not passed" if reasons else "passed", "reasons": reasons}
@@ -867,7 +870,9 @@ def compare(data: dict, axiom: dict, pe: dict, run: dict) -> dict:
                     for side in sides
                 ]
                 rows.append(compare_row(data, facts, key, axiom["programs"][state]["build"], *answers, axiom["diagnostics"]))
-    builds = sorted({program["build"] for program in axiom["programs"].values()})
+    builds: dict[str, list[str]] = {}
+    for state, program in axiom["programs"].items():
+        builds.setdefault(program["build"], []).append(state)
     used = {name for row in rows if row["status"] == EXPLAINED for name in [(row["explanation"], row["household"], row["month"], row["state"])]}
     lapsed = [
         {"explanation": name, "household": case["household"], "month": case["month"], "state": state}
@@ -883,7 +888,7 @@ def compare(data: dict, axiom: dict, pe: dict, run: dict) -> dict:
             **run, **axiom["stamp"], "policyengine": pe["stamp"], "files": axiom["files"],
             "data_build": "none, written households",
         },
-        "build": builds[0] if len(builds) == 1 else "mixed",
+        "builds": dict(sorted(builds.items())),
         "programs": axiom["programs"],
         "counts": counts(rows),
         "counts_by_state": {state: counts([row for row in rows if row["state"] == state]) for state in facts["states"]},
@@ -959,12 +964,15 @@ def problems(results: dict, data: dict) -> list[str]:
         if row["status"] in (ERROR, UNEXPLAINED, FACTS_DIFFER):
             found.append(f"{row['state']} {row['household']} {row['month']}: {row['status']}: {row['reason']}")
     found += [f"{case['explanation']} lapsed for {case['state']} {case['household']} {case['month']}" for case in results["lapsed_explanations"]]
-    expected = data["explanations"]["expected"].get(results["build"])
-    if expected is None:
-        found.append(f"no expected table for a {results['build']} build")
-    else:
-        counted = counts(results["rows"])
-        found += [f"{name}: {counted[name]}, expected {number}" for name, number in expected.items() if counted[name] != number]
+    # Each program is held to the table of its own build; one commit can mix them.
+    for state in facts["states"]:
+        build = results["programs"].get(state, {}).get("build")
+        expected = data["explanations"]["expected"].get(build)
+        if expected is None:
+            found.append(f"{state}: no expected table for the build {build!r}")
+            continue
+        counted = counts([row for row in results["rows"] if row["state"] == state])
+        found += [f"{state}: {name}: {counted[name]}, expected {number}" for name, number in expected.items() if counted[name] != number]
     return found
 
 
@@ -983,9 +991,11 @@ def write(path: Path, payload: dict) -> None:
 def summary(results: dict) -> str:
     stamp, count = results["stamp"], results["counts"]
     explained = sum(count["explained"].values())
+    kinds = {"joined": "both fiscal years", "one_year": "fiscal 2026 only"}
+    builds = "; ".join(f"{kinds[build]}: {' '.join(state[3:].upper() for state in states)}" for build, states in results["builds"].items())
     lines = [
         "## SNAP programs against PolicyEngine US", "", results["scope"], "",
-        f"- rulespec-us `{stamp['rulespec_us_commit']}` ({stamp['rulespec_us_ref']}), build: {results['build'].replace('_', ' ')}",
+        f"- rulespec-us `{stamp['rulespec_us_commit']}` ({stamp['rulespec_us_ref']}). Programs that list {builds}",
         f"- PolicyEngine US {stamp['policyengine']['policyengine-us']['version']}, engine `{stamp['engine_that_compiled']['commit'][:9]}`",
         f"- {count['scored']} scored rows: {count['equal']} equal, {count['equal_answer_different_steps']} equal answer with different steps, {explained} explained",
         f"- {count['unexplained']} unexplained, {count['facts_not_the_same']} facts not the same, {count['error']} errors; {count['unscored']} rows not scored",
