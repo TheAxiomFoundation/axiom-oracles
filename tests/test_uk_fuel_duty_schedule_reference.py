@@ -545,6 +545,10 @@ def _case_mechanism(case: dict, mismatch: dict) -> None:
     case["pe_mechanism"] = "unreconciled"
 
 
+def _case_relief(case: dict, mismatch: dict) -> None:
+    case["rural_relief"] += 0.01
+
+
 def _case_axiom_segments(case: dict, mismatch: dict) -> None:
     case["axiom_segments"][0]["days"] -= 1
 
@@ -563,6 +567,7 @@ def _case_policyengine_segments(case: dict, mismatch: dict) -> None:
         (_mismatch_difference, "difference"),
         (_both_differences, "difference"),
         (_case_mechanism, "mechanism"),
+        (_case_relief, "rural relief"),
         (_case_axiom_segments, "Axiom segments"),
         (_case_policyengine_segments, "PolicyEngine segments"),
     ],
@@ -710,6 +715,19 @@ def test_builder_refuses_a_row_that_is_not_the_grids_case(
         # The amounts still reconcile, so only the litres are wrong.
         row["left"], row["right"] = 2 * row["left"], 2 * row["right"]
     with pytest.raises(SystemExit, match=f"^{case_id}: {field} is .*; the grid has "):
+        builder._check_row(row, schedule)
+
+
+@pytest.mark.parametrize(("case_id", "relief"), [("fd-fy2027-28", 0.05), ("fd-fy2027-28-rural", 0.0)])
+def test_builder_refuses_a_relief_that_does_not_fit_the_rural_flag(
+    report: dict, schedule: dict, case_id: str, relief: float
+) -> None:
+    builder = _load("build_uk_fuel_duty_dispositions")
+    (row,) = [json.loads(json.dumps(m)) for m in report["mismatches"] if m["case_id"] == case_id]
+    # The amounts still reconcile, so only the relief is wrong.
+    off = (relief - row["rural_relief"]) * row["litres"]
+    row.update(rural_relief=relief, left=row["left"] - off, right=row["right"] - off)
+    with pytest.raises(SystemExit, match=f"^{case_id}: rural_relief is .*; the grid has rural "):
         builder._check_row(row, schedule)
 
 

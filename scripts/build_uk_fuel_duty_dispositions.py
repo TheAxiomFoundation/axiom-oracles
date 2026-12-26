@@ -165,6 +165,11 @@ def _check_row(row: dict, schedule: dict) -> tuple[str, str]:
     if problems:
         raise SystemExit(f"{row['case_id']}: " + "; ".join(problems))
     relief = float(row.get("rural_relief") or 0.0)
+    if (relief > 0) != case.rural:
+        raise SystemExit(
+            f"{row['case_id']}: rural_relief is {row.get('rural_relief')!r}; "
+            f"the grid has rural {case.rural!r}"
+        )
     litres = float(row["litres"])
     days = case.days
     axiom_segments = row["axiom_segments"]
@@ -219,6 +224,7 @@ def _check_against_case(row: dict, report: dict) -> None:
             ("Axiom amount", row["left"] == case["axiom"]),
             ("PolicyEngine amount", row["right"] == case["policyengine"]),
             ("signed difference", row["difference"] == difference == row["left"] - row["right"]),
+            ("rural relief", row.get("rural_relief") == case.get("rural_relief")),
             ("mechanism", row["pe_mechanism"] == case.get("pe_mechanism")),
             ("Axiom segments", row["axiom_segments"] == case_axiom_segments),
             (
