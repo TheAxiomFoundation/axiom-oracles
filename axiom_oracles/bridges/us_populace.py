@@ -8,6 +8,7 @@ import math
 import re
 from calendar import monthrange
 from dataclasses import dataclass, field
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +38,7 @@ from .tax_populace import (
 from .population import (
     DEFAULT_US_POPULACE_YEAR,
     format_dataset_identity,
+    invalid_policyengine_variable,
     load_populace_dataset,
     population_table,
 )
@@ -270,7 +272,7 @@ def main(args: argparse.Namespace) -> int:
             relative_tolerance=args.relative_tolerance,
             max_differences=args.max_differences,
         )
-    if args.fail_on_mismatch and report.mismatches:
+    if args.fail_on_mismatch and (report.mismatches or report.errors):
         return 1
     return 0
 
@@ -357,6 +359,7 @@ def compare_us_populace_variables(
         mappings_by_variable=active_mappings_by_variable,
         axiom_outputs_by_variable=axiom_outputs_by_variable,
         skipped_reasons=data["skipped_reasons"],
+        loader_errors=data.get("errors"),
         tolerance=tolerance,
         relative_tolerance=relative_tolerance,
         dataset_identity=data.get("dataset_identity"),
@@ -534,6 +537,8 @@ def load_policyengine_variable_data(
             month=month,
         )
         target_values = calculate_policyengine(sim, variable, target_period)
+        if target_values.dtype.kind == "O":
+            target_values = array([returned_number(value) for value in target_values])
         multiplier = mapping.result_multiplier or 1.0
         if len(target_values) == len(person_outputs):
             person_outputs[f"__target_{variable}"] = target_values * multiplier
@@ -548,6 +553,7 @@ def load_policyengine_variable_data(
     parameters = sim.tax_benefit_system.parameters(f"{year:04d}-{month:02d}")
     cases_by_variable: dict[str, list[USVariableCase]] = {}
     skipped_reasons: dict[str, int] = {}
+    errors: list[dict[str, Any]] = []
     for variable in variables:
         adapter = require_us_var_adapter(variable)
         variable_state = (state or adapter.default_state_code or "").upper() or None
@@ -567,15 +573,30 @@ def load_policyengine_variable_data(
                 else None
             )
             target_value = policyengine_target_value(variable, row, spm_row)
-            if positive_only and target_value <= 0:
+            try:
+                if not math.isfinite(target_value):
+                    raise InvalidPolicyEngineValue(variable)
+                if positive_only and target_value <= 0:
+                    validate_support(variable, row, spm_row)
+                    continue
+                projected, skip_reason = project_case_inputs(
+                    variable,
+                    adapter,
+                    row=row,
+                    spm_row=spm_row,
+                    parameters=parameters,
+                )
+            except InvalidPolicyEngineValue as exc:
+                errors.append(
+                    {
+                        "engine": "policyengine",
+                        "case_id": person_entity_id(person_id),
+                        "variable": exc.variable,
+                        "target": variable,
+                        "error": "missing_or_nonfinite_value",
+                    }
+                )
                 continue
-            projected, skip_reason = project_case_inputs(
-                variable,
-                adapter,
-                row=row,
-                spm_row=spm_row,
-                parameters=parameters,
-            )
             if skip_reason is not None:
                 skipped_reasons[skip_reason] = skipped_reasons.get(skip_reason, 0) + 1
                 continue
@@ -595,6 +616,7 @@ def load_policyengine_variable_data(
     return {
         "cases_by_variable": cases_by_variable,
         "skipped_reasons": skipped_reasons,
+        "errors": errors,
         "dataset_identity": dataset_identity,
     }
 
@@ -645,6 +667,30 @@ def source_variables_for_adapters(
     return {"person": person_vars, "spm_unit": spm_vars}
 
 
+class InvalidPolicyEngineValue(ValueError):
+    def __init__(self, variable: str):
+        self.variable = variable
+        super().__init__(f"Missing or nonfinite PolicyEngine value for {variable}")
+
+
+@cache
+def support_columns(variable: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    sources = source_variables_for_adapters((variable,))
+    person = tuple(sources["person"])
+    if variable == "co_oap":
+        person += ("__annual_ssi", "__annual_ssi_countable_income")
+    return person, tuple(sources["spm_unit"])
+
+
+def validate_support(variable: str, row: Any, spm_row: Any) -> None:
+    person, spm = support_columns(variable)
+    invalid = invalid_policyengine_variable(row, person)
+    if invalid is None and spm_row is not None:
+        invalid = invalid_policyengine_variable(spm_row, spm)
+    if invalid is not None:
+        raise InvalidPolicyEngineValue(invalid.removeprefix("__annual_"))
+
+
 def project_case_inputs(
     variable: str,
     adapter: PolicyEngineUSVarAdapter,
@@ -655,6 +701,7 @@ def project_case_inputs(
 ) -> tuple[dict[str, Any], str | None]:
     if variable == "ca_capi":
         return project_ca_capi_inputs(row=row, spm_row=spm_row)
+    validate_support(variable, row, spm_row)
     if spm_row is None and (
         adapter.direct_spm_overrides or adapter.annual_direct_spm_overrides
     ):
@@ -741,6 +788,7 @@ def project_case_inputs(
 def project_ca_capi_inputs(
     *, row: Any, spm_row: Any
 ) -> tuple[dict[str, Any], str | None]:
+    validate_support("ca_capi", row, spm_row)
     if spm_row is None:
         return {}, "ca_capi_missing_spm_unit"
     married = bool_value(row_value(spm_row, "spm_unit_is_married"))
@@ -792,9 +840,10 @@ def compare_outputs(
     tolerance: float,
     relative_tolerance: float,
     dataset_identity: dict[str, Any] | None = None,
+    loader_errors: list[dict[str, Any]] | None = None,
 ) -> USVariableComparisonReport:
     mismatches: list[USVariableComparisonRow] = []
-    errors: list[dict[str, Any]] = []
+    errors = list(loader_errors or ())
     summary: dict[str, dict[str, Any]] = {}
     compared_values = 0
     compared_spm_units: set[int] = set()
@@ -806,9 +855,7 @@ def compare_outputs(
         axiom_value: float,
         reason: str,
     ) -> None:
-        # As for native FIIT (#368) and SNAP (#604): a missing or invalid
-        # return, on either side, is an engine error and an uncompared
-        # diagnostic mismatch, never a comparison, a match or a 0.0 stand-in.
+        # Only an invalid Axiom result carries an uncompared diagnostic row.
         pe_value = returned_number(case.pe_outputs[case.variable])
         entity_id = person_entity_id(case.person_id)
         for engine, value in (("axiom", axiom_value), ("policyengine", pe_value)):
@@ -822,6 +869,8 @@ def compare_outputs(
                         "error": "missing_or_nonfinite_output",
                     }
                 )
+        if math.isfinite(axiom_value):
+            return
         item = summary[mapping.legal_id]
         item["mismatches"] += 1
         item["uncompared_mismatches"] += 1
@@ -959,6 +1008,8 @@ def print_report(
         print(f"Uncompared (engine errors): {uncompared:,}")
     if report.errors:
         print(f"Errors: {len(report.errors):,}")
+        for error in report.errors[:max_differences]:
+            print(error)
     if report.skipped_reasons:
         print("Skipped reasons:")
         for reason, count in report.skipped_reasons.items():
@@ -1034,12 +1085,9 @@ def policyengine_target_period(
 
 
 def policyengine_target_value(variable: str, row: Any, spm_row: Any) -> float:
-    person_value = row_value(row, f"__target_{variable}", None)
-    if person_value is not None:
-        return money(person_value)
-    if spm_row is None:
-        return 0.0
-    return money(row_value(spm_row, f"__target_{variable}", 0.0))
+    key = f"__target_{variable}"
+    source = row if key in row else spm_row
+    return returned_number(row_value(source, key))
 
 
 def require_us_var_adapter(variable: str) -> PolicyEngineUSVarAdapter:

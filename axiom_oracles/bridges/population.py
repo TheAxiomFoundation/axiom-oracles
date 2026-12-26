@@ -18,13 +18,32 @@ last artifact verified to carry those inputs.
 from __future__ import annotations
 
 import hashlib
+import math
 import os
 import re
 import warnings
 from dataclasses import dataclass
 from importlib import import_module
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
+
+
+def invalid_policyengine_variable(row: Any, names: Iterable[str]) -> str | None:
+    """Check loaded values only. Omitted optional columns retain their defaults."""
+    for name in names:
+        if name not in row:
+            continue
+        value = row[name]
+        if value is None:
+            return name
+        try:
+            if not math.isfinite(value):
+                return name
+        except TypeError:
+            # PolicyEngine also returns categorical strings and enum members.
+            continue
+    return None
+
 
 _SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 
