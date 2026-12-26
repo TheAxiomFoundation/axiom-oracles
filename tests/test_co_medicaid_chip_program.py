@@ -866,6 +866,12 @@ HOUSEHOLDS = {
         "4553",
         facts={"medicaid_household_income_under_26_cfr_1_36b_1_e_as_fpl_ratio": Decimal("0.9")},
     ),
+    # Nor does the tax credit rule help a refugee: 1396b(v)(5). 225.6%.
+    "refugee_at_226_percent_and_90_under_the_tax_credit_rule": Household(
+        {VALID},
+        income="3000",
+        facts={**FOREIGN, "medicaid_household_income_under_26_cfr_1_36b_1_e_as_fpl_ratio": Decimal("0.9")},
+    ),
     # With an employer's plan there is no CHIP by any income: 1397jj(b)(1)(C).
     "child_with_employer_plan_and_90_under_the_tax_credit_rule": _child_with_parents(
         {VALID, MEDICAID_OPEN, TAX_CREDIT},
@@ -1236,6 +1242,12 @@ HOUSEHOLDS = {
     # 435.603(k): other rules only with an option of the State, and here it took none. 75.2%.
     "adult_at_75_percent_examined_for_family_planning_without_a_state_option": Household(
         _medicaid(ADULT), income="1000", facts={"medicaid_eligibility_being_determined_under_section_435_214": True}
+    ),
+    # Whoever isn't examined under 435.214 doesn't need to know them. 75.2%.
+    "adult_at_75_percent_family_planning_options_not_known": Household(
+        _medicaid(ADULT),
+        income="1000",
+        facts={"medicaid_section_435_214_state_option_elections_are_known": False},
     ),
     # 435.603(j)(4) keeps the answer open. His month's income fits, so a look at the year adds nothing.
     "seasonal_worker_at_75_percent_who_asks_for_long_term_care": Household(
