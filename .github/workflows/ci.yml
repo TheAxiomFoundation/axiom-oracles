@@ -457,7 +457,7 @@ jobs:
       - name: Every household ran and nothing was skipped
         env:
           REPORT: ${{ runner.temp }}/medicaid-chip.xml
-          HOUSEHOLDS: "129"
+          HOUSEHOLDS: "222"
         run: |
           python3 - <<'PY'
           import os
