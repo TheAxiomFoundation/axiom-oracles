@@ -30,6 +30,8 @@
       "days": 365,
       "fiscal_year": "2025-26",
       "litres": 1000.0,
+      "operative_amount": 529.489149999998,
+      "operative_day_weighted_rate": 0.529489149999998,
       "policyengine": 529.5,
       "policyengine_dated_day_weighted_rate": 0.5295000000000037,
       "policyengine_dated_segments": [
@@ -76,6 +78,8 @@
       "days": 365,
       "fiscal_year": "2025-26",
       "litres": 1000.0,
+      "operative_amount": 479.48914999999795,
+      "operative_day_weighted_rate": 0.529489149999998,
       "policyengine": 479.5000305175781,
       "policyengine_dated_day_weighted_rate": 0.5295000000000037,
       "policyengine_dated_segments": [
@@ -94,7 +98,7 @@
       "scenario": "fy2025-26-rural-relief"
     },
     {
-      "axiom": 539.2808219178082,
+      "axiom": 529.5,
       "axiom_segments": [
         {
           "axiom": 529.5,
@@ -105,69 +109,44 @@
           "to": "2026-12-31"
         },
         {
-          "axiom": 559.5,
-          "days": 59,
+          "axiom": 529.5,
+          "days": 95,
           "from": "2027-01-01",
-          "reference_rate": 0.5595,
-          "schedule_period": "2026-order-art-8-to-28-feb-2027",
-          "to": "2027-02-28"
-        },
-        {
-          "axiom": 579.5,
-          "days": 36,
-          "from": "2027-03-01",
-          "reference_rate": 0.5795,
-          "schedule_period": "standing-rate-from-1-mar-2027",
+          "reference_rate": 0.5295,
+          "schedule_period": "2022-order-continued-to-30-jun-2027",
           "to": "2027-04-05"
         }
       ],
       "axiom_vs_policyengine": {
-        "difference": -0.2465828673480246,
-        "match": false
+        "difference": 0.0,
+        "match": true
       },
       "case_id": "fd-fy2026-27",
       "concept": "uk:policies/govuk/fuel-duty#fuel_duty_annual_amount",
       "days": 365,
       "fiscal_year": "2026-27",
       "litres": 1000.0,
-      "pe_mechanism": "rpi_indexation_not_enacted",
-      "policyengine": 539.5274047851562,
-      "policyengine_dated_day_weighted_rate": 0.5395273972602762,
+      "operative_amount": 529.489149999998,
+      "operative_day_weighted_rate": 0.529489149999998,
+      "policyengine": 529.5,
+      "policyengine_dated_day_weighted_rate": 0.5295000000000037,
       "policyengine_dated_segments": [
         {
-          "days": 270,
+          "days": 365,
           "from": "2026-04-06",
           "rate": 0.5295,
-          "to": "2026-12-31"
-        },
-        {
-          "days": 59,
-          "from": "2027-01-01",
-          "rate": 0.5595,
-          "to": "2027-02-28"
-        },
-        {
-          "days": 31,
-          "from": "2027-03-01",
-          "rate": 0.5795,
-          "to": "2027-03-31"
-        },
-        {
-          "days": 5,
-          "from": "2027-04-01",
-          "rate": 0.5975,
           "to": "2027-04-05"
         }
       ],
-      "policyengine_parameter_at_year_start": 0.539527397260274,
-      "policyengine_parameter_mid_year": 0.539527397260274,
-      "reference_day_weighted_rate": 0.5392808219178105,
+      "policyengine_parameter_at_year_start": 0.5295,
+      "policyengine_parameter_mid_year": 0.5295,
+      "reference_day_weighted_rate": 0.5295000000000037,
       "rural": false,
       "rural_relief": 0.0,
       "scenario": "fy2026-27"
     },
     {
-      "axiom": 489.2808219178082,
+      "axiom": 479.5,
       "axiom_segments": [
         {
           "axiom": 479.5,
@@ -178,81 +157,64 @@
           "to": "2026-12-31"
         },
         {
-          "axiom": 509.5,
-          "days": 59,
+          "axiom": 479.5,
+          "days": 95,
           "from": "2027-01-01",
-          "reference_rate": 0.5595,
-          "schedule_period": "2026-order-art-8-to-28-feb-2027",
-          "to": "2027-02-28"
-        },
-        {
-          "axiom": 529.5,
-          "days": 36,
-          "from": "2027-03-01",
-          "reference_rate": 0.5795,
-          "schedule_period": "standing-rate-from-1-mar-2027",
+          "reference_rate": 0.5295,
+          "schedule_period": "2022-order-continued-to-30-jun-2027",
           "to": "2027-04-05"
         }
       ],
       "axiom_vs_policyengine": {
-        "difference": -0.2465828673480246,
-        "match": false
+        "difference": -3.0517578125e-05,
+        "match": true
       },
       "case_id": "fd-fy2026-27-rural",
       "concept": "uk:policies/govuk/fuel-duty#fuel_duty_annual_amount",
       "days": 365,
       "fiscal_year": "2026-27",
       "litres": 1000.0,
-      "pe_mechanism": "rpi_indexation_not_enacted",
-      "policyengine": 489.52740478515625,
-      "policyengine_dated_day_weighted_rate": 0.5395273972602762,
+      "operative_amount": 479.48914999999795,
+      "operative_day_weighted_rate": 0.529489149999998,
+      "policyengine": 479.5000305175781,
+      "policyengine_dated_day_weighted_rate": 0.5295000000000037,
       "policyengine_dated_segments": [
         {
-          "days": 270,
+          "days": 365,
           "from": "2026-04-06",
           "rate": 0.5295,
-          "to": "2026-12-31"
-        },
-        {
-          "days": 59,
-          "from": "2027-01-01",
-          "rate": 0.5595,
-          "to": "2027-02-28"
-        },
-        {
-          "days": 31,
-          "from": "2027-03-01",
-          "rate": 0.5795,
-          "to": "2027-03-31"
-        },
-        {
-          "days": 5,
-          "from": "2027-04-01",
-          "rate": 0.5975,
           "to": "2027-04-05"
         }
       ],
-      "policyengine_parameter_at_year_start": 0.539527397260274,
-      "policyengine_parameter_mid_year": 0.539527397260274,
-      "reference_day_weighted_rate": 0.5392808219178105,
+      "policyengine_parameter_at_year_start": 0.5295,
+      "policyengine_parameter_mid_year": 0.5295,
+      "reference_day_weighted_rate": 0.5295000000000037,
       "rural": true,
       "rural_relief": 0.05,
       "scenario": "fy2026-27-rural-relief"
     },
     {
-      "axiom": 579.5,
+      "axiom": 567.7513661202186,
       "axiom_segments": [
         {
-          "axiom": 579.5,
-          "days": 366,
+          "axiom": 529.5,
+          "days": 86,
           "from": "2027-04-06",
+          "reference_rate": 0.5295,
+          "schedule_period": "2022-order-continued-to-30-jun-2027",
+          "to": "2027-06-30"
+        },
+        {
+          "axiom": 579.5,
+          "days": 280,
+          "from": "2027-07-01",
           "reference_rate": 0.5795,
-          "schedule_period": "standing-rate-from-1-mar-2027",
+          "schedule_period": "standing-rate-from-1-jul-2027",
           "to": "2028-04-05"
         }
       ],
       "axiom_vs_policyengine": {
-        "difference": -18.24456787109375,
+        "difference": -20.554664153218937,
         "match": false
       },
       "case_id": "fd-fy2027-28",
@@ -260,44 +222,60 @@
       "days": 366,
       "fiscal_year": "2027-28",
       "litres": 1000.0,
+      "operative_amount": 567.7488166666644,
+      "operative_day_weighted_rate": 0.5677488166666644,
       "pe_mechanism": "rpi_indexation_not_enacted",
-      "policyengine": 597.7445678710938,
-      "policyengine_dated_day_weighted_rate": 0.5977445355191228,
+      "policyengine": 588.3060302734375,
+      "policyengine_dated_day_weighted_rate": 0.5883060109289598,
       "policyengine_dated_segments": [
         {
-          "days": 361,
+          "days": 86,
           "from": "2027-04-06",
-          "rate": 0.5975,
+          "rate": 0.5295,
+          "to": "2027-06-30"
+        },
+        {
+          "days": 275,
+          "from": "2027-07-01",
+          "rate": 0.6059,
           "to": "2028-03-31"
         },
         {
           "days": 5,
           "from": "2028-04-01",
-          "rate": 0.6154,
+          "rate": 0.6321,
           "to": "2028-04-05"
         }
       ],
-      "policyengine_parameter_at_year_start": 0.5977445355191258,
-      "policyengine_parameter_mid_year": 0.5977445355191258,
-      "reference_day_weighted_rate": 0.5794999999999976,
+      "policyengine_parameter_at_year_start": 0.5883060109289618,
+      "policyengine_parameter_mid_year": 0.5883060109289618,
+      "reference_day_weighted_rate": 0.5677513661202159,
       "rural": false,
       "rural_relief": 0.0,
       "scenario": "fy2027-28"
     },
     {
-      "axiom": 529.5,
+      "axiom": 517.7513661202186,
       "axiom_segments": [
         {
-          "axiom": 529.5,
-          "days": 366,
+          "axiom": 479.5,
+          "days": 86,
           "from": "2027-04-06",
+          "reference_rate": 0.5295,
+          "schedule_period": "2022-order-continued-to-30-jun-2027",
+          "to": "2027-06-30"
+        },
+        {
+          "axiom": 529.5,
+          "days": 280,
+          "from": "2027-07-01",
           "reference_rate": 0.5795,
-          "schedule_period": "standing-rate-from-1-mar-2027",
+          "schedule_period": "standing-rate-from-1-jul-2027",
           "to": "2028-04-05"
         }
       ],
       "axiom_vs_policyengine": {
-        "difference": -18.2445068359375,
+        "difference": -20.554664153218937,
         "match": false
       },
       "case_id": "fd-fy2027-28-rural",
@@ -305,26 +283,34 @@
       "days": 366,
       "fiscal_year": "2027-28",
       "litres": 1000.0,
+      "operative_amount": 517.7488166666644,
+      "operative_day_weighted_rate": 0.5677488166666644,
       "pe_mechanism": "rpi_indexation_not_enacted",
-      "policyengine": 547.7445068359375,
-      "policyengine_dated_day_weighted_rate": 0.5977445355191228,
+      "policyengine": 538.3060302734375,
+      "policyengine_dated_day_weighted_rate": 0.5883060109289598,
       "policyengine_dated_segments": [
         {
-          "days": 361,
+          "days": 86,
           "from": "2027-04-06",
-          "rate": 0.5975,
+          "rate": 0.5295,
+          "to": "2027-06-30"
+        },
+        {
+          "days": 275,
+          "from": "2027-07-01",
+          "rate": 0.6059,
           "to": "2028-03-31"
         },
         {
           "days": 5,
           "from": "2028-04-01",
-          "rate": 0.6154,
+          "rate": 0.6321,
           "to": "2028-04-05"
         }
       ],
-      "policyengine_parameter_at_year_start": 0.5977445355191258,
-      "policyengine_parameter_mid_year": 0.5977445355191258,
-      "reference_day_weighted_rate": 0.5794999999999976,
+      "policyengine_parameter_at_year_start": 0.5883060109289618,
+      "policyengine_parameter_mid_year": 0.5883060109289618,
+      "reference_day_weighted_rate": 0.5677513661202159,
       "rural": true,
       "rural_relief": 0.05,
       "scenario": "fy2027-28-rural-relief"
@@ -337,12 +323,12 @@
           "days": 365,
           "from": "2028-04-06",
           "reference_rate": 0.5795,
-          "schedule_period": "standing-rate-from-1-mar-2027",
+          "schedule_period": "standing-rate-from-1-jul-2027",
           "to": "2029-04-05"
         }
       ],
       "axiom_vs_policyengine": {
-        "difference": -36.1356201171875,
+        "difference": -52.863037109375,
         "match": false
       },
       "case_id": "fd-fy2028-29",
@@ -350,25 +336,27 @@
       "days": 365,
       "fiscal_year": "2028-29",
       "litres": 1000.0,
+      "operative_amount": 579.4999999999976,
+      "operative_day_weighted_rate": 0.5794999999999976,
       "pe_mechanism": "rpi_indexation_not_enacted",
-      "policyengine": 615.6356201171875,
-      "policyengine_dated_day_weighted_rate": 0.6156356164383521,
+      "policyengine": 632.363037109375,
+      "policyengine_dated_day_weighted_rate": 0.6323630136986322,
       "policyengine_dated_segments": [
         {
           "days": 360,
           "from": "2028-04-06",
-          "rate": 0.6154,
+          "rate": 0.6321,
           "to": "2029-03-31"
         },
         {
           "days": 5,
           "from": "2029-04-01",
-          "rate": 0.6326,
+          "rate": 0.6513,
           "to": "2029-04-05"
         }
       ],
-      "policyengine_parameter_at_year_start": 0.6156356164383562,
-      "policyengine_parameter_mid_year": 0.6156356164383562,
+      "policyengine_parameter_at_year_start": 0.6323630136986301,
+      "policyengine_parameter_mid_year": 0.6323630136986301,
       "reference_day_weighted_rate": 0.5794999999999976,
       "rural": false,
       "rural_relief": 0.0,
@@ -382,12 +370,12 @@
           "days": 365,
           "from": "2028-04-06",
           "reference_rate": 0.5795,
-          "schedule_period": "standing-rate-from-1-mar-2027",
+          "schedule_period": "standing-rate-from-1-jul-2027",
           "to": "2029-04-05"
         }
       ],
       "axiom_vs_policyengine": {
-        "difference": -36.1356201171875,
+        "difference": -52.863037109375,
         "match": false
       },
       "case_id": "fd-fy2028-29-rural",
@@ -395,25 +383,27 @@
       "days": 365,
       "fiscal_year": "2028-29",
       "litres": 1000.0,
+      "operative_amount": 529.4999999999975,
+      "operative_day_weighted_rate": 0.5794999999999976,
       "pe_mechanism": "rpi_indexation_not_enacted",
-      "policyengine": 565.6356201171875,
-      "policyengine_dated_day_weighted_rate": 0.6156356164383521,
+      "policyengine": 582.363037109375,
+      "policyengine_dated_day_weighted_rate": 0.6323630136986322,
       "policyengine_dated_segments": [
         {
           "days": 360,
           "from": "2028-04-06",
-          "rate": 0.6154,
+          "rate": 0.6321,
           "to": "2029-03-31"
         },
         {
           "days": 5,
           "from": "2029-04-01",
-          "rate": 0.6326,
+          "rate": 0.6513,
           "to": "2029-04-05"
         }
       ],
-      "policyengine_parameter_at_year_start": 0.6156356164383562,
-      "policyengine_parameter_mid_year": 0.6156356164383562,
+      "policyengine_parameter_at_year_start": 0.6323630136986301,
+      "policyengine_parameter_mid_year": 0.6323630136986301,
       "reference_day_weighted_rate": 0.5794999999999976,
       "rural": true,
       "rural_relief": 0.05,
@@ -423,10 +413,7 @@
   "concept": "uk:policies/govuk/fuel-duty#fuel_duty_annual_amount",
   "engines": {
     "axiom": "uk:policies/govuk/fuel-duty#fuel_duty_annual_amount",
-    "policyengine": "fuel_duty",
-    "versions": {
-      "axiom_rules_engine": "0.1.0"
-    }
+    "policyengine": "fuel_duty"
   },
   "errors": [],
   "locales": [
@@ -436,154 +423,14 @@
     {
       "axiom_segments": [
         {
-          "days": 270,
-          "from": "2026-04-06",
-          "reference_rate": 0.5295,
-          "to": "2026-12-31"
-        },
-        {
-          "days": 59,
-          "from": "2027-01-01",
-          "reference_rate": 0.5595,
-          "to": "2027-02-28"
-        },
-        {
-          "days": 36,
-          "from": "2027-03-01",
-          "reference_rate": 0.5795,
-          "to": "2027-04-05"
-        }
-      ],
-      "case_id": "fd-fy2026-27",
-      "concept": "uk:policies/govuk/fuel-duty#fuel_duty_annual_amount",
-      "days": 365,
-      "difference": -0.2465828673480246,
-      "disposition": {
-        "disposition": "explained_residual",
-        "id": "fd-fy2026-27-rpi-indexation-not-enacted"
-      },
-      "engines": [
-        "axiom",
-        "policyengine"
-      ],
-      "fiscal_year": "2026-27",
-      "kind": "amount_difference",
-      "left": 539.2808219178082,
-      "left_engine": "axiom",
-      "litres": 1000.0,
-      "pe_mechanism": "rpi_indexation_not_enacted",
-      "policyengine_dated_day_weighted_rate": 0.5395273972602762,
-      "policyengine_dated_segments": [
-        {
-          "days": 270,
-          "from": "2026-04-06",
-          "rate": 0.5295,
-          "to": "2026-12-31"
-        },
-        {
-          "days": 59,
-          "from": "2027-01-01",
-          "rate": 0.5595,
-          "to": "2027-02-28"
-        },
-        {
-          "days": 31,
-          "from": "2027-03-01",
-          "rate": 0.5795,
-          "to": "2027-03-31"
-        },
-        {
-          "days": 5,
-          "from": "2027-04-01",
-          "rate": 0.5975,
-          "to": "2027-04-05"
-        }
-      ],
-      "reference_day_weighted_rate": 0.5392808219178105,
-      "right": 539.5274047851562,
-      "right_engine": "policyengine",
-      "rural": false,
-      "rural_relief": 0.0,
-      "scenario": "fy2026-27"
-    },
-    {
-      "axiom_segments": [
-        {
-          "days": 270,
-          "from": "2026-04-06",
-          "reference_rate": 0.5295,
-          "to": "2026-12-31"
-        },
-        {
-          "days": 59,
-          "from": "2027-01-01",
-          "reference_rate": 0.5595,
-          "to": "2027-02-28"
-        },
-        {
-          "days": 36,
-          "from": "2027-03-01",
-          "reference_rate": 0.5795,
-          "to": "2027-04-05"
-        }
-      ],
-      "case_id": "fd-fy2026-27-rural",
-      "concept": "uk:policies/govuk/fuel-duty#fuel_duty_annual_amount",
-      "days": 365,
-      "difference": -0.2465828673480246,
-      "disposition": {
-        "disposition": "explained_residual",
-        "id": "fd-fy2026-27-rpi-indexation-not-enacted"
-      },
-      "engines": [
-        "axiom",
-        "policyengine"
-      ],
-      "fiscal_year": "2026-27",
-      "kind": "amount_difference",
-      "left": 489.2808219178082,
-      "left_engine": "axiom",
-      "litres": 1000.0,
-      "pe_mechanism": "rpi_indexation_not_enacted",
-      "policyengine_dated_day_weighted_rate": 0.5395273972602762,
-      "policyengine_dated_segments": [
-        {
-          "days": 270,
-          "from": "2026-04-06",
-          "rate": 0.5295,
-          "to": "2026-12-31"
-        },
-        {
-          "days": 59,
-          "from": "2027-01-01",
-          "rate": 0.5595,
-          "to": "2027-02-28"
-        },
-        {
-          "days": 31,
-          "from": "2027-03-01",
-          "rate": 0.5795,
-          "to": "2027-03-31"
-        },
-        {
-          "days": 5,
-          "from": "2027-04-01",
-          "rate": 0.5975,
-          "to": "2027-04-05"
-        }
-      ],
-      "reference_day_weighted_rate": 0.5392808219178105,
-      "right": 489.52740478515625,
-      "right_engine": "policyengine",
-      "rural": true,
-      "rural_relief": 0.05,
-      "scenario": "fy2026-27-rural-relief"
-    },
-    {
-      "axiom_segments": [
-        {
-          "days": 366,
+          "days": 86,
           "from": "2027-04-06",
+          "reference_rate": 0.5295,
+          "to": "2027-06-30"
+        },
+        {
+          "days": 280,
+          "from": "2027-07-01",
           "reference_rate": 0.5795,
           "to": "2028-04-05"
         }
@@ -591,7 +438,7 @@
       "case_id": "fd-fy2027-28",
       "concept": "uk:policies/govuk/fuel-duty#fuel_duty_annual_amount",
       "days": 366,
-      "difference": -18.24456787109375,
+      "difference": -20.554664153218937,
       "disposition": {
         "disposition": "explained_residual",
         "id": "fd-fy2027-28-rpi-indexation-not-enacted"
@@ -602,27 +449,33 @@
       ],
       "fiscal_year": "2027-28",
       "kind": "amount_difference",
-      "left": 579.5,
+      "left": 567.7513661202186,
       "left_engine": "axiom",
       "litres": 1000.0,
       "pe_mechanism": "rpi_indexation_not_enacted",
-      "policyengine_dated_day_weighted_rate": 0.5977445355191228,
+      "policyengine_dated_day_weighted_rate": 0.5883060109289598,
       "policyengine_dated_segments": [
         {
-          "days": 361,
+          "days": 86,
           "from": "2027-04-06",
-          "rate": 0.5975,
+          "rate": 0.5295,
+          "to": "2027-06-30"
+        },
+        {
+          "days": 275,
+          "from": "2027-07-01",
+          "rate": 0.6059,
           "to": "2028-03-31"
         },
         {
           "days": 5,
           "from": "2028-04-01",
-          "rate": 0.6154,
+          "rate": 0.6321,
           "to": "2028-04-05"
         }
       ],
-      "reference_day_weighted_rate": 0.5794999999999976,
-      "right": 597.7445678710938,
+      "reference_day_weighted_rate": 0.5677513661202159,
+      "right": 588.3060302734375,
       "right_engine": "policyengine",
       "rural": false,
       "rural_relief": 0.0,
@@ -631,8 +484,14 @@
     {
       "axiom_segments": [
         {
-          "days": 366,
+          "days": 86,
           "from": "2027-04-06",
+          "reference_rate": 0.5295,
+          "to": "2027-06-30"
+        },
+        {
+          "days": 280,
+          "from": "2027-07-01",
           "reference_rate": 0.5795,
           "to": "2028-04-05"
         }
@@ -640,7 +499,7 @@
       "case_id": "fd-fy2027-28-rural",
       "concept": "uk:policies/govuk/fuel-duty#fuel_duty_annual_amount",
       "days": 366,
-      "difference": -18.2445068359375,
+      "difference": -20.554664153218937,
       "disposition": {
         "disposition": "explained_residual",
         "id": "fd-fy2027-28-rpi-indexation-not-enacted"
@@ -651,27 +510,33 @@
       ],
       "fiscal_year": "2027-28",
       "kind": "amount_difference",
-      "left": 529.5,
+      "left": 517.7513661202186,
       "left_engine": "axiom",
       "litres": 1000.0,
       "pe_mechanism": "rpi_indexation_not_enacted",
-      "policyengine_dated_day_weighted_rate": 0.5977445355191228,
+      "policyengine_dated_day_weighted_rate": 0.5883060109289598,
       "policyengine_dated_segments": [
         {
-          "days": 361,
+          "days": 86,
           "from": "2027-04-06",
-          "rate": 0.5975,
+          "rate": 0.5295,
+          "to": "2027-06-30"
+        },
+        {
+          "days": 275,
+          "from": "2027-07-01",
+          "rate": 0.6059,
           "to": "2028-03-31"
         },
         {
           "days": 5,
           "from": "2028-04-01",
-          "rate": 0.6154,
+          "rate": 0.6321,
           "to": "2028-04-05"
         }
       ],
-      "reference_day_weighted_rate": 0.5794999999999976,
-      "right": 547.7445068359375,
+      "reference_day_weighted_rate": 0.5677513661202159,
+      "right": 538.3060302734375,
       "right_engine": "policyengine",
       "rural": true,
       "rural_relief": 0.05,
@@ -689,7 +554,7 @@
       "case_id": "fd-fy2028-29",
       "concept": "uk:policies/govuk/fuel-duty#fuel_duty_annual_amount",
       "days": 365,
-      "difference": -36.1356201171875,
+      "difference": -52.863037109375,
       "disposition": {
         "disposition": "explained_residual",
         "id": "fd-fy2028-29-rpi-indexation-not-enacted"
@@ -704,23 +569,23 @@
       "left_engine": "axiom",
       "litres": 1000.0,
       "pe_mechanism": "rpi_indexation_not_enacted",
-      "policyengine_dated_day_weighted_rate": 0.6156356164383521,
+      "policyengine_dated_day_weighted_rate": 0.6323630136986322,
       "policyengine_dated_segments": [
         {
           "days": 360,
           "from": "2028-04-06",
-          "rate": 0.6154,
+          "rate": 0.6321,
           "to": "2029-03-31"
         },
         {
           "days": 5,
           "from": "2029-04-01",
-          "rate": 0.6326,
+          "rate": 0.6513,
           "to": "2029-04-05"
         }
       ],
       "reference_day_weighted_rate": 0.5794999999999976,
-      "right": 615.6356201171875,
+      "right": 632.363037109375,
       "right_engine": "policyengine",
       "rural": false,
       "rural_relief": 0.0,
@@ -738,7 +603,7 @@
       "case_id": "fd-fy2028-29-rural",
       "concept": "uk:policies/govuk/fuel-duty#fuel_duty_annual_amount",
       "days": 365,
-      "difference": -36.1356201171875,
+      "difference": -52.863037109375,
       "disposition": {
         "disposition": "explained_residual",
         "id": "fd-fy2028-29-rpi-indexation-not-enacted"
@@ -753,23 +618,23 @@
       "left_engine": "axiom",
       "litres": 1000.0,
       "pe_mechanism": "rpi_indexation_not_enacted",
-      "policyengine_dated_day_weighted_rate": 0.6156356164383521,
+      "policyengine_dated_day_weighted_rate": 0.6323630136986322,
       "policyengine_dated_segments": [
         {
           "days": 360,
           "from": "2028-04-06",
-          "rate": 0.6154,
+          "rate": 0.6321,
           "to": "2029-03-31"
         },
         {
           "days": 5,
           "from": "2029-04-01",
-          "rate": 0.6326,
+          "rate": 0.6513,
           "to": "2029-04-05"
         }
       ],
       "reference_day_weighted_rate": 0.5794999999999976,
-      "right": 565.6356201171875,
+      "right": 582.363037109375,
       "right_engine": "policyengine",
       "rural": true,
       "rural_relief": 0.05,
@@ -780,27 +645,27 @@
   "provenance": {
     "engine": {
       "axiom_rules_engine_sha": "05eac9d2f89dabe5c6673176260762cef3a58f47",
-      "axiom_rules_engine_version": "0.1.0",
+      "axiom_rules_engine_version": null,
       "binary": "target/release/axiom-rules-engine",
       "binary_path": "target/release/axiom-rules-engine",
-      "binary_sha256": "8f7321b9aff2247b5d5942e7bca1ab8d690d1bd3235d04fac9e0e9a00a456450",
+      "binary_sha256": "6b96481227bd18da777c0edf52d483f57adf0b42c52f34ca8a1b0e484b7bf6e1",
       "commit": "05eac9d2f89dabe5c6673176260762cef3a58f47",
       "repository": "TheAxiomFoundation/axiom-rules-engine",
       "source_status": "verified build receipt",
-      "version": "0.1.0",
-      "working_tree": "clean"
+      "version": null,
+      "working_tree": "unresolved"
     },
-    "generated_at": "2026-12-23T18:40:13Z",
+    "generated_at": "2026-12-25T23:23:41Z",
     "generated_by": "scripts/run_comparison.py::uk-fuel-duty",
     "oracle": {
       "name": "policyengine",
-      "policyengine_uk": "2.109.5"
+      "policyengine_uk": "3.23.0"
     },
     "rulespecs": [
       {
         "dirty": false,
         "repo": "TheAxiomFoundation/rulespec-uk",
-        "sha": "268bf066c506b5d7d20b060311f63212651036a0",
+        "sha": "6e6647d1246cfe3cfc73cf872c09256c1535237e",
         "sha_toplevel": ".",
         "worktree_toplevel": "."
       }
@@ -809,21 +674,9 @@
     "schema": "axiom_oracles.provenance.v1"
   },
   "reference_schedule": {
-    "law_as_at": "2026-12-08",
+    "law_as_at": "2026-12-25",
     "path": "reference/uk-fuel-duty-schedule/schedule.yaml",
-    "superseded_by": {
-      "effect": "SI 2022/365's 8.63% reduction (52.95p) continues to 30 June 2027, and SI 2026/164's 3.45% reduction (art. 8, 55.95p from 1 January 2027) and its expiry (art. 1(4)) are omitted, so the standing rate (57.95p) applies from 1 July 2027 rather than 1 March 2027.",
-      "excerpts": [
-        "continues in force until the end of 30th June 2027",
-        "Omit articles 2 and 8 to 11."
-      ],
-      "instrument": "SI 2026/1299 arts. 2 and 3",
-      "made": "2026-12-09",
-      "policyengine_uk_first_release": "2.170.2",
-      "supersedes_from": "2027-01-01",
-      "title": "The Excise Duties (Surcharges or Rebates) (Hydrocarbon Oils etc.) Order 2022 (Continuation) and Consequential Amendments Order 2026",
-      "url": "https://www.legislation.gov.uk/uksi/2026/1299/made"
-    }
+    "rate_basis": "Both engines are compared on the rates per litre that HMRC publishes, column (D) of the orders' tables. The operative charge is the standing rate less the percentage in column (C), as rulespec-uk's uk/regulations/uksi/2022/365/3.yaml has it. On 1,000 litres at the reduced rate that is \u00a30.01085 less, more than this comparison's tolerance. Each row in cases states that amount as operative_amount; it decides no match and explains no row."
   },
   "schema_version": "axiom.comparison_report.v2.1",
   "scope": {
@@ -832,13 +685,13 @@
   },
   "suite": "uk-fuel-duty",
   "summary": {
-    "axiom_vs_policyengine_match_rate": 25.0,
+    "axiom_vs_policyengine_match_rate": 50.0,
     "comparison_count": 8,
     "dispositioned": {
       "counts": {
         "axiom_encoding_gap": 0,
         "bridge_artifact": 0,
-        "explained_residual": 6,
+        "explained_residual": 4,
         "unexplained": 0,
         "upstream_engine_gap": 0
       },
@@ -846,41 +699,33 @@
       "expired_entries": [],
       "explained_rate": 100,
       "orphaned_entries": [],
-      "raw_match_rate": 25,
+      "raw_match_rate": 50,
       "schema_version": "axiom_oracles.dispositions.v1",
       "unexplained_count": 0
     },
     "error_count": 0,
     "errors_by_engine": [],
-    "match_count": 2,
-    "mismatch_count": 6,
+    "match_count": 4,
+    "mismatch_count": 4,
     "mismatches_by_concept": [
       {
-        "count": 6,
+        "count": 4,
         "value": "uk:policies/govuk/fuel-duty#fuel_duty_annual_amount"
       }
     ],
     "mismatches_by_kind": [
       {
-        "count": 6,
+        "count": 4,
         "value": "amount_difference"
       }
     ],
     "mismatches_by_mechanism": [
       {
-        "count": 6,
+        "count": 4,
         "value": "rpi_indexation_not_enacted"
       }
     ],
     "mismatches_by_scenario": [
-      {
-        "count": 1,
-        "value": "fy2026-27"
-      },
-      {
-        "count": 1,
-        "value": "fy2026-27-rural-relief"
-      },
       {
         "count": 1,
         "value": "fy2027-28"
@@ -898,12 +743,12 @@
         "value": "fy2028-29-rural-relief"
       }
     ],
-    "policyengine_matches": 2,
+    "policyengine_matches": 4,
     "weighted": {
       "comparison_weight": 8,
-      "match_rate": 25.0,
-      "match_weight": 2,
-      "mismatch_weight": 6
+      "match_rate": 50.0,
+      "match_weight": 4,
+      "mismatch_weight": 4
     }
   },
   "tolerance": {
