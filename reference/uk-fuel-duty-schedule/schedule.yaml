@@ -1,15 +1,7 @@
 # Main road fuel duty on unleaded petrol and heavy oil (diesel), 1 Jan 2025 to
 # 5 Apr 2029 (fiscal years 2025-26 to 2028-29), from the legislation itself as
-# it stood on 8 December 2026.
+# read on legislation.gov.uk on 25 December 2026 (law_as_at).
 # Reviewed constants are pinned in tests/test_uk_fuel_duty_schedule_reference.py.
-#
-# NOT CURRENT LAW FROM 1 JANUARY 2027. SI 2026/1299, made the next day (9
-# December 2026), keeps the 52.95p rate to 30 June 2027 and removes the steps to
-# 55.95p and 57.95p before then (superseded_by below). The periods stay as they
-# are because the uk-fuel-duty comparison pins a PolicyEngine-UK release that
-# predates that order and holds these same rates to 31 March 2027: the comparison
-# tests the release against the law it was written to. Revise the periods and
-# re-pin PolicyEngine-UK together.
 #
 # The Hydrocarbon Oil Duties Act 1979 s.6(1A) standing rate is £0.5795 a litre
 # for both products. Since 23 March 2022 the liability has been reduced by
@@ -19,41 +11,28 @@
 # comprehension of effect". The operative per-litre charge is therefore
 # 0.5795 x (1 - pct/100), which differs from the column (D) figure by at most
 # £0.0000109 a litre. HMRC publishes the column (D) figures as the rates
-# (TIIN "Amended Fuel Duty rates: 2026 to 2027", 22 May 2026), and the uk-fuel-duty
-# comparison uses them, so this sub-hundredth-of-a-penny gap never decides a
-# row.
+# (TIIN "Amended Fuel Duty rates: 2026 to 2027", 22 May 2026) and PolicyEngine-UK
+# uses them, so the uk-fuel-duty comparison is on the published rates
+# (reference_rate below). On its 1,000 litres the gap is £0.01085, more than its
+# £0.01 tolerance: on the operative charge, a fiscal year at the reduced rate would
+# count as different. The report therefore states the amount by the percentage
+# beside each row (operative_amount), which decides no match. rulespec-uk's
+# uk/regulations/uksi/2022/365/3.yaml applies the percentage.
 #
-# On 8 December 2026 no reduction order was in force after 28 February 2027 and
-# nothing enacted changed s.6(1A), so the standing rate applied. Budget 2025
-# announced RPI uprating "from April 2027"; that is policy, not law, until a
-# Finance Act or order implements it.
+# SI 2026/1299 (made 9 December 2026) continues SI 2022/365's 8.63% reduction
+# to 30 June 2027. It omits SI 2026/164's 3.45% reduction from 1 January 2027
+# (arts. 8 to 11) and that order's end date of 28 February 2027 (art. 1(4)), so
+# the steps to 55.95p on 1 January and 57.95p on 1 March 2027 never happen. No
+# reduction order is made for any day after 30 June 2027 and nothing enacted
+# changes s.6(1A), so the standing rate applies from 1 July 2027.
 #
-# Budget 2026 (28 October 2026) announced that the government "will introduce
-# legislation" to extend the 5p cut from 1 January 2027 to 30 June 2027 and to
-# raise the rates by RPI from 1 July 2027 (OOTLAR para. 2.18). On 2026-12-08 no
-# such instrument was on legislation.gov.uk: the effects feeds for SI 2026/164
-# and SI 2022/365 listed only the instruments below, all applied. SI 2026/1299
-# has since made the extension law, but not the RPI rise.
+# Budget 2026 (28 October 2026) also announced that the government "will also
+# introduce legislation to increase fuel duty rates in line with Retail Prices
+# Index (RPI) inflation from 1 July 2027" (OOTLAR para. 2.18; Annex A gives
+# £0.6059 a litre). That is policy, not law, until a Finance Act or order
+# provides it, so the periods below leave it out.
 schema: axiom_oracles.reference.uk_fuel_duty_schedule.v1
-law_as_at: "2026-12-08"
-superseded_by:
-  instrument: SI 2026/1299 arts. 2 and 3
-  title: >-
-    The Excise Duties (Surcharges or Rebates) (Hydrocarbon Oils etc.) Order 2022
-    (Continuation) and Consequential Amendments Order 2026
-  url: https://www.legislation.gov.uk/uksi/2026/1299/made
-  made: "2026-12-09"
-  supersedes_from: "2027-01-01"
-  excerpts:
-    - "continues in force until the end of 30th June 2027"
-    - "Omit articles 2 and 8 to 11."
-  effect: >-
-    SI 2022/365's 8.63% reduction (52.95p) continues to 30 June 2027, and SI
-    2026/164's 3.45% reduction (art. 8, 55.95p from 1 January 2027) and its
-    expiry (art. 1(4)) are omitted, so the standing rate (57.95p) applies from 1
-    July 2027 rather than 1 March 2027.
-  # PyPI has no 2.170.0 or 2.170.1; the changelog lists the change under 2.170.0.
-  policyengine_uk_first_release: "2.170.2"
+law_as_at: "2026-12-25"
 standing_rate:
   rate: 0.5795
   instrument: Hydrocarbon Oil Duties Act 1979 s.6(1A)(a) and (c)
@@ -112,22 +91,29 @@ periods:
         note: >-
           Removes the 1 September to 30 November 2026 6.90% step (SI 2026/164
           arts. 1(3), 4-7) before it took effect.
-  - id: 2026-order-art-8-to-28-feb-2027
+  - id: 2022-order-continued-to-30-jun-2027
     effective_from: "2027-01-01"
-    effective_to: "2027-02-28"
-    percentage_deduction: 3.45
-    reference_rate: 0.5595
+    effective_to: "2027-06-30"
+    percentage_deduction: 8.63
+    reference_rate: 0.5295
     instruments:
-      - instrument: SI 2026/164 art. 8, Table D rows (a) and (c)
-        url: https://www.legislation.gov.uk/uksi/2026/164/article/8/made
+      - instrument: SI 2022/365 art. 3, Table A rows (a) and (c)
+        url: https://www.legislation.gov.uk/uksi/2022/365/article/3/made
         table_rows:
-          - {product: Unleaded petrol, before: 0.5795, percentage_deduction: 3.45, after: 0.5595}
-          - {product: Heavy oil, before: 0.5795, percentage_deduction: 3.45, after: 0.5595}
-      - instrument: SI 2026/555 art. 2(2)(c)
-        url: https://www.legislation.gov.uk/uksi/2026/555/article/2/made
-        excerpt: "in paragraph (4), for “1st December 2026” substitute “1st January 2027”"
-  - id: standing-rate-from-1-mar-2027
-    effective_from: "2027-03-01"
+          - {product: Unleaded petrol, before: 0.5795, percentage_deduction: 8.63, after: 0.5295}
+          - {product: Heavy oil, before: 0.5795, percentage_deduction: 8.63, after: 0.5295}
+      - instrument: SI 2026/1299 art. 2, in force 1 January 2027
+        url: https://www.legislation.gov.uk/uksi/2026/1299/article/2/made
+        excerpt: "continues in force until the end of 30th June 2027"
+      - instrument: SI 2026/1299 art. 3(2) and (3), in force 31 December 2026
+        url: https://www.legislation.gov.uk/uksi/2026/1299/article/3/made
+        excerpt: "Omit articles 2 and 8 to 11."
+        note: >-
+          Removes SI 2026/164's 3.45% reduction (55.95p from 1 January 2027,
+          arts. 8 to 11) and its end on 28 February 2027 (art. 1(4), omitted by
+          art. 3(2)) before either took effect.
+  - id: standing-rate-from-1-jul-2027
+    effective_from: "2027-07-01"
     effective_to: "2029-04-05"
     percentage_deduction: 0
     reference_rate: 0.5795
@@ -136,23 +122,26 @@ periods:
         url: https://www.legislation.gov.uk/ukpga/1979/5/section/6
         excerpt: "£0.5795 a litre in the case of unleaded petrol"
         note: >-
-          SI 2026/164 art. 1(4) (as amended) ended the last reduction with 28
-          February 2027. No later order or enacted indexation was on
-          legislation.gov.uk on 2026-12-08.
+          SI 2026/1299 art. 2 ends the last reduction with 30 June 2027. No
+          later order or enacted indexation was on legislation.gov.uk on
+          2026-12-25.
 provenance:
   compiled: "2026-09-27"
   fetched: "2026-09-26"
-  currency_checked: "2026-12-08"
+  currency_checked: "2026-12-25"
   currency_sources:
+    - url: https://www.legislation.gov.uk/changes/affected/uksi/2026/1299/data.feed
+      note: lists no effects
     - url: https://www.legislation.gov.uk/changes/affected/uksi/2026/164/data.feed
-      note: lists only SI 2026/164 and SI 2026/555 effects, all applied
+      note: lists only SI 2026/164, SI 2026/555 and SI 2026/1299 effects
     - url: https://www.legislation.gov.uk/changes/affected/uksi/2022/365/data.feed
-      note: lists only SI 2022/365, 2023/329, 2024/300, 2025/228, 2026/164 and 2026/555 effects, all applied
+      note: lists only SI 2022/365, 2023/329, 2024/300, 2025/228, 2026/164, 2026/555 and 2026/1299 effects
+    - url: https://www.legislation.gov.uk/uksi/data.feed?title=Excise%20Duties%20Surcharges
+      note: SI 2026/1299 is the newest order under the title
+    - url: https://www.legislation.gov.uk/changes/affected/ukpga/1979/5/affecting/all/2026/data.feed
+      note: no 2026 instrument is listed as changing the Hydrocarbon Oil Duties Act 1979
     - url: https://www.gov.uk/government/publications/budget-2026-overview-of-tax-legislation-and-rates-ootlar
-      note: para. 2.18, the announced extension to 30 June 2027 (policy, not law, on 2026-12-08)
-    - url: https://www.legislation.gov.uk/uksi/2026/1299/made/data.xml
-      sha256: cc9f186fa8eb5e7132bebfaa56d9f99323bef6847e2edfd3cd61189a255ed93e
-      note: fetched 2026-12-23; the superseding order, not applied in the periods above
+      note: para. 2.18 and Annex A, the announced RPI rise from 1 July 2027 (policy, not law, on 2026-12-25)
   sources:
     - url: https://www.legislation.gov.uk/uksi/2022/365/made/data.xml
       sha256: fab301db5765fa38561b1755afebdf4c2c6395db72f30a50f35b8d1a08f04987
@@ -166,9 +155,14 @@ provenance:
       sha256: 0b70c60b3bb7d9d508b62d18306a743592e3d429ed4ea9a5dad2d1122f08ecd3
     - url: https://www.legislation.gov.uk/uksi/2026/555/made/data.xml
       sha256: 0f82dc323942ff446530464944b478fd53eaf97ad80127af99d17e3c48ddc183
+    - url: https://www.legislation.gov.uk/uksi/2026/1299/made/data.xml
+      sha256: cc9f186fa8eb5e7132bebfaa56d9f99323bef6847e2edfd3cd61189a255ed93e
+      note: fetched 2026-12-23 and again 2026-12-25, the same bytes
     - url: https://www.gov.uk/government/publications/amended-fuel-duty-rates-for-2026-to-2027/amended-fuel-duty-rates-2026-to-2027
       note: HMRC TIIN, first published 22 May 2026; guidance, not law.
   encoding: >-
-    Not yet encoded in rulespec-uk. rulespec-uk#349 tracks encoding this schedule
-    (corpus ingest of the orders, release cut, toolchain rebind, signed encode);
-    until then uk-fuel-duty supplies the reduction from this file.
+    rulespec-uk has article 3 of SI 2022/365 from 27 September 2026 to 30 June 2027
+    (uk/regulations/uksi/2022/365/3.yaml, by the percentage). Its fuel duty module,
+    which uk-fuel-duty runs, still takes the reduction as an input
+    (rulespec-uk#349); until it reads the order, uk-fuel-duty supplies the
+    reduction from this file.
