@@ -1,0 +1,859 @@
+# What each compiled State program asks for, and where the answer comes from.
+#
+# Every input that `snap_eligible` and `snap_benefit` can reach falls in one of
+# four lists. The run stops when a program asks for a name that isn't here, and
+# when a name here isn't asked for. Nothing is filled in silently.
+#
+#   from_household  a word of the household (households.yaml), by name
+#   not_so          "no" or zero, because the household says so (`because`)
+#   state_choice    a choice that the law leaves to the State, with its source
+#   typed_result    a result that the program takes as given and PolicyEngine
+#                   works out itself. A row that holds one doesn't test it.
+schema: axiom.snap_program_grid.program_inputs.v1
+outputs: [snap_eligible, snap_benefit]
+
+# The steps that the benefit reads. Every program also holds rules named
+# `snap_net_income` and `snap_excess_shelter_deduction`; the benefit doesn't
+# read those, so they are not compared.
+steps:
+  gross_income: snap_total_gross_income
+  earned_income_deduction: snap_earned_income_deduction_for_net_income
+  shelter_deduction: snap_excess_shelter_deduction_for_net_income
+  net_income: snap_net_monthly_income
+  allotment: snap_monthly_allotment
+
+# Relation names, by their last part. `members` links each person to the
+# household. `empty` has no records, because the household has none to give.
+relations:
+  members:
+    - member_of_household
+    - member_of_budgetary_unit
+    - assistance_unit_members
+    - household_members
+    - ny_snap_categorical_member_of_household
+  empty:
+    dependent_care_expenses_of_participant: Nobody pays for care.
+    household_payments: The incomes are stated as monthly amounts.
+    pays_received_to_date_by_person: The incomes are stated as monthly amounts.
+    state_agencies_for_quality_control_fiscal_year: Quality control is not part of a household's benefit.
+
+from_household:
+  age:
+    member_age: all
+    student_age: all
+  alimony:
+    direct_support_and_alimony_payments: [us-co]
+    snap_total_monthly_unearned_income: [us-al, us-az, us-ca, us-fl, us-ga, us-ma, us-nc, us-ny, us-sc, us-tn]
+  care_costs:
+    billed_dependent_care_expense_amount: [us-az]
+    dependent_care_expenses_paid: [us-co]
+    monthly_dependent_care_costs_incurred_or_billed_to_au: [us-ga]
+    snap_allowable_monthly_dependent_care_expenses: [us-al, us-ca, us-fl, us-ma, us-nc, us-ny, us-sc, us-tn]
+  child_support_paid:
+    average_monthly_child_support_paid: [us-co]
+    estimated_monthly_child_support_paid: [us-co]
+    snap_allowable_monthly_child_support_payments: [us-al, us-az, us-ca, us-fl, us-ga, us-ma, us-nc, us-ny, us-sc, us-tn]
+  citizen:
+    member_is_us_citizen: all
+  elderly_or_disabled:
+    budgetary_unit_has_participant_who_is_elderly_or_has_disability: [us-az]
+    household_contains_elderly_or_disabled_member: [us-tn]
+    snap_member_is_elderly_or_disabled: all
+  first_month:
+    household_initial_month: [us-al, us-az, us-ca, us-fl, us-ga, us-ma, us-nc, us-ny, us-sc, us-tn]
+    initial_application_month: [us-co]
+  first_person:
+    member_is_household_head: [us-ca]
+  follows_work_rules:
+    member_accepted_bona_fide_suitable_employment_offer_if_offered: all
+    member_participated_in_snap_et_if_assigned: all
+    member_participated_in_workfare_if_assigned: all
+    member_provided_employment_status_or_availability_information: all
+    member_registered_for_work_or_registered_by_state: all
+    member_reported_to_referred_suitable_employer_if_referred: all
+  gross_income:
+    household_gross_income: [us-sc]
+  has_wages:
+    household_has_earned_income_budgeted_for_snap: [us-ny]
+  in_nassau_or_suffolk:
+    household_resides_in_nassau_or_suffolk_county: [us-ny]
+  in_new_york_city:
+    household_resides_in_new_york_city: [us-ny]
+  lives_in_state:
+    household_lives_in_application_state: [us-az, us-ca, us-co, us-ny]
+  medical_costs:
+    monthly_combined_out_of_pocket_medical_expenses: [us-az]
+    snap_total_medical_expenses: [us-al, us-ca, us-fl, us-ga, us-ma, us-nc, us-ny, us-sc, us-tn]
+    total_medical_expenses: [us-co]
+    verified_out_of_pocket_medical_expenses: [us-az]
+  monthly_hours:
+    member_abawd_monthly_work_hours: all
+  pays_for_shelter:  # Georgia's rule reads it only for a homeless household.
+    household_not_receiving_free_shelter_throughout_month: [us-ga]
+  people:
+    az_utility_allowance_participant_count: [us-az]
+    household_size: all
+  poverty_amount:
+    federal_poverty_level_for_household: [us-sc]
+  rent:
+    household_shelter_costs_incurred: [us-al, us-az, us-ca, us-co, us-fl, us-ma, us-nc, us-ny, us-sc, us-tn]
+    monthly_allowable_shelter_costs: [us-ga]
+  resources:
+    snap_countable_financial_resources: [us-az, us-ca, us-ny]
+  twenty_combined_hours:
+    member_combines_work_and_work_program_20_hours_weekly: all
+  twenty_paid_hours:
+    state_agency_averaged_student_work_hours_meet_twenty_per_week: all
+  twenty_program_hours:
+    member_participates_in_abawd_work_program_20_hours_weekly: all
+  wages:
+    snap_countable_earned_income: [us-co]
+    snap_gross_monthly_earned_income: [us-al, us-az, us-ca, us-fl, us-ga, us-ma, us-nc, us-ny, us-sc, us-tn]
+  weekly_hours:
+    member_abawd_weekly_work_hours: all
+    member_weekly_work_hours: all
+    student_paid_employment_hours_per_week: all
+  weekly_wages:
+    member_weekly_wages: all
+
+not_so:
+  - because: {age: 30}
+    why: Everybody is 30.
+    value: false
+    programs: all
+    names:
+      - member_age_16_or_17_is_not_household_head_or_attends_school_or_training_half_time
+      - member_is_under_age_eighteen
+  - because: {american_indian: false}
+    why: Nobody is American Indian or an Alaska Native.
+    value: false
+    programs: all
+    names:
+      - member_is_american_indian_born_in_canada_or_recognized_indian_tribe_member
+      - member_is_california_indian
+      - member_is_indian_or_urban_indian
+  - because: {care_costs: 0}
+    why: Nobody pays for care.
+    value: 0
+    programs: [us-az]
+    names:
+      - care_recipient_age
+      - recurring_registration_fee_prorated_monthly_amount
+  - because: {care_costs: 0}
+    why: Nobody pays for care.
+    value: false
+    programs: [us-az]
+    names:
+      - adult_day_care_or_day_services
+      - after_school_care
+      - at_risk_youth_program
+      - billed_for_dependent_care
+      - care_provided_out_of_home
+      - care_recipient_is_dependent_child
+      - care_recipient_is_incapacitated_adult
+      - cost_paid_by_another_participant_in_case
+      - cost_paid_by_in_kind_benefit
+      - cost_paid_by_reimbursement
+      - cost_paid_by_third_party
+      - cost_paid_by_vendor_payment
+      - cost_paid_to_facility_or_provider_for_dependent_child_education
+      - expense_is_medical_expense
+      - expense_portion_allowed_as_educational_expense
+      - informal_care_arrangement
+      - mandatory_provider_to_school_shuttle_fee
+      - mandatory_separate_activity_or_meal_fee
+      - necessary_to_attend_ged_classes
+      - necessary_to_attend_high_school
+      - necessary_to_attend_training_or_pursue_education_to_prepare_for_employment
+      - necessary_to_participate_in_na_employment_and_training
+      - necessary_to_seek_accept_or_continue_employment
+      - parent_is_not_actively_looking_for_work
+      - parent_is_not_working
+      - parent_meets_na_work_requirement_exemption_and_is_not_work_registrant
+      - parent_of_dependent_child_is_in_home
+      - parent_physically_capable_of_caring_for_dependent
+      - provider_billed_fee_for_care_not_provided_due_to_illness_or_vacation
+      - registration_fee_is_recurring
+      - required_copayment
+      - required_registration_fee
+      - special_needs_care
+  - because: {care_costs: 0}
+    why: Nobody pays for care.
+    value: 0
+    programs: [us-co]
+    names:
+      - dependent_care_reimbursed_or_paid_by_other_program
+  - because: {care_costs: 0}
+    why: Nobody pays for care.
+    value: false
+    programs: [us-co]
+    names:
+      - dependent_care_expense_necessary_for_work_or_training
+  - because: {care_costs: 0}
+    why: Nobody pays for care.
+    value: 0
+    programs: [us-ga]
+    names:
+      - dependent_care_recipient_age
+      - monthly_dependent_care_costs_paid_under_title_iv_of_social_security_act
+  - because: {care_costs: 0}
+    why: Nobody pays for care.
+    value: false
+    programs: [us-ga]
+    names:
+      - at_least_one_household_vehicle_used_for_transportation
+      - childcare_expense_billed_to_au_verified_by_caps_unit_information
+      - dependent_care_cost_verified_by_caps_disposition_parent_information_notice_or_child_care_certificate
+      - dependent_care_cost_verified_by_receipt_from_provider
+      - dependent_care_cost_verified_by_statement_from_provider
+      - dependent_care_cost_verified_by_subsidized_childcare_record_or_caps_worker
+      - dependent_care_expense_information_appears_questionable
+      - dependent_care_recipient_is_child
+      - dependent_care_recipient_is_incapacitated_person
+      - expense_already_allowed_as_medical_expense
+      - expense_is_dependent_care_cost
+      - expense_is_meal_cost_associated_with_dependent_care
+      - expense_is_mileage_to_or_from_dependent_care_provider
+      - expense_is_other_cost_associated_with_care_and_maintenance_of_dependent
+      - expense_is_transportation_to_or_from_dependent_care_provider
+      - expense_paid_to_au_member_who_provides_care
+      - expense_separate_and_identified_solely_as_educational
+      - necessary_for_au_member_to_attend_training_or_pursue_education_preparatory_to_employment
+      - necessary_for_au_member_to_comply_with_employment_and_training_requirements
+      - necessary_for_au_member_to_search_for_accept_or_continue_employment
+      - vehicle_belongs_to_snap_au_member
+  - because: {care_costs: 0}
+    why: Nobody pays for care.
+    value: false
+    programs: [us-ny]
+    names:
+      - household_has_out_of_pocket_dependent_care_expenses
+  - because: {cash_assistance: false}
+    why: Nobody gets, or was approved for, cash assistance or SSI.
+    value: false
+    programs: all
+    names:
+      - member_snap_work_requirements_waived_due_to_pending_ssi_joint_application
+      - member_subject_to_and_complying_with_title_iv_work_requirement
+  - because: {cash_assistance: false}
+    why: Nobody gets, or was approved for, cash assistance or SSI.
+    value: false
+    programs: [us-az]
+    names:
+      - participant_is_eligible_for_and_receiving_ssi
+  - because: {cash_assistance: false}
+    why: Nobody gets, or was approved for, cash assistance or SSI.
+    value: false
+    programs: [us-ca]
+    names:
+      - member_is_ssi_recipient_in_cash_out_state
+  - because: {cash_assistance: false}
+    why: Nobody gets, or was approved for, cash assistance or SSI.
+    value: 0
+    programs: [us-co]
+    names:
+      - assistance_payments
+  - because: {cash_assistance: false}
+    why: Nobody gets, or was approved for, cash assistance or SSI.
+    value: false
+    programs: [us-ga]
+    names:
+      - member_receives_supplemental_security_income
+      - member_receives_tanf
+      - member_receives_work_support_payments
+  - because: {cash_assistance: false}
+    why: Nobody gets, or was approved for, cash assistance or SSI.
+    value: 0
+    programs: [us-ny]
+    names:
+      - member_family_assistance_or_nonemergency_safety_net_grant_amount
+  - because: {cash_assistance: false}
+    why: Nobody gets, or was approved for, cash assistance or SSI.
+    value: false
+    programs: [us-ny]
+    names:
+      - member_authorized_to_receive_family_assistance_nonemergency_safety_net_or_ssi_benefits_but_not_yet_paid
+      - member_determined_eligible_for_family_assistance_or_nonemergency_safety_net_benefits
+      - member_family_assistance_nonemergency_safety_net_or_ssi_benefits_suspended_or_being_recouped
+      - member_paid_family_assistance_or_nonemergency_safety_net_benefits
+      - member_receives_family_assistance_nonemergency_safety_net_or_ssi_benefits
+  - because: {cash_assistance: false}
+    why: Nobody gets, or was approved for, cash assistance or SSI.
+    value: false
+    programs: [us-sc]
+    names:
+      - all_members_receive_or_authorized_ssi_benefits
+      - all_members_receive_or_authorized_tanf_and_or_ssi_benefits
+      - all_members_receive_or_authorized_tanf_cash
+      - ssa_has_found_potential_ssi_eligibility_before_release
+      - ssa_has_made_final_ssi_eligibility
+  - because: {child_support_paid: 0}
+    why: Nobody pays child support.
+    value: 0
+    programs: [us-co]
+    names:
+      - child_support_payment_history_months
+  - because: {child_support_paid: 0}
+    why: Nobody pays child support.
+    value: false
+    programs: [us-co]
+    names:
+      - child_support_payment_verified
+  - because: {children: 0}
+    why: There is no child or person in need of care.
+    value: 0
+    programs: all
+    names:
+      - member_youngest_dependent_child_age
+  - because: {children: 0}
+    why: There is no child or person in need of care.
+    value: false
+    programs: all
+    names:
+      - adequate_child_care_unavailable_to_attend_class_and_meet_student_work_requirement
+      - member_is_parent_or_household_member_responsible_for_dependent_child
+      - member_responsible_for_dependent_child_under_six_or_incapacitated_person
+      - responsible_for_care_of_dependent_child_under_twelve
+      - responsible_for_care_of_dependent_household_member_age_six_to_under_twelve
+      - responsible_for_care_of_dependent_household_member_under_age_six
+      - single_parent_enrolled_full_time_in_higher_education
+      - single_parent_household_condition_satisfied
+  - because: {citizen: true}
+    why: Everybody is a U.S. citizen, so no immigration status or sponsor applies.
+    value: false
+    programs: all
+    names:
+      - alien_status_documentation_missing_or_unwilling
+      - member_has_deportation_or_removal_withheld
+      - member_has_eligibility_based_on_earlier_less_rigorous_alien_status
+      - member_has_eligible_military_connection
+      - member_is_amerasian_immigrant
+      - member_is_asylee
+      - member_is_cuban_or_haitian_entrant
+      - member_is_hmong_or_highland_laotian_qualifying_person_or_family_member
+      - member_is_lawful_permanent_resident
+      - member_is_lawfully_residing_in_united_states_under_compact_of_free_association
+      - member_is_qualified_alien_subject_to_five_year_wait
+      - member_is_qualified_alien_with_forty_qualifying_quarters
+      - member_is_refugee
+      - member_is_trafficking_victim_or_qualifying_family_member
+      - member_is_us_noncitizen_national
+      - member_subsequently_adjusted_to_more_limited_alien_status
+      - member_was_lawfully_residing_on_1996_08_22_and_born_on_or_before_1931_08_22
+      - qualified_alien_five_year_status_period_met
+  - because: {citizen: true}
+    why: Everybody is a U.S. citizen, so no immigration status or sponsor applies.
+    value: 0
+    programs: [us-co]
+    names:
+      - sponsor_income_deemed_to_household
+      - sponsor_total_resources
+  - because: {citizen: true}
+    why: Everybody is a U.S. citizen, so no immigration status or sponsor applies.
+    value: false
+    programs: [us-co]
+    names:
+      - sponsored_noncitizen_household
+  - because: {disqualified: false}
+    why: Nobody is disqualified, convicted or sought.
+    value: false
+    programs: [us-ca]
+    names:
+      - entire_household_disqualified_for_workfare_noncompliance
+      - member_disqualified_for_intentional_program_violation
+      - member_disqualified_for_work_requirement_noncompliance
+      - member_failed_monthly_reporting_requirement
+      - member_has_drug_felony_conviction
+      - member_has_serious_crime_conviction
+      - member_is_fleeing_felon
+      - member_is_probation_or_parole_violator
+      - member_not_in_compliance_with_serious_crime_sentence
+  - because: {in_institution: false}
+    why: Nobody is, or was, in an institution.
+    value: false
+    programs: [us-ca]
+    names:
+      - member_is_institutionalized_in_nonexempt_facility
+  - because: {gave_property_away: false}
+    why: Nobody gave property away.
+    value: false
+    programs: [us-co]
+    names:
+      - resource_transfer_by_counted_person_within_review_period
+      - resource_transferred_knowingly_to_qualify_for_snap
+      - resources_transferred_between_same_household_members
+      - transfer_reason_other_than_snap_qualification
+      - transferred_resources_sold_or_traded_at_or_near_fair_market_value
+      - transferred_resources_would_not_affect_eligibility
+  - because: {disqualified: false}
+    why: Nobody is disqualified, convicted or sought.
+    value: false
+    programs: [us-ny]
+    names:
+      - household_member_disqualified_for_failure_to_comply_with_periodic_reporting_requirements
+      - household_member_disqualified_for_failure_to_comply_with_work_requirements
+      - household_member_disqualified_for_intentional_program_violation
+      - household_member_ineligible_to_participate_in_snap
+  - because: {in_institution: false}
+    why: Nobody is, or was, in an institution.
+    value: false
+    programs: [us-sc]
+    names:
+      - institution_has_released_individual
+      - resident_of_public_institution_applied_jointly_for_ssi_and_snap_before_release
+  - because: {elderly_or_disabled: false}
+    why: Nobody is elderly or disabled.
+    value: false
+    programs: all
+    names:
+      - member_medically_certified_physically_or_mentally_unfit_for_employment
+      - member_physically_or_mentally_unfit_for_employment
+      - member_receives_blindness_or_disability_benefits
+  - because: {energy_assistance: false}
+    why: The household gets no energy assistance.
+    value: 0
+    programs: [us-az]
+    names:
+      - liheap_annual_payment_amount
+  - because: {energy_assistance: false}
+    why: The household gets no energy assistance.
+    value: false
+    programs: [us-az]
+    names:
+      - budgetary_unit_heating_or_cooling_expenses_exceed_energy_assistance_payments
+      - budgetary_unit_received_liheap_payment
+      - liheap_payment_received_in_application_month_or_lookback_period
+  - because: {energy_assistance: false}
+    why: The household gets no energy assistance.
+    value: false
+    programs: [us-co]
+    names:
+      - household_received_leap_or_e_ebt_payment_within_previous_12_months
+  - because: {energy_assistance: false}
+    why: The household gets no energy assistance.
+    value: 0
+    programs: [us-ma]
+    names:
+      - liheaa_or_similar_energy_assistance_annual_payment_amount
+  - because: {energy_assistance: false}
+    why: The household gets no energy assistance.
+    value: false
+    programs: [us-ma]
+    names:
+      - household_receives_liheaa_energy_assistance_payments
+      - household_receives_non_liheaa_indirect_energy_assistance
+      - liheaa_or_similar_energy_assistance_payment_received_or_made_on_household_behalf_in_current_month_or_immediately_preceding_twelve_months
+  - because: {energy_assistance: false}
+    why: The household gets no energy assistance.
+    value: false
+    programs: [us-ny]
+    names:
+      - household_entitled_to_heap_or_liheaa_payment
+  - because: {excluded_income: 0}
+    why: None of the income is of a kind that the law leaves out.
+    value: 0
+    programs: [us-al, us-az, us-ca, us-fl, us-ga, us-ma, us-nc, us-ny, us-sc, us-tn]
+    names:
+      - snap_income_exclusions
+  - because: {first_month: false}
+    why: It is not the first month.
+    value: 0
+    programs: [us-az, us-ca, us-ny]
+    names:
+      - snap_initial_month_prorated_allotment
+  - because: {follows_work_rules: true}
+    why: Everybody follows the general work rules.
+    value: false
+    programs: all
+    names:
+      - member_voluntarily_quit_or_reduced_work_below_30_hours_without_good_cause
+  - because: {has_social_security_number: true}
+    why: Everybody gave a Social Security number.
+    value: false
+    programs: all
+    names:
+      - member_has_documentary_or_collateral_evidence_of_ssn_application_or_every_effort
+      - member_later_provided_ssn_ending_disqualification
+      - member_refused_or_failed_to_provide_or_apply_for_ssn
+      - member_ssn_application_filed_pending_state_agency_notification
+      - member_unable_to_obtain_documents_required_for_ssn_application_with_caseworker_assistance_needed
+      - state_agency_fault_in_ssn_application_processing
+  - because: {homeless: false}
+    why: The household has a home.
+    value: 0
+    programs: [us-al, us-az, us-ca, us-fl, us-ma, us-nc, us-sc, us-tn]
+    names:
+      - snap_claimed_homeless_shelter_deduction
+  - because: {homeless: false}
+    why: The household has a home.
+    value: false
+    programs: [us-az, us-ca, us-co, us-ny]
+    names:
+      - resident_of_battered_women_and_children_shelter_and_prior_abusive_household_member
+  - because: {homeless: false}
+    why: The household has a home.
+    value: false
+    programs: [us-co, us-ny]
+    names:
+      - all_household_members_experiencing_homelessness
+      - homeless_household_free_shelter_all_month
+      - homeless_household_has_shelter_costs
+      - verified_higher_homeless_shelter_costs
+  - because: {homeless: false}
+    why: The household has a home.
+    value: false
+    programs: [us-co]
+    names:
+      - battered_shelter_resident
+  - because: {homeless: false}
+    why: The household has a home.
+    value: 0
+    programs: [us-ga]
+    names:
+      - claimed_allowable_shelter_expense_amount
+  - because: {homeless: false}
+    why: The household has a home.
+    value: false
+    programs: [us-ga]
+    names:
+      - head_lacks_fixed_or_regular_nighttime_residence
+      - head_primary_nighttime_residence_is_halfway_house_or_similar_temporary_institution
+      - head_primary_nighttime_residence_is_place_not_designed_or_ordinarily_used_as_regular_sleeping_accommodation
+      - head_primary_nighttime_residence_is_supervised_homeless_shelter
+      - head_primary_nighttime_residence_is_temporary_accommodation_in_another_individual_residence_not_more_than_temporary_accommodation_maximum_days
+      - household_due_to_lose_primary_nighttime_residence_within_imminent_loss_nighttime_residence_days
+      - household_has_no_alternative_residence
+      - household_lacks_resources_to_secure_permanent_housing
+      - household_reports_payments_to_family_or_friends_for_temporary_housing_less_than_temporary_accommodation_maximum_days
+      - household_reports_payments_to_homeless_shelter
+      - household_reports_payments_to_motel_hotel_or_extended_stay_for_temporary_lodging
+      - household_reports_vehicle_payments_and_resides_in_vehicle
+      - shelter_expense_verified_by_third_party
+  - because: {homeless: false}
+    why: The household lives in its home. The rule reads it only for a home that is owned.
+    value: true
+    programs: [us-co]
+    names:
+      - household_occupies_home
+  - because: {lives_in_state: true}
+    why: Everybody lives in the State and in this household only.
+    value: false
+    programs: [us-az, us-ca, us-co, us-ny]
+    names:
+      - household_contains_individual_participating_in_more_than_one_household_or_project_area
+      - household_in_project_area_solely_for_vacation
+  - because: {medical_costs: 0}
+    why: Nobody has medical costs.
+    value: false
+    programs: [us-az]
+    names:
+      - deceased_participant_would_have_been_eligible_in_month_expense_was_billed
+      - medical_expenses_belong_to_and_are_billed_to_elderly_or_disabled_participant
+      - remaining_budgetary_unit_participants_are_legally_responsible_for_bill
+      - ssi_recipient_expenses_incurred_from_later_of_na_application_or_ssi_eligibility_begin_date
+  - because: {other_income: 0}
+    why: Nobody has income besides the stated wages and alimony.
+    value: 0
+    programs: [us-co]
+    names:
+      - available_trust_dividends
+      - average_rental_property_management_hours_per_week
+      - gifts_from_other_sources
+      - household_member_allocated_lottery_or_gambling_winnings
+      - months_since_farm_self_employment_terminated
+      - nonprofit_gifts_received_in_fiscal_quarter
+      - other_gain_or_benefit_payments
+      - rental_property_business_costs
+      - rental_property_gross_income
+      - retirement_disability_payments
+      - trust_fund_withdrawals
+      - vacation_sick_or_bonus_pay
+  - because: {other_income: 0}
+    why: Nobody has income besides the stated wages and alimony.
+    value: false
+    programs: [us-co]
+    names:
+      - farm_self_employment_terminated
+      - gifts_from_other_sources_can_be_anticipated
+      - substantial_lottery_or_gambling_winnings_received
+      - vacation_sick_or_bonus_pay_after_terminated_employment
+      - vacation_sick_or_bonus_pay_received_in_installments
+  - because: {other_work_exemption: false}
+    why: Everybody meets the time limit through the work program, not another way.
+    value: 0
+    programs: all
+    names:
+      - snap_abawd_countable_months_in_three_year_period
+  - because: {other_work_exemption: false}
+    why: Everybody meets the time limit through the work program, not another way.
+    value: false
+    programs: all
+    names:
+      - alaska_subsistence_hunts_or_fishes_30_hours_weekly
+      - member_covered_by_abawd_time_limit_waiver
+      - member_has_additional_three_month_abawd_eligibility
+      - member_participates_in_abawd_workfare_program
+      - member_receiving_or_applying_for_unemployment_compensation_and_complying
+      - member_regained_abawd_eligibility
+      - member_regular_participant_in_drug_or_alcohol_treatment
+      - migrant_or_seasonal_farmworker_under_contract_to_begin_employment_within_30_days
+  - because: {pregnant: false}
+    why: Nobody is pregnant.
+    value: false
+    programs: all
+    names:
+      - member_is_pregnant
+  - because: {resources: 0}
+    why: The household owns nothing that counts, so there is nothing to value or exempt.
+    value: 0
+    programs: [us-co]
+    names:
+      - earned_income_tax_credit_resource_value
+      - estimated_return_after_sale_costs_and_ownership_share
+      - farm_self_employment_property_value
+      - federal_eitc_resource_value
+      - federal_income_tax_refund_resource_value
+      - federal_tax_preferred_retirement_account_value
+      - home_and_surrounding_property_value
+      - household_goods_personal_effects_life_insurance_and_exempt_livestock_value
+      - household_member_use_resource_value
+      - household_vehicle_resource_value
+      - inaccessible_former_household_resource_value
+      - inaccessible_resource_value
+      - income_producing_property_value
+      - installment_contract_and_secured_property_value
+      - liquid_resource_current_redemption_rate
+      - liquid_resource_encumbrances
+      - months_since_eitc_received
+      - months_since_federal_income_tax_refund_received
+      - no_significant_return_resource_value
+      - non_liquid_resource_condition_adjustment
+      - non_liquid_resource_market_value
+      - non_liquid_resource_net_return_if_sold
+      - non_liquid_resource_verified_encumbrances
+      - other_household_resource_value
+      - prepaid_funeral_agreement_equity_value_excluding_burial_plot
+      - prorated_income_resource_value
+      - real_property_amount_owed
+      - real_property_assessment_percentage_rate
+      - real_property_county_assessor_actual_value
+      - real_property_current_assessed_valuation
+      - specific_purpose_or_federally_excluded_government_payment_resource_value
+      - tax_deferred_education_account_value
+  - because: {resources: 0}
+    why: The household owns nothing that counts, so there is nothing to value or exempt.
+    value: false
+    programs: [us-co]
+    names:
+      - bona_fide_prepaid_funeral_agreement
+      - eitc_recipient_was_participating_in_snap_when_eitc_received
+      - federal_eitc_received_in_current_or_following_month
+      - federal_income_tax_refund_received_on_or_after_2010_01_01
+      - home_and_surrounding_property_owned_or_purchased
+      - household_intends_to_build_permanent_home_on_property
+      - household_member_cannot_revoke_trust_or_change_beneficiary
+      - installment_contract_produces_income_consistent_with_fair_market_value
+      - property_produces_annual_income_consistent_with_fair_market_value
+      - prorated_income_still_being_counted_as_income
+      - real_property_good_faith_sale_effort
+      - resource_access_depends_on_abusive_former_household_member
+      - resource_cash_value_not_accessible_to_household
+      - resource_exclusion_applies_because_used_by_or_for_household_member_or_counted_disqualified_person
+      - resource_in_probate_or_sale_barred_by_lien
+      - resource_is_negotiable_financial_instrument
+      - snap_participation_continues_or_temporary_nonparticipation_is_administrative
+      - temporary_absence_for_allowed_reason_with_intent_to_return
+      - trust_arrangement_will_not_likely_cease_during_certification_period
+      - trust_funds_are_for_allowed_investment_education_or_medical_purpose_or_from_nonhousehold_member
+      - trust_investments_do_not_assist_household_controlled_business
+      - trustee_is_independent_or_court_limited
+  - because: {resources: 0}
+    why: No property. Colorado's rule divides by an assessment rate unless the assessor stated a value; the stated value is zero.
+    value: true
+    programs: [us-co]
+    names:
+      - real_property_actual_value_reported_by_county_assessor
+  - because: {student: false}
+    why: Nobody is a student.
+    value: 0
+    programs: all
+    names:
+      - student_self_employment_hours_per_week
+      - student_self_employment_weekly_earnings
+  - because: {student: false}
+    why: Nobody is a student.
+    value: false
+    programs: all
+    names:
+      - assigned_or_placed_in_higher_education_through_qualifying_employment_training_program
+      - enrolled_at_least_half_time
+      - enrolled_in_business_technical_trade_or_vocational_school_requiring_high_school_diploma
+      - enrolled_in_college_or_university_degree_program
+      - enrolled_through_jobs_or_successor_program
+      - known_student_refused_work_study_assignment
+      - member_student_enrolled_at_least_half_time_and_student_eligible
+      - student_anticipates_working_in_work_study
+      - student_currently_being_trained_by_employer
+      - student_participating_in_on_the_job_training_program
+      - student_participating_in_state_or_federally_financed_work_study
+      - student_physically_or_mentally_unfit
+      - student_receives_tanf
+      - work_study_approved_at_snap_application
+      - work_study_approved_for_school_term
+      - work_study_exemption_period_active
+  - because: {utility_bills: false}
+    why: The household has no utility bill of its own.
+    value: false
+    programs: [us-co, us-ny]
+    names:
+      - household_incurred_or_anticipated_heating_or_cooling_costs_separate_from_rent_or_mortgage
+  - because: {utility_bills: false}
+    why: The household has no utility bill of its own.
+    value: false
+    programs: [us-az]
+    names:
+      - budgetary_unit_billed_separately_for_utility_expenses
+      - budgetary_unit_has_verified_allowable_utility_expenses
+      - budgetary_unit_obligated_to_pay_allowable_utility_expenses
+      - budgetary_unit_obligated_to_pay_at_least_two_non_heating_or_non_cooling_utility_expenses
+      - budgetary_unit_obligated_to_pay_heating_or_cooling_expense_separately_from_rent_or_mortgage_on_regular_basis
+      - budgetary_unit_obligated_to_pay_only_telephone_expense
+  - because: {utility_bills: false}
+    why: The household has no utility bill of its own.
+    value: false
+    programs: [us-ca]
+    names:
+      - household_has_heating_and_cooling_costs_separate_from_rent_or_mortgage
+  - because: {utility_bills: false}
+    why: The household has no utility bill of its own.
+    value: false
+    programs: [us-co]
+    names:
+      - household_pays_cooking_fuel_utility_cost
+      - household_pays_electricity_utility_cost
+      - household_pays_sewer_utility_cost
+      - household_pays_telephone_service_cost
+      - household_pays_trash_utility_cost
+      - household_pays_water_utility_cost
+      - household_shares_residence_and_pays_portion_of_heating_or_cooling_cost
+      - irregular_heating_or_cooling_costs_between_billing_periods
+      - private_rental_housing_landlord_bills_heating_or_cooling_separately
+      - public_housing_responsible_for_excess_heating_or_cooling_costs
+  - because: {utility_bills: false}
+    why: The household has no utility bill of its own.
+    value: false
+    programs: [us-ma]
+    names:
+      - household_charged_for_excess_heating_or_cooling_costs
+      - household_in_public_housing_unit_with_central_utility_meters_charged_only_for_excess_heating_or_cooling_costs
+      - household_in_rental_housing_billed_by_landlord_based_on_individual_usage_or_flat_rate_separately_from_rent
+      - household_incurs_electricity_cost_for_blower_on_oil_or_gas_furnace
+      - household_incurs_heating_or_cooling_expenses_separately_from_rent_or_mortgage
+      - household_incurs_out_of_pocket_heating_expenses_during_certification_period
+      - household_lives_in_public_housing_with_central_meters
+  - because: {utility_bills: false}
+    why: The household has no utility bill of its own.
+    value: false
+    programs: [us-ny]
+    names:
+      - household_billed_separately_for_non_telephone_standard_utility
+      - household_in_central_meter_housing_charged_only_for_excess_heating_or_cooling
+      - household_incurred_or_anticipated_basic_service_cost_for_one_telephone
+
+state_choice:
+  federal_minimum_wage:
+    value: 7.25
+    programs: all
+    source: 29 U.S.C. 206(a)(1)
+    note: Read only for a self-employed student.
+  federal_or_state_minimum_wage:
+    value: 7.25
+    programs: all
+    source: 29 U.S.C. 206(a)(1); 7 CFR 273.7(b)(1)(vii)
+    note: A higher State wage is not entered. It could change no row, because everybody follows the general work rules.
+  state_agency_rounds_thirty_percent_net_income_up:
+    value: false
+    programs: [us-al, us-az, us-ca, us-fl, us-ga, us-ma, us-nc, us-ny, us-sc, us-tn]
+    source: 7 CFR 273.10(e)(2)(ii)(A)
+    note: With a whole-dollar maximum allotment both options give the same benefit. Colorado states its own choice in its program.
+  state_agency_mandates_use_of_standard_utility_allowances_under_paragraph_g:
+    value: false
+    programs: [us-ma]
+    source: 7 CFR 273.9(d)(6)(iii)
+    note: Not looked up in the State manual. Read only when a landlord bills for heating, which no household here has.
+
+typed_result:
+  any_member_receives_or_authorized_family_independence_information_referral_services:
+    value: false
+    programs: [us-sc]
+    note: The State's service or notice is not stated. PolicyEngine assumes that everybody got it.
+  budgetary_unit_is_considered_for_na_expanded_categorical_eligibility:
+    value: false
+    programs: [us-az]
+    note: No categorical route is stated.
+  budgetary_unit_is_na_basic_categorically_eligible:
+    value: false
+    programs: [us-az]
+    note: No categorical route is stated.
+  household_entitled_to_excess_medical_deduction:
+    value: false
+    programs: [us-al, us-ca, us-fl, us-ga, us-ma, us-nc, us-ny, us-sc, us-tn]
+    note: Nobody is elderly or disabled, so there is no right to the deduction.
+  household_has_online_access_to_pub_275:
+    value: false
+    programs: [us-ca]
+    note: The State's notice is not stated. PolicyEngine assumes that everybody got it.
+  household_is_categorically_eligible:
+    value: false
+    programs: [us-al, us-tn]
+    note: No categorical route is stated.
+  household_meets_non_financial_snap_eligibility_criteria:
+    value: true
+    programs: [us-sc]
+    note: 'The household meets them. Read only next to the referral service, which is typed "no".'
+  household_was_issued_pub_275:
+    value: false
+    programs: [us-ca]
+    note: The State's notice is not stated. PolicyEngine assumes that everybody got it.
+  member_authorized_to_receive_tanf_community_outreach_services:
+    value: false
+    programs: [us-ga]
+    note: The State's service or notice is not stated. PolicyEngine assumes that everybody got it.
+  member_receives_tanf_community_outreach_services:
+    value: false
+    programs: [us-ga]
+    note: The State's service or notice is not stated. PolicyEngine assumes that everybody got it.
+  snap_basic_categorical_eligible:
+    value: false
+    programs: [us-co]
+    note: No categorical route is stated.
+  snap_categorically_eligible_for_resource_exemption:
+    value: false
+    programs: [us-az, us-ca]
+    note: No categorical route is stated.
+  snap_expanded_categorical_eligible:
+    value: false
+    programs: [us-co]
+    note: No categorical route is stated.
+  snap_household_is_categorically_eligible:
+    value: false
+    programs: [us-ma]
+    note: No categorical route is stated.
+
+# Facts that some programs never take, and the only value that a household may
+# then state. Anything else stops the run for such a program, because it would
+# answer without having heard the fact. Gaps that have an issue of their own are
+# in explanations.yaml, `never_asked`.
+#   excluded_income     Colorado works it out from its own list of incomes
+#   other_income        the programs take one sum, and this grid states only alimony
+only_as:
+  excluded_income: 0
+  other_income: 0
+  in_institution: false
+  gave_property_away: false
+
+# Pairs of inputs that state the same thing. They must agree, or the run stops.
+same_fact:
+  - [member_age, student_age]
+  - [household_size, az_utility_allowance_participant_count]
+  - [member_weekly_work_hours, member_abawd_weekly_work_hours, student_paid_employment_hours_per_week]

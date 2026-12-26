@@ -1,0 +1,93 @@
+# What PolicyEngine US is given, and what is read back.
+#
+# `inputs` is the whole list. An eligibility, a deduction, an allotment or a
+# utility type is never set. scripts/snap_program_grid.py holds the same list and
+# stops the run when an input is missing here, is added, or takes another word.
+# After the run it reads every input back from the simulated household, and the
+# periods that were read.
+schema: axiom.snap_program_grid.policyengine_inputs.v1
+
+# 2.277.2 isn't on the package index, so the lock file takes GitHub's archive of
+# this commit. The run stops when another version is installed.
+pins:
+  policyengine-us: {version: 2.277.2, commit: da55c909a314b8c349032d991394f2e0b7a0a90d}
+  policyengine-core: {version: 3.49.41}
+  spm-calculator: {version: 1.1.0}
+
+# `from` is a word of the household or of the person (households.yaml).
+# `times: 12` turns a month's money into the year's.
+inputs:
+  person:
+    age: {from: age}
+    employment_income: {from: wages, times: 12}
+    weekly_hours_worked_before_lsr: {from: weekly_hours}
+    alimony_income: {from: alimony, times: 12}
+    rent: {from: rent, times: 12}
+    weekly_snap_work_program_hours: {from: work_program_hours}
+    ssi: {from: cash_assistance_amount}
+    bank_account_assets: {from: resources}
+  spm_unit:
+    tanf: {from: cash_assistance_amount}
+    has_heating_expense: {from: utility_bills}
+    has_cooling_expense: {from: utility_bills}
+  household:
+    state_code: {from: state_code}
+    county: {from: county}
+
+# Facts that PolicyEngine isn't told, and the only value that a household may
+# state. Anything else stops the run, because PolicyEngine would answer without
+# having heard the fact. The list must be complete; the run checks it.
+not_told:
+  citizen: true
+  has_social_security_number: true
+  student: false
+  elderly_or_disabled: false
+  pregnant: false
+  american_indian: false
+  children: 0
+  disqualified: false
+  in_institution: false
+  gave_property_away: false
+  follows_work_rules: true
+  other_work_exemption: false
+  lives_in_state: true
+  homeless: false
+  first_month: false
+  energy_assistance: false
+  other_income: 0
+  excluded_income: 0
+  medical_costs: 0
+  care_costs: 0
+  child_support_paid: 0
+
+# The answer. Not `snap`, which also asks whether people claim it. The script
+# holds `answer`, `steps` and `also_read` too, and stops when they aren't the same.
+answer:
+  eligible: is_snap_eligible
+  benefit: snap_normal_allotment
+steps:
+  gross_income: snap_gross_income
+  earned_income_deduction: snap_earned_income_deduction
+  shelter_deduction: snap_excess_shelter_expense_deduction
+  net_income: snap_net_income
+  allotment: snap_allotment_before_eligibility
+
+# What PolicyEngine counted, against the word it must equal. A difference makes
+# the row "facts not the same". The script holds this list too.
+read_back:
+  snap_earned_income: wages
+  snap_unearned_income: alimony
+  housing_cost: rent
+  snap_unit_size: people
+  is_snap_excluded_member: zero
+  snap_utility_allowance: zero
+  snap_utility_allowance_type: no_utility_type
+# Each item in PolicyEngine's own lists of unearned income must be zero too,
+# unless the household states it. The lists are read from the installed version.
+unearned_lists: [unearned, unearned_spm_unit]
+unearned_stated: {alimony_income: alimony}
+
+# Kept in the results, not compared. The last one is 1 when PolicyEngine lets the
+# household in by a categorical route. Its federal tests of income and savings then
+# don't decide. The results count those rows for each State.
+also_read: [snap_standard_deduction, snap_max_allotment, snap_min_allotment, meets_snap_categorical_eligibility]
