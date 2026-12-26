@@ -17,10 +17,10 @@
 #
 # THE RULE FOR EVERY ANSWER
 #   Medicaid: "no" only if an input rules out every group and protection that is left
-#   out here. CHIP: "yes" only if an input rules out every exclusion, and "no" only
-#   like Medicaid's. Otherwise the answer is "can't tell", with the reason. Groups and
-#   protections that are left out come first, before income, status and proof, because
-#   they have rules of their own on all three.
+#   out here. CHIP: "yes" only if an input rules out every exclusion, and "no" on the
+#   same terms as Medicaid. Otherwise the answer is "can't tell", with the reason. Groups
+#   and protections that are left out come first, before income, status and proof,
+#   because they have rules of their own on all three.
 #
 # HOW TO READ THE ANSWERS
 #   1. `co_inputs_are_valid`: "no" means that an input is wrong or missing, or that two
@@ -741,6 +741,7 @@ transformations:
   # The pipeline has a validity output of its own. It says "no" for a wrong input and also
   # for a person to whom 435.603(i), (j) or (k) applies. This join is the first part alone,
   # so that "can't tell" never stands for a wrong input, and a wrong input never for "no".
+  # Paragraph (k) needs the State's options for 435.214, but only for people examined there.
   - pattern: derived_formula
     name: co_income_inputs_are_sound
     effective_from: '2026-10-01'
@@ -756,6 +757,10 @@ transformations:
       and medicaid_cash_support_contract_valid_for_selected_basis
       and medicaid_paragraph_c_exception_classification_is_resolved
       and medicaid_financial_eligibility_is_being_determined
+      and (
+        medicaid_section_435_214_state_option_elections_are_known
+        or not medicaid_eligibility_being_determined_under_section_435_214
+      )
       and (
         internal_eligible_under_highest_applicable_magi_income_standard
         or medicaid_paragraph_i_alternative_income_facts_are_resolved
@@ -796,10 +801,7 @@ transformations:
       not medicaid_eligibility_does_not_require_agency_income_determination
       and not (medicaid_applicant_age >= adult_group_maximum_age and age_is_condition_of_medicaid_eligibility)
       and not medicaid_long_term_care_services_and_supports_eligibility_evaluation
-      and (
-        not medicaid_eligibility_being_determined_under_section_435_214
-        or (medicaid_section_435_214_state_option_elections_are_known and not paragraph_k_special_methodology_applies)
-      )
+      and not paragraph_k_special_methodology_applies
 
   # Medicaid: the share after the pipeline's 5 points, if they apply. The limits in
   # 435.110, 435.116, 435.118 and 435.119 are without them. One share can serve all

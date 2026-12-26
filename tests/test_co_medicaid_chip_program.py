@@ -458,6 +458,7 @@ NO_STATUS = {
     "person_is_citizen_or_national_of_united_states": False,
     "person_meets_chip_immigration_requirement": False,
 }
+DACA = {**NO_STATUS, "noncitizen_declaration_of_satisfactory_immigration_status_made": True}
 
 HOUSEHOLDS = {
     # 435.119(b)(5): 133%. Highest limit open to her, so 138%: 15,960 x 1.38 / 12 = 1,835.40.
@@ -810,6 +811,10 @@ HOUSEHOLDS = {
     "seasonal_worker_at_226_percent_in_the_month": Household(
         {VALID, MEDICAID_OPEN, YEARLY_INCOME}, income="3000", year_income="20000", facts=UNEVEN_WORK
     ),
+    # 300.8%. The year may bring Medicaid, but CHIP is for children and pregnant women: 2505-3 110.1.
+    "seasonal_worker_at_300_percent_in_the_month": Household(
+        {VALID, MEDICAID_OPEN, YEARLY_INCOME}, income="4000", facts=UNEVEN_WORK
+    ),
     # The same amounts from an ordinary job: only the month counts, 435.603(h)(1) and
     # 8.100.4.C.4.
     "employee_at_226_percent_in_the_month": Household({VALID}, income="3000", year_income="20000"),
@@ -846,9 +851,9 @@ HOUSEHOLDS = {
     "child_of_a_seasonal_worker_with_employer_plan": _child_with_parents(
         {VALID, MEDICAID_OPEN, YEARLY_INCOME}, "6150", facts={**UNEVEN_WORK, **PLAN}
     ),
-    # No status, no program, whatever the year brings.
-    "child_without_status_of_a_seasonal_worker": _child_with_parents(
-        {VALID}, "6150", facts={**NO_STATUS, **UNEVEN_WORK}
+    # A status that neither program takes, whatever the year brings: 2505-3 110.1.B.5.f.
+    "teenager_with_daca_of_a_seasonal_worker": _child_with_parents(
+        {VALID}, "6150", age=18, facts={**DACA, **UNEVEN_WORK}
     ),
     # A refugee adult gets nothing by any income: 1396b(v)(5).
     "refugee_with_seasonal_work": Household(
@@ -860,6 +865,12 @@ HOUSEHOLDS = {
         {VALID, MEDICAID_OPEN, CHIP_OPEN, TAX_CREDIT},
         "4553",
         facts={"medicaid_household_income_under_26_cfr_1_36b_1_e_as_fpl_ratio": Decimal("0.9")},
+    ),
+    # With an employer's plan there is no CHIP by any income: 1397jj(b)(1)(C).
+    "child_with_employer_plan_and_90_under_the_tax_credit_rule": _child_with_parents(
+        {VALID, MEDICAID_OPEN, TAX_CREDIT},
+        "4553",
+        facts={**PLAN, "medicaid_household_income_under_26_cfr_1_36b_1_e_as_fpl_ratio": Decimal("0.9")},
     ),
     #
     # Birthdays. The caller says that the birthday is in this month. Then the age before it
@@ -884,6 +895,27 @@ HOUSEHOLDS = {
     # 8.100.4.G.1: who qualifies "at any time during a calendar month" has all of it.
     "turns_19_this_month_on_no_tax_return": _child_with_parents(
         {VALID, MEDICAID_OPEN, CHIP_OPEN, BIRTHDAY}, "6000", age=18, dependent=False, files=False, facts=TURNS
+    ),
+    # The parents earn 8,000, 351.4%: too much for CHIP until 19, and too old for it from then on.
+    "turns_19_this_month_on_no_tax_return_at_351_percent": _child_with_parents(
+        {VALID, MEDICAID_OPEN, BIRTHDAY}, "8000", age=18, dependent=False, files=False, facts=TURNS
+    ),
+    # He lives abroad: no State, no Medicaid, no CHIP, before the birthday and after it.
+    "turns_19_this_month_on_no_tax_return_abroad": _child_with_parents(
+        {VALID}, "6000", age=18, dependent=False, files=False, facts={**TURNS, **ABROAD}
+    ),
+    # He lives alone, on a tax return of his own, so he has one household all month:
+    # 435.603(f)(1). 2,660: 200%. Medicaid is a plain no, and only CHIP's rule on the month is open.
+    "turns_19_this_month_on_a_tax_return_of_his_own": Household(
+        {VALID, CHIP_OPEN, BIRTHDAY},
+        age=18,
+        income="2660",
+        dependent=False,
+        facts=TURNS,
+        self_row={
+            "household_row_candidate_is_in_household_of_natural_adopted_or_step_parent": False,
+            "household_row_candidate_expected_required_to_file_return_under_6012_a_1": True,
+        },
     ),
     # 8.100.1, Adult MAGI: "through the end of the month that the individual turns 65".
     "turns_65_this_month_typed_64": Household(_medicaid(ADULT), age=64, income="1330", facts=TURNS),
@@ -927,9 +959,9 @@ HOUSEHOLDS = {
     "father_of_a_child_who_lives_elsewhere": Household(
         _medicaid(ADULT), age=45, size=2, income="2400", members=(Member("child", 8, facts=ELSEWHERE),)
     ),
-    # A grandmother of 66 who brings up her grandchild. Too old for the adult group, so 68% is her
-    # highest limit and carries the 5 points. 69.9%.
-    "grandmother_of_66_at_70_percent": _with(_parent(_medicaid(PARENT), "1260"), age=66),
+    # A grandmother of 66 who brings up her covered grandchild. Too old for the adult group, so 68%
+    # is her highest limit and carries the 5 points. 69.9%.
+    "grandmother_of_66_at_70_percent": _with(_parent(_medicaid(PARENT), "1260", **CHILD_COVERED), age=66),
     # 900 x 12 / 21,640 = 49.9%. 8.100.4.G.4: the adult group takes parents "whose income
     # exceeds" the parent limit.
     "mother_at_50_percent_child_covered": _parent(_medicaid(PARENT), "900", **CHILD_COVERED),
@@ -1013,6 +1045,12 @@ HOUSEHOLDS = {
         {VALID, ADULT, BEFORE_STATUS, MEDICAID_OPEN, UNVERIFIED_STATUS},
         income="1330",
         facts={**GREEN_CARD, **UNVERIFIED},
+    ),
+    # The other way round, 435.406(a)(2)(i): Homeland Security hasn't confirmed it yet.
+    "green_card_6_years_homeland_security_not_done": Household(
+        {VALID, ADULT, BEFORE_STATUS, MEDICAID_OPEN, UNVERIFIED_STATUS},
+        income="1330",
+        facts={**GREEN_CARD, "qualified_noncitizen_status_verified_with_dhs": False},
     ),
     "child_green_card_2_years_not_verified": _child_with_parents(
         {VALID, CHILD, BEFORE_STATUS, MEDICAID_OPEN, UNVERIFIED_STATUS},
@@ -1176,6 +1214,36 @@ HOUSEHOLDS = {
         {VALID, MEDICAID_OPEN, LEFT_OUT}, "2800", **CHILD_COVERED, **ENROLLED, **MONTHLY
     ),
     #
+    # Facts that change nothing for the person.
+    #
+    # Her son of 22 is no dependent child (8.100.1), so his age binds nobody. She claims him. 133.1%.
+    "mother_of_a_son_of_22": Household(
+        _medicaid(ADULT),
+        age=45,
+        size=2,
+        income="2400",
+        members=(Member("child", 22),),
+        facts={"medicaid_youngest_dependent_child_living_with_applicant_age": 22},
+    ),
+    # 435.603(i) asks for the tax credit income only above the limit. 100.0%.
+    "child_at_100_percent_tax_credit_income_not_known": _child_with_parents(
+        _medicaid(CHILD), "2277", facts={"medicaid_paragraph_i_alternative_income_facts_are_resolved": False}
+    ),
+    # 435.603(j)(2) is for people of 65 and older. A child's group has an age limit too. 100.0%.
+    "child_at_100_percent_age_is_a_condition": _child_with_parents(
+        _medicaid(CHILD), "2277", facts={"age_is_condition_of_medicaid_eligibility": True}
+    ),
+    # 435.603(k): other rules only with an option of the State, and here it took none. 75.2%.
+    "adult_at_75_percent_examined_for_family_planning_without_a_state_option": Household(
+        _medicaid(ADULT), income="1000", facts={"medicaid_eligibility_being_determined_under_section_435_214": True}
+    ),
+    # 435.603(j)(4) keeps the answer open. His month's income fits, so a look at the year adds nothing.
+    "seasonal_worker_at_75_percent_who_asks_for_long_term_care": Household(
+        {VALID, MEDICAID_OPEN, LEFT_OUT},
+        income="1000",
+        facts={**UNEVEN_WORK, "medicaid_long_term_care_services_and_supports_eligibility_evaluation": True},
+    ),
+    #
     # Rules that could take a yes away.
     #
     # 42 USC 1396a(xx): only the adult group has the work test. The parent group hasn't.
@@ -1263,6 +1331,12 @@ HOUSEHOLDS = {
     "child_at_200_percent_plan_out_of_reach": _child_with_parents(
         {VALID, CHIP_CHILD}, "4553", facts={**PLAN, "co_other_plan_is_out_of_the_persons_reach": True}
     ),
+    # The same for insurance of the child's own.
+    "child_at_200_percent_own_insurance_out_of_reach": _child_with_parents(
+        {VALID, CHIP_CHILD},
+        "4553",
+        facts={"covered_under_health_insurance_coverage": True, "co_other_plan_is_out_of_the_persons_reach": True},
+    ),
     # 457.380(b)(1): newborns of 435.406(a)(1)(iii)(E) are "exempt from any requirement to verify
     # citizenship", at 8 as well. 200%.
     "child_of_8_once_a_covered_newborn_not_verified": _child_with_parents(
@@ -1276,6 +1350,11 @@ HOUSEHOLDS = {
     ),
     # 457.320(d): everybody "must make a declaration", and 435.956(b)(1) gives time only then.
     "child_at_200_percent_without_a_declaration": _child_with_parents({VALID}, "4553", facts=NO_DECLARATION),
+    # 435.406(a)(1)(i) wants the declaration for Medicaid as well, and (iii)(E) frees her from the
+    # proof alone. 100.0%.
+    "child_of_8_once_a_covered_newborn_without_a_declaration": _child_with_parents(
+        {VALID, CHILD, BEFORE_STATUS}, "2277", facts={**NEWBORN, **NO_DECLARATION}
+    ),
     # State plan CO-24-0040: "uninsured pregnant people with income up to and including 260% ...
     # who are not otherwise eligible". 3,000 x 12 / 21,640 = 166.4%, no lawful status.
     "pregnant_without_status_at_166_percent": Household(
@@ -1288,9 +1367,10 @@ HOUSEHOLDS = {
     "pregnant_without_status_employer_plan": Household(
         {VALID, PREGNANCY, BEFORE_STATUS}, age=28, size=2, income="3000", facts={**PREGNANT, **NO_STATUS, **PLAN}
     ),
-    # 4,148: 230.0%.
-    "pregnant_without_status_at_230_percent": Household(
-        {VALID, CHIP_OPEN, BEFORE_BIRTH}, age=28, size=2, income="4148", facts={**PREGNANT, **NO_STATUS}
+    # 4,148: 230.0%. She declares Deferred Action for Childhood Arrivals, which 2505-3 110.1.B.5.f
+    # leaves out.
+    "pregnant_with_daca_at_230_percent": Household(
+        {VALID, CHIP_OPEN, BEFORE_BIRTH}, age=28, size=2, income="4148", facts={**PREGNANT, **DACA}
     ),
     # 5,000: 277.3%.
     "pregnant_without_status_at_277_percent": Household(
@@ -1479,6 +1559,12 @@ WRONG = {
     "enrolled_without_a_state_choice": ENROLLED,
     "enrolled_with_two_state_choices": {**ENROLLED, **YEARLY, **MONTHLY},
     "exception_not_settled": {"medicaid_paragraph_c_exception_classification_is_resolved": False},
+    "income_not_being_determined": {"medicaid_financial_eligibility_is_being_determined": False},
+    # 435.603(k) for somebody examined under 435.214.
+    "state_choice_on_family_planning_not_known": {
+        "medicaid_eligibility_being_determined_under_section_435_214": True,
+        "medicaid_section_435_214_state_option_elections_are_known": False,
+    },
 }
 WRONG_ROWS = {
     "income_not_complete": {"self_row": {"household_row_magi_based_income_streams_are_complete": False}},
@@ -2085,6 +2171,9 @@ CONTRADICTIONS = {
     ),
     # 435.120: SSI is for "aged, blind, and disabled individuals".
     "ssi_in_one_answer_only": ("adult_at_138_percent", {"person_receives_ssi_title_xvi": True}),
+    # Neither SSI, which needs no income test, nor a month before October hides a contradiction.
+    "cobra_without_a_plan_with_ssi": ("ssi_at_66", {"co_other_coverage_is_only_cobra": True}),
+    "cobra_without_a_plan_in_september": ("adult_in_september_2026", {"co_other_coverage_is_only_cobra": True}),
     "ssi_without_a_ground": ("ssi_at_66", {"person_is_aged_blind_or_disabled": False}),
 }
 
@@ -2152,6 +2241,13 @@ def test_income_under_the_tax_credit_rule_is_needed_above_the_highest_limit(prog
     unknown = {"medicaid_paragraph_i_alternative_income_facts_are_resolved": False}
     assert _holds(program, _child_with_parents(set(), "11383", facts=unknown)) == set()
     assert _holds(program, _child_with_parents(set(), "4553", facts=unknown)) == set()
+
+
+def test_cash_support_that_is_not_known_is_an_error(program) -> None:
+    # 435.603(d)(3): it may count for somebody claimed by a taxpayer who is no parent or spouse.
+    grandson = HOUSEHOLDS["grandson_claimed_by_grandmother"]
+    unknown = {"medicaid_cash_support_state_election_is_known": False}
+    assert _holds(program, _with(grandson, facts=unknown)) == set()
 
 
 def test_an_impossible_age_opens_no_group(program) -> None:
