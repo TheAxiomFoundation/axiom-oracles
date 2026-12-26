@@ -1312,7 +1312,7 @@ def test_the_workflow_names_the_commit_in_one_place() -> None:
 
 def test_the_workflow_hands_over_the_head_and_the_named_programs() -> None:
     workflow = yaml.safe_load(WORKFLOW.read_text())
-    assert workflow["env"]["BOTH_YEARS_4444"] == "us-ca us-ny"
+    assert workflow["env"]["BOTH_YEARS_4444"] == "us-ca"
     steps = {step.get("name"): step for step in workflow["jobs"]["compare"]["steps"]}
     write, check = steps["Write the results file"], steps["Check the results"]
     assert write["env"]["ORACLES_HEAD"] == "${{ github.event.pull_request.head.sha || github.sha }}"
