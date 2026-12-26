@@ -127,6 +127,75 @@ def test_a_new_report_compares_the_published_rate_and_states_the_operative_amoun
     assert report["mismatches"] == []
 
 
+# PolicyEngine's amount for 2027-28 worked by hand from its announced rates: 86 days
+# at £0.5295, 275 at £0.6059 and 5 at £0.6321.
+ANNOUNCED_2027 = (86 * 529.50 + 275 * 605.90 + 5 * 632.10) / 366
+
+
+def _inputs_2027(schedule: dict) -> tuple:
+    """What the two engines give for the ordinary and the rural case of 2027-28."""
+    cases = [c for c in generator._grid() if c.fiscal_year == 2027]
+    assert [c.case_id for c in cases] == ["fd-fy2027-28", "fd-fy2027-28-rural"]
+    pe_rows = {
+        c.case_id: {
+            "fuel_duty": ANNOUNCED_2027 - (50.0 if c.rural else 0.0),
+            "parameter_at_year_start": 0.5295,
+            "parameter_mid_year": 0.6059,
+            "rural_relief": 0.05,
+        }
+        for c in cases
+    }
+    axiom = {"fd-fy2027-28": [529.50, 579.50], "fd-fy2027-28-rural": [479.50, 529.50]}
+    return cases, pe_rows, axiom, schedule, _pe_schedule_with_forecast()
+
+
+def test_a_new_report_records_the_ordinary_and_the_rural_mismatch(schedule: dict) -> None:
+    report = generator.build_report(*_inputs_2027(schedule))
+    difference = EXPECTED_AMOUNTS["2027-28"] - ANNOUNCED_2027
+    assert [(r["case_id"], r["rural"]) for r in report["cases"]] == [
+        ("fd-fy2027-28", False),
+        ("fd-fy2027-28-rural", True),
+    ]
+    assert len(report["mismatches"]) == 2
+    for row, mismatch, off in zip(report["cases"], report["mismatches"], (0.0, 50.0), strict=True):
+        assert row["operative_amount"] == pytest.approx(OPERATIVE_AMOUNTS["2027-28"] - off, abs=1e-6)
+        assert row["axiom"] == pytest.approx(EXPECTED_AMOUNTS["2027-28"] - off, abs=1e-6)
+        assert row["policyengine"] == pytest.approx(ANNOUNCED_2027 - off, abs=1e-6)
+        assert row["rural_relief"] == off / 1000
+        assert row["axiom_vs_policyengine"]["match"] is False
+        assert row["axiom_vs_policyengine"]["difference"] == pytest.approx(difference, abs=1e-6)
+        assert row["pe_mechanism"] == "rpi_indexation_not_enacted"
+        _assert_the_mismatch_is_the_case(mismatch, row)
+    summary = report["summary"]
+    assert (summary["comparison_count"], summary["match_count"], summary["mismatch_count"]) == (2, 0, 2)
+    assert summary["policyengine_matches"] == 0
+    assert summary["axiom_vs_policyengine_match_rate"] == 0.0
+    assert summary["weighted"] == {
+        "comparison_weight": 2,
+        "match_weight": 0,
+        "mismatch_weight": 2,
+        "match_rate": 0.0,
+    }
+    assert summary["mismatches_by_mechanism"] == [{"count": 2, "value": "rpi_indexation_not_enacted"}]
+    assert summary["mismatches_by_scenario"] == [
+        {"count": 1, "value": "fy2027-28"},
+        {"count": 1, "value": "fy2027-28-rural-relief"},
+    ]
+
+
+def test_the_generator_counts_cases(schedule: dict, monkeypatch, tmp_path, capsys) -> None:
+    cases, pe_rows, axiom, _, pe_schedule = _inputs_2027(schedule)
+    monkeypatch.setattr(generator, "_check_policyengine_version", lambda: None)
+    monkeypatch.setattr(generator, "policyengine_dated_schedule", lambda: pe_schedule)
+    monkeypatch.setattr(generator, "_grid", lambda: cases)
+    monkeypatch.setattr(generator, "_policyengine_rows", lambda _: pe_rows)
+    monkeypatch.setattr(generator, "_axiom_segment_values", lambda *_: axiom)
+    monkeypatch.setattr(generator, "REPORTS", tmp_path / "reports")
+    monkeypatch.setattr(generator, "DASH_PUBLIC", tmp_path / "data")
+    assert generator.main() == 0
+    assert "(0/2 cases)" in capsys.readouterr().out
+
+
 def test_a_comparison_of_nothing_is_refused(schedule: dict) -> None:
     with pytest.raises(ValueError, match="no cases"):
         generator.build_report([], {}, {}, schedule, [])
@@ -169,6 +238,29 @@ def test_the_report_has_each_case_of_the_grid_once(report: dict) -> None:
     assert sorted(m["case_id"] for m in report["mismatches"]) == sorted(
         c.case_id for c in grid if c.end >= date(2027, 7, 1)
     )
+
+
+def _assert_the_mismatch_is_the_case(mismatch: dict, row: dict) -> None:
+    """The mismatch record states what its row in ``cases`` states."""
+    compared = row["axiom_vs_policyengine"]
+    same = ("case_id", "concept", "scenario", "fiscal_year", "days", "rural", "litres", "rural_relief")
+    assert {k: mismatch[k] for k in same} == {k: row[k] for k in same}
+    assert (mismatch["left"], mismatch["right"]) == (row["axiom"], row["policyengine"])
+    assert mismatch["difference"] == compared["difference"] == row["axiom"] - row["policyengine"]
+    assert mismatch["pe_mechanism"] == row["pe_mechanism"]
+    assert mismatch["policyengine_dated_segments"] == row["policyengine_dated_segments"]
+    assert mismatch["axiom_segments"] == [
+        {k: s[k] for k in ("from", "to", "days", "reference_rate")} for s in row["axiom_segments"]
+    ]
+
+
+def test_each_mismatching_case_is_its_mismatch_record(report: dict) -> None:
+    differing = [r for r in report["cases"] if not r["axiom_vs_policyengine"]["match"]]
+    mismatches = {m["case_id"]: m for m in report["mismatches"]}
+    assert len(mismatches) == len(report["mismatches"])
+    assert sorted(mismatches) == sorted(r["case_id"] for r in differing)
+    for row in differing:
+        _assert_the_mismatch_is_the_case(mismatches[row["case_id"]], row)
 
 
 def test_axiom_amounts_are_the_ones_worked_by_hand(report: dict) -> None:
@@ -419,6 +511,86 @@ def test_builder_refuses_a_corrupted_row(tmp_path, monkeypatch, report: dict) ->
         builder.build()
 
 
+def _build_with(builder, monkeypatch, tmp_path, report: dict) -> dict:
+    path = tmp_path / "report.json"
+    path.write_text(json.dumps(report))
+    monkeypatch.setattr(builder, "REPORT", path)
+    return builder.build()
+
+
+def _case_700(case: dict, mismatch: dict) -> None:
+    # The review's example: £700 in the case, £588.31 left in the mismatch.
+    case["policyengine"] = 700.0
+    case["axiom_vs_policyengine"]["difference"] = case["axiom"] - 700.0
+
+
+def _case_axiom(case: dict, mismatch: dict) -> None:
+    case["axiom"] += 1.0
+
+
+def _case_difference(case: dict, mismatch: dict) -> None:
+    case["axiom_vs_policyengine"]["difference"] *= -1
+
+
+def _mismatch_difference(case: dict, mismatch: dict) -> None:
+    mismatch["difference"] *= -1
+
+
+def _both_differences(case: dict, mismatch: dict) -> None:
+    case["axiom_vs_policyengine"]["difference"] *= -1
+    mismatch["difference"] *= -1
+
+
+def _case_mechanism(case: dict, mismatch: dict) -> None:
+    case["pe_mechanism"] = "unreconciled"
+
+
+def _case_axiom_segments(case: dict, mismatch: dict) -> None:
+    case["axiom_segments"][0]["days"] -= 1
+
+
+def _case_policyengine_segments(case: dict, mismatch: dict) -> None:
+    case["policyengine_dated_segments"][1]["rate"] = 0.70
+
+
+@pytest.mark.parametrize("case_id", ["fd-fy2027-28", "fd-fy2027-28-rural"])
+@pytest.mark.parametrize(
+    ("change", "names"),
+    [
+        (_case_700, "PolicyEngine amount"),
+        (_case_axiom, "Axiom amount"),
+        (_case_difference, "difference"),
+        (_mismatch_difference, "difference"),
+        (_both_differences, "difference"),
+        (_case_mechanism, "mechanism"),
+        (_case_axiom_segments, "Axiom segments"),
+        (_case_policyengine_segments, "PolicyEngine segments"),
+    ],
+)
+def test_builder_refuses_a_mismatch_that_is_not_its_case(
+    tmp_path, monkeypatch, report: dict, case_id: str, change, names: str
+) -> None:
+    builder = _load("build_uk_fuel_duty_dispositions")
+    changed = json.loads(json.dumps(report))
+    (case,) = [c for c in changed["cases"] if c["case_id"] == case_id]
+    (mismatch,) = [m for m in changed["mismatches"] if m["case_id"] == case_id]
+    change(case, mismatch)
+    with pytest.raises(SystemExit, match=f"^{case_id}: the mismatch and its case differ in .*{names}"):
+        _build_with(builder, monkeypatch, tmp_path, changed)
+
+
+@pytest.mark.parametrize("copies", [0, 2])
+def test_builder_refuses_a_mismatch_without_exactly_one_case(
+    tmp_path, monkeypatch, report: dict, copies: int
+) -> None:
+    builder = _load("build_uk_fuel_duty_dispositions")
+    changed = json.loads(json.dumps(report))
+    (case,) = [c for c in changed["cases"] if c["case_id"] == "fd-fy2027-28"]
+    changed["cases"] = [c for c in changed["cases"] if c is not case] + [case] * copies
+    with pytest.raises(SystemExit, match=f"^fd-fy2027-28: {copies} rows in cases"):
+        _build_with(builder, monkeypatch, tmp_path, changed)
+
+
 def _row_2027(report: dict) -> dict:
     (row,) = [m for m in report["mismatches"] if m["case_id"] == "fd-fy2027-28"]
     return json.loads(json.dumps(row))
@@ -514,6 +686,31 @@ def test_builder_refuses_a_row_that_is_not_in_the_grid(report: dict, schedule: d
     builder = _load("build_uk_fuel_duty_dispositions")
     with pytest.raises(SystemExit, match="not a case of the grid"):
         builder._check_row({**_row_2027(report), **change}, schedule)
+
+
+@pytest.mark.parametrize("case_id", ["fd-fy2027-28", "fd-fy2027-28-rural"])
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("days", 365),
+        ("rural", None),
+        ("concept", "us:other"),
+        ("scenario", "fy2028-29"),
+        ("litres", 2000.0),
+    ],
+)
+def test_builder_refuses_a_row_that_is_not_the_grids_case(
+    report: dict, schedule: dict, case_id: str, field: str, value
+) -> None:
+    builder = _load("build_uk_fuel_duty_dispositions")
+    (row,) = [json.loads(json.dumps(m)) for m in report["mismatches"] if m["case_id"] == case_id]
+    builder._check_row(row, schedule)
+    row[field] = not row["rural"] if field == "rural" else value
+    if field == "litres":
+        # The amounts still reconcile, so only the litres are wrong.
+        row["left"], row["right"] = 2 * row["left"], 2 * row["right"]
+    with pytest.raises(SystemExit, match=f"^{case_id}: {field} is .*; the grid has "):
+        builder._check_row(row, schedule)
 
 
 def test_the_explanation_names_the_day_the_law_was_read(schedule: dict) -> None:

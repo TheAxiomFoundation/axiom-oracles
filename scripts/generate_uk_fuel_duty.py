@@ -596,7 +596,7 @@ def main() -> int:
     summary = report["summary"]
     print(
         f"uk-fuel-duty: PE match {summary['axiom_vs_policyengine_match_rate']}% "
-        f"({summary['match_count']}/{report['case_count']} fiscal years); "
+        f"({summary['match_count']}/{report['case_count']} cases); "
         f"mismatches by mechanism: {summary['mismatches_by_mechanism']}"
     )
     return 0

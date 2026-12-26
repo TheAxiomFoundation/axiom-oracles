@@ -12,7 +12,10 @@ Each mismatch row in the report carries ``pe_mechanism``
   rise "is policy, not law"), so this is a documented difference of
   convention, not a defect.
 
-Every selected row is checked before it is explained. Its Axiom segments must be
+Every selected row is checked before it is explained. Its days, rural flag,
+concept, scenario and litres must be the grid's for its case. Its amounts, signed
+difference, mechanism and segments must be those of the same case in the report's
+``cases``. Its Axiom segments must be
 the reference schedule's for the fiscal year (re-read from
 reference/uk-fuel-duty-schedule, not trusted from the report). Its PolicyEngine
 segments (as the generator recorded them from PolicyEngine's parameter file) must
@@ -137,12 +140,30 @@ def _segments_text(segments: list[dict], rate_key: str) -> str:
 def _check_row(row: dict, schedule: dict) -> tuple[str, str]:
     """Refuse to disposition a row that does not reconcile on both sides."""
 
-    from generate_uk_fuel_duty import _grid, announced_rise_segments, statutory_segments
+    from generate_uk_fuel_duty import (
+        FD_CONCEPT,
+        LITRES,
+        _grid,
+        announced_rise_segments,
+        statutory_segments,
+    )
 
     case = next((c for c in _grid() if (c.case_id, c.label) == (row["case_id"], row["fiscal_year"])), None)
     if case is None:
         raise SystemExit(f"{row['case_id']}: not a case of the grid for {row['fiscal_year']}")
-    problems = []
+    problems = [
+        f"{field} is {row.get(field)!r}; the grid has {expected!r}"
+        for field, expected in (
+            ("days", case.days),
+            ("rural", case.rural),
+            ("concept", FD_CONCEPT),
+            ("scenario", case.scenario),
+            ("litres", LITRES),
+        )
+        if row.get(field) != expected
+    ]
+    if problems:
+        raise SystemExit(f"{row['case_id']}: " + "; ".join(problems))
     relief = float(row.get("rural_relief") or 0.0)
     litres = float(row["litres"])
     days = case.days
@@ -180,6 +201,37 @@ def _check_row(row: dict, schedule: dict) -> tuple[str, str]:
     return axiom_expr, pe_expr
 
 
+def _check_against_case(row: dict, report: dict) -> None:
+    """Refuse a mismatch that doesn't state what its own row in ``cases`` states."""
+
+    cases = [c for c in report["cases"] if c["case_id"] == row["case_id"]]
+    if len(cases) != 1:
+        raise SystemExit(f"{row['case_id']}: {len(cases)} rows in cases; a mismatch needs exactly one")
+    (case,) = cases
+    # A case's Axiom segments also hold the engine's value and the schedule period.
+    case_axiom_segments = [
+        {k: s[k] for k in ("from", "to", "days", "reference_rate")} for s in case["axiom_segments"]
+    ]
+    difference = case["axiom_vs_policyengine"]["difference"]
+    differing = [
+        name
+        for name, same in (
+            ("Axiom amount", row["left"] == case["axiom"]),
+            ("PolicyEngine amount", row["right"] == case["policyengine"]),
+            ("signed difference", row["difference"] == difference == row["left"] - row["right"]),
+            ("mechanism", row["pe_mechanism"] == case.get("pe_mechanism")),
+            ("Axiom segments", row["axiom_segments"] == case_axiom_segments),
+            (
+                "PolicyEngine segments",
+                row["policyengine_dated_segments"] == case["policyengine_dated_segments"],
+            ),
+        )
+        if not same
+    ]
+    if differing:
+        raise SystemExit(f"{row['case_id']}: the mismatch and its case differ in {', '.join(differing)}")
+
+
 def build() -> dict:
     from generate_uk_fuel_duty import load_schedule
 
@@ -191,6 +243,7 @@ def build() -> dict:
         if row.get("pe_mechanism") not in KIND:
             continue
         expressions[row["case_id"]] = _check_row(row, schedule)
+        _check_against_case(row, report)
         groups[(row["fiscal_year"], row["pe_mechanism"], row["concept"])].append(row)
 
     entries = []
