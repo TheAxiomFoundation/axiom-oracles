@@ -148,7 +148,7 @@ CHOICES = {
 VERIFIED = "citizenship_or_satisfactory_immigration_status_verified_in_accordance_with_section_435_956"
 COVERED_FROM_BIRTH = "person_deemed_eligible_in_this_state_as_newborn_to_medicaid_or_chip_eligible_pregnant_woman"
 TAX_CREDIT_INCOME = "medicaid_household_income_under_26_cfr_1_36b_1_e_as_fpl_ratio"
-# What somebody outside the scope is asked besides the questions.
+# What a citizen outside the scope is asked besides the questions.
 ASKED_FIRST = {
     "medicaid_applicant_age": 30,
     "person_is_citizen_or_national_of_united_states": True,
@@ -163,7 +163,8 @@ FACTS = {
     **CHOICES,
     "person_is_pregnant": False,
     "co_number_of_dependent_children_living_with_the_person": 0,
-    "co_number_of_those_children_with_coverage": 0,
+    "co_number_of_children_under_19_living_with_the_person": 0,
+    "co_number_of_children_under_19_with_coverage": 0,
     # Insurance, for CHIP.
     "co_person_has_insurance_other_than_cobra": False,
     "co_other_coverage_is_only_cobra": False,
@@ -286,9 +287,11 @@ def _parent(
     **facts: object,
 ) -> Household:
     """A parent of 35 without a spouse, with a child of 8 unless the case says otherwise."""
+    children = sum(m.relation == "child" for m in members)
     known = {
-        "co_number_of_dependent_children_living_with_the_person": sum(m.relation == "child" for m in members),
-        "co_number_of_those_children_with_coverage": covered,
+        "co_number_of_dependent_children_living_with_the_person": children,
+        "co_number_of_children_under_19_living_with_the_person": children,
+        "co_number_of_children_under_19_with_coverage": covered,
     }
     return Household(holds, age=age, size=size, income=income, members=members, facts={**known, **facts})
 
@@ -318,6 +321,9 @@ GREEN_CARD = {**LAWFUL, "alien_lawfully_admitted_for_permanent_residence_as_immi
 GREEN_CARD_2_YEARS = {**GREEN_CARD, "person_subject_to_five_year_bar_under_8_usc_1613": True}
 HAITIAN = {**LAWFUL, "alien_has_cuban_and_haitian_entrant_status": True}
 COMPACT = {**LAWFUL, "individual_lawfully_resides_in_united_states_under_compact_of_free_association": True}
+# A child of 18 who has left school: under 19, and no dependent child any more. 42 CFR 435.4, 8.100.1.
+LEFT_SCHOOL = {"co_number_of_children_under_19_living_with_the_person": 1}
+LEFT_SCHOOL_COVERED = {**LEFT_SCHOOL, "co_number_of_children_under_19_with_coverage": 1}
 ELSEWHERE = {"household_row_candidate_lives_with_applicant": False}
 AT_90_PERCENT = {TAX_CREDIT_INCOME: Decimal("0.9")}
 CHILDREN_OF_5_AND_12 = (Member("child", 5), Member("child", 12))
@@ -456,7 +462,7 @@ LIMITS = {
     ),
     "pregnant_at_19_at_230_percent": _pregnant({*NOTHING, CHIP_PREGNANCY}, "4148", age=19),
     #
-    # Parents. 435.119(c)(1), 8.100.4.G.4.a: each dependent child needs coverage.
+    # Parents. 1396a(k)(3), 435.119(c)(1): each child under 19 at home needs coverage.
     #
     # Barred from the adult group, so 68% is her highest limit and carries the 5 points: 73%.
     # 21,640 x 0.73 / 12 = 1,316.43 (rounded down).
@@ -478,10 +484,20 @@ LIMITS = {
     "stepfather_of_a_covered_child": _parent(
         _medicaid(ADULT), "2504", covered=1, age=38, size=3, members=(Member("spouse", 34), Member("child", 8))
     ),
-    # 8.100.1: a dependent child is under 18, or 18 and in school. Her daughter of 18 is out of school
-    # and without coverage, so 435.119(c)(1) doesn't bind the mother. 133.1%.
+    # Her daughter of 18 has left school and has no coverage, though Medicaid is open to her: 133.1%.
+    # 1396a(k)(3) and the State plan (CO-13-0045-MM1, S32) take a parent into the adult group only when
+    # the child "under age 19" is covered. So the mother has nothing yet.
     "mother_of_a_daughter_of_18_out_of_school": Household(
-        _medicaid(ADULT), age=45, size=2, income="2400", members=(Member("child", 18),)
+        NOTHING, age=45, size=2, income="2400", members=(Member("child", 18),), facts=LEFT_SCHOOL
+    ),
+    # 1,443: 80.0% by either rule. The parent group needs a dependent child, so 8.100.4.C.5 opens nothing
+    # to her: she doesn't meet "all other eligibility requirements".
+    "mother_at_80_percent_of_a_daughter_of_18_out_of_school": Household(
+        NOTHING, age=45, size=2, income="1443", members=(Member("child", 18),), facts=LEFT_SCHOOL
+    ),
+    # The daughter is covered. 1,200: 66.5%, under the 68% of the parent group, and still the adult group.
+    "mother_at_67_percent_of_a_covered_daughter_of_18_out_of_school": Household(
+        _medicaid(ADULT), age=45, size=2, income="1200", members=(Member("child", 18),), facts=LEFT_SCHOOL_COVERED
     ),
     # He claims his son, who lives with the mother: not a child "living with" him.
     "father_of_a_child_who_lives_elsewhere": Household(
@@ -658,6 +674,10 @@ OUTSIDE = {
     # 8.100.4.I: more months of Medicaid for a parent whose pay rose, 155.3%, and for whoever joins the
     # household in that time (I.2).
     "mother_who_lost_medicaid_through_a_raise": _parent(_outside(EARLIER), "2800", covered=1, **_no(EARLIER)),
+    # 200%, never covered, and he joined the household last month. His mother took her first job and has
+    # Transitional Medical Assistance: 8.100.4.I.1.b, "new or increased income from employment or hours of
+    # employment". I.2 gives him the months that remain. So Medicaid and not CHIP.
+    "child_who_joins_a_household_with_transitional_medicaid": _child(_outside(EARLIER), "4553", facts=_no(EARLIER)),
     # 435.117(b)(1), 457.360, 8.100.4.G.7: covered "until the child's first birthday without
     # application". 6,830: 300%. The caller says "no" to the question.
     "newborn_of_a_covered_mother_at_300_percent": _child(_outside(EARLIER), "6830", age=0, facts=_no(EARLIER)),
@@ -683,6 +703,10 @@ OUTSIDE = {
     "pregnant_green_card_2_years_not_verified": _pregnant(
         _outside(UNPROVEN), "3000", facts={**GREEN_CARD_2_YEARS, **UNVERIFIED}
     ),
+    # 200%, and the parents apply in December for doctor's bills of November. 8.100.3.E: the application
+    # reaches back for Medicaid, and that is too much income. 2505-3 430.1: CHIP starts on "the first day of
+    # the month of application". So nothing covers November.
+    "child_at_200_percent_who_applies_a_month_later": _child(_outside(UNPROVEN), "4553", facts=_no(UNPROVEN)),
     # 8.100.4.J, 2505-3 180: enrolled through school meals, by the income declared there.
     "child_enrolled_through_school_meals": _child(_outside(UNPROVEN), "4553", facts=_no(UNPROVEN)),
     #
@@ -818,8 +842,8 @@ WRONG = {
     "poverty_amount_is_negative": {"annual_federal_poverty_level_for_applicable_family_size": Decimal(-15960)},
     "family_size_is_zero": {"applicable_family_size": 0},
     "household_not_complete": {"medicaid_household_relation_candidates_are_complete_and_unique": False},
-    "fewer_than_no_covered_children": {"co_number_of_those_children_with_coverage": -1},
-    "more_covered_children_than_children": {"co_number_of_those_children_with_coverage": 5},
+    "fewer_than_no_covered_children": {"co_number_of_children_under_19_with_coverage": -1},
+    "more_covered_children_than_children": {"co_number_of_children_under_19_with_coverage": 5},
     # A citizen has no immigration status: 435.4, 435.406(a).
     "citizen_with_a_green_card": {**GREEN_CARD, "person_is_citizen_or_national_of_united_states": True},
     "citizen_and_haitian_entrant": {**HAITIAN, "person_is_citizen_or_national_of_united_states": True},
@@ -851,7 +875,15 @@ ERRORS = {
         size=3,
         members=CHILDREN_OF_5_AND_12,
         co_number_of_dependent_children_living_with_the_person=1,
-        co_number_of_those_children_with_coverage=1,
+        co_number_of_children_under_19_with_coverage=1,
+    ),
+    # 1396a(k)(3): she is under 19 and at home, in school or not.
+    "daughter_of_18_out_of_school_not_counted": Household(
+        set(), age=45, size=2, income="2400", members=(Member("child", 18),)
+    ),
+    # 435.4: a dependent child is under 19 too. A grandmother, and the child stands in no row.
+    "dependent_child_missing_in_the_other_number": Household(
+        set(), age=60, income="900", facts={"co_number_of_dependent_children_living_with_the_person": 1}
     ),
     "parent_who_names_no_child": _parent(set(), "2400", co_number_of_dependent_children_living_with_the_person=0),
     "green_card_but_not_lawfully_here": Household(
@@ -919,6 +951,10 @@ def test_every_question_and_every_reason_is_explained_at_the_top_of_the_program(
     head = SPEC.read_text().split("\nprogram:")[0]
     for number, (question, reason) in enumerate(QUESTIONS.items(), 1):
         assert re.search(rf"#   {number}\. {question}\n?[# ]*\[{reason}\]", head), question
+    # Two histories that a caller could miss: 8.100.4.I and 2505-3 430.1.
+    _, first, second = re.sub(r"\n#\s*", " ", head).split("3. co_")[0].rsplit(". co_", 2)
+    assert "anybody in the household has Transitional Medical Assistance" in first
+    assert '"No" if the question is about a month before the application' in second
     assert not [reason for reason in (IMMIGRATION, TAX_CREDIT, COBRA, STATE_EMPLOYEE) if reason not in head]
 
 
@@ -1267,10 +1303,12 @@ def test_a_no_to_any_question_leaves_both_answers_open(program) -> None:
         assert holds == _outside(key.partition("|")[2]), key
 
 
-def test_whoever_is_outside_is_asked_nothing_else(program) -> None:
-    """The nine questions, the age, citizenship and its proof are enough for "can't tell".
+def test_a_citizen_outside_is_asked_nothing_else(program) -> None:
+    """For a citizen thirteen facts are enough for "can't tell".
 
-    So no other fact and no household row can change it: the engine never looks for them.
+    The nine questions, the age, citizenship, its proof and coverage from birth. So no other fact and no
+    household row changes it: the engine never looks for them. For a noncitizen the reason from the
+    immigration facts needs more, and this test doesn't cover that.
     """
     cases = {reason: Household(set(), facts={question: False}) for question, reason in QUESTIONS.items()}
     answers = _answers(program, cases, only={*QUESTIONS, *ASKED_FIRST})
@@ -1351,7 +1389,8 @@ def test_a_question_has_no_default(program, name: str) -> None:
 # Somebody for whom each of these facts matters. The engine doesn't ask for it where it can't matter.
 MATTERS = {
     "co_number_of_dependent_children_living_with_the_person": "adult_at_138_percent",
-    "co_number_of_those_children_with_coverage": "mother_at_138_percent",
+    "co_number_of_children_under_19_living_with_the_person": "adult_at_138_percent",
+    "co_number_of_children_under_19_with_coverage": "mother_at_138_percent",
     "co_person_has_insurance_other_than_cobra": "child_at_200_percent",
     "co_other_coverage_is_only_cobra": "child_at_200_percent",
     "co_family_could_have_state_employee_coverage": "child_at_200_percent",

@@ -12,27 +12,35 @@
 #
 # THE SCOPE COMES FIRST
 #   Nine questions. A "no" to one of them puts the person outside. Then Medicaid and CHIP are
-#   both "can't tell" and the output in brackets holds. No other fact can change that, and
-#   none is asked for. Whoever is unsure answers "no".
+#   both "can't tell" and the output in brackets holds. No other fact changes that. But every
+#   reason is an output of its own, so the engine still needs the age, citizenship, its proof
+#   and whether the person was covered from birth. For a noncitizen it can also need the facts
+#   on immigration and pregnancy and the State's choices on them. Whoever is unsure answers "no".
 #
 #   1. co_person_had_no_medicaid_or_chip_in_the_last_12_months [co_outside_earlier_coverage]
 #      No Medicaid or CHIP on any day of this month or of the twelve months before it, not
 #      yet approved or refused for this month, and no appeal is open. A child under one whose
 #      mother had Medicaid or CHIP at the birth, in any State, counts as covered: "no". Also
-#      "no" if somebody at home has Medicaid's extra months after a raise or alimony.
+#      "no" if anybody in the household has Transitional Medical Assistance or the four extra
+#      months of Medicaid: after a new job, more pay, more hours of work or alimony. Whoever
+#      joins the household in that time can have the months that remain (8.100.4.I.2).
 #      Coverage once given goes on: 42 CFR 435.926, 457.342, 435.117, 457.360 and 435.930(b),
 #      8.100.3.Q, 8.100.4.G.1, G.5, G.7 and I, 2505-3 430.
 #   2. co_application_is_complete_and_accepted [co_outside_unproven_application]
-#      An ordinary application, signed and complete, and nothing is left to prove: the State
-#      has accepted the income, the Social Security number and the rest, or needs no proof of
-#      it. The person cooperates on medical support. "No" for an enrollment through school
-#      meals, SNAP or Colorado Works (Express Lane).
-#      8.100.4.B, C.2 and J, 8.100.3.G.3, H.9 and I, 2505-3 110.1.G, 130.1 and 180,
-#      42 CFR 435.610, 435.910, 435.956 and 457.380.
+#      An ordinary application, filed in this month or before it. "No" if the question is about
+#      a month before the application: Medicaid can go back to such a month (8.100.3.E), and
+#      CHIP starts with the month of the application at the earliest (2505-3 430.1).
+#      The application is signed, or declared by telephone, and complete, and nothing is left
+#      to prove: the State has accepted the income, the Social Security number and the rest, or
+#      needs no proof of it. The person cooperates on medical support. "No" for an enrollment
+#      through school meals, SNAP or Colorado Works (Express Lane).
+#      8.100.4.B, C.2 and J, 8.100.3.A.5, E, G.3, H.9 and I, 2505-3 110.1.G, 130.1, 180 and
+#      430.1, 42 CFR 435.610, 435.910, 435.956 and 457.380.
 #   3. co_person_lives_at_home_in_colorado [co_outside_home_in_colorado]
-#      Lives in Colorado and means to stay. Not in a jail, a prison, a hospital, a nursing home
-#      or another institution. A time away at school or on a trip is still "yes".
-#      8.100.3.B, 8.100.3.G.1.a to c, 2505-3 110.1.D and 120.1.C.
+#      Lives in Colorado and means to stay, also without a fixed address. Not in a jail, a
+#      prison, a hospital, a nursing home or another institution. A time away at school or on a
+#      trip is still "yes".
+#      8.100.3.B, 8.100.3.G.1.a to c, 2505-3 110.1.D and 120.1.C, 42 CFR 435.403.
 #   4. co_no_pregnancy_ended_in_the_last_12_months [co_outside_months_after_a_pregnancy]
 #      By birth or otherwise, in this month or the twelve months before it. For everybody who
 #      can't be pregnant: "yes".
@@ -67,12 +75,15 @@
 #   One more reason follows from the immigration facts [co_outside_immigration_status]:
 #   Colorado covers some noncitizens for whom there is no federal money. These are children
 #   and pregnant women without lawful status (8.100.3.G.1.g.viii, 2505-3 110.1.B.5.p), and
-#   refugees and others whom 8.100.3.G.1.g.iv still lists and 42 USC 1396b(v)(5) doesn't.
-#   Adults with any other lawful status are outside with them.
+#   adult refugees and others whom 8.100.3.G.1.g.iv still lists and 42 USC 1396b(v)(5) doesn't.
+#   Adults with any other lawful status are outside with them. Children and pregnant women who
+#   are here lawfully are in scope, refugees too: (v)(5) leaves paragraph (4) as it is.
 #
 # HOW TO READ THE ANSWERS
-#   - co_inputs_are_valid: "no" means that for a person in scope a fact is wrong or
-#     missing. Then nothing was determined.
+#   - co_inputs_are_valid: "no" means that for a person in scope a fact can't be right or doesn't
+#     fit another one, or the caller says that it isn't known. Then nothing was determined. It
+#     doesn't see every contradiction: "only COBRA" together with another plan passes, and the
+#     other plan decides. A needed fact that isn't given at all stops the engine with an error.
 #   - co_medicaid_answer_is_open, co_chip_answer_is_open: "yes" means "can't tell", and the
 #     "no" beside it isn't an answer. The reason is one of the ten co_outside_* or, inside
 #     the scope, one of three:
@@ -93,8 +104,15 @@
 #     before 19 (8.100.1). A child away at school, for treatment or for a time still counts
 #     (8.100.4.G.3.a). A child of the person under 18 who is at home in the household rows but
 #     not in this number is an error.
-#   - co_number_of_those_children_with_coverage: with Medicaid, CHIP or other minimum essential
-#     coverage, also if this same application brings it. So ask about the children first.
+#     This number is for the parent group.
+#   - co_number_of_children_under_19_living_with_the_person: the dependent children, and every
+#     other child of the person or the spouse who is under 19 and at home, also one of 18 who
+#     has left school. This number is for the adult group: 42 USC 1396a(k)(3), State plan
+#     CO-13-0045-MM1, S32. A child of the person under 19 who is at home in the household rows
+#     but not in this number is an error.
+#   - co_number_of_children_under_19_with_coverage: how many of these have Medicaid, CHIP or
+#     other minimum essential coverage, also if this same application brings it. So ask about
+#     the children first.
 #   - applicable_family_size: a pregnant woman counts as herself and the children she
 #     expects, also in the household of others (8.100.4.E.2).
 #   - co_person_has_insurance_other_than_cobra: "no" if no plan gives reasonable geographic
@@ -123,6 +141,17 @@
 #   - The group of a parent between 68% and 73% of poverty whose children have coverage. 42
 #     CFR 435.603(d)(4) takes the 5 points off only at the highest limit: adult group. 8.100.4.D.1.a
 #     takes them off for each group. The Medicaid answer is the same.
+#   - Colorado's own rule asks for coverage only of a dependent child (8.100.4.G.4.a). The program
+#     follows the statute and the State plan, which look at every child under 19.
+#   - Who needn't cooperate on medical support, such as pregnant women: 42 CFR 435.610(a)(2).
+#     Question 2 puts them outside if they don't.
+#   - When the five years of 8 USC 1613(a) begin: with the entry in a qualified status, which can
+#     be before the green card. The caller works that out.
+#   - A household member who applies for limited family planning counts as two: 8.100.4.E.3. The
+#     family size is typed in.
+#   - The choice of a group by somebody who fits more than one: 42 CFR 435.404.
+#   - State insurance from before July 1997 without federal money, which doesn't count as
+#     insurance: 42 CFR 457.310(b)(2)(ii).
 #   - Emergency care, family planning only and coverage with State money alone. A "no" says
 #     nothing about them.
 
@@ -195,7 +224,7 @@ scope:
     - policies/cms/colorado-chip-eligibility
 
 transformations:
-  # 1. The scope. One join for each reason to be outside. Nothing below is asked unless none holds.
+  # 1. The scope. One join for each reason to be outside. While one holds, no answer is a yes or a no.
   # A child who was covered from birth had that coverage until the first birthday. So up to the
   # second birthday it lies in the last twelve months, also if the caller forgets it.
   - pattern: derived_formula
@@ -204,7 +233,7 @@ transformations:
     entity: Person
     dtype: Judgment
     period: Month
-    source: programs/us-co/medicaid/fy-2027 join, question 1, 42 CFR 435.926, 435.117 and 457.360, 10 CCR 2505-10 8.100.3.Q
+    source: programs/us-co/medicaid/fy-2027 join, question 1, 42 CFR 435.926, 435.117 and 457.360, 10 CCR 2505-10 8.100.3.Q and 8.100.4.I
     formula: |-
       not co_person_had_no_medicaid_or_chip_in_the_last_12_months
       or (person_deemed_eligible_in_this_state_as_newborn_to_medicaid_or_chip_eligible_pregnant_woman and person_age <= young_child_age_group_minimum_age)
@@ -217,7 +246,7 @@ transformations:
     entity: Person
     dtype: Judgment
     period: Month
-    source: programs/us-co/medicaid/fy-2027 join, question 2, 42 CFR 435.406, 435.956 and 457.380, 10 CCR 2505-10 8.100.4.B
+    source: programs/us-co/medicaid/fy-2027 join, question 2, 42 CFR 435.406, 435.956 and 457.380, 10 CCR 2505-10 8.100.3.E and 8.100.4.B, 10 CCR 2505-3 430.1
     formula: |-
       not co_application_is_complete_and_accepted
       or (
@@ -295,8 +324,8 @@ transformations:
 
   # Two kinds of noncitizens for whom Colorado's rule covers more than federal money pays for.
   # Children and pregnant women without a status that the federal rule takes: 8.100.3.G.1.g.viii
-  # and 2505-3 110.1.B.5.p. And adults who are here lawfully but aren't on the list of
-  # 1396b(v)(5), such as refugees: 8.100.3.G.1.g.iv.
+  # and 2505-3 110.1.B.5.p. And adults, not pregnant, who are here lawfully but aren't on the
+  # list of 1396b(v)(5), such as refugees: 8.100.3.G.1.g.iv.
   - pattern: derived_formula
     name: co_outside_immigration_status
     effective_from: '2026-10-01'
@@ -404,16 +433,17 @@ transformations:
     source: programs/us-co/medicaid/fy-2027 join, question 4, fact for 42 USC 1396b(v)(4)(A)(i)
     formula: person_is_pregnant
 
-  # The number of dependent children answers whether the person is a parent, a caretaker
-  # relative or the spouse of one: 42 CFR 435.4.
+  # The modules of the parent group and of the adult group both read this fact, and they mean
+  # different children. The adult group looks at every child under 19 at home. The parent group
+  # needs a dependent child, 42 CFR 435.4, so `co_medicaid_parent_group` asks for one as well.
   - pattern: derived_formula
     name: person_is_parent_or_caretaker_relative
     effective_from: '2026-10-01'
     entity: Person
     dtype: Judgment
     period: Month
-    source: programs/us-co/medicaid/fy-2027 join, fact for 42 CFR 435.4, 435.110 and 435.119(c)
-    formula: co_number_of_dependent_children_living_with_the_person > 0
+    source: programs/us-co/medicaid/fy-2027 join, fact for 42 CFR 435.110 and 435.119(c), State plan CO-13-0045-MM1, S32
+    formula: co_number_of_children_under_19_living_with_the_person > 0
 
   - pattern: derived_formula
     name: person_is_spouse_of_parent_or_caretaker_relative_living_with_them
@@ -430,19 +460,20 @@ transformations:
     entity: Person
     dtype: Judgment
     period: Month
-    source: programs/us-co/medicaid/fy-2027 join, fact for 42 CFR 435.119(c)
-    formula: co_number_of_dependent_children_living_with_the_person > 0
+    source: programs/us-co/medicaid/fy-2027 join, fact for 42 CFR 435.119(c), 42 USC 1396a(k)(3)
+    formula: co_number_of_children_under_19_living_with_the_person > 0
 
-  # The adult group is closed while one dependent child has no coverage. The module asks one
-  # question for each kind of coverage. One count answers all three.
+  # The adult group is closed while one child under 19 at home has no coverage, also a child who
+  # has left school. The module asks one question for each kind of coverage. One count answers
+  # all three.
   - pattern: derived_formula
     name: dependent_child_receiving_medicaid
     effective_from: '2026-10-01'
     entity: Person
     dtype: Judgment
     period: Month
-    source: programs/us-co/medicaid/fy-2027 join, 42 CFR 435.119(c)(1) and 10 CCR 2505-10 8.100.4.G.4.a
-    formula: co_number_of_those_children_with_coverage == co_number_of_dependent_children_living_with_the_person
+    source: programs/us-co/medicaid/fy-2027 join, 42 USC 1396a(k)(3), 42 CFR 435.119(c)(1), State plan CO-13-0045-MM1, S32
+    formula: co_number_of_children_under_19_with_coverage == co_number_of_children_under_19_living_with_the_person
 
   - pattern: derived_formula
     name: dependent_child_receiving_chip
@@ -450,8 +481,8 @@ transformations:
     entity: Person
     dtype: Judgment
     period: Month
-    source: programs/us-co/medicaid/fy-2027 join, 42 CFR 435.119(c)(1) and 10 CCR 2505-10 8.100.4.G.4.a
-    formula: co_number_of_those_children_with_coverage == co_number_of_dependent_children_living_with_the_person
+    source: programs/us-co/medicaid/fy-2027 join, 42 USC 1396a(k)(3), 42 CFR 435.119(c)(1), State plan CO-13-0045-MM1, S32
+    formula: co_number_of_children_under_19_with_coverage == co_number_of_children_under_19_living_with_the_person
 
   - pattern: derived_formula
     name: dependent_child_enrolled_in_minimum_essential_coverage
@@ -459,8 +490,8 @@ transformations:
     entity: Person
     dtype: Judgment
     period: Month
-    source: programs/us-co/medicaid/fy-2027 join, 42 CFR 435.119(c)(1) and 10 CCR 2505-10 8.100.4.G.4.a
-    formula: co_number_of_those_children_with_coverage == co_number_of_dependent_children_living_with_the_person
+    source: programs/us-co/medicaid/fy-2027 join, 42 USC 1396a(k)(3), 42 CFR 435.119(c)(1), State plan CO-13-0045-MM1, S32
+    formula: co_number_of_children_under_19_with_coverage == co_number_of_children_under_19_living_with_the_person
 
   - pattern: derived_formula
     name: individual_is_citizen_or_national_of_united_states
@@ -582,7 +613,7 @@ transformations:
           if parent_or_caretaker_relative_blocked_by_dependent_child: state_plan_parent_or_caretaker_income_standard_fpl_ratio
           else: adult_group_income_limit_fpl_ratio
 
-  # 4. Are the facts sound? A wrong or missing one must not end as a yes or a no.
+  # 4. Are the facts sound? If the check fails, the answer is neither a yes nor a no.
   - pattern: derived_formula
     name: co_row_is_a_child_of_the_applicant_under_18_at_home
     effective_from: '2026-10-01'
@@ -595,7 +626,7 @@ transformations:
       and household_row_candidate_lives_with_applicant
       and household_row_candidate_age < 18
 
-  # Two filters on the pipeline's household rows. The engine reads a row's facts from the row
+  # Three filters on the pipeline's household rows. The engine reads a row's facts from the row
   # only if the two places have different names, so the second is called "Applicant".
   - pattern: derived_relation
     name: co_child_at_home_of_applicant
@@ -610,6 +641,31 @@ transformations:
     source: programs/us-co/medicaid/fy-2027 join, guard, the household rows of the children at home
     predicate: co_row_is_a_child_of_the_applicant_under_18_at_home
 
+  - pattern: derived_formula
+    name: co_row_is_a_child_of_the_applicant_under_19_at_home
+    effective_from: '2026-10-01'
+    entity: Person
+    dtype: Judgment
+    period: Year
+    source: programs/us-co/medicaid/fy-2027 join, guard, 42 USC 1396a(k)(3)
+    formula: |-
+      household_row_candidate_is_applicants_child
+      and household_row_candidate_lives_with_applicant
+      and household_row_candidate_age < 19
+
+  - pattern: derived_relation
+    name: co_child_under_19_at_home_of_applicant
+    effective_from: '2026-10-01'
+    arity: 2
+    source_relation: us:policies/medicaid/magi_household_income_pipeline#relation.medicaid_household_candidate_row_for_applicant
+    entity: Person
+    member_relation: co_child_under_19_at_home_of_applicant
+    slot_entities:
+      - Person
+      - Applicant
+    source: programs/us-co/medicaid/fy-2027 join, guard, the household rows of the children under 19 at home
+    predicate: co_row_is_a_child_of_the_applicant_under_19_at_home
+
   - pattern: derived_relation
     name: co_household_member_of_applicant
     effective_from: '2026-10-01'
@@ -623,17 +679,20 @@ transformations:
     source: programs/us-co/medicaid/fy-2027 join, guard, 42 CFR 435.603(f), the rows that count as household
     predicate: household_row_internal_medicaid_household_member
 
+  # Every dependent child is under 19: 42 CFR 435.4.
   - pattern: derived_formula
     name: co_child_numbers_are_sound
     effective_from: '2026-10-01'
     entity: Person
     dtype: Judgment
     period: Month
-    source: programs/us-co/medicaid/fy-2027 join, guard, 42 CFR 435.119(c)(1)
+    source: programs/us-co/medicaid/fy-2027 join, guard, 42 CFR 435.4 and 435.119(c)(1)
     formula: |-
-      co_number_of_those_children_with_coverage >= 0
-      and co_number_of_those_children_with_coverage <= co_number_of_dependent_children_living_with_the_person
+      co_number_of_children_under_19_with_coverage >= 0
+      and co_number_of_children_under_19_with_coverage <= co_number_of_children_under_19_living_with_the_person
+      and co_number_of_dependent_children_living_with_the_person <= co_number_of_children_under_19_living_with_the_person
       and len(co_child_at_home_of_applicant) <= co_number_of_dependent_children_living_with_the_person
+      and len(co_child_under_19_at_home_of_applicant) <= co_number_of_children_under_19_living_with_the_person
 
   # A pregnant woman counts "as herself plus the number of children she is expected to deliver".
   - pattern: derived_formula
@@ -675,7 +734,7 @@ transformations:
     entity: Person
     dtype: Judgment
     period: Month
-    source: programs/us-co/medicaid/fy-2027 join, guard, only people in scope need the other facts
+    source: programs/us-co/medicaid/fy-2027 join, guard, checked only for people in scope
     formula: not co_person_is_in_scope or co_facts_are_sound
 
   - pattern: derived_formula
@@ -746,16 +805,19 @@ transformations:
       - co_answer_is_determined
       - pregnant_woman_eligible
 
-  - pattern: all_of
+  # A parent of nobody but a child of 18 who has left school isn't in this group: 42 CFR 435.4,
+  # 10 CCR 2505-10 8.100.1.
+  - pattern: derived_formula
     name: co_medicaid_parent_group
     effective_from: '2026-10-01'
     entity: Person
     dtype: Judgment
     period: Month
     source: programs/us-co/medicaid/fy-2027 join, 42 CFR 435.110
-    conditions:
-      - co_answer_is_determined
-      - parent_or_caretaker_relative_eligible
+    formula: |-
+      co_answer_is_determined
+      and parent_or_caretaker_relative_eligible
+      and co_number_of_dependent_children_living_with_the_person > 0
 
   # Colorado's adult group takes parents "whose income exceeds the income threshold" of the
   # parent group.
@@ -830,9 +892,10 @@ transformations:
       or (child_under_age_19 and state_lawfully_residing_child_category_election_applies)
       or state_lawfully_residing_pregnancy_category_election_applies
 
-  # Only a parent whose child has no coverage can come here. Her income under the tax credit
-  # rule is below 100% and above the 68% of the parent group. Colorado's rule then says "shall
-  # be found eligible". The federal rule only changes how the income is counted.
+  # Only a parent with a dependent child, and with a child who has no coverage, can come here.
+  # Her income under the tax credit rule is below 100% and above the 68% of the parent group.
+  # Colorado's rule then says "shall be found eligible". The federal rule only changes how the
+  # income is counted.
   - pattern: derived_formula
     name: co_open_for_tax_credit_income
     effective_from: '2026-10-01'
@@ -843,6 +906,7 @@ transformations:
     formula: |-
       co_answer_is_determined
       and paragraph_i_alternative_household_income_method_required
+      and co_number_of_dependent_children_living_with_the_person > 0
       and not co_a_medicaid_group_holds
       and co_status_rules_are_met
 
