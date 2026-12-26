@@ -39,6 +39,7 @@ from .tax_populace import (
 from .population import (
     DEFAULT_UK_POPULACE_YEAR,
     format_dataset_identity,
+    invalid_policyengine_variable,
     load_populace_dataset,
     local_dataset_path,
     populace_data_requirement,
@@ -1133,6 +1134,10 @@ SURFACE_SPECS = {
         outputs=HOUSING_BENEFIT_ENTITLEMENT_OUTPUTS,
         pe_variables=(
             "housing_benefit_entitlement",
+            "housing_benefit_eligible",
+            "benefits_premiums",
+            "eldest_adult_age",
+            "is_couple",
             "housing_benefit_applicable_amount",
             "housing_benefit_applicable_income",
             "housing_benefit_non_dep_deductions",
@@ -1140,6 +1145,7 @@ SURFACE_SPECS = {
             "LHA_eligible",
             "LHA_cap",
         ),
+        projection_person_variables=("is_SP_age",),
     ),
     "universal-credit-standard-allowance": UKEFRSSurfaceSpec(
         program=UNIVERSAL_CREDIT_PROGRAM_PATH,
@@ -2090,7 +2096,7 @@ def main(args: argparse.Namespace) -> int:
             tolerance=args.tolerance,
             relative_tolerance=args.relative_tolerance,
         )
-    if args.fail_on_mismatch and report.mismatches:
+    if args.fail_on_mismatch and (report.mismatches or report.errors):
         return 1
     return 0
 
@@ -2302,6 +2308,10 @@ def compare_uk_efrs(
             axiom_rules_path=resolved_axiom_rules_path,
             surface=selected_surface,
         )
+        if len(surface_results[selected_surface]) != len(request["queries"]):
+            raise ValueError(
+                f"{selected_surface} result count differs from query count"
+            )
     return compare_outputs(
         pe_data=pe_data,
         axiom_outputs_by_surface=surface_results,
@@ -2733,7 +2743,10 @@ def add_housing_benefit_age_projection_columns(
     if not required.issubset(set(person.columns)):
         return benunit
     projection = person[["person_benunit_id"]].copy()
-    projection["housing_benefit_sp_age_count"] = person["is_SP_age"].astype(int)
+    # Preserve invalid member evidence in all_persons for rows_for_surface.
+    projection["housing_benefit_sp_age_count"] = (
+        person["is_SP_age"].astype(bool).astype(int)
+    )
     by_benunit = projection.groupby("person_benunit_id", dropna=False).sum()
     by_benunit["housing_benefit_any_over_sp_age"] = (
         by_benunit["housing_benefit_sp_age_count"] > 0
@@ -6549,8 +6562,64 @@ def project_state_pension_credit_savings_credit_inputs(
     }
 
 
-def rows_for_surface(pe_data: dict[str, Any], surface: str) -> list[dict[str, Any]]:
-    persons = pe_data["persons"]
+def rows_for_surface(
+    pe_data: dict[str, Any],
+    surface: str,
+    errors: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    # Use the same ordered subset for requests and results. Check raw returns
+    # before either a positive-only filter or a projection can erase them.
+    spec = SURFACE_SPECS[surface]
+    member_errors = {}
+    if spec.projection_person_variables:
+        for member in pe_data.get("all_persons", pe_data.get("persons", [])):
+            invalid = invalid_policyengine_variable(
+                member, spec.projection_person_variables
+            )
+            if invalid:
+                member_errors[member["person_benunit_id"]] = invalid
+
+    valid = []
+    for row in pe_data.get(f"{spec.entity}s", []):
+        if outside_surface_by_infinity(row, surface):
+            continue
+        invalid = invalid_policyengine_variable(row, spec.pe_variables)
+        if not invalid and member_errors:
+            invalid = member_errors.get(row["benunit_id"])
+        if not invalid:
+            valid.append(row)
+        elif errors is not None:
+            errors.append(
+                {
+                    "engine": "policyengine",
+                    "case_id": entity_id_for_surface(surface, row),
+                    "surface": surface,
+                    "variable": invalid,
+                    "error": "missing_or_nonfinite_value",
+                }
+            )
+    return applicable_rows({f"{spec.entity}s": valid}, surface)
+
+
+def outside_surface_by_infinity(row: Any, surface: str) -> bool:
+    """Whether an infinity that PolicyEngine UK uses on purpose rules a unit out.
+
+    ``benefit_cap`` is +inf for a benefit unit exempt from the cap.
+    ``eldest_adult_age`` is -inf for one without an adult, which matters only if
+    the unit is eligible for Housing Benefit. Rows hold every loaded variable,
+    so look only at the surfaces that ask for these two.
+    """
+    if surface == "benefit-cap-relevant-amount":
+        return row.get("benefit_cap") == math.inf
+    if "eldest_adult_age" in SURFACE_SPECS[surface].pe_variables:
+        return row.get("eldest_adult_age") == -math.inf and row.get(
+            "housing_benefit_eligible"
+        ) in (False, 0)
+    return False
+
+
+def applicable_rows(pe_data: dict[str, Any], surface: str) -> list[dict[str, Any]]:
+    persons = pe_data.get("persons", [])
     if surface == "child-benefit":
         return [
             row
@@ -6710,7 +6779,23 @@ def compare_outputs(
     compared_values = 0
     for surface, axiom_outputs in axiom_outputs_by_surface.items():
         output_specs = SURFACE_SPECS[surface].outputs
-        persons = rows_for_surface(pe_data, surface)
+        surface_errors = []
+        persons = rows_for_surface(pe_data, surface, surface_errors)
+        errors.extend(surface_errors)
+        # A caller may already have one result per source row. Only align
+        # that complete batch when invalid cases explain the entire gap.
+        source_rows = pe_data.get(f"{SURFACE_SPECS[surface].entity}s", [])
+        if (
+            surface_errors
+            and len(axiom_outputs) == len(source_rows)
+            and len(source_rows) == len(persons) + len(surface_errors)
+        ):
+            invalid_ids = {error["case_id"] for error in surface_errors}
+            axiom_outputs = [
+                result
+                for row, result in zip(source_rows, axiom_outputs, strict=True)
+                if entity_id_for_surface(surface, row) not in invalid_ids
+            ]
         if len(axiom_outputs) != len(persons):
             raise ValueError(
                 f"{surface} produced {len(axiom_outputs):,} Axiom result rows "
@@ -7373,6 +7458,10 @@ def print_report(
     print(f"Tolerance: {tolerance:g}")
     print(f"Relative tolerance: {relative_tolerance:g}")
     print(f"Mismatches: {len(report.mismatches):,}")
+    if report.errors:
+        print(f"Errors: {len(report.errors):,}")
+        for error in report.errors[:10]:
+            print(error)
     print(f"Known PolicyEngine oracle divergences: {len(report.oracle_divergences):,}")
     print()
     print("By output:")

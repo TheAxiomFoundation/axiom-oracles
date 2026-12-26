@@ -1079,7 +1079,8 @@ def test_us_variable_comparison_keeps_invalid_returns_out_of_counts(invalid, sid
     )
     raw = json.loads(json.dumps(report.to_json(), allow_nan=False))
     assert raw["compared_values"] == 1
-    assert raw["mismatch_count"] == raw["uncompared_mismatches"] == 1
+    expected_mismatches = int(side == "axiom")
+    assert raw["mismatch_count"] == raw["uncompared_mismatches"] == expected_mismatches
     assert raw["errors"] == [
         {
             "engine": side,
@@ -1090,13 +1091,12 @@ def test_us_variable_comparison_keeps_invalid_returns_out_of_counts(invalid, sid
         }
     ]
     [summary] = raw["output_summary"]
+    assert summary["compared"] == 1
     assert (
-        summary["compared"]
-        == summary["mismatches"]
-        == summary["uncompared_mismatches"]
-        == 1
+        summary["mismatches"] == summary["uncompared_mismatches"] == expected_mismatches
     )
-    assert raw["mismatches"][0]["reason"] == "invalid_output"
+    if expected_mismatches:
+        assert raw["mismatches"][0]["reason"] == "invalid_output"
 
 
 @pytest.mark.parametrize("value", [0, 0.0, False])

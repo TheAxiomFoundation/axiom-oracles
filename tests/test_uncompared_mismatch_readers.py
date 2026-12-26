@@ -305,7 +305,8 @@ def test_run_comparison_case_summary_leaves_uncompared_pairs_out(tmp_path, capsy
 def us_variable_report():
     from tests.test_native_snap_invalid_returns import us_compare
 
-    return us_compare(None, 0.0)
+    # An invalid Axiom value: an invalid PolicyEngine value leaves no row at all.
+    return us_compare(0.0, None)
 
 
 def test_us_variable_text_summary_separates_uncompared_pairs(capsys):
