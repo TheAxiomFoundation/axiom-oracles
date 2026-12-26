@@ -1,8 +1,10 @@
 # What PolicyEngine US is given, and what is read back.
 #
 # `inputs` is the whole list. An eligibility, a deduction, an allotment or a
-# utility type is never set; scripts/snap_program_grid.py refuses any name that
-# isn't in its own fixed list.
+# utility type is never set. scripts/snap_program_grid.py holds the same list and
+# stops the run when an input is missing here, is added, or takes another word.
+# After the run it reads every input back from the simulated household, and the
+# periods that were read.
 schema: axiom.snap_program_grid.policyengine_inputs.v1
 
 # 2.277.2 isn't on the package index, so the lock file takes GitHub's archive of
@@ -58,7 +60,8 @@ not_told:
   care_costs: 0
   child_support_paid: 0
 
-# The answer. Not `snap`, which also asks whether people claim it.
+# The answer. Not `snap`, which also asks whether people claim it. The script
+# holds `answer`, `steps` and `also_read` too, and stops when they aren't the same.
 answer:
   eligible: is_snap_eligible
   benefit: snap_normal_allotment
@@ -70,7 +73,7 @@ steps:
   allotment: snap_allotment_before_eligibility
 
 # What PolicyEngine counted, against the word it must equal. A difference makes
-# the row "facts not the same".
+# the row "facts not the same". The script holds this list too.
 read_back:
   snap_earned_income: wages
   snap_unearned_income: alimony

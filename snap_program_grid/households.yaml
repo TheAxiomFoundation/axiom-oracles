@@ -1,7 +1,7 @@
 # Written households for the SNAP program grid: the facts, and the law's answer.
 #
-# Both calculators get the facts only. The runner drops `law` before either side
-# starts. The answers were worked out by hand from USDA's two tables and
+# Both calculators get the facts only. The runner drops `law` and `state_rounding`
+# before either side starts. The answers were worked out by hand from USDA's two tables and
 # 7 CFR 273.9(d) and 273.10(e), before any run. No program output is used.
 #
 # All eleven programs share one federal chain for deductions, shelter, net
@@ -123,7 +123,13 @@ amounts:
 #                  earnings deduction are dropped. Our rules do this.
 #   cents_kept     only net income is rounded. PolicyEngine does this.
 # No household here has cents in its earnings deduction, so no row tests that step.
-# Which one each State uses isn't settled here.
+# The columns are two calculations, not two lawful answers for every State.
+# `state_rounding` names the column whose benefit is the State's. For the other
+# States the choice isn't settled here, and the summary shows both amounts.
+state_rounding:
+  cents_kept:
+    programs: [us-ca, us-ga, us-nc, us-ny]
+    source: California MPP 63-503.31; Georgia DFCS SNAP manual 3610; North Carolina FNS 360.04(D); 18 NYCRR 387.15(b)
 law:
   H1:
     "2026-09":

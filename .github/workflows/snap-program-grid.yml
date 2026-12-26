@@ -42,8 +42,8 @@ env:
   # one full hash, in this place only. While it's the placeholder, the first job
   # fails and nothing runs. At that commit exactly the programs named below list
   # both fiscal years; the check fails on any other list.
-  RULESPEC_US_4444: 4226f1ad227545641bbfaa6337efef60bcf9fdeb
-  BOTH_YEARS_4444: us-ca us-ny
+  RULESPEC_US_4444: c4ebd41bfab780d4d5f22a598ed7339b1236eb8c
+  BOTH_YEARS_4444: us-ca
 
 jobs:
   refs:

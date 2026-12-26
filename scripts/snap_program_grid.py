@@ -7,8 +7,9 @@ Four commands, run apart so that neither calculator can see the other's answer:
                 repository's own tool and pins, and runs the households
   policyengine  runs the same households in PolicyEngine US, in its own environment
   compare       joins the two with the law's hand answers into one results file
-  check         fails on a missing row, an unexplained difference, an unfinished
-                stamp or a count that isn't the expected one
+  check         works the report out again from its own rows, and fails on any
+                other result, a missing row, an unexplained difference, an
+                unfinished stamp or a count that isn't the expected one
 
 The facts, the maps and the explanations are in ``snap_program_grid/``. A fact
 that a program asks for and the map doesn't list stops the run; nothing is
@@ -44,6 +45,7 @@ ROOT = Path(__file__).resolve().parents[1]
 GRID = ROOT / "snap_program_grid"
 FILES = ("households", "program_inputs", "policyengine_inputs", "explanations")
 RESULTS_SCHEMA = "axiom.snap_program_grid.v1"
+DATA_BUILD = "none, written households"
 STEPS = ("gross_income", "earned_income_deduction", "shelter_deduction", "net_income", "allotment")
 
 EQUAL = "equal"
@@ -54,16 +56,40 @@ FACTS_DIFFER = "facts not the same"
 ERROR = "error"
 NOT_SCORED = "not scored"
 
-# The only names that may be set in PolicyEngine. Never an eligibility, a
-# deduction, an allotment or a utility type.
-MAY_BE_SET = {
+# What PolicyEngine is told: each input, the word of the household or person that
+# it holds, and the months that the amount covers. All of them, each from its own
+# word, and nothing else: never an eligibility, a deduction, an allotment or a
+# utility type. A second record on purpose, beside policyengine_inputs.yaml: an
+# input that drops out of the map, or takes another word, stops the run. Without
+# the State, PolicyEngine would run every household in California.
+POLICYENGINE_IS_TOLD = {
     "person": {
-        "age", "employment_income", "weekly_hours_worked_before_lsr", "alimony_income", "rent",
-        "weekly_snap_work_program_hours", "ssi", "bank_account_assets",
+        "age": ("age", 1), "employment_income": ("wages", 12), "weekly_hours_worked_before_lsr": ("weekly_hours", 1),
+        "alimony_income": ("alimony", 12), "rent": ("rent", 12), "weekly_snap_work_program_hours": ("work_program_hours", 1),
+        "ssi": ("cash_assistance_amount", 1), "bank_account_assets": ("resources", 1),
     },
-    "spm_unit": {"tanf", "has_heating_expense", "has_cooling_expense"},
-    "household": {"state_code", "county"},
+    "spm_unit": {
+        "tanf": ("cash_assistance_amount", 1), "has_heating_expense": ("utility_bills", 1), "has_cooling_expense": ("utility_bills", 1),
+    },
+    "household": {"state_code": ("state_code", 1), "county": ("county", 1)},
 }
+# What PolicyEngine worked out from them, and the word that it must equal.
+POLICYENGINE_COUNTS = {
+    "snap_earned_income": "wages", "snap_unearned_income": "alimony", "housing_cost": "rent", "snap_unit_size": "people",
+    "is_snap_excluded_member": "zero", "snap_utility_allowance": "zero", "snap_utility_allowance_type": "no_utility_type",
+}
+UNEARNED_LISTS = ["unearned", "unearned_spm_unit"]
+UNEARNED_STATED = {"alimony_income": "alimony"}
+# PolicyEngine's own answer to "is this household let in by a categorical route?"
+CATEGORICAL_ROUTE = "meets_snap_categorical_eligibility"
+# The variables that hold PolicyEngine's answer. Another one could agree by chance.
+POLICYENGINE_ANSWERS = {"eligible": "is_snap_eligible", "benefit": "snap_normal_allotment"}
+POLICYENGINE_STEPS = {
+    "gross_income": "snap_gross_income", "earned_income_deduction": "snap_earned_income_deduction",
+    "shelter_deduction": "snap_excess_shelter_expense_deduction", "net_income": "snap_net_income",
+    "allotment": "snap_allotment_before_eligibility",
+}
+ALSO_READ = ["snap_standard_deduction", "snap_max_allotment", "snap_min_allotment", CATEGORICAL_ROUTE]
 
 # What a household or a person of it states besides the facts that hold for all.
 HOUSEHOLD_FACTS = ("people", "wages", "weekly_hours", "alimony", "rent")
@@ -81,9 +107,10 @@ WORKED_OUT = {
     "pays_for_shelter": {"rent"},
     "cash_assistance_amount": {"cash_assistance"},
 }
-# PolicyEngine's own answer to "is this household let in by a categorical route?"
-CATEGORICAL_ROUTE = "meets_snap_categorical_eligibility"
 FULL_COMMIT = re.compile(r"[0-9a-f]{40}")
+ISSUE = re.compile(r"https://github\.com/TheAxiomFoundation/([\w.-]+)/issues/([1-9][0-9]*)")
+# Stands where an issue isn't filed yet. `check` refuses it.
+NO_ISSUE_YET = re.compile(r"PUT-ISSUE-[0-9]+-HERE")
 
 
 class GridError(ValueError):
@@ -100,7 +127,7 @@ def load(grid: Path = GRID) -> dict[str, dict]:
 
 def without_law(households: dict) -> dict:
     """The facts alone: what either calculator may see."""
-    return {key: value for key, value in households.items() if key != "law"}
+    return {key: value for key, value in households.items() if key not in ("law", "state_rounding")}
 
 
 # --- facts --------------------------------------------------------------------
@@ -175,18 +202,47 @@ def facts_policyengine_is_not_told(pe_map: dict, facts: dict) -> list[str]:
     return facts_not_taken(facts, {*words_taken, "people"})
 
 
-def gap_issue(gap: dict, state: str) -> str | None:
-    """The one issue of a gap for one program."""
-    found = [entry["issue"] for entry in gap["issues"] if _applies(entry["programs"], state)]
+def gap_issue(gap: dict, state: str) -> dict | None:
+    """The one entry of a gap for one program: its issue, and words of its own if it has any."""
+    found = [entry for entry in gap["issues"] if _applies(entry["programs"], state)]
     return found[0] if len(found) == 1 else None
+
+
+def check_policyengine_map(pe_map: dict) -> None:
+    """PolicyEngine is told every fact of the script's own list, each from its own
+    word, and its answer and what it counted are read from the variables of the
+    script's own list. Nothing may be added, left out or exchanged."""
+    if refused := sorted(name for entity, inputs in pe_map["inputs"].items() for name in set(inputs) - set(POLICYENGINE_IS_TOLD.get(entity, {}))):
+        raise GridError(f"PolicyEngine may not be given {refused}")
+    for entity, inputs in POLICYENGINE_IS_TOLD.items():
+        for name, (word, times) in inputs.items():
+            found = (pe_map["inputs"].get(entity) or {}).get(name) or {}
+            if (found.get("from"), found.get("times", 1)) != (word, times):
+                raise GridError(f"PolicyEngine must be given {name} from {word} times {times}, not {found or 'nothing'}")
+    fixed = {
+        "answer": POLICYENGINE_ANSWERS, "steps": POLICYENGINE_STEPS, "read_back": POLICYENGINE_COUNTS, "also_read": ALSO_READ,
+        "unearned_lists": UNEARNED_LISTS, "unearned_stated": UNEARNED_STATED,
+    }
+    for name, wanted in fixed.items():
+        if pe_map.get(name) != wanted:
+            raise GridError(f"policyengine_inputs.yaml: {name} must be {wanted}")
 
 
 def validate_facts(data: dict) -> None:
     """Every fact that a side never takes is open in the verdict, or refused when stated."""
     facts, never_asked = data["households"], data["explanations"]["never_asked"]
+    check_policyengine_map(data["policyengine_inputs"])
+    if len(years := {month[:4] for month in facts["months"]}) != 1:
+        raise GridError(f"PolicyEngine gets one year's amounts, and the months are in {sorted(years)}")
+    for state, place in facts["states"].items():
+        if state != f"us-{place['code'].lower()}" or not place["county"].endswith(f"_COUNTY_{place['code']}"):
+            raise GridError(f"{state} has the State {place['code']} and the county {place['county']}")
     only_as, not_told = data["program_inputs"]["only_as"], data["policyengine_inputs"]["not_told"]
     for state in facts["states"]:
-        for fact in facts_program_does_not_take(data["program_inputs"], facts, state):
+        untaken = facts_program_does_not_take(data["program_inputs"], facts, state)
+        if wrong := sorted(fact for fact, gap in never_asked.items() if fact not in untaken and gap_issue(gap, state)):
+            raise GridError(f"never_asked says that {state} never takes {wrong}, but it does")
+        for fact in untaken:
             if fact in only_as:
                 continue
             if fact not in never_asked or not gap_issue(never_asked[fact], state):
@@ -434,17 +490,19 @@ def request(
 
 
 def execute(engine: str, artifact: Path, asked: dict) -> dict:
+    """The engine's one result: its outputs, and the period that it says it used."""
     ran = subprocess.run(
         [engine, "run-compiled", "--artifact", str(artifact)],
         input=json.dumps(asked), capture_output=True, text=True, timeout=600, check=False,
     )
     if ran.returncode:
         raise GridError((ran.stderr or ran.stdout).strip()[:2000])
-    return json.loads(ran.stdout)["results"][0]["outputs"]
+    return json.loads(ran.stdout)["results"][0]
 
 
-def read_answer(program: dict, outputs: dict, steps: dict[str, str]) -> dict:
-    """Eligibility, benefit and steps as the engine gave them. Never a default."""
+def read_answer(program: dict, result: dict, steps: dict[str, str]) -> dict:
+    """Eligibility, benefit, steps and period as the engine gave them. Never a default."""
+    outputs = result["outputs"]
     ids = {rule["name"]: rule.get("id", rule["name"]) for rule in program["derived"]}
 
     def number(name: str) -> str:
@@ -460,6 +518,7 @@ def read_answer(program: dict, outputs: dict, steps: dict[str, str]) -> dict:
         "eligible": outcome == "holds",
         "benefit": number("snap_benefit"),
         "steps": {step: number(name) for step, name in steps.items()},
+        "period": {side: result["period"][side] for side in ("start", "end")},
     }
 
 
@@ -550,6 +609,15 @@ def years_joined(joins: list[dict]) -> list[str]:
     return sorted({period["from"] for join in joins for period in join["periods"]})
 
 
+# The two lists of years that the expected tables know: nothing joined, or both.
+YEARS_KNOWN = ([], ["2025-10-01", "2026-10-01"])
+
+
+def build_of(years: list[str]) -> str:
+    """The kind of program, from the fiscal years that its build joined."""
+    return "joined" if "2026-10-01" in years else "one_year"
+
+
 def build_programs(root: Path, states: list[str], engine: str, out: Path) -> dict[str, dict]:
     """Build each program with rulespec-us's own tool; it joins the fiscal years."""
     sys.path.insert(0, str(root / "tools"))
@@ -578,7 +646,7 @@ def build_programs(root: Path, states: list[str], engine: str, out: Path) -> dic
                 "file_sha256": sha256(root / spec.spec_path),
                 "built_program_sha256": sha256(artifact),
                 "engine_version": version,
-                "build": "joined" if "2026-10-01" in years else "one_year",
+                "build": build_of(years),
                 "years_joined": years,
             },
         }
@@ -600,6 +668,18 @@ def diagnostic_cases(explanations: dict, build: str, state: str) -> list[dict]:
     return found
 
 
+def map_says(program_map: dict, facts: dict, state: str) -> dict:
+    """What a program asks for, takes as typed in and never takes, by the map. Each
+    run holds the map to the built program, so a file with other lists isn't a run's."""
+    listed = _listed(program_map, state)
+    return {
+        "inputs_asked": len(listed),
+        "typed_results": sorted(name for name, (kind, _) in listed.items() if kind == "typed_result"),
+        "state_choices": sorted(name for name, (kind, _) in listed.items() if kind == "state_choice"),
+        "facts_the_program_does_not_take": facts_program_does_not_take(program_map, facts, state),
+    }
+
+
 def run_state(data: dict, facts: dict, state: str, built: dict, engine: str, second: str | None) -> dict:
     artifact = json.loads(built["artifact"].read_text())
     program, program_map = artifact["program"], data["program_inputs"]
@@ -607,7 +687,6 @@ def run_state(data: dict, facts: dict, state: str, built: dict, engine: str, sec
     steps = step_rules(program_map, program)
     relations = member_relations(program_map, program, state)
     names = [*program_map["outputs"], *steps.values()]
-    listed = _listed(program_map, state)
     rows, again, asked_for = [], [], {}
     for household, case in facts["households"].items():
         for month in facts["months"]:
@@ -629,10 +708,7 @@ def run_state(data: dict, facts: dict, state: str, built: dict, engine: str, sec
             answer = _attempt(engine, path, asked_for[case["household"], case["month"]], program, steps)
         diagnostics.append({"state": state, **case, **answer})
     built["stamp"].update(
-        inputs_asked=len(asked),
-        typed_results=sorted(name for name, (kind, _) in listed.items() if kind == "typed_result"),
-        state_choices=sorted(name for name, (kind, _) in listed.items() if kind == "state_choice"),
-        facts_the_program_does_not_take=facts_program_does_not_take(program_map, facts, state),
+        **map_says(program_map, facts, state),
         state_utility_amounts={
             "month": facts["months"][-1],
             "axiom_read_from_the_build": utility_amounts_read(program, program_map["outputs"], facts["months"][-1]),
@@ -691,9 +767,7 @@ def command_axiom(args: argparse.Namespace) -> int:
 
 def policyengine_situation(pe_map: dict, facts: dict, household: str, state: str) -> dict:
     """The situation, from the facts file alone. An input outside the list is refused."""
-    for entity, inputs in pe_map["inputs"].items():
-        if refused := sorted(set(inputs) - MAY_BE_SET.get(entity, set())):
-            raise GridError(f"PolicyEngine may not be given {refused}")
+    check_policyengine_map(pe_map)
     size = facts["households"][household]["people"]
     year = facts["months"][0][:4]
     stated = words(facts, household, state, facts["months"][0])
@@ -740,21 +814,47 @@ def pe_number(value: Any) -> str:
     return plain(Decimal(str(round(float(value), 2))))
 
 
+def fact_text(value: Any) -> str:
+    """A fact as the results write it: a word as it is, yes and no as 1 and 0."""
+    if isinstance(value, str):
+        return value
+    return plain(int(value)) if isinstance(value, bool) else plain(value)
+
+
+def facts_told(facts: dict, household: str, state: str, month: str) -> dict[str, dict[str, list[str]]]:
+    """What PolicyEngine's simulated household must hold, from the facts and the
+    script's own list, not from the map: each person's value, or the household's."""
+    size = facts["households"][household]["people"]
+    return {
+        entity: {
+            name: [
+                fact_text(found[word] * times if times != 1 else found[word])
+                for found in (words(facts, household, state, month, person) for person in (range(size) if entity == "person" else (None,)))
+            ]
+            for name, (word, times) in inputs.items()
+        }
+        for entity, inputs in POLICYENGINE_IS_TOLD.items()
+    }
+
+
 def read_policyengine(simulation: Any, pe_map: dict, month: str) -> dict:
     system = simulation.tax_benefit_system
+    periods: set[str] = set()
+
+    def values(name: str) -> Any:
+        """The variable as the simulation holds it, for the month or the month's year."""
+        period = month if str(system.variables[name].definition_period).lower() == "month" else month[:4]
+        periods.add(period)
+        found = simulation.calculate(name, period)
+        found = getattr(found, "values", found)
+        return found.decode_to_str() if hasattr(found, "decode_to_str") else found
 
     def value(name: str) -> Any:
         """The unit's total for the month. A year's flow is divided by twelve, a count isn't."""
-        variable = system.variables[name]
-        if str(variable.definition_period).lower() == "month":
-            found = simulation.calculate(name, month)
-        else:
-            found = simulation.calculate(name, month[:4])
-            if variable.value_type is float and str(getattr(variable, "quantity_type", "flow")).lower() != "stock":
-                found = found / 12
-        found = getattr(found, "values", found)
-        if hasattr(found, "decode_to_str"):
-            found = found.decode_to_str()
+        variable, found = system.variables[name], values(name)
+        yearly = str(variable.definition_period).lower() != "month"
+        if yearly and variable.value_type is float and str(getattr(variable, "quantity_type", "flow")).lower() != "stock":
+            found = found / 12
         if variable.value_type in (float, int, bool):
             return found.sum()
         return str(found[0])
@@ -764,14 +864,23 @@ def read_policyengine(simulation: Any, pe_map: dict, month: str) -> dict:
     counted = {name: pe_number(value(name)) for name in items}
     answer = pe_map["answer"]
     read_back = {name: value(name) for name in pe_map["read_back"]}
+    told = {
+        entity: {
+            name: [pe_number(found) if system.variables[name].value_type in (float, int, bool) else str(found) for found in values(name)]
+            for name in inputs
+        }
+        for entity, inputs in POLICYENGINE_IS_TOLD.items()
+    }
     return {
         "eligible": bool(value(answer["eligible"])),
         "benefit": pe_number(value(answer["benefit"])),
         "steps": {step: pe_number(value(name)) for step, name in pe_map["steps"].items()},
+        "told": told,
         "read_back": {name: found if isinstance(found, str) else pe_number(found) for name, found in read_back.items()},
         "unearned_items_read": len(items),
         "unearned_items_above_zero": {name: found for name, found in counted.items() if found != "0"},
         "also_read": {name: pe_number(value(name)) for name in pe_map["also_read"]},
+        "periods_read": sorted(periods),
     }
 
 
@@ -805,31 +914,83 @@ def command_policyengine(args: argparse.Namespace) -> int:
 # --- compare ------------------------------------------------------------------
 
 
+ANSWER = ("eligible", "benefit", *STEPS)
+
+
 def validate_explanations(explanations: dict) -> None:
-    """An explanation is more than a label: it has a source, an issue and a closing change."""
+    """An explanation is more than a label: it has a source, an issue, the whole
+    answer of both sides in each case, and a closing change."""
     for name, entry in explanations["explanations"].items():
         for field in ("title", "who_is_wrong", "law", "source", "issue", "sentence", "cases"):
             if not entry.get(field):
                 raise GridError(f"{name} has no {field}")
         for case in entry["cases"]:
+            for side in ("ours", "policyengine"):
+                if (found := set(case.get(side) or {})) != set(ANSWER):
+                    raise GridError(f"{name} {case.get('household')}: {side} must hold {ANSWER}; not so: {sorted(found ^ set(ANSWER))}")
             if not case.get("closing_change"):
                 raise GridError(f"{name} has a case without a closing change")
             if unknown := sorted(set(case["closing_change"]) - set(explanations["changes"])):
                 raise GridError(f"{name} names an unknown closing change: {unknown}")
             if case["when"] not in ("joined", "one_year"):
                 raise GridError(f"{name} has an unknown build: {case['when']}")
+    for where, issue in issues_named(explanations):
+        if not (ISSUE.fullmatch(issue) or NO_ISSUE_YET.fullmatch(issue)):
+            raise GridError(f"{where} names no issue: {issue}")
 
 
-def differing_facts(pe_map: dict, facts: dict, row: dict, axiom: dict, pe: dict) -> list[str]:
+def issues_named(explanations: dict) -> list[tuple[str, str]]:
+    """Every issue that the explanations and the gaps rest on, with its place."""
+    found = [(name, entry["issue"]) for name, entry in explanations["explanations"].items()]
+    return found + [(fact, entry["issue"]) for fact, gap in explanations["never_asked"].items() for entry in gap["issues"]]
+
+
+def issue_text(issue: str) -> str:
+    """An issue as repository#number; a placeholder stays as it is."""
+    found = ISSUE.fullmatch(issue)
+    return f"{found[1]}#{found[2]}" if found else issue
+
+
+def state_rounding(households: dict, state: str) -> str:
+    """The column of the law that holds in this State, or "open"."""
+    found = [column for column, entry in households["state_rounding"].items() if state in entry["programs"]]
+    if len(found) > 1:
+        raise GridError(f"{state} has two roundings: {found}")
+    return found[0] if found else "open"
+
+
+def validate_rounding(data: dict) -> None:
+    """The explanations and the expected counts agree with what each State prints."""
+    states, explanations = data["households"]["states"], data["explanations"]
+    settled = {state for state in states if state_rounding(data["households"], state) == "cents_kept"}
+    for name, entry in explanations["explanations"].items():
+        for case in entry["cases"]:
+            if not any(explanations["changes"][change].get("by_hand") for change in case["closing_change"]):
+                continue
+            wanted = set(states) - settled if entry["who_is_wrong"] == "the law leaves a choice" else settled
+            if {state for state in states if _applies(case["programs"], state)} != wanted:
+                raise GridError(f"{name} must hold for {sorted(wanted)}, by state_rounding in households.yaml")
+    if set(explanations["expected"]["joined_where_the_state_keeps_cents"]["programs"]) != settled:
+        raise GridError(f"the expected counts of a State that keeps the cents must hold for {sorted(settled)}")
+
+
+def differing_facts(facts: dict, row: dict, axiom: dict, pe: dict) -> list[str]:
     """What either side counted that the facts don't state."""
     found = words(facts, row["household"], row["state"], row["month"])
     problems = []
-    for name, word in pe_map["read_back"].items():
-        expected = found[word] if isinstance(found[word], str) else plain(found[word])
-        if pe["read_back"][name] != expected:
-            problems.append(f"PolicyEngine counted {name} as {pe['read_back'][name]}; the facts say {expected}")
+    for entity, inputs in facts_told(facts, row["household"], row["state"], row["month"]).items():
+        for name, expected in inputs.items():
+            if (held := ((pe.get("told") or {}).get(entity) or {}).get(name)) != expected:
+                problems.append(f"PolicyEngine's household has {name} {held}; the facts say {expected}")
+    if (read := pe.get("periods_read")) != (expected := [row["month"][:4], row["month"]]):
+        problems.append(f"PolicyEngine was read for {read}, not for {expected}")
+    if (read := axiom.get("period")) != (expected := month_bounds(row["month"])):
+        problems.append(f"our program was run for {read}, not for {expected}")
+    for name, word in POLICYENGINE_COUNTS.items():
+        if (held := pe["read_back"].get(name)) != (expected := fact_text(found[word])):
+            problems.append(f"PolicyEngine counted {name} as {held}; the facts say {expected}")
     for name, amount in pe["unearned_items_above_zero"].items():
-        word = pe_map["unearned_stated"].get(name)
+        word = UNEARNED_STATED.get(name)
         if word is None or amount != plain(found[word]):
             problems.append(f"PolicyEngine counted {name} as {amount}, which the facts don't state")
     if axiom["steps"]["gross_income"] != plain(found["gross_income"]):
@@ -855,19 +1016,18 @@ def is_law(side: dict, law: dict, column: str) -> bool:
     return side["eligible"] is law["eligible"] and side["steps"] == steps and side["benefit"] == steps["allotment"]
 
 
-def matching_case(explanations: dict, build: str, row: dict, axiom: dict, pe: dict, parts: list | None) -> tuple[str, dict] | None:
-    here = {
-        "eligible": [axiom["eligible"], pe["eligible"]],
-        "benefit": [axiom["benefit"], pe["benefit"]],
-        "first_step": parts,
-    }
+def whole_answer(side: dict) -> dict:
+    """All that a side answered: eligibility, benefit and every step."""
+    return {"eligible": side["eligible"], "benefit": side["benefit"], **{step: side["steps"][step] for step in STEPS}}
+
+
+def matching_case(explanations: dict, build: str, row: dict, axiom: dict, pe: dict) -> tuple[str, dict] | None:
+    """The case that holds both whole answers as written. If one step has moved,
+    also one after the first difference, no case fits and the row is unexplained."""
+    here = {"ours": whole_answer(axiom), "policyengine": whole_answer(pe)}
     for name, entry in explanations["explanations"].items():
         for case in entry["cases"]:
-            written = {
-                "eligible": case["eligible"],
-                "benefit": [plain(amount) for amount in case["benefit"]],
-                "first_step": [case["first_step"][0], *map(plain, case["first_step"][1:])],
-            }
+            written = {side: {key: value if key == "eligible" else plain(value) for key, value in case[side].items()} for side in here}
             if (
                 case["when"] == build and case["household"] == row["household"] and case["month"] == row["month"]
                 and _applies(case["programs"], row["state"]) and written == here
@@ -877,7 +1037,8 @@ def matching_case(explanations: dict, build: str, row: dict, axiom: dict, pe: di
 
 
 def closing_change_holds(explanations: dict, name: str, case: dict, row: dict, axiom: dict, pe: dict, law: dict, diagnostics: list[dict]) -> tuple[bool, dict]:
-    """Does the change give the law's amount at every step?"""
+    """Does the change give the hand calculation at every step? Ours is held to the
+    column cents_dropped, which isn't the State's law where the State keeps the cents."""
     if any(explanations["changes"][change].get("by_hand") for change in case["closing_change"]):
         held = is_law(axiom, law, "cents_dropped") and is_law(pe, law, "cents_kept")
         return held, {"by_hand": {column: law_column(law, column) for column in ("cents_dropped", "cents_kept")}}
@@ -892,14 +1053,18 @@ def compare_row(data: dict, facts: dict, key: tuple[str, str, str], build: str, 
     state, household, month = key
     law, explanations = data["households"]["law"][household][month], data["explanations"]
     row: dict[str, Any] = {"state": state, "household": household, "month": month, "scored": law["scored"]}
-    row["law"] = {"eligible": law["eligible"], "by_hand": law["by_hand"], **{column: law_column(law, column) for column in ("cents_dropped", "cents_kept")}}
+    rounding = state_rounding(data["households"], state)
+    columns = {column: law_column(law, column) for column in ("cents_dropped", "cents_kept")}
+    # What the household should get: one amount where the State's rounding is known.
+    lawful = {columns[column]["allotment"] for column in (columns if rounding == "open" else [rounding])} if law["scored"] else {"open"}
+    row["law"] = {"eligible": law["eligible"], "by_hand": law["by_hand"], "state_rounding": rounding, "benefit": sorted(lawful), **columns}
     row["axiom"], row["policyengine"] = axiom, pe
     for side, answer in (("our program", axiom), ("PolicyEngine", pe)):
         if answer is None or "error" in answer:
             return {**row, "status": ERROR, "reason": f"{side} gave no answer: {(answer or {}).get('error', 'the row is missing')}"}
     parts = first_difference(axiom["steps"], pe["steps"])
     row["first_step_that_differs"] = parts
-    if problems := differing_facts(data["policyengine_inputs"], facts, row, axiom, pe):
+    if problems := differing_facts(facts, row, axiom, pe):
         return {**row, "status": FACTS_DIFFER, "reason": problems}
     if not law["scored"]:
         return {**row, "status": NOT_SCORED, "reason": law["why_not"]}
@@ -907,15 +1072,16 @@ def compare_row(data: dict, facts: dict, key: tuple[str, str, str], build: str, 
     if (axiom["eligible"], axiom["benefit"]) == (pe["eligible"], pe["benefit"]) and ours and theirs:
         if parts is None:
             return {**row, "status": EQUAL}
-        return {**row, "status": SAME_ANSWER, "reason": "each side follows its own rounding rule at every step"}
-    found = matching_case(explanations, build, row, axiom, pe, parts)
+        kept = "; this State keeps the cents, so the steps of our program aren't the State's" if rounding == "cents_kept" else ""
+        return {**row, "status": SAME_ANSWER, "reason": f"each side follows its own rounding rule at every step{kept}"}
+    found = matching_case(explanations, build, row, axiom, pe)
     if found is None:
-        return {**row, "status": UNEXPLAINED, "reason": "no explanation has these answers and this first step"}
+        return {**row, "status": UNEXPLAINED, "reason": "no explanation holds both answers with all their steps"}
     name, case = found
     held, answer = closing_change_holds(explanations, name, case, row, axiom, pe, law, diagnostics)
     row.update(explanation=name, closing_change={"changes": case["closing_change"], "holds": held, "answer": answer})
     if not held:
-        return {**row, "status": UNEXPLAINED, "reason": f"{name}'s closing change doesn't give the law's amount at every step"}
+        return {**row, "status": UNEXPLAINED, "reason": f"{name}'s closing change doesn't give the amount worked out by hand at every step"}
     return {**row, "status": EXPLAINED}
 
 
@@ -935,10 +1101,10 @@ def state_verdict(explanations: dict, state: str, program: dict, rows: list[dict
             reasons.append(f"{name} stands in {_rows(count)}: {entry['who_is_wrong']} is wrong")
     for fact, gap in explanations["never_asked"].items():
         if fact in program["facts_the_program_does_not_take"]:
-            issue = gap_issue(gap, state)
-            if issue is None:
+            entry = gap_issue(gap, state)
+            if entry is None:
                 raise GridError(f"{state}: never_asked needs one issue for {fact}")
-            reasons.append(f"{gap['words']} ({issue.split('github.com/TheAxiomFoundation/')[1].replace('/issues/', '#')})")
+            reasons.append(f"{entry.get('words', gap['words'])} ({issue_text(entry['issue'])})")
     if program["typed_results"]:
         reasons.append(f"typed in, not tested: {', '.join(program['typed_results'])}")
     return {"verdict": "not passed" if reasons else "passed", "reasons": reasons}
@@ -979,67 +1145,92 @@ def second_engine_report(axiom: dict) -> dict:
 
 def compare(data: dict, axiom: dict, pe: dict, run: dict) -> dict:
     """One results file. The reported answers are the calculators' own."""
-    explanations = data["explanations"]
-    validate_explanations(explanations)
+    validate_explanations(data["explanations"])
     validate_facts(data)
+    validate_rounding(data)
     for side, answers in (("our side", axiom), ("PolicyEngine's side", pe)):
         if changed := sorted(name for name, found in file_hashes().items() if answers["files"].get(name) != found):
             raise GridError(f"{side} ran with other files than the ones compared here: {changed}")
     if pe["stamp"].get("lock_sha256") != sha256(GRID / "policyengine.lock"):
         raise GridError("PolicyEngine's side ran with another lock file than the one here")
     facts = without_law(data["households"])
-    # The verdicts rest on this list, so our side's file may not shorten it.
-    for state in facts["states"]:
-        if axiom["programs"][state]["facts_the_program_does_not_take"] != facts_program_does_not_take(data["program_inputs"], facts, state):
-            raise GridError(f"{state}: our side's list of the facts that the program never takes isn't the map's")
+    if set(axiom["programs"]) != set(facts["states"]):
+        raise GridError(f"our side has the programs {sorted(axiom['programs'])}")
+    if wrong := program_problems(data, axiom["programs"]):
+        raise GridError("our side's file: " + "; ".join(wrong))
     known = {(state, household, month) for state in facts["states"] for household in facts["households"] for month in facts["months"]}
     for side, answers in (("our side", axiom), ("PolicyEngine's side", pe)):
         keys = [(row["state"], row["household"], row["month"]) for row in answers["rows"]]
         if len(set(keys)) != len(keys) or set(keys) - known:
             raise GridError(f"{side} has a row twice, or a row that the grid doesn't ask for")
-    sides = [{(row["state"], row["household"], row["month"]): row for row in side["rows"]} for side in (axiom, pe)]
-    rows = []
-    for state in facts["states"]:
-        for household in facts["households"]:
-            for month in facts["months"]:
-                key = (state, household, month)
-                answers = [
-                    {name: value for name, value in side[key].items() if name not in ("state", "household", "month")} if key in side else None
-                    for side in sides
-                ]
-                rows.append(compare_row(data, facts, key, axiom["programs"][state]["build"], *answers, axiom["diagnostics"]))
-    builds: dict[str, list[str]] = {}
-    for state, program in axiom["programs"].items():
-        builds.setdefault(program["build"], []).append(state)
-    used = {name for row in rows if row["status"] == EXPLAINED for name in [(row["explanation"], row["household"], row["month"], row["state"])]}
-    lapsed = [
-        {"explanation": name, "household": case["household"], "month": case["month"], "state": state}
-        for name, entry in explanations["explanations"].items() for case in entry["cases"]
-        for state, program in axiom["programs"].items()
-        if case["when"] == program["build"] and _applies(case["programs"], state)
-        and (name, case["household"], case["month"], state) not in used
+    answers = [
+        {
+            (row["state"], row["household"], row["month"]): {name: value for name, value in row.items() if name not in ("state", "household", "month")}
+            for row in side["rows"]
+        }
+        for side in (axiom, pe)
     ]
     return {
         "schema": RESULTS_SCHEMA,
-        "scope": data["households"]["scope"],
         "stamp": {
             **run, **axiom["stamp"], "policyengine": pe["stamp"], "files": axiom["files"],
-            "data_build": "none, written households",
+            "data_build": DATA_BUILD,
         },
-        "builds": dict(sorted(builds.items())),
         "programs": axiom["programs"],
+        "second_engine": second_engine_report(axiom),
+        **report(data, axiom["programs"], *answers, axiom["diagnostics"]),
+    }
+
+
+def program_problems(data: dict, programs: dict) -> list[str]:
+    """Where a program's own data don't belong to its State, its years or the map."""
+    facts, found = without_law(data["households"]), []
+    for state in facts["states"]:
+        program = programs.get(state, {})
+        if not str(program.get("file")).startswith(f"programs/{state}/snap/"):
+            found.append(f"{state}: the program's file is {program.get('file')}")
+        if program.get("build") != (build := build_of(program.get("years_joined") or [])):
+            found.append(f"{state}: the build is {program.get('build')!r}, and the years that it joined make it {build!r}")
+        if program.get("years_joined") not in YEARS_KNOWN:
+            found.append(f"{state}: no expected table is for a program that joined {program.get('years_joined')}")
+        found += [
+            f"{state}: our side's list of {name} isn't the map's: {program.get(name)}"
+            for name, said in map_says(data["program_inputs"], facts, state).items() if program.get(name) != said
+        ]
+    return found
+
+
+def report(data: dict, programs: dict, ours: dict, theirs: dict, diagnostics: list[dict]) -> dict:
+    """All that follows from the two sides' answers and the programs' own data.
+    `check` calls it again on the answers in the results file."""
+    explanations, facts = data["explanations"], without_law(data["households"])
+    kinds = {state: build_of(programs[state]["years_joined"]) for state in facts["states"]}
+    rows = [
+        compare_row(data, facts, key, kinds[key[0]], ours.get(key), theirs.get(key), diagnostics)
+        for key in ((state, household, month) for state in facts["states"] for household in facts["households"] for month in facts["months"])
+    ]
+    used = {(row["explanation"], row["household"], row["month"], row["state"]) for row in rows if row["status"] == EXPLAINED}
+    lapsed = [
+        {"explanation": name, "household": case["household"], "month": case["month"], "state": state}
+        for name, entry in explanations["explanations"].items() for case in entry["cases"]
+        for state, kind in kinds.items()
+        if case["when"] == kind and _applies(case["programs"], state)
+        and (name, case["household"], case["month"], state) not in used
+    ]
+    return {
+        "scope": data["households"]["scope"],
+        "builds": {kind: [state for state in kinds if kinds[state] == kind] for kind in sorted(set(kinds.values()))},
         "counts": counts(rows),
         "counts_by_state": {state: counts([row for row in rows if row["state"] == state]) for state in facts["states"]},
         "counts_by_month": {month: counts([row for row in rows if row["month"] == month]) for month in facts["months"]},
         "state_verdicts": {
-            state: state_verdict(explanations, state, program, [row for row in rows if row["state"] == state])
-            for state, program in axiom["programs"].items()
+            state: state_verdict(explanations, state, programs[state], [row for row in rows if row["state"] == state])
+            for state in facts["states"]
         },
         "policyengine_categorical_route": categorical_route(rows),
         "explanations": {name: {key: value for key, value in entry.items() if key != "cases"} for name, entry in explanations["explanations"].items()},
         "closing_changes": explanations["changes"],
         "lapsed_explanations": lapsed,
-        "second_engine": second_engine_report(axiom),
         "rows": rows,
     }
 
@@ -1079,10 +1270,88 @@ PROGRAM_STAMP = (
 )
 
 
+def as_json(value: Any) -> Any:
+    """The value as it comes back from a results file."""
+    return json.loads(json.dumps(value))
+
+
+def worked_out_again(results: dict, data: dict) -> list[str]:
+    """Everything in the results that doesn't follow from the answers in their own
+    rows and from the programs' own data. The labels in the file aren't believed."""
+    ours, theirs, diagnostics = {}, {}, []
+    try:
+        for row in results["rows"]:
+            key = {name: row[name] for name in ("state", "household", "month")}
+            ours[tuple(key.values())], theirs[tuple(key.values())] = row["axiom"], row["policyengine"]
+            change = row.get("closing_change")
+            if change and "by_hand" not in change["answer"]:
+                diagnostics.append({**key, "explanation": row["explanation"], "changes": change["changes"], **change["answer"]})
+        again = as_json(report(data, results["programs"], ours, theirs, diagnostics))
+    except (GridError, KeyError, TypeError, AttributeError, ArithmeticError) as error:
+        return [f"the report can't be worked out again from its rows: {type(error).__name__}: {error}"]
+    held, found = as_json(results), []
+    for name, wanted in again.items():
+        if held.get(name) == wanted:
+            continue
+        if name == "rows":
+            for here, there in zip(held["rows"], wanted, strict=True):
+                if wrong := sorted(field for field in {*here, *there} if here.get(field) != there.get(field)):
+                    found.append(
+                        f"{there['state']} {there['household']} {there['month']}: {', '.join(wrong)} doesn't follow from the row's answers,"
+                        f" which make it {' '.join(filter(None, [there['status'], there.get('explanation')]))}"
+                    )
+        else:
+            here = held.get(name)
+            parts = sorted(part for part in {*wanted, *here} if here.get(part) != wanted.get(part)) if isinstance(wanted, dict) and isinstance(here, dict) else []
+            found.append(f"{name} doesn't follow from the rows and the programs{': ' if parts else ''}{', '.join(parts)}")
+    if parts := sorted({*results} ^ {*again, "schema", "stamp", "programs", "second_engine"}):
+        found.append(f"the results have other parts than a run writes: {', '.join(parts)}")
+    return found + second_engine_problems(results.get("second_engine") or {}, results["stamp"].get("second_engine") or {}, ours)
+
+
+def second_engine_problems(second: dict, stamped: dict, ours: dict) -> list[str]:
+    """Its answers aren't in the file, only its counts and the rows that aren't the
+    same. So this can hold them to each other, to the stamp and to our answers."""
+    counted = ("rows", "rows_with_the_same_answer_and_steps", "rows_it_did_not_answer", "rows_that_are_not_the_same")
+    if {name: value for name, value in second.items() if name not in counted} != stamped:
+        return ["the second engine isn't the one in the stamp"]
+    if not set(counted) & set(second):
+        return []
+    try:
+        rows, same, refused, others = (second[name] for name in counted)
+        keys = [(row["state"], row["household"], row["month"]) for row in others]
+        fits = (
+            (rows, same + len(others)) == (len(ours), len(ours)) and 0 <= refused <= len(others) and len(set(keys)) == len(keys)
+            and all(row["first"] == ours[key].get("error", ours[key].get("benefit")) for key, row in zip(keys, others, strict=True))
+        )
+    except (KeyError, TypeError, AttributeError):
+        fits = False
+    return [] if fits else ["the second engine's counts don't add up"]
+
+
+def stamp_problems(results: dict, data: dict) -> list[str]:
+    """What the stamp says beside the files and pins that lie here."""
+    stamp, found = results["stamp"], []
+    policyengine = stamp.get("policyengine") or {}
+    if results.get("schema") != RESULTS_SCHEMA:
+        found.append(f"the results' schema is {results.get('schema')}, not {RESULTS_SCHEMA}")
+    if stamp.get("data_build") != DATA_BUILD:
+        found.append(f"the stamp's data_build is {stamp.get('data_build')}")
+    if policyengine.get("lock_sha256") != sha256(GRID / "policyengine.lock"):
+        found.append("PolicyEngine ran with another lock file than the one here")
+    for package, pin in data["policyengine_inputs"]["pins"].items():
+        if policyengine.get(package) != pin:
+            found.append(f"{package} is {policyengine.get(package)}, not the pinned {pin}")
+    # One engine compiles and executes the scored rows (command_axiom).
+    if stamp.get("engine_that_executed") != stamp.get("engine_that_compiled"):
+        found.append("the engine that executed the scored rows isn't the one that compiled the programs")
+    return found
+
+
 def problems(results: dict, data: dict, both_years: list[str] | None = None) -> list[str]:
     """Everything that makes the run fail. ``both_years`` names the only programs
     that must list both fiscal years; without it each build is taken as it is."""
-    found = []
+    found = [f"{where}: no issue is filed yet, {issue}" for where, issue in issues_named(data["explanations"]) if not ISSUE.fullmatch(issue)]
     for path in STAMP:
         value: Any = results["stamp"]
         for part in path.split("."):
@@ -1094,30 +1363,32 @@ def problems(results: dict, data: dict, both_years: list[str] | None = None) -> 
             found.append(f"{name} is not a full commit: {results['stamp'].get(name)}")
     if results["stamp"].get("files") != file_hashes():
         found.append("the results come from other fact or map files than the ones here")
+    found += stamp_problems(results, data)
     for state in data["households"]["states"]:
         program = results["programs"].get(state, {})
         found += [f"{state}: the stamp has no {field}" for field in PROGRAM_STAMP if field not in program]
+    found += program_problems(data, results["programs"])
     for name in ("engine_that_compiled", "engine_that_executed"):
         if (results["stamp"].get(name) or {}).get("source_status") != "verified build receipt":
             found.append(f"{name} has no verified receipt")
     facts = data["households"]
     expected_keys = [(state, household, month) for state in facts["states"] for household in facts["households"] for month in facts["months"]]
     keys = [(row["state"], row["household"], row["month"]) for row in results["rows"]]
-    if sorted(keys) != sorted(expected_keys):
-        found.append(f"{len(keys)} rows, expected {len(expected_keys)}; missing: {sorted(set(expected_keys) - set(keys))}")
+    if keys != expected_keys:
+        found.append(f"{len(keys)} rows, expected {len(expected_keys)} in the grid's order; missing: {sorted(set(expected_keys) - set(keys))}")
+    else:
+        found += worked_out_again(results, data)
     for row in results["rows"]:
         if row["status"] in (ERROR, UNEXPLAINED, FACTS_DIFFER):
             found.append(f"{row['state']} {row['household']} {row['month']}: {row['status']}: {row['reason']}")
-    found += [f"{case['explanation']} lapsed for {case['state']} {case['household']} {case['month']}" for case in results["lapsed_explanations"]]
-    if both_years is not None and (joined := results["builds"].get("joined", [])) != sorted(both_years):
+    found += [f"{case['explanation']} lapsed for {case['state']} {case['household']} {case['month']}" for case in results.get("lapsed_explanations") or []]
+    joined = sorted(state for state, program in results["programs"].items() if build_of(program.get("years_joined") or []) == "joined")
+    if both_years is not None and joined != sorted(both_years):
         found.append(f"programs that list both fiscal years: {joined}, expected {sorted(both_years)}")
     # Each program is held to the table of its own build; one commit can mix them.
     for state in facts["states"]:
-        build = results["programs"].get(state, {}).get("build")
-        expected = data["explanations"]["expected"].get(build)
-        if build not in ("joined", "one_year"):
-            found.append(f"{state}: no expected table for the build {build!r}")
-            continue
+        build = build_of(results["programs"].get(state, {}).get("years_joined") or [])
+        expected = data["explanations"]["expected"][build]
         for own in data["explanations"]["expected"].values():
             if own.get("when") == build and state in own["programs"]:
                 expected = {**expected, "explained": own["explained"]}
@@ -1179,12 +1450,13 @@ def summary(results: dict) -> str:
     ]
     groups: dict[tuple, list[str]] = {}
     for row in results["rows"]:
-        law = sorted({row["law"]["cents_dropped"]["allotment"], row["law"]["cents_kept"]["allotment"]}) if row["scored"] else ["open"]
         answers = [(row[side] or {}).get("benefit", "none") for side in ("axiom", "policyengine")]
         status = " ".join(filter(None, [row["status"], row.get("explanation")]))
-        groups.setdefault((row["household"], row["month"], " or ".join(law), *answers, status), []).append(row["state"][3:].upper())
+        groups.setdefault((row["household"], row["month"], " or ".join(row["law"]["benefit"]), *answers, status), []).append(row["state"][3:].upper())
     for (household, month, law, ours, theirs, status), states in groups.items():
         lines.append(f"| {household} | {month} | {' '.join(states) if len(states) < 11 else 'all 11'} | {law} | {ours} | {theirs} | {status} |")
+    if undecided := [state for state in results["programs"] if any(len(row["law"]["benefit"]) > 1 for row in results["rows"] if row["state"] == state)]:
+        lines += ["", f"Law is what the household should get. Two amounts mean that the State's rounding isn't settled here ({_short(undecided)})."]
     lines += ["", "State verdicts, apart from the check:", ""]
     lines += [f"- {state[3:].upper()}: {verdict['verdict']}. {'; '.join(verdict['reasons'])}" for state, verdict in results["state_verdicts"].items()]
     second = results["second_engine"]
@@ -1215,7 +1487,11 @@ def command_compare(args: argparse.Namespace) -> int:
 
 
 def command_check(args: argparse.Namespace) -> int:
-    found = problems(json.loads(args.results.read_text()), load(), args.both_years.split() or None)
+    results, data = json.loads(args.results.read_text()), load()
+    try:
+        found = problems(results, data, args.both_years.split() or None)
+    except (KeyError, TypeError, AttributeError) as error:
+        found = [f"the file isn't one that compare writes: {type(error).__name__}: {error}"]
     for problem in found:
         print(f"FAIL {problem}", file=sys.stderr)
     print("the results are complete and as expected" if not found else f"{len(found)} problems")
