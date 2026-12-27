@@ -36377,112 +36377,274 @@ prefixes:
     candidate_priority: P4
     rationale: 7 CFR part 275 encodes SNAP State agency performance reporting, quality-control, payment-error-rate, and Federal/State administrative liability rules. PolicyEngine-US models household SNAP eligibility and benefits, not FNS and State agency administrative reporting or liability determinations; comparable exact mappings should be added only if PolicyEngine later exposes matching targets.
 
-  # State agency policy manuals and regulations are not modeled by
-  # PolicyEngine-US except where an exact mapping above says otherwise;
-  # exact entries take precedence over these jurisdiction-wide prefixes.
-  # Added for the country-monorepo consolidation (rulespec-us#395).
+  # State outputs without an exact mapping. Until 2026-12 a prefix per
+  # jurisdiction ("us-xx:") classified every such output not comparable,
+  # including outputs of programs PolicyEngine-US models for that state
+  # (SNAP, TANF, state income tax, child care, state supplements, Medicaid).
+  # Those outputs are now unmapped, so the rulespec-us oracle-coverage gate
+  # lists them as pending classification until each gets a reviewed mapping.
+  # The prefixes below keep only directories whose program could not be
+  # assigned to a PolicyEngine model from the path (original rationale), and
+  # the Colorado title 39 articles outside the income tax. "us-ms:" covers no
+  # output today and is kept whole.
 
-  - legal_id_prefix: "us-al:"
+  - legal_id_prefix: "us-al:regulations/alabama-administrative-code/660/"
     country: us
     mapping_type: not_comparable
     candidate_priority: P4
     rationale: PolicyEngine-US does not model AL agency policy manuals or state regulations at output granularity; comparable state outputs carry exact mappings which take precedence over this prefix.
 
-  - legal_id_prefix: "us-ar:"
-    country: us
-    mapping_type: not_comparable
-    candidate_priority: P4
-    rationale: PolicyEngine-US does not model AR agency policy manuals or state regulations at output granularity; comparable state outputs carry exact mappings which take precedence over this prefix.
-
-  - legal_id_prefix: "us-az:"
+  - legal_id_prefix: "us-az:regulations/aac/title-6/"
     country: us
     mapping_type: not_comparable
     candidate_priority: P4
     rationale: PolicyEngine-US does not model AZ agency policy manuals or state regulations at output granularity; comparable state outputs carry exact mappings which take precedence over this prefix.
 
-  - legal_id_prefix: "us-ca:"
+  - legal_id_prefix: "us-ca:regulations/cdss/eas/"
     country: us
     mapping_type: not_comparable
     candidate_priority: P4
     rationale: PolicyEngine-US does not model CA agency policy manuals or state regulations at output granularity; comparable state outputs carry exact mappings which take precedence over this prefix.
 
-  - legal_id_prefix: "us-co:"
+  - legal_id_prefix: "us-co:regulations/9-ccr-2503-5/"
     country: us
     mapping_type: not_comparable
     candidate_priority: P4
     rationale: PolicyEngine-US does not model CO agency policy manuals or state regulations at output granularity; comparable state outputs carry exact mappings which take precedence over this prefix.
 
-  - legal_id_prefix: "us-ct:"
+  - legal_id_prefix: "us-co:statutes/39/39-1-"
+    country: us
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: Colorado title 39 outputs outside article 22 (property, sales and use, severance, specific ownership, enterprise-zone and other business taxes, credits and administration). PolicyEngine-US models Colorado individual income tax (article 22) and payroll only; its Colorado tax variables are under gov/states/co/tax/income and gov/states/co/tax/payroll (policyengine-us 2.156.9), so it has no variable or parameter for these outputs.
+
+  - legal_id_prefix: "us-co:statutes/39/39-10-"
+    country: us
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: Colorado title 39 outputs outside article 22 (property, sales and use, severance, specific ownership, enterprise-zone and other business taxes, credits and administration). PolicyEngine-US models Colorado individual income tax (article 22) and payroll only; its Colorado tax variables are under gov/states/co/tax/income and gov/states/co/tax/payroll (policyengine-us 2.156.9), so it has no variable or parameter for these outputs.
+
+  - legal_id_prefix: "us-co:statutes/39/39-11-"
+    country: us
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: Colorado title 39 outputs outside article 22 (property, sales and use, severance, specific ownership, enterprise-zone and other business taxes, credits and administration). PolicyEngine-US models Colorado individual income tax (article 22) and payroll only; its Colorado tax variables are under gov/states/co/tax/income and gov/states/co/tax/payroll (policyengine-us 2.156.9), so it has no variable or parameter for these outputs.
+
+  - legal_id_prefix: "us-co:statutes/39/39-12-"
+    country: us
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: Colorado title 39 outputs outside article 22 (property, sales and use, severance, specific ownership, enterprise-zone and other business taxes, credits and administration). PolicyEngine-US models Colorado individual income tax (article 22) and payroll only; its Colorado tax variables are under gov/states/co/tax/income and gov/states/co/tax/payroll (policyengine-us 2.156.9), so it has no variable or parameter for these outputs.
+
+  - legal_id_prefix: "us-co:statutes/39/39-13-"
+    country: us
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: Colorado title 39 outputs outside article 22 (property, sales and use, severance, specific ownership, enterprise-zone and other business taxes, credits and administration). PolicyEngine-US models Colorado individual income tax (article 22) and payroll only; its Colorado tax variables are under gov/states/co/tax/income and gov/states/co/tax/payroll (policyengine-us 2.156.9), so it has no variable or parameter for these outputs.
+
+  - legal_id_prefix: "us-co:statutes/39/39-14-"
+    country: us
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: Colorado title 39 outputs outside article 22 (property, sales and use, severance, specific ownership, enterprise-zone and other business taxes, credits and administration). PolicyEngine-US models Colorado individual income tax (article 22) and payroll only; its Colorado tax variables are under gov/states/co/tax/income and gov/states/co/tax/payroll (policyengine-us 2.156.9), so it has no variable or parameter for these outputs.
+
+  - legal_id_prefix: "us-co:statutes/39/39-2-"
+    country: us
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: Colorado title 39 outputs outside article 22 (property, sales and use, severance, specific ownership, enterprise-zone and other business taxes, credits and administration). PolicyEngine-US models Colorado individual income tax (article 22) and payroll only; its Colorado tax variables are under gov/states/co/tax/income and gov/states/co/tax/payroll (policyengine-us 2.156.9), so it has no variable or parameter for these outputs.
+
+  - legal_id_prefix: "us-co:statutes/39/39-20-"
+    country: us
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: Colorado title 39 outputs outside article 22 (property, sales and use, severance, specific ownership, enterprise-zone and other business taxes, credits and administration). PolicyEngine-US models Colorado individual income tax (article 22) and payroll only; its Colorado tax variables are under gov/states/co/tax/income and gov/states/co/tax/payroll (policyengine-us 2.156.9), so it has no variable or parameter for these outputs.
+
+  - legal_id_prefix: "us-co:statutes/39/39-21-"
+    country: us
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: Colorado title 39 outputs outside article 22 (property, sales and use, severance, specific ownership, enterprise-zone and other business taxes, credits and administration). PolicyEngine-US models Colorado individual income tax (article 22) and payroll only; its Colorado tax variables are under gov/states/co/tax/income and gov/states/co/tax/payroll (policyengine-us 2.156.9), so it has no variable or parameter for these outputs.
+
+  - legal_id_prefix: "us-co:statutes/39/39-24-"
+    country: us
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: Colorado title 39 outputs outside article 22 (property, sales and use, severance, specific ownership, enterprise-zone and other business taxes, credits and administration). PolicyEngine-US models Colorado individual income tax (article 22) and payroll only; its Colorado tax variables are under gov/states/co/tax/income and gov/states/co/tax/payroll (policyengine-us 2.156.9), so it has no variable or parameter for these outputs.
+
+  - legal_id_prefix: "us-co:statutes/39/39-26-"
+    country: us
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: Colorado title 39 outputs outside article 22 (property, sales and use, severance, specific ownership, enterprise-zone and other business taxes, credits and administration). PolicyEngine-US models Colorado individual income tax (article 22) and payroll only; its Colorado tax variables are under gov/states/co/tax/income and gov/states/co/tax/payroll (policyengine-us 2.156.9), so it has no variable or parameter for these outputs.
+
+  - legal_id_prefix: "us-co:statutes/39/39-27-"
+    country: us
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: Colorado title 39 outputs outside article 22 (property, sales and use, severance, specific ownership, enterprise-zone and other business taxes, credits and administration). PolicyEngine-US models Colorado individual income tax (article 22) and payroll only; its Colorado tax variables are under gov/states/co/tax/income and gov/states/co/tax/payroll (policyengine-us 2.156.9), so it has no variable or parameter for these outputs.
+
+  - legal_id_prefix: "us-co:statutes/39/39-28-"
+    country: us
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: Colorado title 39 outputs outside article 22 (property, sales and use, severance, specific ownership, enterprise-zone and other business taxes, credits and administration). PolicyEngine-US models Colorado individual income tax (article 22) and payroll only; its Colorado tax variables are under gov/states/co/tax/income and gov/states/co/tax/payroll (policyengine-us 2.156.9), so it has no variable or parameter for these outputs.
+
+  - legal_id_prefix: "us-co:statutes/39/39-29-"
+    country: us
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: Colorado title 39 outputs outside article 22 (property, sales and use, severance, specific ownership, enterprise-zone and other business taxes, credits and administration). PolicyEngine-US models Colorado individual income tax (article 22) and payroll only; its Colorado tax variables are under gov/states/co/tax/income and gov/states/co/tax/payroll (policyengine-us 2.156.9), so it has no variable or parameter for these outputs.
+
+  - legal_id_prefix: "us-co:statutes/39/39-3-"
+    country: us
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: Colorado title 39 outputs outside article 22 (property, sales and use, severance, specific ownership, enterprise-zone and other business taxes, credits and administration). PolicyEngine-US models Colorado individual income tax (article 22) and payroll only; its Colorado tax variables are under gov/states/co/tax/income and gov/states/co/tax/payroll (policyengine-us 2.156.9), so it has no variable or parameter for these outputs.
+
+  - legal_id_prefix: "us-co:statutes/39/39-30-"
+    country: us
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: Colorado title 39 outputs outside article 22 (property, sales and use, severance, specific ownership, enterprise-zone and other business taxes, credits and administration). PolicyEngine-US models Colorado individual income tax (article 22) and payroll only; its Colorado tax variables are under gov/states/co/tax/income and gov/states/co/tax/payroll (policyengine-us 2.156.9), so it has no variable or parameter for these outputs.
+
+  - legal_id_prefix: "us-co:statutes/39/39-31-"
+    country: us
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: Colorado title 39 outputs outside article 22 (property, sales and use, severance, specific ownership, enterprise-zone and other business taxes, credits and administration). PolicyEngine-US models Colorado individual income tax (article 22) and payroll only; its Colorado tax variables are under gov/states/co/tax/income and gov/states/co/tax/payroll (policyengine-us 2.156.9), so it has no variable or parameter for these outputs.
+
+  - legal_id_prefix: "us-co:statutes/39/39-32-"
+    country: us
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: Colorado title 39 outputs outside article 22 (property, sales and use, severance, specific ownership, enterprise-zone and other business taxes, credits and administration). PolicyEngine-US models Colorado individual income tax (article 22) and payroll only; its Colorado tax variables are under gov/states/co/tax/income and gov/states/co/tax/payroll (policyengine-us 2.156.9), so it has no variable or parameter for these outputs.
+
+  - legal_id_prefix: "us-co:statutes/39/39-36-"
+    country: us
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: Colorado title 39 outputs outside article 22 (property, sales and use, severance, specific ownership, enterprise-zone and other business taxes, credits and administration). PolicyEngine-US models Colorado individual income tax (article 22) and payroll only; its Colorado tax variables are under gov/states/co/tax/income and gov/states/co/tax/payroll (policyengine-us 2.156.9), so it has no variable or parameter for these outputs.
+
+  - legal_id_prefix: "us-co:statutes/39/39-37-"
+    country: us
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: Colorado title 39 outputs outside article 22 (property, sales and use, severance, specific ownership, enterprise-zone and other business taxes, credits and administration). PolicyEngine-US models Colorado individual income tax (article 22) and payroll only; its Colorado tax variables are under gov/states/co/tax/income and gov/states/co/tax/payroll (policyengine-us 2.156.9), so it has no variable or parameter for these outputs.
+
+  - legal_id_prefix: "us-co:statutes/39/39-4-"
+    country: us
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: Colorado title 39 outputs outside article 22 (property, sales and use, severance, specific ownership, enterprise-zone and other business taxes, credits and administration). PolicyEngine-US models Colorado individual income tax (article 22) and payroll only; its Colorado tax variables are under gov/states/co/tax/income and gov/states/co/tax/payroll (policyengine-us 2.156.9), so it has no variable or parameter for these outputs.
+
+  - legal_id_prefix: "us-co:statutes/39/39-5-"
+    country: us
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: Colorado title 39 outputs outside article 22 (property, sales and use, severance, specific ownership, enterprise-zone and other business taxes, credits and administration). PolicyEngine-US models Colorado individual income tax (article 22) and payroll only; its Colorado tax variables are under gov/states/co/tax/income and gov/states/co/tax/payroll (policyengine-us 2.156.9), so it has no variable or parameter for these outputs.
+
+  - legal_id_prefix: "us-co:statutes/39/39-6-"
+    country: us
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: Colorado title 39 outputs outside article 22 (property, sales and use, severance, specific ownership, enterprise-zone and other business taxes, credits and administration). PolicyEngine-US models Colorado individual income tax (article 22) and payroll only; its Colorado tax variables are under gov/states/co/tax/income and gov/states/co/tax/payroll (policyengine-us 2.156.9), so it has no variable or parameter for these outputs.
+
+  - legal_id_prefix: "us-co:statutes/39/39-7-"
+    country: us
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: Colorado title 39 outputs outside article 22 (property, sales and use, severance, specific ownership, enterprise-zone and other business taxes, credits and administration). PolicyEngine-US models Colorado individual income tax (article 22) and payroll only; its Colorado tax variables are under gov/states/co/tax/income and gov/states/co/tax/payroll (policyengine-us 2.156.9), so it has no variable or parameter for these outputs.
+
+  - legal_id_prefix: "us-co:statutes/39/39-8-"
+    country: us
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: Colorado title 39 outputs outside article 22 (property, sales and use, severance, specific ownership, enterprise-zone and other business taxes, credits and administration). PolicyEngine-US models Colorado individual income tax (article 22) and payroll only; its Colorado tax variables are under gov/states/co/tax/income and gov/states/co/tax/payroll (policyengine-us 2.156.9), so it has no variable or parameter for these outputs.
+
+  - legal_id_prefix: "us-co:statutes/39/39-9-"
+    country: us
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: Colorado title 39 outputs outside article 22 (property, sales and use, severance, specific ownership, enterprise-zone and other business taxes, credits and administration). PolicyEngine-US models Colorado individual income tax (article 22) and payroll only; its Colorado tax variables are under gov/states/co/tax/income and gov/states/co/tax/payroll (policyengine-us 2.156.9), so it has no variable or parameter for these outputs.
+
+  - legal_id_prefix: "us-ct:policies/dss/program-standards/"
     country: us
     mapping_type: not_comparable
     candidate_priority: P4
     rationale: PolicyEngine-US does not model CT agency policy manuals or state regulations at output granularity; comparable state outputs carry exact mappings which take precedence over this prefix.
 
-  - legal_id_prefix: "us-dc:"
+  - legal_id_prefix: "us-ct:policies/dss/upm/"
     country: us
     mapping_type: not_comparable
     candidate_priority: P4
-    rationale: PolicyEngine-US does not model every District statute, agency manual, regulation, or source-level output one to one; independently reviewed comparable outputs carry exact mappings which take precedence over this jurisdiction-wide fallback.
+    rationale: PolicyEngine-US does not model CT agency policy manuals or state regulations at output granularity; comparable state outputs carry exact mappings which take precedence over this prefix.
 
-  - legal_id_prefix: "us-de:"
+  - legal_id_prefix: "us-ct:statutes/17b-104#"
+    country: us
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: PolicyEngine-US does not model CT agency policy manuals or state regulations at output granularity; comparable state outputs carry exact mappings which take precedence over this prefix.
+
+  - legal_id_prefix: "us-de:regulations/title-16/4000-financial-responsibility/"
     country: us
     mapping_type: not_comparable
     candidate_priority: P4
     rationale: PolicyEngine-US does not model DE agency policy manuals or state regulations at output granularity; comparable state outputs carry exact mappings which take precedence over this prefix.
 
-  - legal_id_prefix: "us-fl:"
+  - legal_id_prefix: "us-fl:policies/dcf/ess-program-policy-manual/1400-technical-requirements-cic-rap/"
     country: us
     mapping_type: not_comparable
     candidate_priority: P4
     rationale: PolicyEngine-US does not model FL agency policy manuals or state regulations at output granularity; comparable state outputs carry exact mappings which take precedence over this prefix.
 
-  - legal_id_prefix: "us-ga:"
+  - legal_id_prefix: "us-fl:policies/dcf/ess-program-policy-manual/1600-assets-cic-rap/"
     country: us
     mapping_type: not_comparable
     candidate_priority: P4
-    rationale: PolicyEngine-US does not model GA agency policy manuals or state regulations at output granularity; comparable state outputs carry exact mappings which take precedence over this prefix.
+    rationale: PolicyEngine-US does not model FL agency policy manuals or state regulations at output granularity; comparable state outputs carry exact mappings which take precedence over this prefix.
 
-  - legal_id_prefix: "us-id:"
+  - legal_id_prefix: "us-fl:policies/dcf/ess-program-policy-manual/200-general-program-information/"
     country: us
     mapping_type: not_comparable
     candidate_priority: P4
-    rationale: PolicyEngine-US does not model ID agency policy manuals or state regulations at output granularity; comparable state outputs carry exact mappings which take precedence over this prefix.
+    rationale: PolicyEngine-US does not model FL agency policy manuals or state regulations at output granularity; comparable state outputs carry exact mappings which take precedence over this prefix.
 
-  - legal_id_prefix: "us-il:"
+  - legal_id_prefix: "us-fl:policies/dcf/ess-program-policy-manual/2400-budgeting-income/"
+    country: us
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: PolicyEngine-US does not model FL agency policy manuals or state regulations at output granularity; comparable state outputs carry exact mappings which take precedence over this prefix.
+
+  - legal_id_prefix: "us-fl:policies/dcf/ess-program-policy-manual/2600-calculation-of-benefits/"
+    country: us
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: PolicyEngine-US does not model FL agency policy manuals or state regulations at output granularity; comparable state outputs carry exact mappings which take precedence over this prefix.
+
+  - legal_id_prefix: "us-fl:policies/dcf/ess-program-policy-manual/appendix-a-12-state-funded-programs-eligibility-standards/"
+    country: us
+    mapping_type: not_comparable
+    candidate_priority: P4
+    rationale: PolicyEngine-US does not model FL agency policy manuals or state regulations at output granularity; comparable state outputs carry exact mappings which take precedence over this prefix.
+
+  - legal_id_prefix: "us-il:policies/dhs/csmm/"
     country: us
     mapping_type: not_comparable
     candidate_priority: P4
     rationale: PolicyEngine-US does not model IL statutes, agency policy manuals, or state regulations at output granularity; comparable state outputs carry exact mappings which take precedence over this prefix.
 
-  - legal_id_prefix: "us-in:"
+  - legal_id_prefix: "us-in:statutes/12-15-32-6#"
     country: us
     mapping_type: not_comparable
     candidate_priority: P4
     rationale: PolicyEngine-US does not model IN agency policy manuals or state regulations at output granularity; comparable state outputs carry exact mappings which take precedence over this prefix.
 
-  - legal_id_prefix: "us-ks:"
+  - legal_id_prefix: "us-in:statutes/12-15-32-6/"
     country: us
     mapping_type: not_comparable
     candidate_priority: P4
-    rationale: PolicyEngine-US does not model every Kansas statute, agency manual, regulation, or source-level output one to one; independently reviewed comparable outputs carry exact mappings which take precedence over this jurisdiction-wide fallback.
-
-  - legal_id_prefix: "us-ma:"
-    country: us
-    mapping_type: not_comparable
-    candidate_priority: P4
-    rationale: PolicyEngine-US does not model MA agency policy manuals or state regulations at output granularity; comparable state outputs carry exact mappings which take precedence over this prefix.
-
-  - legal_id_prefix: "us-md:"
-    country: us
-    mapping_type: not_comparable
-    candidate_priority: P4
-    rationale: PolicyEngine-US does not model MD agency policy manuals or state regulations at output granularity; comparable state outputs carry exact mappings which take precedence over this prefix.
-
-  - legal_id_prefix: "us-mn:"
-    country: us
-    mapping_type: not_comparable
-    candidate_priority: P4
-    rationale: PolicyEngine-US does not model every Minnesota statute, agency policy manual, or state regulation at output granularity; independently reviewed comparable outputs carry exact mappings which take precedence over this jurisdiction-wide fallback.
+    rationale: PolicyEngine-US does not model IN agency policy manuals or state regulations at output granularity; comparable state outputs carry exact mappings which take precedence over this prefix.
 
   - legal_id_prefix: "us-ms:"
     country: us
@@ -36490,74 +36652,14 @@ prefixes:
     candidate_priority: P4
     rationale: PolicyEngine-US does not model every MS statute, agency policy manual, or state regulation at output granularity; comparable state outputs carry exact mappings which take precedence over this prefix.
 
-  - legal_id_prefix: "us-mt:"
-    country: us
-    mapping_type: not_comparable
-    candidate_priority: P4
-    rationale: PolicyEngine-US does not model every Montana statute, agency policy manual, or state regulation at output granularity; independently reviewed comparable outputs carry exact mappings which take precedence over this jurisdiction-wide fallback.
-
-  - legal_id_prefix: "us-ut:"
-    country: us
-    mapping_type: not_comparable
-    candidate_priority: P4
-    rationale: PolicyEngine-US does not model every Utah statute, agency policy manual, or state regulation at output granularity; comparable state outputs carry exact mappings which take precedence over this prefix.
-
-  - legal_id_prefix: "us-nc:"
-    country: us
-    mapping_type: not_comparable
-    candidate_priority: P4
-    rationale: PolicyEngine-US does not model NC agency policy manuals or state regulations at output granularity; comparable state outputs carry exact mappings which take precedence over this prefix.
-
-  - legal_id_prefix: "us-nh:"
+  - legal_id_prefix: "us-nh:regulations/he-w-700/742/"
     country: us
     mapping_type: not_comparable
     candidate_priority: P4
     rationale: PolicyEngine-US does not model NH agency policy manuals or state regulations at output granularity; comparable state outputs carry exact mappings which take precedence over this prefix.
 
-  - legal_id_prefix: "us-nj:"
-    country: us
-    mapping_type: not_comparable
-    candidate_priority: P4
-    rationale: PolicyEngine-US does not model NJ agency policy manuals or state regulations at output granularity; comparable state outputs carry exact mappings which take precedence over this prefix.
-
-  - legal_id_prefix: "us-ny:"
-    country: us
-    mapping_type: not_comparable
-    candidate_priority: P4
-    rationale: PolicyEngine-US does not model NY agency policy manuals or state regulations at output granularity; comparable state outputs carry exact mappings which take precedence over this prefix.
-
-  - legal_id_prefix: "us-oh:"
-    country: us
-    mapping_type: not_comparable
-    candidate_priority: P4
-    rationale: PolicyEngine-US does not model every Ohio statute, agency policy manual, or state regulation at output granularity; comparable state outputs carry exact mappings which take precedence over this prefix.
-
-  - legal_id_prefix: "us-ok:"
-    country: us
-    mapping_type: not_comparable
-    candidate_priority: P4
-    rationale: PolicyEngine-US does not model OK agency policy manuals or state regulations at output granularity; comparable state outputs carry exact mappings which take precedence over this prefix.
-
-  - legal_id_prefix: "us-pa:"
-    country: us
-    mapping_type: not_comparable
-    candidate_priority: P4
-    rationale: PolicyEngine-US does not model PA agency policy manuals or state regulations at output granularity; comparable state outputs carry exact mappings which take precedence over this prefix.
-
-  - legal_id_prefix: "us-sc:"
-    country: us
-    mapping_type: not_comparable
-    candidate_priority: P4
-    rationale: PolicyEngine-US does not model SC agency policy manuals or state regulations at output granularity; comparable state outputs carry exact mappings which take precedence over this prefix.
-
-  - legal_id_prefix: "us-tn:"
+  - legal_id_prefix: "us-tn:regulations/1240-01/04/"
     country: us
     mapping_type: not_comparable
     candidate_priority: P4
     rationale: PolicyEngine-US does not model TN agency policy manuals or state regulations at output granularity; comparable state outputs carry exact mappings which take precedence over this prefix.
-
-  - legal_id_prefix: "us-tx:"
-    country: us
-    mapping_type: not_comparable
-    candidate_priority: P4
-    rationale: PolicyEngine-US does not model TX agency policy manuals or state regulations at output granularity; comparable state outputs carry exact mappings which take precedence over this prefix.

@@ -121,12 +121,9 @@ def test_pennsylvania_exact_mappings_precede_reviewed_broad_fallback() -> None:
         f"{MODULE}#unmapped_diagnostic",
         country="us",
     )
-    assert broad is not None
-    assert broad.legal_id == "us-pa:"
-    assert broad.match_type == "prefix"
-    assert broad.mapping_type == "not_comparable"
-    assert broad.candidate_priority == "P4"
-    assert broad.rationale == FALLBACK_RATIONALE
+    # The jurisdiction-wide "us-xx:" fallback was split by program (2026-12):
+    # this output is now unmapped, so rulespec-us declares it pending.
+    assert broad is None
 
 
 @pytest.mark.parametrize("program", [None, "tax"])
