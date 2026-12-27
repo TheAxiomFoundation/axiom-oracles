@@ -29,6 +29,9 @@ name: SNAP QC live replay
 #   data      the PUF zip pinned in SNAP_QC_PINS
 #             (axiom_oracles/populations/snap_qc.py), cached per pin and
 #             re-verified against the pin's sha256 before every extraction.
+#             A person downloads the zip in a browser; no job asks that site.
+#             Without a cached zip, the prepare job stops with a sentence that
+#             says where the zip belongs, and no suite is replayed.
 #
 # scripts/snap_qc_replay.py selects the suites: every REQUIRED_SUITES entry,
 # plus each PENDING_SUITES entry once its composition lands on rulespec-us
@@ -189,7 +192,7 @@ jobs:
           path: puf-archive
           key: ${{ steps.suites.outputs.puf_cache_key }}
 
-      - name: Fetch and verify pinned PUF
+      - name: Verify and extract pinned PUF
         working-directory: axiom-oracles
         run: >-
           uv run scripts/snap_qc_replay.py fetch-puf

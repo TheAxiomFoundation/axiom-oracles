@@ -28,12 +28,12 @@ def _load_preflight():
 
 @pytest.fixture
 def isolated(monkeypatch, tmp_path):
-    """Point the default cache at tmp_path, clear the variable, block downloads."""
+    """Point the default cache at tmp_path, clear the variable, block requests."""
     monkeypatch.setattr(snap_qc, "_cache_dir", lambda: tmp_path / "cache")
     monkeypatch.delenv(snap_qc.DATA_DIR_ENV_VAR, raising=False)
 
     def exploding_get(*args, **kwargs):  # pragma: no cover - must not run
-        raise AssertionError("the preflight must not download")
+        raise AssertionError("the preflight must not ask a website")
 
     requests_stub = types.ModuleType("requests")
     requests_stub.get = exploding_get
@@ -87,7 +87,7 @@ def test_preflight_names_a_data_dir_without_the_csv(isolated, monkeypatch):
     )
 
 
-def test_preflight_never_downloads_into_an_empty_default_cache(isolated, monkeypatch):
+def test_preflight_never_extracts_into_an_empty_default_cache(isolated, monkeypatch):
     preflight = _load_preflight()
     cache = isolated / "cache"
     monkeypatch.setattr(sys, "argv", ["snap_qc_preflight.py", "--state-fips", "8"])
@@ -97,11 +97,11 @@ def test_preflight_never_downloads_into_an_empty_default_cache(isolated, monkeyp
 
     message = str(excinfo.value.code)
     assert message.startswith(f"{cache}, the default cache, holds no qc_pub_fy2024.csv")
-    assert "does not download" in message
+    assert "does not extract" in message
     assert not cache.exists()
 
 
-def test_preflight_names_the_call_that_downloads_into_the_default_cache(
+def test_preflight_names_the_call_that_extracts_into_the_default_cache(
     isolated, monkeypatch
 ):
     preflight = _load_preflight()
@@ -122,8 +122,8 @@ def test_preflight_names_the_call_that_downloads_into_the_default_cache(
     message = str(excinfo.value.code)
     assert message.startswith(f"{stale} does not match the FY2024 pin")
     assert (
-        f"Or delete {stale}, and the next load_qc_units call downloads the "
-        "pinned posting into this cache." in message
+        f"Or delete {stale}, and the next load_qc_units call extracts the stored "
+        "zip in this cache's archives directory." in message
     )
 
 
