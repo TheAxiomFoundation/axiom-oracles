@@ -2,7 +2,7 @@
 
 These are twelve pages of the Social Security Administration's Program Operations Manual System (POMS). The text is SSA's own, and each file is the page as SSA served it on the day it was captured.
 
-`known-source-conflicts.yaml` in rulespec-us quotes them. Its check fetches each page from this folder at a fixed commit, compares the SHA-256 and looks for the quote word for word. The worked cases of the same entries are in `tests/test_source_conflict_worked_cases.py`.
+`known-source-conflicts.yaml` in rulespec-us quotes them. The pages are here for its check, which fetches a page at a fixed commit, compares the SHA-256 and looks for the quote word for word. Worked cases for eight of its entries are in `tests/test_source_conflict_worked_cases.py`.
 
 Don't edit a page: the check compares every byte. A newer version of a page gets a file of its own.
 

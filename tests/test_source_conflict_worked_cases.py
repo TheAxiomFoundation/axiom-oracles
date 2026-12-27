@@ -1,9 +1,9 @@
 """Worked cases of eight Social Security entries in rulespec-us's source-conflict register.
 
-Each entry of `known-source-conflicts.yaml` records the readings of a disputed rule and an invented
-case that shows what the difference is worth. The register asks for a test that computes the amount.
-These are the tests. Each one works out the same case under each reading, by hand, from the rules
-that its comments name. The people and amounts are invented.
+Each of these eight entries records the readings of a disputed rule and an invented case that shows
+what the difference is worth. The register asks for a test that computes the amount. These are the
+tests. Each one works out the same case under each reading, by hand, from the rules that its comments
+name. The people and amounts are invented.
 
 A reduction for age goes up to the next 10 cents and a benefit down, the rule for months after
 May 1982 (POMS RS 00601.020). The case of 1973 comes out in whole dollars either way. The amounts
@@ -111,7 +111,8 @@ def test_a_widow_born_in_1911_with_full_retirement_age_65_or_62():
 
 def test_a_widows_months_with_a_child_in_care_credited_or_not():
     primary_insurance_amount = money("1000")
-    # She claims at 64 with full retirement age 67. Six months had a child in her care.
+    # She claims at 64 with full retirement age 67. Six months had a child in her care. Her benefit
+    # was never raised to the mother's rate in them.
     months, months_from_60, child_in_care = 36, 84, 6
 
     def monthly_benefit(credited):
