@@ -3577,6 +3577,144 @@ rules:
         assert "7 CFR part 275" in str(item["rationale"])
 
 
+_TARIFF_RULESPEC = """format: rulespec/v1
+rules:
+  - name: line_general_rate
+    kind: parameter
+    dtype: Rate
+    versions:
+      - effective_from: '2026-01-01'
+        formula: 0.05
+"""
+
+# One file under each tariff prefix, and siblings that share a string prefix
+# with a tariff prefix but sit outside its directory, so a prefix that loses
+# its trailing "/" or "#" classifies them and fails this test.
+_TARIFF_FILES = {
+    "us/policies/cbp/us-tariff-schedule/generated/ch72.yaml": True,
+    "us/policies/cbp/us-tariff-duty/composition.yaml": True,
+    "us/policies/cbp/us-tariff-duty/de-minimis/postal.yaml": True,
+    "us/policies/usitc/us-tariff-duty/lines/7202-11-10-00.yaml": True,
+    "us/policies/usitc/us-tariff-duty/overlays/ieepa/baseline.yaml": True,
+    "us/policies/usitc/us-tariff-incidence/generated/note16.yaml": True,
+    "us/statutes/19/1321.yaml": True,
+    "us/policies/cbp/us-tariff-schedule-notes.yaml": False,
+    "us/policies/cbp/entry-summary.yaml": False,
+    "us/policies/usitc/us-tariff-incidences/other.yaml": False,
+    "us/statutes/19/1321/a.yaml": False,
+    "us/statutes/19/1322.yaml": False,
+}
+
+
+def test_policyengine_coverage_classifies_us_tariff_prefixes(tmp_path):
+    root = tmp_path / "rulespec-us"
+    for relative in _TARIFF_FILES:
+        _write_rulespec_file(root / relative, _TARIFF_RULESPEC)
+    _write_rulespec_file(
+        root / "programs/us/us-tariff-schedule/ch72.yaml",
+        "program: us/us-tariff-schedule/ch72\noutputs:\n  - line_general_rate\n",
+    )
+    _write_rulespec_file(
+        root / "programs/us/us-tariff-duty/fy-2026.yaml",
+        "program: us/us-tariff-duty\noutputs:\n  - us_tariff_duty\n",
+    )
+    _write_rulespec_file(
+        root / "programs/us/us-tariff-duties/fy-2026.yaml",
+        "program: us/us-tariff-duties\noutputs:\n  - us_tariff_duty\n",
+    )
+
+    report = build_policyengine_coverage_report(tmp_path)
+
+    items_by_id = {item["legal_id"]: item for item in report["items"]}
+    expected = {
+        "us:"
+        + str(Path(relative).with_suffix("").relative_to("us").as_posix())
+        + "#line_general_rate": tariff
+        for relative, tariff in _TARIFF_FILES.items()
+    }
+    expected["us:programs/us-tariff-schedule/ch72/ch72#line_general_rate"] = True
+    expected["us:programs/us-tariff-duty/fy-2026#us_tariff_duty"] = True
+    expected["us:programs/us-tariff-duties/fy-2026#us_tariff_duty"] = False
+    assert set(items_by_id) == set(expected)
+    for legal_id, tariff in expected.items():
+        item = items_by_id[legal_id]
+        if tariff:
+            assert item["status"] == "known_not_comparable", legal_id
+            assert item["mapping_type"] == "not_comparable", legal_id
+            assert item["program"] == "tariff", legal_id
+            assert item["candidate_priority"] == "P4", legal_id
+            assert "no tariff schedule, customs duty or tariff incidence model" in (
+                str(item["rationale"])
+            ), legal_id
+        else:
+            assert item["status"] == "unmapped", legal_id
+            assert item["mapping_type"] is None, legal_id
+
+
+_BANKING_STATUTE_SECTIONS = (
+    "1463",
+    "1467a",
+    "1467b",
+    "1712a",
+    "1761b",
+    "1820",
+    "1823",
+    "1831f",
+    "1842",
+    "1852",
+    "2903",
+    "3338",
+    "3342",
+    "3350",
+    "375b",
+)
+# Title 12 housing sections (FHA insurance, rent supplements, counseling) and
+# sections that share a string prefix with a classified one stay unmapped.
+_UNCLASSIFIED_TITLE_12 = (
+    "us/statutes/12/1701s.yaml",
+    "us/statutes/12/1703.yaml",
+    "us/statutes/12/1715l.yaml",
+    "us/statutes/12/1467.yaml",
+    "us/statutes/12/18231.yaml",
+    "us/statutes/12/1463/a.yaml",
+    "us/regulations/12-cfr/1002/4.yaml",
+    "us/regulations/12-cfr/10050/1.yaml",
+)
+
+
+def test_policyengine_coverage_classifies_banking_prefixes(tmp_path):
+    root = tmp_path / "rulespec-us"
+    classified = [
+        f"us/statutes/12/{section}.yaml" for section in _BANKING_STATUTE_SECTIONS
+    ]
+    classified += [
+        "us/regulations/12-cfr/1005/6.yaml",
+        "us/regulations/12-cfr/1005/11.yaml",
+        "us/regulations/12-cfr/1006/38.yaml",
+    ]
+    for relative in (*classified, *_UNCLASSIFIED_TITLE_12):
+        _write_rulespec_file(root / relative, _TARIFF_RULESPEC)
+
+    report = build_policyengine_coverage_report(tmp_path)
+
+    items_by_id = {item["legal_id"]: item for item in report["items"]}
+
+    def legal_id(relative: str) -> str:
+        path = Path(relative).with_suffix("").relative_to("us").as_posix()
+        return f"us:{path}#line_general_rate"
+
+    assert set(items_by_id) == {
+        legal_id(relative) for relative in (*classified, *_UNCLASSIFIED_TITLE_12)
+    }
+    for relative in classified:
+        item = items_by_id[legal_id(relative)]
+        assert item["status"] == "known_not_comparable", relative
+        assert item["program"] == "banking", relative
+        assert "not banking, deposit insurance" in str(item["rationale"]), relative
+    for relative in _UNCLASSIFIED_TITLE_12:
+        assert items_by_id[legal_id(relative)]["status"] == "unmapped", relative
+
+
 def test_policyengine_coverage_classifies_conclusive_agency_determinations(
     tmp_path,
 ):
