@@ -226,10 +226,12 @@ PDF p.18). Demonstration-state components
   own hash, as `ARCHIVE/<zip sha256>.zip`, and run
   `uv run scripts/snap_qc_replay.py fetch-puf --fiscal-year {YYYY}
   --archive-dir ARCHIVE --data-dir=<dir>` from the repository root. `fetch-puf`
-  checks the zip against the pin and extracts the CSV. When the zip is missing
-  or its sha256 differs from the pin, `fetch-puf` stops with one sentence that
-  says where the zip belongs, extracts nothing and leaves a file at that name as
-  it is. For a year whose pin records `csv_sha256`, it also checks the extracted
+  checks the zip against the pin and extracts the CSV. When a year's zip is
+  missing or its sha256 differs from the pin, `fetch-puf` stops with one sentence
+  that says where the zip belongs, extracts nothing for that year and leaves a
+  file at that name as it is. It takes several years one after the other, so the
+  CSV of an earlier year stays. The loader needs the zip only to extract: a CSV
+  that is in place and matches its pin loads without one. For a year whose pin records `csv_sha256`, it also checks the extracted
   CSV against that hash; pass `<dir>` as `data_dir` or set
   `AXIOM_SNAP_QC_DATA_DIR` to it, and a directory that already holds a matching
   CSV works as well. For FY2023, whose pin records none, it prints the extracted

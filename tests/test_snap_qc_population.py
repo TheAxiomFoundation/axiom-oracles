@@ -83,13 +83,21 @@ def trust_csv(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _no_connection(monkeypatch):
-    """Fail a test whose code imports ``requests`` or opens a connection."""
+    """Fail a test whose code imports ``requests`` or tries a connection.
+
+    A caught error doesn't hide the attempt: the fixture looks at the end.
+    """
+    attempts: list[tuple] = []
 
     def refuse(*args, **kwargs):  # pragma: no cover - must not run
+        attempts.append(args)
         raise AssertionError("the loader must not open a connection")
 
     monkeypatch.setattr(socket.socket, "connect", refuse)
+    monkeypatch.setattr(socket, "getaddrinfo", refuse)
     monkeypatch.setitem(sys.modules, "requests", None)
+    yield
+    assert attempts == []
 
 
 # Real QC column names the fixture populates; every other column defaults to
@@ -676,6 +684,32 @@ def test_fetch_pinned_puf_extracts_the_stored_zip_on_every_call(
     assert stored.read_bytes() == payload
 
 
+def test_the_extraction_reads_the_bytes_that_passed_the_pin(
+    tmp_path, monkeypatch
+) -> None:
+    _, stored, csv_bytes = _stored_zip(monkeypatch, tmp_path / "archive")
+    other = _zip_bytes(_stale_text())
+    real_read = Path.read_bytes
+
+    def read_then_swap(path: Path) -> bytes:
+        data = real_read(path)
+        if path == stored:
+            # Another process replaces the zip right after the loader read it.
+            stored.write_bytes(other)
+        return data
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "read_bytes", read_then_swap)
+        path = fetch_pinned_puf(2024, tmp_path / "data", archive_dir=stored.parent)
+    assert path.read_bytes() == csv_bytes
+    assert stored.read_bytes() == other
+
+    # The next call checks the zip again and refuses the replacement.
+    with pytest.raises(snap_qc.SnapQcArchiveError, match="is not the pinned FY2024"):
+        fetch_pinned_puf(2024, tmp_path / "data", archive_dir=stored.parent)
+    assert path.read_bytes() == csv_bytes
+
+
 def test_a_missing_zip_stops_with_one_sentence_that_names_its_place(
     tmp_path, monkeypatch
 ) -> None:
@@ -751,6 +785,31 @@ def test_a_cold_cache_load_without_the_zip_stops_and_releases_the_lock(
         fcntl.flock(fd, fcntl.LOCK_UN)
     finally:
         os.close(fd)
+
+
+@pytest.mark.parametrize("keyword", ["extract", "download"])
+def test_a_caller_can_keep_the_loader_from_extracting(
+    tmp_path, monkeypatch, keyword
+) -> None:
+    cache = tmp_path / "cache"
+    _, stored, csv_bytes = _stored_zip(monkeypatch, cache / "archives")
+    monkeypatch.setattr(snap_qc, "_cache_dir", lambda: cache)
+    monkeypatch.delenv(DATA_DIR_ENV_VAR, raising=False)
+
+    # "download" is the earlier name of the same argument.
+    with (
+        pytest.raises(FileNotFoundError, match="does not extract"),
+        snap_qc.open_verified_qc_csv(2024, **{keyword: False}),
+    ):
+        pass  # pragma: no cover - the CSV is missing
+    assert [entry.name for entry in cache.iterdir()] == ["archives"]
+
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "qc_pub_fy2024.csv").write_bytes(csv_bytes)
+    with snap_qc.open_verified_qc_csv(
+        2024, tmp_path / "data", **{keyword: False}
+    ) as (handle, _):
+        assert handle.read() == csv_bytes
 
 
 def test_fetch_pinned_puf_refuses_an_unpinned_year(tmp_path) -> None:

@@ -1293,6 +1293,7 @@ def open_verified_qc_csv(
     data_dir: str | Path | None = None,
     *,
     extract: bool = True,
+    download: bool | None = None,
 ) -> Iterator[tuple[BinaryIO, QcCsvSource]]:
     """Read a fiscal year's PUF CSV once and yield those bytes if they match the pin.
 
@@ -1307,8 +1308,12 @@ def open_verified_qc_csv(
     ``csv_sha256`` (:func:`require_csv_pin`, before any lookup)
     and for a CSV whose hash differs from the pin (with nothing written to
     replace it). ``extract`` False keeps the call from writing the CSV into
-    the default cache (:func:`_resolve_csv_path`).
+    the default cache (:func:`_resolve_csv_path`). ``download`` is the earlier
+    name of ``extract`` and still works: False means the same. No value of it
+    downloads anything.
     """
+    if download is not None:
+        extract = extract and download
     pin = require_csv_pin(fiscal_year)
     path, setting = _resolve_csv_path(pin, data_dir, extract=extract)
     with open(path, "rb") as handle:
