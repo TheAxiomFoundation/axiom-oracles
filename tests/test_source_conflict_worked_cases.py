@@ -5,6 +5,10 @@ what the difference is worth. The register asks for a test that computes the amo
 tests. Each one works out the same case under each reading, by hand, from the rules that its comments
 name. The people and amounts are invented.
 
+These tests work out what each reading gives. They don't check a program, and they don't check that a
+case is refused: no rule in rulespec-us computes these results yet. Two more Social Security entries
+have no test here. Their reading is a refusal, and a refusal has no amount to work out.
+
 A reduction for age goes up to the next 10 cents and a benefit down, the rule for months after
 May 1982 (POMS RS 00601.020). The case of 1973 comes out in whole dollars either way. The amounts
 stand before the last step, in which a monthly benefit goes down to whole dollars (same section).
