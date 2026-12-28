@@ -745,16 +745,22 @@ Start from an empty report directory and pass `check` the replay log.
 `check` then requires the log to record writing the report it checks, so a
 report left in the directory by an earlier run cannot pass. The archive
 directory must already hold the pinned zip (§5). `run_comparison.py` also rewrites
-the working copy of the suite's dashboard report, so the recipe restores it at the end. It stops at the first step that fails.
+the working copy of the suite's dashboard report, so the recipe restores
+`dashboard/` at the end, also after a failed step or Ctrl-C. The restore can
+drop your own uncommitted edits there, so the recipe doesn't start while there
+are any. It stops at the first step that fails.
 
 ```bash
 (
   set -euo pipefail
+  changes=$(git status --porcelain dashboard/)
+  [ -z "$changes" ] || { echo "Commit or stash dashboard/ first: $changes" >&2; exit 1; }
   uv run scripts/snap_qc_replay.py fetch-puf \
     --archive-dir "$HOME/.cache/axiom-oracles/snap-qc/archives" --data-dir /tmp/snap-qc-data
   rm -rf /tmp/snap-qc-reports
   mkdir -p /tmp/snap-qc-reports
   trap 'git checkout -- dashboard/' EXIT
+  trap 'exit 130' INT TERM HUP
   AXIOM_SNAP_QC_RULESPEC_ROOT=<your checkout of rulespec-us> \
   AXIOM_SNAP_QC_AXIOM_BINARY=<engine at the artifact pin>/target/release/axiom-rules-engine \
   AXIOM_SNAP_QC_DATA_DIR=/tmp/snap-qc-data \

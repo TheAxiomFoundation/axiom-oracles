@@ -105,6 +105,17 @@ def _record_requests_imports():
             sys.meta_path.remove(finder)
 
 
+@pytest.fixture(autouse=True, scope="module")
+def _same_requests():
+    """Fail if a loaded ``requests`` is gone or another object after these tests.
+
+    This has module scope because ``monkeypatch`` ends after ``_no_connection``.
+    """
+    before = sys.modules.get("requests")
+    yield
+    assert sys.modules.get("requests") is before
+
+
 @pytest.fixture(autouse=True)
 def _no_connection(monkeypatch):
     """Fail a test whose code imports ``requests`` or tries a connection.
@@ -2614,11 +2625,6 @@ def test_file_blocks_archive_folder(tmp_path, block_parent):
 @pytest.mark.parametrize("preloaded", [False, True])
 def test_caught_requests_imports(monkeypatch, tmp_path, preloaded):
     names = ("requests", "requests.sessions")
-    if preloaded:
-        for name in names:
-            monkeypatch.setitem(sys.modules, name, type(sys)(name))
-    before = {name: sys.modules.get(name) for name in names}
-    finders = sys.meta_path.copy()
     monkeypatch.syspath_prepend(str(tmp_path))
     probe = f"_snap_qc_import_probe_{preloaded}"
     (tmp_path / f"{probe}.py").touch(exist_ok=False)
@@ -2626,32 +2632,54 @@ def test_caught_requests_imports(monkeypatch, tmp_path, preloaded):
     def nested_import():
         import requests  # noqa: F401
 
-    with _record_requests_imports() as attempts:
-        assert all(name not in sys.modules for name in names)
-        with pytest.raises(ImportError):
-            import requests  # noqa: F401
-        with pytest.raises(ImportError):
-            from requests import get  # noqa: F401
-        with pytest.raises(ImportError):
-            import requests.sessions  # noqa: F401
-        with pytest.raises(ImportError):
-            nested_import()
-        loaded = importlib.import_module(probe)
-
-    # Even a dotted import first tries to load the blocked parent package.
-    assert attempts == ["requests"] * 4
-    assert sys.meta_path == finders
-    for name in names:
+    # The stand-ins end in this test. ``monkeypatch`` ends after ``_no_connection``
+    # and would drop the real ``requests`` that the fixture puts back.
+    with pytest.MonkeyPatch.context() as patch:
         if preloaded:
-            assert sys.modules[name] is before[name]
-        else:
-            assert name not in sys.modules
-    assert sys.modules[probe] is loaded
+            for name in names:
+                patch.setitem(sys.modules, name, type(sys)(name))
+        before = {name: sys.modules.get(name) for name in names}
+        finders = sys.meta_path.copy()
+
+        with _record_requests_imports() as attempts:
+            assert all(name not in sys.modules for name in names)
+            with pytest.raises(ImportError):
+                import requests  # noqa: F401
+            with pytest.raises(ImportError):
+                from requests import get  # noqa: F401
+            with pytest.raises(ImportError):
+                import requests.sessions  # noqa: F401
+            with pytest.raises(ImportError):
+                nested_import()
+            loaded = importlib.import_module(probe)
+
+        # Even a dotted import first tries to load the blocked parent package.
+        assert attempts == ["requests"] * 4
+        assert sys.meta_path == finders
+        for name in names:
+            if preloaded:
+                assert sys.modules[name] is before[name]
+            else:
+                assert name not in sys.modules
+        assert sys.modules[probe] is loaded
+    assert all(name not in sys.modules for name in names)
+
+
+# The steps of the playbook's recipe for a local run, up to the restore.
+_RECIPE_STEPS = ("status", "fetch-puf", "rm", "mkdir", "compare", "check")
 
 
 @pytest.mark.parametrize("shell", ["bash"] + (["zsh"] if shutil.which("zsh") else []))
-@pytest.mark.parametrize("failure", ["fetch-puf", "rm", "mkdir", "compare", "check", ""])
-def test_local_replay_recipe(tmp_path, shell, failure):
+@pytest.mark.parametrize(
+    ("end", "last_step", "code"),
+    [
+        *((step, step, 37) for step in _RECIPE_STEPS),
+        ("uncommitted", "status", 1),
+        ("ctrl-c", "compare", 130),
+        ("success", "check", 0),
+    ],
+)
+def test_local_replay_recipe(tmp_path, shell, end, last_step, code):
     playbook = Path(__file__).resolve().parents[1] / "docs" / "snap-qc-oracle-playbook.md"
     section = playbook.read_text().split("To reproduce a leg locally", 1)[1]
     block = section.split("```bash\n", 1)[1].split("```", 1)[0]
@@ -2662,6 +2690,8 @@ def test_local_replay_recipe(tmp_path, shell, failure):
         .replace("<engine at the artifact pin>", str(tmp_path / "engine"))
     )
 
+    # ``kill 0`` reaches the shell's whole process group, as Ctrl-C does. The run
+    # below has a session of its own, so the group holds nothing but the recipe.
     stub = """#!/bin/sh
 step=${0##*/}
 case "$step" in
@@ -2671,13 +2701,20 @@ case "$step" in
       scripts/snap_qc_replay.py) step=$3 ;;
       *) exit 90 ;;
     esac ;;
-  git) [ "$*" = "checkout -- dashboard/" ] || exit 91 ;;
+  git)
+    case "$*" in
+      "status --porcelain dashboard/") step=status ;;
+      "checkout -- dashboard/") step=restore ;;
+      *) exit 91 ;;
+    esac ;;
   rm|mkdir) [ "$2" = "$HOME/snap-qc-reports" ] || exit 92 ;;
 esac
 echo "$step" >> "$HOME/steps"
-if [ "$step" = "$FAIL" ]; then exit 37; fi
-case "$step" in
-  rm|mkdir) exec "/bin/$step" "$@" ;;
+if [ "$step" = "$END" ]; then exit 37; fi
+case "$step-$END" in
+  status-uncommitted) echo " M dashboard/report.json" ;;
+  compare-ctrl-c) kill -s INT 0 ;;
+  rm-*|mkdir-*) exec "/bin/$step" "$@" ;;
 esac
 """
     for command in ("uv", "git", "rm", "mkdir"):
@@ -2685,22 +2722,25 @@ esac
         with os.fdopen(fd, "w") as script:
             script.write(stub)
 
+    # As in a terminal, the shell outlives Ctrl-C and the recipe's own ``exit``.
+    terminal = f"trap : INT\n{block}\ncode=$?\necho still open\nexit $code\n"
     args = ["zsh", "-f"] if shell == "zsh" else ["bash"]
     result = subprocess.run(
-        [*args, "-c", block],
+        [*args, "-c", terminal],
         cwd=tmp_path,
         env={
             "PATH": f"{tmp_path}:{os.environ['PATH']}",
             "HOME": str(tmp_path),
-            "FAIL": failure,
+            "END": end,
         },
         capture_output=True,
         text=True,
+        start_new_session=True,
     )
-    assert result.returncode == (37 if failure else 0), result.stderr
-    expected = ["fetch-puf", "rm", "mkdir", "compare", "check"]
-    if failure:
-        expected = expected[: expected.index(failure) + 1]
+    assert result.returncode == code, result.stderr
+    assert result.stdout == "still open\n"
+    assert ("dashboard/report.json" in result.stderr) is (end == "uncommitted")
+    expected = list(_RECIPE_STEPS[: _RECIPE_STEPS.index(last_step) + 1])
     if "compare" in expected:
-        expected.append("git")
+        expected.append("restore")
     assert (tmp_path / "steps").read_text().splitlines() == expected

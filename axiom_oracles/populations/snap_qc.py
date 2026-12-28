@@ -1040,8 +1040,8 @@ def _cache_lock(destination: Path) -> Iterator[None]:
     before it creates the directory or any file, so the loader extracts
     nothing there. On a platform without :mod:`fcntl`, such as native Windows,
     the call takes no lock and creates no lock file, so loaders that start
-    together on an empty cache there can each extract the stored zip; the
-    caller still checks for the CSV again inside the block.
+    together there, while the cache holds the zip but no CSV, can each extract
+    it; the caller still checks for the CSV again inside the block.
     """
     try:
         import fcntl  # POSIX; imported here so the rest of the module imports anywhere
@@ -1224,14 +1224,14 @@ def _resolve_csv_path(
     from the stored zip in the cache's ``archives`` directory, and raises when
     that zip is missing or fails its pin (:func:`_read_stored_archive`). The
     extraction runs under :func:`_cache_lock`, and the loader checks for the
-    file again once it holds the lock. When loaders start together on an empty
-    cache, the first to take the lock extracts the CSV and renames it into the
-    cache, and the others then read the file it wrote. When that loader's
-    extraction or rename fails, the next loader to take the lock extracts
-    again. On a platform with :mod:`fcntl` but no ``os.O_NOFOLLOW`` the lock
-    raises before any extraction, and on a platform without :mod:`fcntl` it
-    does nothing, so loaders that start together there can each extract the
-    zip (see :func:`_cache_lock`).
+    file again once it holds the lock. When loaders start together while the
+    cache holds the zip but no CSV, the first to take the lock extracts the CSV
+    and renames it into the cache, and the others then read the file it wrote.
+    When that loader's extraction or rename fails, the next loader to take the
+    lock extracts again. On a platform with :mod:`fcntl` but no
+    ``os.O_NOFOLLOW`` the lock raises before any extraction, and on a platform
+    without :mod:`fcntl` it does nothing, so loaders that start together there
+    can each extract the zip (see :func:`_cache_lock`).
     """
     path, setting = _csv_location(pin.fiscal_year, data_dir)
     if path.exists():
