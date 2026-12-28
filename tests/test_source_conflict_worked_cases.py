@@ -2,8 +2,13 @@
 
 Each of these eight entries records the readings of a disputed rule and an invented case that shows
 what the difference is worth. The register asks for a test that computes the amount. These are the
-tests. Each one works out the same case under each reading, by hand, from the rules that its comments
-name. The people and amounts are invented.
+tests. Each one works out the same case under the competing readings, by hand, from the rules that its
+comments name. The people and amounts are invented.
+
+These tests work out the amounts that the competing readings give. They don't check a program: no rule
+in rulespec-us computes these results yet. For four of the eight entries the register's own reading is
+a refusal, and the tests don't check that either. Two more Social Security entries have no test here,
+because the register gives no invented case with an amount for them.
 
 A reduction for age goes up to the next 10 cents and a benefit down, the rule for months after
 May 1982 (POMS RS 00601.020). The case of 1973 comes out in whole dollars either way. The amounts
