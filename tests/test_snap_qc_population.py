@@ -12,9 +12,11 @@ import csv
 import dataclasses
 import errno
 import hashlib
+import importlib
 import io
 import os
 import shlex
+import shutil
 import socket
 import stat
 import subprocess
@@ -81,6 +83,39 @@ def trust_csv(monkeypatch):
     return pin
 
 
+@contextlib.contextmanager
+def _record_requests_imports():
+    attempts = []
+
+    class RefuseRequests:
+        def find_spec(self, fullname, path=None, target=None):
+            if fullname.partition(".")[0] == "requests":
+                attempts.append(fullname)
+                raise ImportError(fullname)
+
+    finder = RefuseRequests()
+    with pytest.MonkeyPatch.context() as patch:
+        for name in tuple(sys.modules):
+            if name.partition(".")[0] == "requests":
+                patch.delitem(sys.modules, name)
+        sys.meta_path.insert(0, finder)
+        try:
+            yield attempts
+        finally:
+            sys.meta_path.remove(finder)
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _same_requests():
+    """Fail if a loaded ``requests`` is gone or another object after these tests.
+
+    This has module scope because ``monkeypatch`` ends after ``_no_connection``.
+    """
+    before = sys.modules.get("requests")
+    yield
+    assert sys.modules.get("requests") is before
+
+
 @pytest.fixture(autouse=True)
 def _no_connection(monkeypatch):
     """Fail a test whose code imports ``requests`` or tries a connection.
@@ -95,8 +130,9 @@ def _no_connection(monkeypatch):
 
     monkeypatch.setattr(socket.socket, "connect", refuse)
     monkeypatch.setattr(socket, "getaddrinfo", refuse)
-    monkeypatch.setitem(sys.modules, "requests", None)
-    yield
+    with _record_requests_imports() as imports:
+        yield
+    assert imports == []
     assert attempts == []
 
 
@@ -2540,3 +2576,171 @@ def test_messages_quote_the_directory_and_name_the_year(
         "From the repository root, run uv run scripts/snap_qc_replay.py fetch-puf "
         "--fiscal-year 2023 --archive-dir ARCHIVE --data-dir=DIR, which"
     ) in str(excinfo.value)
+
+
+@pytest.mark.parametrize("default_cache", [False, True])
+def test_folder_at_zip_path(tmp_path, monkeypatch, default_cache):
+    pin = SNAP_QC_PINS[2024]
+    cache = tmp_path / "cache"
+    stored = cache / "archives" / f"{pin.sha256}.zip"
+    stored.mkdir(parents=True)
+    keep = stored / "keep"
+    keep.write_bytes(b"unchanged")
+    data = tmp_path / "data"
+    monkeypatch.setattr(snap_qc, "_cache_dir", lambda: cache)
+    monkeypatch.delenv(DATA_DIR_ENV_VAR, raising=False)
+
+    with pytest.raises(snap_qc.SnapQcArchiveError) as error:
+        if default_cache:
+            load_qc_units(2024)
+        else:
+            fetch_pinned_puf(2024, data, archive_dir=stored.parent)
+
+    message = str(error.value)
+    assert str(stored) in message and pin.url in message
+    assert "folder" in message and "browser" in message
+    assert list(stored.iterdir()) == [keep]
+    assert keep.read_bytes() == b"unchanged"
+    assert not data.exists()
+    assert not list(cache.glob("*.csv"))
+
+
+@pytest.mark.parametrize("block_parent", [False, True])
+def test_file_blocks_archive_folder(tmp_path, block_parent):
+    archive = tmp_path / "cache" / "archives"
+    blocker = archive.parent if block_parent else archive
+    blocker.parent.mkdir(exist_ok=True)
+    blocker.write_bytes(b"unchanged")
+
+    with pytest.raises(snap_qc.SnapQcArchiveError) as error:
+        fetch_pinned_puf(2024, tmp_path / "data", archive_dir=archive)
+
+    message = str(error.value)
+    assert str(archive) in message and "isn't a folder" in message
+    assert f"{SNAP_QC_PINS[2024].sha256}.zip" in message
+    assert blocker.read_bytes() == b"unchanged"
+    assert not (tmp_path / "data").exists()
+
+
+@pytest.mark.parametrize("preloaded", [False, True])
+def test_caught_requests_imports(monkeypatch, tmp_path, preloaded):
+    names = ("requests", "requests.sessions")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    probe = f"_snap_qc_import_probe_{preloaded}"
+    (tmp_path / f"{probe}.py").touch(exist_ok=False)
+
+    def nested_import():
+        import requests  # noqa: F401
+
+    # The stand-ins end in this test. ``monkeypatch`` ends after ``_no_connection``
+    # and would drop the real ``requests`` that the fixture puts back.
+    with pytest.MonkeyPatch.context() as patch:
+        if preloaded:
+            for name in names:
+                patch.setitem(sys.modules, name, type(sys)(name))
+        before = {name: sys.modules.get(name) for name in names}
+        finders = sys.meta_path.copy()
+
+        with _record_requests_imports() as attempts:
+            assert all(name not in sys.modules for name in names)
+            with pytest.raises(ImportError):
+                import requests  # noqa: F401
+            with pytest.raises(ImportError):
+                from requests import get  # noqa: F401
+            with pytest.raises(ImportError):
+                import requests.sessions  # noqa: F401
+            with pytest.raises(ImportError):
+                nested_import()
+            loaded = importlib.import_module(probe)
+
+        # Even a dotted import first tries to load the blocked parent package.
+        assert attempts == ["requests"] * 4
+        assert sys.meta_path == finders
+        for name in names:
+            if preloaded:
+                assert sys.modules[name] is before[name]
+            else:
+                assert name not in sys.modules
+        assert sys.modules[probe] is loaded
+    assert all(name not in sys.modules for name in names)
+
+
+# The steps of the playbook's recipe for a local run, up to the restore.
+_RECIPE_STEPS = ("status", "fetch-puf", "rm", "mkdir", "compare", "check")
+
+
+@pytest.mark.parametrize("shell", ["bash"] + (["zsh"] if shutil.which("zsh") else []))
+@pytest.mark.parametrize(
+    ("end", "last_step", "code"),
+    [
+        *((step, step, 37) for step in _RECIPE_STEPS),
+        ("uncommitted", "status", 1),
+        ("ctrl-c", "compare", 130),
+        ("success", "check", 0),
+    ],
+)
+def test_local_replay_recipe(tmp_path, shell, end, last_step, code):
+    playbook = Path(__file__).resolve().parents[1] / "docs" / "snap-qc-oracle-playbook.md"
+    section = playbook.read_text().split("To reproduce a leg locally", 1)[1]
+    block = section.split("```bash\n", 1)[1].split("```", 1)[0]
+    assert not any(line.lstrip().startswith("#") for line in block.splitlines())
+    block = (
+        block.replace("/tmp/", f"{tmp_path}/")
+        .replace("<your checkout of rulespec-us>", str(tmp_path / "rulespec"))
+        .replace("<engine at the artifact pin>", str(tmp_path / "engine"))
+    )
+
+    # ``kill 0`` reaches the shell's whole process group, as Ctrl-C does. The run
+    # below has a session of its own, so the group holds nothing but the recipe.
+    stub = """#!/bin/sh
+step=${0##*/}
+case "$step" in
+  uv)
+    case "$2" in
+      scripts/run_comparison.py) step=compare ;;
+      scripts/snap_qc_replay.py) step=$3 ;;
+      *) exit 90 ;;
+    esac ;;
+  git)
+    case "$*" in
+      "status --porcelain dashboard/") step=status ;;
+      "checkout -- dashboard/") step=restore ;;
+      *) exit 91 ;;
+    esac ;;
+  rm|mkdir) [ "$2" = "$HOME/snap-qc-reports" ] || exit 92 ;;
+esac
+echo "$step" >> "$HOME/steps"
+if [ "$step" = "$END" ]; then exit 37; fi
+case "$step-$END" in
+  status-uncommitted) echo " M dashboard/report.json" ;;
+  compare-ctrl-c) kill -s INT 0 ;;
+  rm-*|mkdir-*) exec "/bin/$step" "$@" ;;
+esac
+"""
+    for command in ("uv", "git", "rm", "mkdir"):
+        fd = os.open(tmp_path / command, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o700)
+        with os.fdopen(fd, "w") as script:
+            script.write(stub)
+
+    # As in a terminal, the shell outlives Ctrl-C and the recipe's own ``exit``.
+    terminal = f"trap : INT\n{block}\ncode=$?\necho still open\nexit $code\n"
+    args = ["zsh", "-f"] if shell == "zsh" else ["bash"]
+    result = subprocess.run(
+        [*args, "-c", terminal],
+        cwd=tmp_path,
+        env={
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "HOME": str(tmp_path),
+            "END": end,
+        },
+        capture_output=True,
+        text=True,
+        start_new_session=True,
+    )
+    assert result.returncode == code, result.stderr
+    assert result.stdout == "still open\n"
+    assert ("dashboard/report.json" in result.stderr) is (end == "uncommitted")
+    expected = list(_RECIPE_STEPS[: _RECIPE_STEPS.index(last_step) + 1])
+    if "compare" in expected:
+        expected.append("restore")
+    assert (tmp_path / "steps").read_text().splitlines() == expected

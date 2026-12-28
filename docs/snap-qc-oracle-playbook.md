@@ -237,7 +237,7 @@ PDF p.18). Demonstration-state components
   CSV works as well. For FY2023, whose pin records none, it prints the extracted
   CSV's sha256 to record as the pin's `csv_sha256`, and the loader reads no
   FY2023 CSV until someone records it.
-- Postings are replaced, not edited. USDA re-posted the FY2024 files on
+- USDA re-posted the FY2024 files on
   2026-08-18 to correct the `FYWGT` and `HWGT` weighting variables, replacing the
   May 2026 posting (`2026-05/qcfy2024_csv.zip`, sha256
   `0f3230a4318307d3088382546095eebfde03e781da6f65c9eac7f077bd4263f4`) that the
@@ -290,7 +290,8 @@ PDF p.18). Demonstration-state components
   same sentence as `fetch-puf` when that zip is missing or fails its pin. For
   FY2023, whose pin records no CSV hash, it stops before it looks in the cache.
   It checks the zip before each extraction and the CSV on every load.
-  Loaders that start together on an empty default cache take turns on a lock
+  When the default cache holds the pinned zip but no CSV, loaders that
+  start together take turns on a lock
   file beside the CSV, `.qc_pub_fy{YYYY}.csv.lock`: the first extracts the
   CSV, and the others wait and then read the file it wrote. When that
   loader's extraction or rename fails, the next loader to take the
@@ -691,9 +692,11 @@ artifacts.
   in the archive directory under its pinned sha256 and checks it
   against `SNAP_QC_PINS` before every extraction, so it never extracts a
   restored zip it has not verified. No step downloads the zip (§5). The
-  workflow caches that directory under `puf_cache_key`, which hashes each pin's
-  `url` and zip `sha256`, so a re-pin to another posting changes the key and a
-  change to `csv_sha256` alone keeps it. `fetch-puf` checks each extracted CSV
+  workflow caches that directory under `puf_cache_key`, which hashes the
+  `url` and zip `sha256` only for years used by a registered suite
+  (`suite_fiscal_years`). A new posting for one of those years changes the
+  key. Changing only `csv_sha256` or adding a pin for an unused year such
+  as FY2023 today leaves the key unchanged. `fetch-puf` checks each extracted CSV
   against the pin's `csv_sha256` when the pin records one and prints the sha256
   and size the extraction computed, and the replay's loader checks the CSV again
   before it reads a row.
@@ -742,20 +745,30 @@ Start from an empty report directory and pass `check` the replay log.
 `check` then requires the log to record writing the report it checks, so a
 report left in the directory by an earlier run cannot pass. The archive
 directory must already hold the pinned zip (§5). `run_comparison.py` also rewrites
-the working copy of the suite's dashboard report, so restore it afterward.
+the working copy of the suite's dashboard report, so the recipe restores
+`dashboard/` at the end, also after a failed step or Ctrl-C. The restore can
+drop your own uncommitted edits there, so the recipe doesn't start while there
+are any. It stops at the first step that fails.
 
 ```bash
-uv run scripts/snap_qc_replay.py fetch-puf \
-  --archive-dir ~/.cache/axiom-oracles/snap-qc/archives --data-dir /tmp/snap-qc-data
-rm -rf /tmp/snap-qc-reports && mkdir -p /tmp/snap-qc-reports
-AXIOM_SNAP_QC_RULESPEC_ROOT=~/TheAxiomFoundation/rulespec-us \
-AXIOM_SNAP_QC_AXIOM_BINARY=<engine at the artifact pin>/target/release/axiom-rules-engine \
-AXIOM_SNAP_QC_DATA_DIR=/tmp/snap-qc-data \
-  uv run scripts/run_comparison.py ca-snap-qc --summary --require-live \
-    --output-dir /tmp/snap-qc-reports 2>&1 | tee /tmp/snap-qc-reports/replay.log
-uv run scripts/snap_qc_replay.py check ca-snap-qc \
-  --report-dir /tmp/snap-qc-reports --log /tmp/snap-qc-reports/replay.log
-git checkout -- dashboard/
+(
+  set -euo pipefail
+  changes=$(git status --porcelain dashboard/)
+  [ -z "$changes" ] || { echo "Commit or stash dashboard/ first: $changes" >&2; exit 1; }
+  uv run scripts/snap_qc_replay.py fetch-puf \
+    --archive-dir "$HOME/.cache/axiom-oracles/snap-qc/archives" --data-dir /tmp/snap-qc-data
+  rm -rf /tmp/snap-qc-reports
+  mkdir -p /tmp/snap-qc-reports
+  trap 'git checkout -- dashboard/' EXIT
+  trap 'exit 130' INT TERM HUP
+  AXIOM_SNAP_QC_RULESPEC_ROOT=<your checkout of rulespec-us> \
+  AXIOM_SNAP_QC_AXIOM_BINARY=<engine at the artifact pin>/target/release/axiom-rules-engine \
+  AXIOM_SNAP_QC_DATA_DIR=/tmp/snap-qc-data \
+    uv run scripts/run_comparison.py ca-snap-qc --summary --require-live \
+      --output-dir /tmp/snap-qc-reports 2>&1 | tee /tmp/snap-qc-reports/replay.log
+  uv run scripts/snap_qc_replay.py check ca-snap-qc \
+    --report-dir /tmp/snap-qc-reports --log /tmp/snap-qc-reports/replay.log
+)
 ```
 
 ## Track record
