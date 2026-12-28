@@ -83,6 +83,7 @@ from typing import Any
 from ..adapters.taxsim.projection import _STATE_FIPS, _TAXSIM_STATE_CODES
 from ..core.case import Case
 from ..core.geography import GeographyScope, normalize_scope, scope_contains
+from ..provenance import portable_path
 
 #: ``Case.metadata["population"]`` and the identity ``source`` for this loader.
 TAXSIM_CSV_SOURCE = "taxsim-csv"
@@ -390,7 +391,7 @@ def read_taxsim_csv(
 
     identity: dict[str, Any] = {
         "source": TAXSIM_CSV_SOURCE,
-        "path": _display_path(path),
+        "path": portable_path(file_path),
         "filename": file_path.name,
         "sha256": sha256,
         "bytes": len(data),
@@ -422,8 +423,9 @@ def taxsim_csv_identity(
 ) -> dict[str, Any]:
     """Return the provenance identity of a TAXSIM-format CSV.
 
-    Keys: ``source`` (``"taxsim-csv"``), ``path`` (as given, ``$HOME``-relative
-    when under the home directory), ``filename``, ``sha256`` (64 hex of the file
+    Keys: ``source`` (``"taxsim-csv"``), ``path`` (relative to this repository,
+    starting at the Hugging Face ``datasets--`` folder in a cache, or just the
+    file name elsewhere), ``filename``, ``sha256`` (64 hex of the file
     bytes), ``bytes``, ``rows``, ``columns`` (header order), ``years_in_file``,
     ``year_override`` (the applied ``period`` year or ``None``),
     ``state_counts`` (TAXSIM/SOI code as a string, including ``"0"``, to row
@@ -636,19 +638,6 @@ def _normalize_origin(origin: Mapping[str, Any]) -> dict[str, str]:
             f"TAXSIM CSV origin commit {origin['commit']!r} is not a git hash."
         )
     return normalized
-
-
-def _display_path(path: str | os.PathLike[str]) -> str:
-    """The path as given, rewritten ``$HOME``-relative when under home."""
-    given = os.fspath(path)
-    expanded = os.path.expandvars(os.path.expanduser(given))
-    if not os.path.isabs(expanded):
-        return given
-    try:
-        relative = Path(expanded).relative_to(Path.home())
-    except ValueError:
-        return expanded
-    return f"$HOME/{relative.as_posix()}"
 
 
 def _row_scope(row: Mapping[str, Number]) -> GeographyScope:

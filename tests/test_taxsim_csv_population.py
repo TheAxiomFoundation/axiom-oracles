@@ -255,14 +255,14 @@ def test_year_override_accepts_an_int_and_rejects_non_year_periods():
 
 
 def test_identity_describes_the_file(tmp_path, monkeypatch):
-    # A HOME that does not contain the checkout, so the path shows as given.
+    # The fixture stays repository-relative even when HOME is elsewhere.
     monkeypatch.setenv("HOME", str(tmp_path))
     identity = taxsim_csv_identity(FIXTURE, origin=ORIGIN, expected_sha256=_sha256(FIXTURE))
     header, _ = _fixture_header_and_rows()
 
     assert identity == {
         "source": "taxsim-csv",
-        "path": str(FIXTURE),
+        "path": "tests/fixtures/taxsim_csv/cps_households_sample.csv",
         "filename": "cps_households_sample.csv",
         "sha256": FIXTURE_SHA256,
         "bytes": len(FIXTURE.read_bytes()),
@@ -277,20 +277,20 @@ def test_identity_describes_the_file(tmp_path, monkeypatch):
     assert json.loads(json.dumps(identity)) == identity
 
 
-def test_identity_path_is_home_relative_when_under_home(tmp_path, monkeypatch):
+def test_identity_path_is_filename_inside_and_outside_home(tmp_path, monkeypatch):
     home = tmp_path / "home"
     target = home / "data" / "cps_households.csv"
     target.parent.mkdir(parents=True)
     shutil.copyfile(FIXTURE, target)
     monkeypatch.setenv("HOME", str(home))
 
-    assert taxsim_csv_identity(target, expected_sha256=_sha256(target))["path"] == "$HOME/data/cps_households.csv"
+    assert taxsim_csv_identity(target, expected_sha256=_sha256(target))["path"] == target.name
     assert taxsim_csv_identity("~/data/cps_households.csv", expected_sha256=_sha256("~/data/cps_households.csv"))["path"] == (
-        "$HOME/data/cps_households.csv"
+        target.name
     )
     outside = tmp_path / "elsewhere.csv"
     shutil.copyfile(FIXTURE, outside)
-    assert taxsim_csv_identity(outside, expected_sha256=_sha256(outside))["path"] == str(outside)
+    assert taxsim_csv_identity(outside, expected_sha256=_sha256(outside))["path"] == outside.name
 
 
 def test_expected_sha256_is_checked_case_insensitively():

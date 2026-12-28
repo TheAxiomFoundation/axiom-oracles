@@ -540,6 +540,20 @@ def _repository_mismatch(entry: dict[str, Any]) -> bool:
     )
 
 
+def portable_path(path: str | Path | None) -> str | None:
+    """Keep checkout or dataset cache names without dereferencing snapshot links."""
+    if path is None:
+        return None
+    file = Path(os.path.abspath(path))
+    root = Path(__file__).resolve().parents[1]
+    if file.is_relative_to(root):
+        return file.relative_to(root).as_posix()
+    for index, part in enumerate(file.parts[:-1]):
+        if part.startswith("datasets--"):
+            return Path(*file.parts[index:]).as_posix()
+    return file.name
+
+
 def repository_relative_paths(
     block: dict[str, Any], *, engine_root: Path | str | None = None
 ) -> dict[str, Any]:
