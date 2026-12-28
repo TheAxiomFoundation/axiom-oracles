@@ -485,8 +485,8 @@
     "engine": {
       "axiom_rules_engine_sha": "89571cc2a938707fd60a5489b951135345697296",
       "axiom_rules_engine_version": "0.2.2",
-      "binary": "/home/runner/.cache/axiom-oracles/axiom-rules-engine/89571cc2a938707fd60a5489b951135345697296/target/release/axiom-rules-engine",
-      "binary_path": "/home/runner/.cache/axiom-oracles/axiom-rules-engine/89571cc2a938707fd60a5489b951135345697296/target/release/axiom-rules-engine",
+      "binary": "axiom-rules-engine",
+      "binary_path": "axiom-rules-engine",
       "binary_sha256": "c13a82bf3e77566de669ffcb7f4f8c6639f4f0bdfe180bdd7f239ab55f795f7b",
       "commit": "89571cc2a938707fd60a5489b951135345697296",
       "repository": "TheAxiomFoundation/axiom-rules-engine",
@@ -494,7 +494,7 @@
       "version": "0.2.2",
       "working_tree": "clean"
     },
-    "generated_at": "2026-12-28T06:59:15Z",
+    "generated_at": "2026-12-28T18:44:31Z",
     "generated_by": "scripts/run_comparison.py::us-snap-abawd-grid",
     "oracle": {
       "name": "policyengine",
@@ -506,9 +506,9 @@
       {
         "dirty": false,
         "repo": "TheAxiomFoundation/rulespec-us",
-        "sha": "f0fa7c291a44f39553430b13af32fdaf5fcc1edb",
-        "sha_toplevel": "/home/runner/TheAxiomFoundation/rulespec-us",
-        "worktree_toplevel": "/home/runner/TheAxiomFoundation/rulespec-us"
+        "sha": "b7af06c61c481b259987db94d0282fa74d9931fe",
+        "sha_toplevel": ".",
+        "worktree_toplevel": "."
       }
     ],
     "run_kind": "affected-rerun",
