@@ -800,3 +800,49 @@ def test_north_carolina_projection_diagnostics_reject_invalid_status_values(
         campaign._projection_branch_diagnostics(
             {"NC": _nc_inputs(**overrides)}, _NC_ROUTES
         )
+
+
+def test_campaign_publishes_engine_filename_after_comparison(monkeypatch, tmp_path):
+    monkeypatch.setattr(campaign, "load_state_tax_populace_contract", _contract)
+    for name in (
+        "load_populace_dataset",
+        "validate_campaign_dataset_identity",
+        "population_table",
+        "calculate_policyengine_targets",
+        "calculate_policyengine_projection_inputs",
+        "population_routing_report",
+    ):
+        monkeypatch.setattr(campaign, name, lambda *args, **kwargs: {})
+    monkeypatch.setattr(campaign, "route_tax_units", lambda **kwargs: ())
+    path = str(tmp_path / "target" / "release" / "axiom-rules-engine")
+    engine = {"binary": path, "binary_path": path, "binary_sha256": "a" * 64}
+    monkeypatch.setattr(campaign, "engine_receipt", lambda binary: engine)
+    monkeypatch.setattr(
+        campaign, "runtime_provenance", lambda **kwargs: {"axiom_engine": engine}
+    )
+
+    def compare(**kwargs):
+        assert kwargs["expected_engine_receipt"]["binary"] == path
+        return {}
+
+    monkeypatch.setattr(campaign, "compare_ready_state_tax_units", compare)
+    output = tmp_path / "report.json"
+    args = [
+        "--no-taxsim",
+        "--rulespec-root",
+        str(tmp_path),
+        "--axiom-rules-path",
+        str(tmp_path),
+        "--output",
+        str(output),
+    ]
+    assert campaign.main(args) == 0
+    report = json.loads(output.read_text())
+    expected = {
+        **engine,
+        "binary": "axiom-rules-engine",
+        "binary_path": "axiom-rules-engine",
+    }
+    assert report["provenance"]["engine"] == expected
+    assert report["runtime_provenance"]["axiom_engine"] == expected
+    assert engine["binary"] == engine["binary_path"] == path

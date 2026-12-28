@@ -242,7 +242,11 @@ def test_live_mapping_uses_receipted_engine_and_excludes_pending(
         rulespec_root=root,
         engine_binary=binary,
     )
-    assert report["provenance"]["engine"] == engine_receipt(binary)
+    assert report["provenance"]["engine"] == {
+        **engine_receipt(binary),
+        "binary": binary.name,
+        "binary_path": binary.name,
+    }
     assert report["summary"] == {
         "output_coverage": "2 of 4 outputs compared",
         "comparison_count": 2,

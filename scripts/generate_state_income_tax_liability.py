@@ -49,7 +49,7 @@ from axiom_oracles.comparison.dispositions import (
     report_json_text,
 )
 from axiom_oracles.adapters.taxsim import pins as taxsim_pins
-from axiom_oracles.provenance import build_provenance, rulespec_provenance
+from axiom_oracles.provenance import build_provenance, portable_report, rulespec_provenance
 
 warnings.filterwarnings("ignore")
 
@@ -1347,7 +1347,7 @@ def _finalize_report(
         },
         generated_at=generated_at,
     )
-    return finalized
+    return portable_report(finalized)
 
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:

@@ -540,6 +540,20 @@ def _repository_mismatch(entry: dict[str, Any]) -> bool:
     )
 
 
+def portable_path(path: str | Path | None) -> str | None:
+    """Keep checkout or dataset cache names without dereferencing snapshot links."""
+    if path is None:
+        return None
+    file = Path(os.path.abspath(path))
+    root = Path(__file__).resolve().parents[1]
+    if file.is_relative_to(root):
+        return file.relative_to(root).as_posix()
+    for index, part in enumerate(file.parts[:-1]):
+        if part.startswith("datasets--"):
+            return Path(*file.parts[index:]).as_posix()
+    return file.name
+
+
 def repository_relative_paths(
     block: dict[str, Any], *, engine_root: Path | str | None = None
 ) -> dict[str, Any]:
@@ -575,6 +589,32 @@ def repository_relative_paths(
             for key, value in block["engine"].items()
         }
     return block
+
+
+def portable_report(report: dict[str, Any]) -> dict[str, Any]:
+    """Copy only the branches being published, leaving live receipts and large case lists alone."""
+    result = dict(report)
+    if result.get("provenance"):
+        result["provenance"] = repository_relative_paths(result["provenance"])
+
+    for section, key in (("engine_identity", "axiom"), ("runtime_provenance", "axiom_engine")):
+        engine = (result.get(section) or {}).get(key)
+        if engine:
+            receipt = repository_relative_paths({"engine": engine})["engine"]
+            result[section] = {**result[section], key: receipt}
+
+    for section, key, binaries in (
+        ("provenance", "oracle", "taxsim_binaries"),
+        ("engine_identity", "taxsim", "binaries"),
+    ):
+        identity = (result.get(section) or {}).get(key)
+        if identity and identity.get(binaries):
+            entries = [
+                {**entry, "path": Path(entry["path"]).name} if entry.get("path") else entry
+                for entry in identity[binaries]
+            ]
+            result[section] = {**result[section], key: {**identity, binaries: entries}}
+    return result
 
 
 def worktree_attestation(

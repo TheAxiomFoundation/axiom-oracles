@@ -958,3 +958,23 @@ def test_no_other_committed_grid_misses_the_law_year_its_suite_asks_for():
         else:
             assert report["taxsim_law_year"] == params["taxsim_law_year"], path.name
     assert checked >= len(_GRIDS_STILL_AT_2024_LAW)
+
+
+def test_finalize_report_publishes_taxsim_filename(tmp_path):
+    generator = _load_generator()
+    binary = {"path": str(tmp_path / "taxsim"), "sha256": "a" * 64}
+    report = {
+        "schema_version": "axiom.comparison_report.v2",
+        "suite": "test-state-income-tax-liability",
+        "summary": {"comparison_count": 0, "match_count": 0, "mismatch_count": 0},
+        "mismatches": [],
+        "cases": [],
+        "engine_identity": {"taxsim": {"binaries": [binary]}},
+    }
+    finalized = generator._finalize_report(
+        report, generated_at="2026-07-21T17:00:00Z", rulespecs=[]
+    )
+    expected = [{"path": "taxsim", "sha256": "a" * 64}]
+    assert finalized["engine_identity"]["taxsim"]["binaries"] == expected
+    assert finalized["provenance"]["oracle"]["taxsim_binaries"] == expected
+    assert binary["path"] == str(tmp_path / "taxsim")

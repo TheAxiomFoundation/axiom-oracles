@@ -17,7 +17,11 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from axiom_oracles.provenance import build_provenance, rulespec_provenance  # noqa: E402
+from axiom_oracles.provenance import (  # noqa: E402
+    build_provenance,
+    portable_report,
+    rulespec_provenance,
+)
 from scripts import run_comparison as registry  # noqa: E402
 
 INPUTS = (
@@ -273,7 +277,7 @@ def generate(
         engine=receipt,
         rulespecs=rulespecs,
     )
-    return report
+    return portable_report(report)
 
 
 def _build_report(params: dict, mapped: dict, axiom: dict, simulation_cls) -> dict:

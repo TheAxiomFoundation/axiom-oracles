@@ -27,6 +27,8 @@ from importlib import import_module
 from pathlib import Path
 from typing import Any, Iterable
 
+from ..provenance import portable_path
+
 
 def invalid_policyengine_variable(row: Any, names: Iterable[str]) -> str | None:
     """Check loaded values only. Omitted optional columns retain their defaults."""
@@ -420,7 +422,7 @@ def _record_provenance(
         {
             "country": country,
             "source": source,
-            "path": str(path) if path is not None else None,
+            "path": portable_path(path),
             "sha256": digest[:12] if digest else None,
             "revision": revision,
             "built_with": built_with,
