@@ -2540,3 +2540,47 @@ def test_messages_quote_the_directory_and_name_the_year(
         "From the repository root, run uv run scripts/snap_qc_replay.py fetch-puf "
         "--fiscal-year 2023 --archive-dir ARCHIVE --data-dir=DIR, which"
     ) in str(excinfo.value)
+
+
+@pytest.mark.parametrize("default_cache", [False, True])
+def test_folder_at_zip_path(tmp_path, monkeypatch, default_cache):
+    pin = SNAP_QC_PINS[2024]
+    cache = tmp_path / "cache"
+    stored = cache / "archives" / f"{pin.sha256}.zip"
+    stored.mkdir(parents=True)
+    keep = stored / "keep"
+    keep.write_bytes(b"unchanged")
+    data = tmp_path / "data"
+    monkeypatch.setattr(snap_qc, "_cache_dir", lambda: cache)
+    monkeypatch.delenv(DATA_DIR_ENV_VAR, raising=False)
+
+    with pytest.raises(snap_qc.SnapQcArchiveError) as error:
+        if default_cache:
+            load_qc_units(2024)
+        else:
+            fetch_pinned_puf(2024, data, archive_dir=stored.parent)
+
+    message = str(error.value)
+    assert str(stored) in message and pin.url in message
+    assert "folder" in message and "browser" in message
+    assert list(stored.iterdir()) == [keep]
+    assert keep.read_bytes() == b"unchanged"
+    assert not data.exists()
+    assert not list(cache.glob("*.csv"))
+
+
+@pytest.mark.parametrize("block_parent", [False, True])
+def test_file_blocks_archive_folder(tmp_path, block_parent):
+    archive = tmp_path / "cache" / "archives"
+    blocker = archive.parent if block_parent else archive
+    blocker.parent.mkdir(exist_ok=True)
+    blocker.write_bytes(b"unchanged")
+
+    with pytest.raises(snap_qc.SnapQcArchiveError) as error:
+        fetch_pinned_puf(2024, tmp_path / "data", archive_dir=archive)
+
+    message = str(error.value)
+    assert str(archive) in message and "isn't a folder" in message
+    assert f"{SNAP_QC_PINS[2024].sha256}.zip" in message
+    assert blocker.read_bytes() == b"unchanged"
+    assert not (tmp_path / "data").exists()

@@ -286,8 +286,8 @@ class QcCsvVerificationError(RuntimeError):
 class SnapQcArchiveError(RuntimeError):
     """The stored zip of a pinned year is missing or isn't the pinned file.
 
-    The message is one sentence that says where the zip belongs and where a
-    person gets it.
+    This includes a folder at the zip's path or a file in the path to the
+    archive folder. The message explains how to store the zip in one sentence.
     """
 
 
@@ -701,8 +701,9 @@ def _read_stored_archive(pin: SnapQcPin, archive_dir: Path) -> bytes:
 
     The zip is ``{zip sha256}.zip`` in ``archive_dir``. A person downloads it
     from the pin's ``url`` in a browser and puts it there; this call opens no
-    connection. It raises :class:`SnapQcArchiveError` when the file is missing
-    or its sha256 differs from the pin, and leaves that file as it is.
+    connection. It raises :class:`SnapQcArchiveError` if the zip is missing,
+    its sha256 differs from the pin, a folder stands in its place, or a file
+    blocks the path to the archive folder. It leaves the archive untouched.
     """
     archive = archive_dir / f"{pin.sha256}.zip"
     try:
@@ -712,6 +713,16 @@ def _read_stored_archive(pin: SnapQcPin, archive_dir: Path) -> bytes:
             f"Put the FY{pin.fiscal_year} SNAP QC zip at {archive}: a person "
             f"downloads it in a browser from {pin.url}, because scripts don't "
             "ask that site."
+        ) from None
+    except IsADirectoryError:
+        raise SnapQcArchiveError(
+            f"{archive} is a folder, not the FY{pin.fiscal_year} SNAP QC zip "
+            f"that you can download in a browser from {pin.url}."
+        ) from None
+    except NotADirectoryError:
+        raise SnapQcArchiveError(
+            f"{archive_dir} isn't a folder, so put the FY{pin.fiscal_year} "
+            f"SNAP QC zip in a folder under the name {archive.name}."
         ) from None
     actual = hashlib.sha256(payload).hexdigest()
     if actual != pin.sha256:
