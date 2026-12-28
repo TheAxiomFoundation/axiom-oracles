@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 from typing import Any
 
+from ..provenance import portable_report
 from .comparator import (
     HouseholdComparison,
     VariableComparison,
@@ -388,7 +389,7 @@ class ComparisonReportAccumulator:
             report.setdefault("provenance", {})["engine"] = dict(receipt)
         if self.dataset_identity is not None:
             report["dataset_identity"] = self.dataset_identity
-        return report
+        return portable_report(report)
 
     def _attestation(self) -> dict:
         """Stamp what this run actually executed (axiom-oracles#355).

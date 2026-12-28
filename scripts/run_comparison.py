@@ -722,11 +722,10 @@ def main() -> int:
         # map can diff its SHAs.
         provenance = _build_run_provenance(config, runner_type, staging)
         _guard_unclean_rulespec_trees(config["name"], provenance)
+        engine_root = None
         if config["runner"].get("_repository_relative_paths"):
-            provenance = repository_relative_paths(
-                provenance,
-                engine_root=config["runner"]["parameters"].get("axiom_rules_repo"),
-            )
+            engine_root = config["runner"]["parameters"].get("axiom_rules_repo")
+        provenance = repository_relative_paths(provenance, engine_root=engine_root)
         compared_engines = {
             str(config["runner"]["parameters"].get("left", "")),
             str(config["runner"]["parameters"].get("right", "")),

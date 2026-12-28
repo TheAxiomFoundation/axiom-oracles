@@ -190,7 +190,7 @@ def test_local_override_takes_precedence_over_pin(monkeypatch, tmp_path):
 
     assert dataset.file_path == str(artifact)
     assert provenance["source"] == population.SOURCE_LOCAL_OVERRIDE
-    assert provenance["path"] == str(artifact)
+    assert provenance["path"] == artifact.name
 
 
 def test_local_override_sha_mismatch_fails_closed_by_default_and_warns_when_opted_in(
@@ -548,3 +548,35 @@ def test_format_dataset_identity_local_override_shows_path():
 def test_format_dataset_identity_empty_is_blank():
     assert population.format_dataset_identity(None) == ""
     assert population.format_dataset_identity({}) == ""
+
+
+@pytest.mark.parametrize("local", [False, True], ids=["pinned", "local"])
+def test_portable_dataset_identity(monkeypatch, tmp_path, local):
+    _clear_microcosm_env(monkeypatch)
+    _stub_instantiate(monkeypatch)
+    pin = population.POPULACE_PINS["us"]
+    snapshot = f"datasets--owner--name/snapshots/{pin.revision}/{pin.filename}"
+    artifact = tmp_path / (pin.filename if local else snapshot)
+    artifact.parent.mkdir(parents=True, exist_ok=True)
+    artifact.write_bytes(b"sample")
+    monkeypatch.setattr(population, "file_sha256", lambda path, **_: pin.sha256)
+    if local:
+        monkeypatch.setenv("AXIOM_POPULACE_US_2024_H5", str(artifact))
+    else:
+        _install_fake_hf_hub(monkeypatch, artifact)
+
+    identity = {}
+    dataset = population.load_populace_dataset(
+        "us", year=2024, command="tax-populace-compare", provenance=identity
+    )
+    assert dataset.file_path == str(artifact)
+    assert identity == {
+        "country": "us",
+        "source": population.SOURCE_LOCAL_OVERRIDE if local else population.SOURCE_PINNED,
+        "path": artifact.name if local else snapshot,
+        "sha256": pin.sha256[:12],
+        "revision": None if local else pin.revision,
+        "built_with": None if local else pin.built_with,
+    }
+    if local:
+        assert f"path={artifact.name}" in population.format_dataset_identity(identity)

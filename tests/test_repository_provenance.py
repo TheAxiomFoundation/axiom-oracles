@@ -158,7 +158,7 @@ def test_weekly_publication_ignores_inherited_git_dir(
     assert report["executed_rate"] == 0.18
     assert entry["sha"] == actual_sha  # fails at reviewed ce154cc3a
     assert entry["dirty"] is False
-    assert entry["sha_toplevel"] == entry["worktree_toplevel"] == str(actual)
+    assert entry["sha_toplevel"] == entry["worktree_toplevel"] == "."
 
 
 def test_tax_clone_marker_ignores_inherited_git_dir(
