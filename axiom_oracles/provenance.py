@@ -591,6 +591,32 @@ def repository_relative_paths(
     return block
 
 
+def portable_report(report: dict[str, Any]) -> dict[str, Any]:
+    """Copy only the branches being published, leaving live receipts and large case lists alone."""
+    result = dict(report)
+    if result.get("provenance"):
+        result["provenance"] = repository_relative_paths(result["provenance"])
+
+    for section, key in (("engine_identity", "axiom"), ("runtime_provenance", "axiom_engine")):
+        engine = (result.get(section) or {}).get(key)
+        if engine:
+            receipt = repository_relative_paths({"engine": engine})["engine"]
+            result[section] = {**result[section], key: receipt}
+
+    for section, key, binaries in (
+        ("provenance", "oracle", "taxsim_binaries"),
+        ("engine_identity", "taxsim", "binaries"),
+    ):
+        identity = (result.get(section) or {}).get(key)
+        if identity and identity.get(binaries):
+            entries = [
+                {**entry, "path": Path(entry["path"]).name} if entry.get("path") else entry
+                for entry in identity[binaries]
+            ]
+            result[section] = {**result[section], key: {**identity, binaries: entries}}
+    return result
+
+
 def worktree_attestation(
     repo: Path | str, *, reference: str = "HEAD"
 ) -> dict[str, Any]:

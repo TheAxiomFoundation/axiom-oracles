@@ -804,11 +804,14 @@ def test_grid_generator_stops_on_linux_and_records_binaries(
     finalized = generator._finalize_report(
         report, generated_at="2026-10-10T00:00:00Z", rulespecs=[]
     )
-    assert finalized["engine_identity"] == report["engine_identity"]
+    published = {**_BINARY_ENTRY, "path": "taxsimtest-osx.exe"}
+    assert finalized["engine_identity"] == {
+        "taxsim": {"pinned_policyengine_taxsim": "2.30.0", "binaries": [published]}
+    }
     assert finalized["provenance"]["oracle"] == {
         "name": "policyengine-taxsim",
         "policyengine_taxsim": pins.pinned_version(),
-        "taxsim_binaries": [_BINARY_ENTRY],
+        "taxsim_binaries": [published],
     }
 
 
@@ -873,3 +876,21 @@ def test_bridge_checks_the_year_before_building_the_microsimulation(on_host) -> 
             year=2026,
             microsimulation_factory=refuse,
         )
+
+
+def test_document_preserves_live_receipts(tmp_path):
+    accumulator = ComparisonReportAccumulator(
+        suite_name="identity-suite", population="synthetic", locales=set(),
+        scope=None, mappings=[],
+    )
+    engine = str(tmp_path / "engine")
+    accumulator.engine_identity = {
+        "axiom": {"binary": engine, "binary_path": engine},
+        "taxsim": {"binaries": [dict(_BINARY_ENTRY)]},
+    }
+    document = accumulator.to_dict()
+    assert document["provenance"]["engine"] == {"binary": "engine", "binary_path": "engine"}
+    assert document["engine_identity"]["axiom"] == document["provenance"]["engine"]
+    assert document["engine_identity"]["taxsim"]["binaries"][0]["path"] == "taxsimtest-osx.exe"
+    assert accumulator.engine_identity["axiom"]["binary"] == engine
+    assert accumulator.engine_identity["taxsim"]["binaries"][0]["path"] == _BINARY_ENTRY["path"]

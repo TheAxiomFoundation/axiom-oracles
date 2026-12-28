@@ -14,7 +14,7 @@ from axiom_oracles.adapters.taxsim.pins import (
     require_law_years,
 )
 from axiom_oracles.engine_identity import engine_receipt
-from axiom_oracles.provenance import build_provenance, resolve_run_kind
+from axiom_oracles.provenance import build_provenance, portable_report, resolve_run_kind
 from axiom_oracles.bridges.population import load_populace_dataset, population_table
 from axiom_oracles.bridges.state_tax_populace import (
     StateTaxPopulaceContract,
@@ -682,6 +682,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     if taxsim_recorder.to_dict():
         report["engine_identity"] = {"taxsim": taxsim_recorder.to_dict()}
+    report = portable_report(report)
     args.output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
     return 0
 
