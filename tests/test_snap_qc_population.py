@@ -16,6 +16,7 @@ import importlib
 import io
 import os
 import shlex
+import shutil
 import socket
 import stat
 import subprocess
@@ -2646,3 +2647,60 @@ def test_caught_requests_imports(monkeypatch, tmp_path, preloaded):
         else:
             assert name not in sys.modules
     assert sys.modules[probe] is loaded
+
+
+@pytest.mark.parametrize("shell", ["bash"] + (["zsh"] if shutil.which("zsh") else []))
+@pytest.mark.parametrize("failure", ["fetch-puf", "rm", "mkdir", "compare", "check", ""])
+def test_local_replay_recipe(tmp_path, shell, failure):
+    playbook = Path(__file__).resolve().parents[1] / "docs" / "snap-qc-oracle-playbook.md"
+    section = playbook.read_text().split("To reproduce a leg locally", 1)[1]
+    block = section.split("```bash\n", 1)[1].split("```", 1)[0]
+    assert not any(line.lstrip().startswith("#") for line in block.splitlines())
+    block = (
+        block.replace("/tmp/", f"{tmp_path}/")
+        .replace("<your checkout of rulespec-us>", str(tmp_path / "rulespec"))
+        .replace("<engine at the artifact pin>", str(tmp_path / "engine"))
+    )
+
+    stub = """#!/bin/sh
+step=${0##*/}
+case "$step" in
+  uv)
+    case "$2" in
+      scripts/run_comparison.py) step=compare ;;
+      scripts/snap_qc_replay.py) step=$3 ;;
+      *) exit 90 ;;
+    esac ;;
+  git) [ "$*" = "checkout -- dashboard/" ] || exit 91 ;;
+  rm|mkdir) [ "$2" = "$HOME/snap-qc-reports" ] || exit 92 ;;
+esac
+echo "$step" >> "$HOME/steps"
+if [ "$step" = "$FAIL" ]; then exit 37; fi
+case "$step" in
+  rm|mkdir) exec "/bin/$step" "$@" ;;
+esac
+"""
+    for command in ("uv", "git", "rm", "mkdir"):
+        fd = os.open(tmp_path / command, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o700)
+        with os.fdopen(fd, "w") as script:
+            script.write(stub)
+
+    args = ["zsh", "-f"] if shell == "zsh" else ["bash"]
+    result = subprocess.run(
+        [*args, "-c", block],
+        cwd=tmp_path,
+        env={
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "HOME": str(tmp_path),
+            "FAIL": failure,
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == (37 if failure else 0), result.stderr
+    expected = ["fetch-puf", "rm", "mkdir", "compare", "check"]
+    if failure:
+        expected = expected[: expected.index(failure) + 1]
+    if "compare" in expected:
+        expected.append("git")
+    assert (tmp_path / "steps").read_text().splitlines() == expected
