@@ -1020,8 +1020,8 @@ def test_main_publishes_a_manual_dirty_run_marked_dirty(
         assert rulespecs == [
             {
                 "repo": "TheAxiomFoundation/rulespec-rw", "sha": _head(root),
-                "sha_toplevel": str(root.resolve()),
-                "worktree_toplevel": str(root.resolve()), **expected,
+                "sha_toplevel": ".",
+                "worktree_toplevel": ".", **expected,
             }
         ]
     assert expected["dirty"] is True
@@ -1045,7 +1045,7 @@ def test_main_publishes_a_non_manual_run_on_a_clean_tree(
     assert rulespecs == [
         {
             "repo": "TheAxiomFoundation/rulespec-rw", "sha": _head(root), "dirty": False,
-            "sha_toplevel": str(root.resolve()), "worktree_toplevel": str(root.resolve()),
+            "sha_toplevel": ".", "worktree_toplevel": ".",
         }
     ]
     assert "WARNING" not in capsys.readouterr().err
@@ -1755,3 +1755,83 @@ def test_a_pinned_federal_run_records_only_the_snapshot_that_ran(
     run_comparison._guard_unclean_rulespec_trees(
         "fed-pinned", {**block, "run_kind": "affected-rerun"}
     )
+
+
+@pytest.mark.parametrize("location", ["checkout", "outside", "flagged-outside"])
+def test_main_checks_real_paths_before_publishing_portable_paths(
+    run_comparison, tmp_path, monkeypatch, location
+):
+    from axiom_oracles.engine_identity import engine_receipt
+
+    rules = _repo(tmp_path / "rulespec-rw")
+    engine = _repo(tmp_path / "engine", {"bin/engine": "engine fixture"})
+    binary = engine / "bin/engine"
+    if location != "checkout":
+        binary = tmp_path / "other-engine"
+        binary.write_text("external fixture")
+    receipt = engine_receipt(binary)
+    reports, dashboard = _registry_suite(tmp_path, monkeypatch, run_comparison, rules)
+    run = run_comparison.RUNNERS["fake-rw"]
+    guard = run_comparison._guard_unclean_rulespec_trees
+    checked = []
+
+    def record_engine(runner, output):
+        runner["_engine_receipt"] = receipt
+        runner["parameters"]["axiom_rules_repo"] = str(engine)
+        if location == "flagged-outside":
+            runner["_repository_relative_paths"] = True
+        run(runner, output)
+
+    def check_paths(name, block):
+        [entry] = block["rulespecs"]
+        assert entry["sha_toplevel"] == entry["worktree_toplevel"] == str(rules.resolve())
+        assert block["engine"]["binary"] == str(binary.resolve())
+        checked.append(name)
+        guard(name, block)
+
+    monkeypatch.setitem(run_comparison.RUNNERS, "fake-rw", record_engine)
+    monkeypatch.setattr(run_comparison, "_guard_unclean_rulespec_trees", check_paths)
+    if location == "flagged-outside":
+        with pytest.raises(ValueError, match="other-engine"):
+            run_comparison.main()
+        assert not _published(reports) and not _published(dashboard)
+        return
+
+    assert run_comparison.main() == 0
+    assert checked == ["rw-vat"]
+    assert receipt["binary"] == str(binary.resolve())
+    [report] = _published(reports)
+    for path in (report, dashboard / "rw-vat.json"):
+        text = path.read_text()
+        assert str(tmp_path) not in text
+        block = json.loads(text)["provenance"]
+        [entry] = block["rulespecs"]
+        assert entry["sha_toplevel"] == entry["worktree_toplevel"] == "."
+        assert block["engine"]["binary"] == block["engine"]["binary_path"] == binary.name
+        assert block["engine"]["binary_sha256"] == hashlib.sha256(binary.read_bytes()).hexdigest()
+
+
+def test_portable_provenance_keeps_mismatched_roots(run_comparison):
+    entry = {
+        "repo": "o/rulespec-rw", "sha": _SHA, "dirty": False,
+        "sha_toplevel": "/first", "worktree_toplevel": "/second",
+    }
+    block = repository_relative_paths({"run_kind": "weekly", "rulespecs": [dict(entry)]})
+    assert block["rulespecs"] == [entry]
+    with pytest.raises(SystemExit, match="repository mismatch"):
+        run_comparison._guard_unclean_rulespec_trees("rw-vat", block)
+
+
+@pytest.mark.parametrize("dirty", [False, True])
+def test_selector_ignores_portable_spelling_of_matching_roots(selector, dirty):
+    repo = "o/rulespec-rw"
+    affected = {"suites": [{"suite": "s1", "name": "s1", "repos": [repo]}]}
+
+    def decisions(root):
+        entry = {
+            "repo": repo, "sha": _SHA, "dirty": dirty,
+            "sha_toplevel": root, "worktree_toplevel": root,
+        }
+        return selector.select(affected, {repo: _SHA}, {"s1": _report("s1", entry)})
+
+    assert decisions(".") == decisions("/checkout")
