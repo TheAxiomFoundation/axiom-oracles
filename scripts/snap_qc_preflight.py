@@ -22,7 +22,7 @@ The script reads qc_pub_fy2024.csv from the path the loader reads: the
 --data-dir directory when given, else the AXIOM_SNAP_QC_DATA_DIR directory,
 else the ~/.cache/axiom-oracles/snap-qc cache. It reads the file once, checks
 those bytes against the FY2024 pin's csv_sha256 before it imports pandas, and
-hands pandas the same bytes. It never downloads.
+hands pandas the same bytes. It never writes a file.
 """
 
 from __future__ import annotations
@@ -104,7 +104,7 @@ def main() -> int:
     with contextlib.ExitStack() as stack:
         try:
             handle, source = stack.enter_context(
-                open_verified_qc_csv(2024, args.data_dir, download=False)
+                open_verified_qc_csv(2024, args.data_dir, extract=False)
             )
         except (FileNotFoundError, QcCsvVerificationError) as exc:
             raise SystemExit(str(exc)) from exc

@@ -23,12 +23,14 @@ Subcommands:
   entry joins once its composition exists in the rulespec-us checkout. Every registered
   ``snap-qc-compare`` suite must appear in exactly one of the two, so a new
   suite cannot silently stay out of the lane.
-* ``fetch-puf``: materialize the pinned PUF for each fiscal year the suites
-  replay, re-verifying the kept zip against ``SNAP_QC_PINS`` on every call and
-  checking the extracted CSV against the pin's ``csv_sha256`` when it records
-  one. It prints both hashes. With ``--fiscal-year`` it fetches the years
-  named, including a year whose pin records no ``csv_sha256`` yet, so a
-  maintainer can read the hash to record.
+* ``fetch-puf``: extract the pinned PUF for each fiscal year the suites
+  replay from the zip stored in ``--archive-dir``, verifying that zip against
+  ``SNAP_QC_PINS`` on every call and checking the extracted CSV against the
+  pin's ``csv_sha256`` when it records one. It prints both hashes. It asks no
+  website: when the zip is missing or fails its pin, it stops with one
+  sentence that says where the zip belongs. With ``--fiscal-year`` it extracts
+  the years named, including a year whose pin records no ``csv_sha256`` yet,
+  so a maintainer can read the hash to record.
 * ``check``: assert that one suite's report was really computed and is
   exact. That means no re-emission; given the replay log, the log records
   writing this report and no failure; at least one case, every one
@@ -170,7 +172,7 @@ def fiscal_year(config: dict) -> int:
 
 
 def fiscal_years(registered: dict[str, dict]) -> list[int]:
-    """Every fiscal year a registered suite replays (what ``fetch-puf`` fetches)."""
+    """Every fiscal year a registered suite replays (what ``fetch-puf`` extracts)."""
     return sorted({fiscal_year(config) for config in registered.values()})
 
 
@@ -554,15 +556,19 @@ def cmd_suites(args: argparse.Namespace) -> int:
 def cmd_fetch_puf(args: argparse.Namespace) -> int:
     from axiom_oracles.populations.snap_qc import (
         SNAP_QC_PINS,
+        SnapQcArchiveError,
         fetch_pinned_puf_extraction,
     )
 
     # A --fiscal-year names a ZIP-pinned year whose CSV hash a maintainer may
     # still need to record; the suite-derived years pass the loader's check.
     for year in args.fiscal_year or suite_fiscal_years(registered_suites()):
-        extraction = fetch_pinned_puf_extraction(
-            year, args.data_dir, archive_dir=args.archive_dir
-        )
+        try:
+            extraction = fetch_pinned_puf_extraction(
+                year, args.data_dir, archive_dir=args.archive_dir
+            )
+        except SnapQcArchiveError as exc:
+            raise SystemExit(str(exc)) from exc
         pin = SNAP_QC_PINS[year]
         # The extraction counted and hashed the bytes as it wrote them, so
         # printing them reads nothing back from the file.
@@ -730,7 +736,7 @@ def build_parser() -> argparse.ArgumentParser:
     suites.add_argument("--json", action="store_true", help="also print JSON")
     suites.set_defaults(func=cmd_suites)
 
-    fetch = sub.add_parser("fetch-puf", help="materialize the pinned PUF(s)")
+    fetch = sub.add_parser("fetch-puf", help="extract the pinned PUF(s) from stored zips")
     fetch.add_argument("--archive-dir", type=Path, required=True)
     fetch.add_argument("--data-dir", type=Path, required=True)
     fetch.add_argument(

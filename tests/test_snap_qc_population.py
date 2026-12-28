@@ -2,11 +2,9 @@
 
 The parsing tests write a small, schema-true CSV (real QC column names,
 hand-built rows with internally consistent SNAP arithmetic) so they never touch
-the real 92 MB file. Most download tests stub ``requests`` through
-``sys.modules``, mirroring the population loader tests' fake-``huggingface_hub``
-pattern. The transport tests run the real ``requests`` library over a fake
-transport adapter, so they check its streaming and redirect handling with no
-socket. One env-gated live test exercises the real FY2024 file.
+the real 92 MB file. The extraction tests store a small zip and pin it. In
+every test, importing ``requests`` or opening a connection fails. One env-gated
+live test exercises the real FY2024 file.
 """
 
 import contextlib
@@ -17,13 +15,12 @@ import hashlib
 import io
 import os
 import shlex
+import socket
 import stat
 import subprocess
 import sys
 import threading
 import time
-import traceback
-import types
 import zipfile
 from pathlib import Path
 
@@ -46,7 +43,6 @@ from axiom_oracles.populations.snap_qc import (
     QcMember,
     SnapQcPin,
     UtilityTier,
-    _download_qc_csv,
     _member_income_field_names,
     _utility_tier_from_sua1,
     fetch_pinned_puf,
@@ -85,8 +81,23 @@ def trust_csv(monkeypatch):
     return pin
 
 
-def _exploding_get(*args, **kwargs):  # pragma: no cover - must not run
-    raise AssertionError("the loader must not download in this test")
+@pytest.fixture(autouse=True)
+def _no_connection(monkeypatch):
+    """Fail a test whose code imports ``requests`` or tries a connection.
+
+    A caught error doesn't hide the attempt: the fixture looks at the end.
+    """
+    attempts: list[tuple] = []
+
+    def refuse(*args, **kwargs):  # pragma: no cover - must not run
+        attempts.append(args)
+        raise AssertionError("the loader must not open a connection")
+
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    monkeypatch.setattr(socket, "getaddrinfo", refuse)
+    monkeypatch.setitem(sys.modules, "requests", None)
+    yield
+    assert attempts == []
 
 
 # Real QC column names the fixture populates; every other column defaults to
@@ -380,40 +391,6 @@ def _write_fixture(directory: Path, fiscal_year: int = 2024) -> Path:
     return path
 
 
-class _FakeResponse:
-    status_code = 200
-
-    def __init__(self, content: bytes):
-        self.content = content
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc_info) -> None:
-        return None
-
-    def raise_for_status(self) -> None:
-        return None
-
-
-def _install_fake_requests(monkeypatch, *, on_get):
-    """Stub ``requests`` with a ``get`` that passes ``on_get`` its arguments.
-
-    ``on_get`` gets the URL, headers and timeout. The loader streams its GET
-    so it has the status before it reads the body, and the stub fails any GET
-    that does not stream.
-    """
-
-    def get(url, *, headers, timeout, stream=False):
-        assert stream is True, "the loader must stream its GET"
-        return on_get(url, headers=headers, timeout=timeout)
-
-    stub = types.ModuleType("requests")
-    stub.get = get
-    stub.HTTPError = _FakeHTTPError
-    monkeypatch.setitem(sys.modules, "requests", stub)
-
-
 def _zip_bytes(csv_text: str, *, member: str = "qc_pub_fy2024.csv") -> bytes:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -649,7 +626,7 @@ def test_earned_and_unearned_helpers_sum_the_right_subsets() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Pins, download, verification, short-circuit
+# Pins, stored zip, verification
 # ---------------------------------------------------------------------------
 
 
@@ -663,200 +640,141 @@ def test_unpinned_fiscal_year_is_refused_with_no_escape_hatch(tmp_path) -> None:
     assert "Loadable" not in str(excinfo.value)
 
 
-def test_download_names_axiom_and_verifies_hash(tmp_path, monkeypatch) -> None:
-    csv_text = _fixture_csv_text()
-    payload = _zip_bytes(csv_text)
-    pin = SnapQcPin(
+def _pin_for_payload(payload: bytes) -> SnapQcPin:
+    return SnapQcPin(
         fiscal_year=2024,
         url="https://snapqcdata.net/sites/default/files/2026-05/qcfy2024_csv.zip",
         sha256=hashlib.sha256(payload).hexdigest(),
         archive_member="qc_pub_fy2024.csv",
-        csv_sha256=hashlib.sha256(csv_text.encode("utf-8")).hexdigest(),
-    )
-    monkeypatch.setitem(SNAP_QC_PINS, 2024, pin)
-    captured: dict[str, object] = {}
-
-    def fake_get(url, *, headers, timeout):
-        captured.update(url=url, headers=headers, timeout=timeout)
-        return _FakeResponse(payload)
-
-    _install_fake_requests(monkeypatch, on_get=fake_get)
-    path = _download_qc_csv(pin, tmp_path)
-
-    assert path == tmp_path / "qc_pub_fy2024.csv"
-    # The extracted CSV is byte-identical to the archived member and is loadable.
-    assert path.read_bytes() == csv_text.encode("utf-8")
-    downloaded_units, _ = load_qc_units(2024, data_dir=tmp_path)
-    assert len(downloaded_units) == 4
-
-    assert captured["url"] == pin.url
-    headers = captured["headers"]
-    # The download names the project and poses as no browser.
-    assert headers == {"User-Agent": snap_qc.DOWNLOAD_USER_AGENT}
-    assert headers["User-Agent"].startswith("axiom-oracles-snap-qc/")
-    assert "axiom.org" in headers["User-Agent"]
-    assert "Mozilla" not in headers["User-Agent"]
-
-
-def test_download_raises_on_sha256_mismatch(tmp_path, monkeypatch) -> None:
-    payload = _zip_bytes(_fixture_csv_text())
-    pin = SnapQcPin(
-        fiscal_year=2024,
-        url="https://snapqcdata.net/qcfy2024_csv.zip",
-        sha256="0" * 64,
-        archive_member="qc_pub_fy2024.csv",
     )
 
-    def fake_get(url, *, headers, timeout):
-        return _FakeResponse(payload)
 
-    _install_fake_requests(monkeypatch, on_get=fake_get)
-    with pytest.raises(RuntimeError, match="failed its sha256 check"):
-        _download_qc_csv(pin, tmp_path)
+def _stored_zip(monkeypatch, archive_dir: Path) -> tuple[SnapQcPin, Path, bytes]:
+    """Pin a small zip and store it in ``archive_dir`` under its sha256.
 
-
-class _StatusResponse:
-    """A response from ``url`` with an HTTP status whose ``raise_for_status`` raises."""
-
-    def __init__(self, status_code: int, url: str):
-        self.status_code = status_code
-        self.url = url
-        self.content = b""
-        # No redirect led here, so the history is empty, as in requests.
-        self.history = []
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc_info) -> None:
-        return None
-
-    def raise_for_status(self) -> None:
-        raise _FakeHTTPError(self.status_code)
-
-
-class _FakeHTTPError(Exception):
-    def __init__(self, status_code: int):
-        super().__init__(f"HTTP {status_code}")
-        self.status_code = status_code
-
-
-def _csv_pinned(csv_text: str) -> SnapQcPin:
-    """A FY2024 pin for a zip of ``csv_text`` that records the CSV's sha256 too.
-
-    It zips the text itself, so it suits a test whose download is refused; a
-    test that serves zip bytes pins those bytes.
+    Returns the pin, the zip's path and the CSV's bytes.
     """
-    return dataclasses.replace(
-        _pin_for_payload(_zip_bytes(csv_text)),
-        csv_sha256=hashlib.sha256(csv_text.encode("utf-8")).hexdigest(),
+    csv_bytes = _fixture_csv_text().encode("utf-8")
+    payload = _zip_bytes(_fixture_csv_text())
+    pin = dataclasses.replace(
+        _pin_for_payload(payload), csv_sha256=hashlib.sha256(csv_bytes).hexdigest()
     )
-
-
-def _assert_nothing_kept(*directories: Path) -> None:
-    for directory in directories:
-        assert not directory.exists() or list(directory.iterdir()) == []
-
-
-@pytest.mark.parametrize("status", [401, 403, 429])
-def test_a_refused_download_stops_without_keeping_or_extracting(
-    tmp_path, monkeypatch, status
-) -> None:
-    pin = _csv_pinned(_fixture_csv_text())
     monkeypatch.setitem(SNAP_QC_PINS, 2024, pin)
-    calls: list[dict[str, str]] = []
-
-    def refusing_get(url, *, headers, timeout):
-        calls.append(dict(headers))
-        return _StatusResponse(status, url)
-
-    _install_fake_requests(monkeypatch, on_get=refusing_get)
-    archive_dir = tmp_path / "archive"
-    data_dir = tmp_path / "data"
-    with pytest.raises(snap_qc.SnapQcDownloadRefused) as excinfo:
-        fetch_pinned_puf(2024, data_dir, archive_dir=archive_dir)
-
-    # One requests.get call, under the project's own name, and no retry under
-    # another.
-    assert calls == [{"User-Agent": snap_qc.DOWNLOAD_USER_AGENT}]
-    assert excinfo.value.status == status
-    assert excinfo.value.url == pin.url
-    assert excinfo.value.response_url == pin.url
-    message = str(excinfo.value)
-    assert f"snapqcdata.net refused the FY2024 download of {pin.url}" in message
-    assert f"HTTP {status}" in message
-    assert snap_qc.DOWNLOAD_USER_AGENT in message
-    assert f"ARCHIVE/{pin.sha256}.zip" in message
-    assert (
-        "fetch-puf --fiscal-year 2024 --archive-dir ARCHIVE --data-dir=DIR" in message
-    )
-    # A year whose pin records csv_sha256 loads from fetch-puf's DIR, or from
-    # any directory that holds the pinned CSV.
-    assert f"Then pass DIR as data_dir or set {DATA_DIR_ENV_VAR} to it." in message
-    assert f"qc_pub_fy2024.csv whose sha256 is {pin.csv_sha256}" in message
-    assert "Mozilla" not in message
-    _assert_nothing_kept(archive_dir, data_dir)
+    archive_dir.mkdir(parents=True)
+    stored = archive_dir / f"{pin.sha256}.zip"
+    stored.write_bytes(payload)
+    return pin, stored, csv_bytes
 
 
-def test_a_refusal_for_a_year_without_a_csv_hash_names_only_the_archive_remedy(
+def test_fetch_pinned_puf_extracts_the_stored_zip_on_every_call(
     tmp_path, monkeypatch
 ) -> None:
-    # FY2023's pin records no csv_sha256, so require_csv_pin refuses the year
-    # before the loader looks in any directory, and a CSV directory cannot
-    # help. fetch-puf with a stored zip can: it extracts the CSV and prints its
-    # sha256.
-    pin = SNAP_QC_PINS[2023]
-    assert pin.csv_sha256 is None
-    calls: list[str] = []
+    _, stored, csv_bytes = _stored_zip(monkeypatch, tmp_path / "archive")
+    payload = stored.read_bytes()
 
-    def refusing_get(url, *, headers, timeout):
-        calls.append(url)
-        return _StatusResponse(403, url)
+    path = fetch_pinned_puf(2024, tmp_path / "data", archive_dir=stored.parent)
+    assert path == tmp_path / "data" / "qc_pub_fy2024.csv"
+    assert path.read_bytes() == csv_bytes
 
-    _install_fake_requests(monkeypatch, on_get=refusing_get)
+    # A second call extracts again, over a CSV that was changed in between.
+    path.write_text("tampered")
+    again = fetch_pinned_puf(2024, tmp_path / "data", archive_dir=stored.parent)
+    assert again.read_bytes() == csv_bytes
+    assert [entry.name for entry in stored.parent.iterdir()] == [stored.name]
+    assert stored.read_bytes() == payload
+
+
+def test_the_extraction_reads_the_bytes_that_passed_the_pin(
+    tmp_path, monkeypatch
+) -> None:
+    _, stored, csv_bytes = _stored_zip(monkeypatch, tmp_path / "archive")
+    other = _zip_bytes(_stale_text())
+    real_read = Path.read_bytes
+
+    def read_then_swap(path: Path) -> bytes:
+        data = real_read(path)
+        if path == stored:
+            # Another process replaces the zip right after the loader read it.
+            stored.write_bytes(other)
+        return data
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "read_bytes", read_then_swap)
+        path = fetch_pinned_puf(2024, tmp_path / "data", archive_dir=stored.parent)
+    assert path.read_bytes() == csv_bytes
+    assert stored.read_bytes() == other
+
+    # The next call checks the zip again and refuses the replacement.
+    with pytest.raises(snap_qc.SnapQcArchiveError, match="is not the pinned FY2024"):
+        fetch_pinned_puf(2024, tmp_path / "data", archive_dir=stored.parent)
+    assert path.read_bytes() == csv_bytes
+
+
+def test_a_missing_zip_stops_with_one_sentence_that_names_its_place(
+    tmp_path, monkeypatch
+) -> None:
+    pin = _pin_for_payload(_zip_bytes(_fixture_csv_text()))
+    monkeypatch.setitem(SNAP_QC_PINS, 2024, pin)
     archive_dir = tmp_path / "archive"
-    data_dir = tmp_path / "data"
-    with pytest.raises(snap_qc.SnapQcDownloadRefused) as excinfo:
-        fetch_pinned_puf(2023, data_dir, archive_dir=archive_dir)
 
-    assert calls == [pin.url]
-    assert excinfo.value.status == 403
-    message = str(excinfo.value)
-    assert f"ARCHIVE/{pin.sha256}.zip" in message
-    assert (
-        "fetch-puf --fiscal-year 2023 --archive-dir ARCHIVE --data-dir=DIR" in message
+    with pytest.raises(snap_qc.SnapQcArchiveError) as excinfo:
+        fetch_pinned_puf(2024, tmp_path / "data", archive_dir=archive_dir)
+
+    assert str(excinfo.value) == (
+        f"Put the FY2024 SNAP QC zip at {archive_dir / pin.sha256}.zip: a person "
+        f"downloads it in a browser from {pin.url}, because scripts don't ask "
+        "that site."
     )
-    assert "extracts qc_pub_fy2023.csv into DIR" in message
-    assert "prints the CSV's sha256" in message
-    assert "records no csv_sha256 for FY2023" in message
-    assert DATA_DIR_ENV_VAR not in message
-    assert "data_dir" not in message
-    with pytest.raises(QcCsvVerificationError, match="no csv_sha256 for FY2023"):
-        require_csv_pin(2023)
-    _assert_nothing_kept(archive_dir, data_dir)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_stored_zip_that_fails_its_pin_is_refused_and_left_as_it_is(
+    tmp_path, monkeypatch
+) -> None:
+    pin, stored, _ = _stored_zip(monkeypatch, tmp_path / "archive")
+    truncated = stored.read_bytes()[:-10]
+    stored.write_bytes(truncated)
+
+    with pytest.raises(snap_qc.SnapQcArchiveError) as excinfo:
+        fetch_pinned_puf(2024, tmp_path / "data", archive_dir=stored.parent)
+
+    message = str(excinfo.value)
+    assert message.startswith(f"{stored} is not the pinned FY2024 SNAP QC zip")
+    assert hashlib.sha256(truncated).hexdigest() in message
+    assert pin.url in message
+    assert stored.read_bytes() == truncated
+    assert not (tmp_path / "data").exists()
+
+
+def test_a_cold_cache_load_extracts_the_zip_stored_in_the_cache(
+    tmp_path, monkeypatch
+) -> None:
+    cache = tmp_path / "cache"
+    pin, _, csv_bytes = _stored_zip(monkeypatch, cache / "archives")
+    monkeypatch.setattr(snap_qc, "_cache_dir", lambda: cache)
+    monkeypatch.delenv(DATA_DIR_ENV_VAR, raising=False)
+
+    units, log = load_qc_units(2024)
+
+    assert [unit.case_id for unit in units] == _FIXTURE_CASE_IDS
+    assert log.source.sha256 == pin.csv_sha256
+    assert (cache / "qc_pub_fy2024.csv").read_bytes() == csv_bytes
 
 
 @_needs_flock
-def test_a_refused_lazy_load_keeps_nothing_and_releases_the_cache_lock(
+def test_a_cold_cache_load_without_the_zip_stops_and_releases_the_lock(
     tmp_path, monkeypatch
 ) -> None:
-    pin = _csv_pinned(_fixture_csv_text())
-    monkeypatch.setitem(SNAP_QC_PINS, 2024, pin)
+    pin, stored, _ = _stored_zip(monkeypatch, tmp_path / "elsewhere")
     cache = tmp_path / "cache"
     monkeypatch.setattr(snap_qc, "_cache_dir", lambda: cache)
     monkeypatch.delenv(DATA_DIR_ENV_VAR, raising=False)
-    calls: list[str] = []
 
-    def refusing_get(url, *, headers, timeout):
-        calls.append(url)
-        return _StatusResponse(403, url)
-
-    _install_fake_requests(monkeypatch, on_get=refusing_get)
-    with pytest.raises(snap_qc.SnapQcDownloadRefused) as excinfo:
+    with pytest.raises(snap_qc.SnapQcArchiveError) as excinfo:
         load_qc_units(2024)
 
-    assert excinfo.value.status == 403
-    assert calls == [pin.url]
+    place = cache / "archives" / stored.name
+    assert str(excinfo.value).startswith(f"Put the FY2024 SNAP QC zip at {place}: ")
     # The lock file stays beside the CSV name, and nothing else was written.
     lock = cache / ".qc_pub_fy2024.csv.lock"
     assert sorted(path.name for path in cache.iterdir()) == [lock.name]
@@ -869,458 +787,41 @@ def test_a_refused_lazy_load_keeps_nothing_and_releases_the_cache_lock(
         os.close(fd)
 
 
-def test_a_missing_posting_is_not_reported_as_a_refusal(tmp_path, monkeypatch) -> None:
-    pin = _pin_for_payload(_zip_bytes(_fixture_csv_text()))
-
-    def missing_get(url, *, headers, timeout):
-        return _StatusResponse(404, url)
-
-    _install_fake_requests(monkeypatch, on_get=missing_get)
-    with pytest.raises(_FakeHTTPError) as excinfo:
-        _download_qc_csv(pin, tmp_path)
-    assert excinfo.value.status_code == 404
-    assert list(tmp_path.iterdir()) == []
-
-
-class _TransportBody(io.BytesIO):
-    """A response body for the fake transport that counts its reads.
-
-    With ``error`` set, every read raises it, as a body read does when the
-    connection breaks off mid-body.
-    """
-
-    def __init__(self, data: bytes = b"", *, error: BaseException | None = None):
-        super().__init__(data)
-        self.error = error
-        self.reads = 0
-
-    def read(self, size=-1, **kwargs):
-        self.reads += 1
-        if self.error is not None:
-            raise self.error
-        return super().read(size)
-
-
-def _install_fake_transport(monkeypatch, answers):
-    """Run the real ``requests`` library over a fake transport; return what it sends.
-
-    ``answers`` maps a URL to its ``(status, headers, body)`` answer. The
-    transport records every prepared request it gets, one per redirect hop,
-    and the ``stream`` argument ``requests`` passed with it, and returns the
-    two lists. It raises KeyError for a URL it does not know. Sessions run with
-    ``trust_env`` off, so ``requests`` reads no proxy settings, netrc file or
-    CA bundle from the environment, and no request leaves the process.
-    ``requests`` is a declared dependency, so these tests import it rather
-    than skip without it.
-    """
-    import requests
-    from requests.adapters import HTTPAdapter
-    from requests.structures import CaseInsensitiveDict
-
-    sent = []
-    streams = []
-
-    def send(adapter, request, **kwargs):
-        sent.append(request)
-        streams.append(kwargs.get("stream"))
-        status, headers, body = answers[request.url]
-        response = requests.Response()
-        response.status_code = status
-        response.headers = CaseInsensitiveDict(headers)
-        response.raw = body
-        response.url = request.url
-        response.request = request
-        response.connection = adapter
-        return response
-
-    real_init = requests.Session.__init__
-
-    def init(session):
-        real_init(session)
-        session.trust_env = False
-
-    monkeypatch.setattr(requests.Session, "__init__", init)
-    monkeypatch.setattr(HTTPAdapter, "send", send)
-    monkeypatch.setitem(sys.modules, "requests", requests)
-    return sent, streams
-
-
-def test_a_refusal_whose_body_breaks_off_still_raises_the_refusal(
-    tmp_path, monkeypatch
+@pytest.mark.parametrize("keyword", ["extract", "download"])
+def test_a_caller_can_keep_the_loader_from_extracting(
+    tmp_path, monkeypatch, keyword
 ) -> None:
-    import requests
+    cache = tmp_path / "cache"
+    _, stored, csv_bytes = _stored_zip(monkeypatch, cache / "archives")
+    monkeypatch.setattr(snap_qc, "_cache_dir", lambda: cache)
+    monkeypatch.delenv(DATA_DIR_ENV_VAR, raising=False)
 
-    pin = _csv_pinned(_fixture_csv_text())
-    monkeypatch.setitem(SNAP_QC_PINS, 2024, pin)
-    broken = _TransportBody(
-        error=requests.exceptions.ChunkedEncodingError("connection broken mid-body")
-    )
-    sent, streams = _install_fake_transport(monkeypatch, {pin.url: (403, {}, broken)})
-    archive_dir = tmp_path / "archive"
-    data_dir = tmp_path / "data"
-    with pytest.raises(snap_qc.SnapQcDownloadRefused) as excinfo:
-        fetch_pinned_puf(2024, data_dir, archive_dir=archive_dir)
+    # "download" is the earlier name of the same argument.
+    with (
+        pytest.raises(FileNotFoundError, match="does not extract"),
+        snap_qc.open_verified_qc_csv(2024, **{keyword: False}),
+    ):
+        pass  # pragma: no cover - the CSV is missing
+    assert [entry.name for entry in cache.iterdir()] == ["archives"]
 
-    assert [request.url for request in sent] == [pin.url]
-    assert streams == [True]
-    # The refusal never touched the body, so the broken body could not hide it.
-    assert broken.reads == 0
-    assert excinfo.value.status == 403
-    assert excinfo.value.url == pin.url
-    assert excinfo.value.response_url == pin.url
-    message = str(excinfo.value)
-    assert f"snapqcdata.net refused the FY2024 download of {pin.url}" in message
-    assert "HTTP 403" in message
-    assert f"ARCHIVE/{pin.sha256}.zip" in message
-    assert "fetch-puf --fiscal-year 2024 --archive-dir ARCHIVE" in message
-    _assert_nothing_kept(archive_dir, data_dir)
-
-
-_MIRROR_URL = "https://mirror.example/files/qcfy2024_csv.zip"
-
-
-def test_a_redirect_to_another_host_that_refuses_names_that_host(
-    tmp_path, monkeypatch
-) -> None:
-    pin = _csv_pinned(_fixture_csv_text())
-    monkeypatch.setitem(SNAP_QC_PINS, 2024, pin)
-    refusal = _TransportBody(b"denied")
-    sent, streams = _install_fake_transport(
-        monkeypatch,
-        {
-            pin.url: (302, {"Location": _MIRROR_URL}, _TransportBody()),
-            _MIRROR_URL: (403, {}, refusal),
-        },
-    )
-    archive_dir = tmp_path / "archive"
-    data_dir = tmp_path / "data"
-    with pytest.raises(snap_qc.SnapQcDownloadRefused) as excinfo:
-        fetch_pinned_puf(2024, data_dir, archive_dir=archive_dir)
-
-    # requests followed the redirect: one streamed GET per hop, each under the
-    # label and with no referer.
-    assert [request.url for request in sent] == [pin.url, _MIRROR_URL]
-    assert [request.method for request in sent] == ["GET", "GET"]
-    assert streams == [True, True]
-    for request in sent:
-        assert request.headers["User-Agent"] == snap_qc.DOWNLOAD_USER_AGENT
-        assert "Referer" not in request.headers
-    assert refusal.reads == 0
-    assert excinfo.value.status == 403
-    assert excinfo.value.url == pin.url
-    assert excinfo.value.response_url == _MIRROR_URL
-    message = str(excinfo.value)
-    assert f"pinned posting {pin.url} was redirected to {_MIRROR_URL}" in message
-    assert "mirror.example refused it with HTTP 403" in message
-    assert "snapqcdata.net refused" not in message
-    _assert_nothing_kept(archive_dir, data_dir)
-
-
-_SECRET_MIRROR_URL = (
-    "https://user:secret@mirror.example/path/file.zip?session=SYNTHETICSESSION123#frag"
-)
-
-
-def test_a_redirected_refusal_prints_no_credentials_query_or_fragment(
-    tmp_path, monkeypatch
-) -> None:
-    # A redirect can carry credentials or a session id, and the message
-    # reaches stderr, so it prints the scheme, host and path alone. The
-    # exception keeps the full URL.
-    pin = _csv_pinned(_fixture_csv_text())
-    monkeypatch.setitem(SNAP_QC_PINS, 2024, pin)
-    sent, streams = _install_fake_transport(
-        monkeypatch,
-        {
-            pin.url: (302, {"Location": _SECRET_MIRROR_URL}, _TransportBody()),
-            _SECRET_MIRROR_URL: (403, {}, _TransportBody(b"denied")),
-        },
-    )
-    archive_dir = tmp_path / "archive"
-    data_dir = tmp_path / "data"
-    with pytest.raises(snap_qc.SnapQcDownloadRefused) as excinfo:
-        fetch_pinned_puf(2024, data_dir, archive_dir=archive_dir)
-
-    assert [request.url for request in sent] == [pin.url, _SECRET_MIRROR_URL]
-    assert streams == [True, True]
-    assert excinfo.value.status == 403
-    assert excinfo.value.url == pin.url
-    assert excinfo.value.response_url == _SECRET_MIRROR_URL
-    message = str(excinfo.value)
-    assert (
-        f"pinned posting {pin.url} was redirected to "
-        "https://mirror.example/path/file.zip, and mirror.example refused it "
-        "with HTTP 403."
-    ) in message
-    for hidden in ("user", "secret", "SYNTHETICSESSION123", "?", "#frag"):
-        assert hidden not in message
-    _assert_nothing_kept(archive_dir, data_dir)
-
-
-@pytest.mark.parametrize("status", [404, 500])
-def test_redirected_http_errors_redact_urls(tmp_path, monkeypatch, status) -> None:
-    import requests
-
-    pin = dataclasses.replace(
-        _csv_pinned(_fixture_csv_text()), url="https://posting.example/file.zip"
-    )
-    monkeypatch.setitem(SNAP_QC_PINS, 2024, pin)
-    redirect = (
-        "https://demo_user:demo_pass@mirror.example/path;sid=demo_path/"
-        "file.zip;id=demo_file?session=demo_query#demo_fragment"
-    )
-    body = _TransportBody(b"error")
-    sent, streams = _install_fake_transport(
-        monkeypatch,
-        {
-            pin.url: (302, {"Location": redirect}, _TransportBody()),
-            redirect: (status, {}, body),
-        },
-    )
-    archive_dir = tmp_path / "archive"
-    data_dir = tmp_path / "data"
-    with pytest.raises(requests.HTTPError) as excinfo:
-        fetch_pinned_puf(2024, data_dir, archive_dir=archive_dir)
-
-    assert [request.url for request in sent] == [pin.url, redirect]
-    assert streams == [True, True]
-    error = excinfo.value
-    assert error.response.status_code == status
-    assert error.response.url == redirect
-    assert error.response.raw is body
-    assert error.request is sent[-1]
-    assert body.reads == 0
-    assert body.closed
-    _assert_nothing_kept(archive_dir, data_dir)
-
-    for diagnostic in (str(error), "".join(traceback.format_exception(error))):
-        assert "demo_" not in diagnostic
-        assert str(status) in diagnostic
-        assert "https://mirror.example/path/file.zip" in diagnostic
-
-
-def test_a_respelled_url_without_a_redirect_is_not_called_a_redirect(
-    tmp_path, monkeypatch
-) -> None:
-    # requests decodes %7E to ~ before it sends the GET, so the response's URL
-    # differs from the pin's in spelling alone. Its history is empty, so the
-    # message reports a direct refusal.
-    pin = dataclasses.replace(
-        _csv_pinned(_fixture_csv_text()),
-        url="https://snapqcdata.net/sites/default/files/%7Earchive/qcfy2024_csv.zip",
-    )
-    respelled = pin.url.replace("%7E", "~")
-    monkeypatch.setitem(SNAP_QC_PINS, 2024, pin)
-    sent, streams = _install_fake_transport(
-        monkeypatch, {respelled: (403, {}, _TransportBody(b"denied"))}
-    )
-    archive_dir = tmp_path / "archive"
-    data_dir = tmp_path / "data"
-    with pytest.raises(snap_qc.SnapQcDownloadRefused) as excinfo:
-        fetch_pinned_puf(2024, data_dir, archive_dir=archive_dir)
-
-    assert [request.url for request in sent] == [respelled]
-    assert streams == [True]
-    assert excinfo.value.url == pin.url
-    assert excinfo.value.response_url == respelled
-    assert respelled != pin.url
-    message = str(excinfo.value)
-    assert (
-        f"snapqcdata.net refused the FY2024 download of {pin.url} with HTTP 403."
-        in message
-    )
-    assert "redirect" not in message
-    _assert_nothing_kept(archive_dir, data_dir)
-
-
-_NO_URL_FORM = (snap_qc._UNPRINTABLE_URL, snap_qc._UNPRINTABLE_URL)
-
-
-class _UnhashableUrl(str):
-    """A ``str`` that ``urlsplit``'s cache cannot hash."""
-
-    __hash__ = None
-
-
-@pytest.mark.parametrize(
-    ("url", "expected"),
-    [
-        pytest.param(
-            "https://h.example/a;jsessionid=X/f.zip;s=Y?q=1#f",
-            ("h.example", "https://h.example/a/f.zip"),
-            id="path-parameters",
-        ),
-        pytest.param(
-            "https://u:p@[2001:db8::1]:8443/p?q=1",
-            ("[2001:db8::1]", "https://[2001:db8::1]:8443/p"),
-            id="ipv6-host",
-        ),
-        pytest.param("https://h.example:99999/p", _NO_URL_FORM, id="port-range"),
-        pytest.param("https://h.example:http/p", _NO_URL_FORM, id="port-text"),
-        pytest.param("/relative/path", _NO_URL_FORM, id="no-scheme-or-host"),
-        pytest.param(None, _NO_URL_FORM, id="not-a-string"),
-        pytest.param(
-            _UnhashableUrl("https://h.example/p"), _NO_URL_FORM, id="str-subclass"
-        ),
-    ],
-)
-def test_the_message_url_form_cuts_path_parameters_and_never_raises(
-    url, expected
-) -> None:
-    # The refusal message prints every URL through this helper, so it cuts
-    # each path segment at its first ";", keeps an IPv6 host's brackets and
-    # port, and gives the placeholder instead of raising.
-    assert snap_qc._url_for_message(url) == expected
-
-
-def test_a_redirected_download_streams_verifies_and_keeps_the_zip(
-    tmp_path, monkeypatch
-) -> None:
-    csv_text = _fixture_csv_text()
-    payload = _zip_bytes(csv_text)
-    # Pin these zip bytes: a second _zip_bytes call can stamp another time.
-    pin = dataclasses.replace(
-        _pin_for_payload(payload),
-        csv_sha256=hashlib.sha256(csv_text.encode("utf-8")).hexdigest(),
-    )
-    monkeypatch.setitem(SNAP_QC_PINS, 2024, pin)
-    sent, streams = _install_fake_transport(
-        monkeypatch,
-        {
-            pin.url: (302, {"Location": _MIRROR_URL}, _TransportBody()),
-            _MIRROR_URL: (200, {}, _TransportBody(payload)),
-        },
-    )
-    archive_dir = tmp_path / "archive"
-    path = fetch_pinned_puf(2024, tmp_path / "data", archive_dir=archive_dir)
-
-    # The zip's bytes pass the pin wherever a redirect took the download.
-    assert path.read_bytes() == csv_text.encode("utf-8")
-    assert (archive_dir / f"{pin.sha256}.zip").read_bytes() == payload
-    assert [request.url for request in sent] == [pin.url, _MIRROR_URL]
-    # requests passes the loader's stream=True to the send of each hop.
-    assert streams == [True, True]
-    for request in sent:
-        assert request.headers["User-Agent"] == snap_qc.DOWNLOAD_USER_AGENT
-        assert "Referer" not in request.headers
-
-
-def _pin_for_payload(payload: bytes) -> SnapQcPin:
-    return SnapQcPin(
-        fiscal_year=2024,
-        url="https://snapqcdata.net/sites/default/files/2026-05/qcfy2024_csv.zip",
-        sha256=hashlib.sha256(payload).hexdigest(),
-        archive_member="qc_pub_fy2024.csv",
-    )
-
-
-def test_fetch_pinned_puf_downloads_keeps_and_reuses_the_verified_zip(
-    tmp_path, monkeypatch
-) -> None:
-    csv_text = _fixture_csv_text()
-    payload = _zip_bytes(csv_text)
-    pin = _pin_for_payload(payload)
-    monkeypatch.setitem(SNAP_QC_PINS, 2024, pin)
-    calls: list[str] = []
-
-    def fake_get(url, *, headers, timeout):
-        calls.append(url)
-        assert headers == {"User-Agent": snap_qc.DOWNLOAD_USER_AGENT}
-        return _FakeResponse(payload)
-
-    _install_fake_requests(monkeypatch, on_get=fake_get)
-    archive_dir = tmp_path / "archive"
-    path = fetch_pinned_puf(2024, tmp_path / "data", archive_dir=archive_dir)
-
-    assert path == tmp_path / "data" / "qc_pub_fy2024.csv"
-    assert path.read_bytes() == csv_text.encode("utf-8")
-    kept = archive_dir / f"{pin.sha256}.zip"
-    assert kept.read_bytes() == payload
-    assert calls == [pin.url]
-
-    # A second call reuses the kept zip (no network) and re-extracts, even
-    # over a CSV that was tampered with in between.
-    def exploding_get(*args, **kwargs):  # pragma: no cover - must not run
-        raise AssertionError("a verified kept zip must not be re-downloaded")
-
-    _install_fake_requests(monkeypatch, on_get=exploding_get)
-    path.write_text("tampered")
-    again = fetch_pinned_puf(2024, tmp_path / "data", archive_dir=archive_dir)
-    assert again.read_bytes() == csv_text.encode("utf-8")
-
-
-def test_fetch_pinned_puf_replaces_a_kept_zip_that_fails_its_pin(
-    tmp_path, monkeypatch
-) -> None:
-    payload = _zip_bytes(_fixture_csv_text())
-    pin = _pin_for_payload(payload)
-    monkeypatch.setitem(SNAP_QC_PINS, 2024, pin)
-    archive_dir = tmp_path / "archive"
-    archive_dir.mkdir()
-    kept = archive_dir / f"{pin.sha256}.zip"
-    kept.write_bytes(payload[:-10])  # a truncated cache restore
-    calls: list[str] = []
-
-    def fake_get(url, *, headers, timeout):
-        calls.append(url)
-        return _FakeResponse(payload)
-
-    _install_fake_requests(monkeypatch, on_get=fake_get)
-    fetch_pinned_puf(2024, tmp_path / "data", archive_dir=archive_dir)
-    assert calls == [pin.url]
-    assert kept.read_bytes() == payload
-
-
-def test_fetch_pinned_puf_refuses_a_download_that_fails_its_pin(
-    tmp_path, monkeypatch
-) -> None:
-    pin = SnapQcPin(
-        fiscal_year=2024,
-        url="https://snapqcdata.net/qcfy2024_csv.zip",
-        sha256="0" * 64,
-        archive_member="qc_pub_fy2024.csv",
-    )
-    monkeypatch.setitem(SNAP_QC_PINS, 2024, pin)
-
-    def fake_get(url, *, headers, timeout):
-        return _FakeResponse(_zip_bytes(_fixture_csv_text()))
-
-    _install_fake_requests(monkeypatch, on_get=fake_get)
-    archive_dir = tmp_path / "archive"
-    with pytest.raises(RuntimeError, match="failed its sha256 check"):
-        fetch_pinned_puf(2024, tmp_path / "data", archive_dir=archive_dir)
-    # Nothing unverified is kept or extracted.
-    assert not archive_dir.exists()
-    assert not (tmp_path / "data" / "qc_pub_fy2024.csv").exists()
-    assert list((tmp_path / "data").glob("*.partial")) == []
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "qc_pub_fy2024.csv").write_bytes(csv_bytes)
+    with snap_qc.open_verified_qc_csv(
+        2024, tmp_path / "data", **{keyword: False}
+    ) as (handle, _):
+        assert handle.read() == csv_bytes
 
 
 def test_fetch_pinned_puf_refuses_an_unpinned_year(tmp_path) -> None:
     with pytest.raises(ValueError, match="No SNAP QC pin for fiscal year 2099"):
-        fetch_pinned_puf(2099, tmp_path)
+        fetch_pinned_puf(2099, tmp_path, archive_dir=tmp_path)
 
 
-def test_data_dir_short_circuits_the_download(tmp_path, monkeypatch, trust_csv) -> None:
-    trust_csv(_write_fixture(tmp_path))
-
-    def exploding_get(*args, **kwargs):  # pragma: no cover - must not run
-        raise AssertionError("download must not be attempted when data is local")
-
-    _install_fake_requests(monkeypatch, on_get=exploding_get)
-    units, log = load_qc_units(2024, data_dir=tmp_path)
-    assert log.total_loaded == 4
-
-
-def test_env_var_directory_short_circuits_the_download(
+def test_the_env_variable_names_the_directory_the_loader_reads(
     tmp_path, monkeypatch, trust_csv
 ) -> None:
     trust_csv(_write_fixture(tmp_path))
     monkeypatch.setenv(DATA_DIR_ENV_VAR, str(tmp_path))
-
-    def exploding_get(*args, **kwargs):  # pragma: no cover - must not run
-        raise AssertionError("download must not be attempted when data is local")
-
-    _install_fake_requests(monkeypatch, on_get=exploding_get)
     units, _ = load_qc_units(2024)
     assert len(units) == 4
 
@@ -1475,7 +976,7 @@ def test_fy2024_pin_names_the_zip_and_the_csv_it_extracts_to() -> None:
     )
     assert pin.archive_member == "qc_pub_fy2024.csv"
     # The sha256 of qc_pub_fy2024.csv inside that zip. A wrong value would make
-    # every lazy download fail its extraction and download again on each try.
+    # every extraction of the stored zip fail.
     assert (
         pin.csv_sha256
         == "e871a8e9caca0be72e2003b09bdf71e1d020984b52289d2b74c4c6b88c4f793b"
@@ -1483,7 +984,7 @@ def test_fy2024_pin_names_the_zip_and_the_csv_it_extracts_to() -> None:
     assert SNAP_QC_PINS[2023].csv_sha256 is None
 
 
-def test_stale_csv_in_data_dir_is_refused_without_a_download(
+def test_stale_csv_in_data_dir_is_refused_and_kept(
     tmp_path, monkeypatch, trust_csv
 ) -> None:
     trusted = tmp_path / "trusted"
@@ -1494,7 +995,6 @@ def test_stale_csv_in_data_dir_is_refused_without_a_download(
     stale = stale_dir / "qc_pub_fy2024.csv"
     stale.write_text(_stale_text(), encoding="utf-8")
     before = stale.read_bytes()
-    _install_fake_requests(monkeypatch, on_get=_exploding_get)
 
     with pytest.raises(QcCsvVerificationError) as excinfo:
         load_qc_units(2024, data_dir=stale_dir)
@@ -1516,7 +1016,7 @@ def test_stale_csv_in_data_dir_is_refused_without_a_download(
     assert stale.read_bytes() == before
 
 
-def test_stale_csv_in_the_default_cache_is_refused_without_a_download(
+def test_stale_csv_in_the_default_cache_is_refused_and_kept(
     tmp_path, monkeypatch, trust_csv
 ) -> None:
     trust_csv(_write_fixture(tmp_path))
@@ -1527,7 +1027,6 @@ def test_stale_csv_in_the_default_cache_is_refused_without_a_download(
     before = stale.read_bytes()
     monkeypatch.setattr(snap_qc, "_cache_dir", lambda: cache)
     monkeypatch.delenv(DATA_DIR_ENV_VAR, raising=False)
-    _install_fake_requests(monkeypatch, on_get=_exploding_get)
 
     with pytest.raises(QcCsvVerificationError) as excinfo:
         load_qc_units(2024)
@@ -1550,7 +1049,6 @@ def test_stale_csv_in_the_env_directory_is_refused(
     stale.write_text(_stale_text(), encoding="utf-8")
     monkeypatch.setattr(snap_qc, "_cache_dir", lambda: tmp_path / "cache")
     monkeypatch.setenv(DATA_DIR_ENV_VAR, str(env_dir))
-    _install_fake_requests(monkeypatch, on_get=_exploding_get)
 
     with pytest.raises(QcCsvVerificationError) as excinfo:
         load_qc_units(2024)
@@ -1560,15 +1058,13 @@ def test_stale_csv_in_the_env_directory_is_refused(
     assert "point AXIOM_SNAP_QC_DATA_DIR at" in message
     assert "pass a data_dir" not in message
     archive_rule = (
-        f"fetch-puf reuses ARCHIVE/{SNAP_QC_PINS[2024].sha256}.zip only when that "
-        "zip's sha256 matches the pin; otherwise it deletes any zip at that name "
-        "and downloads the posting."
+        f"fetch-puf reads ARCHIVE/{SNAP_QC_PINS[2024].sha256}.zip and stops when "
+        "that zip is missing or its sha256 differs from the pin."
     )
     assert archive_rule in message
-    # The only deletion the message names is the kept zip's: it never tells
-    # the reader to delete the CSV that AXIOM_SNAP_QC_DATA_DIR names.
-    assert f"delete {stale}" not in message
-    assert "delete" not in message.replace(archive_rule, "")
+    # The message never tells the reader to delete the CSV that
+    # AXIOM_SNAP_QC_DATA_DIR names.
+    assert "delete" not in message
 
 
 def test_stale_csv_stops_the_load_before_the_reader_starts(
@@ -1577,7 +1073,6 @@ def test_stale_csv_stops_the_load_before_the_reader_starts(
     stale_dir = tmp_path / "stale"
     stale_dir.mkdir()
     (stale_dir / "qc_pub_fy2024.csv").write_text(_stale_text(), encoding="utf-8")
-    _install_fake_requests(monkeypatch, on_get=_exploding_get)
 
     def exploding_reader(*args, **kwargs):  # pragma: no cover - must not run
         raise AssertionError("the loader parsed rows before the hash check")
@@ -1599,7 +1094,6 @@ def test_data_dir_without_the_csv_never_falls_through(
     empty.mkdir()
     monkeypatch.setenv(DATA_DIR_ENV_VAR, str(env_dir))
     monkeypatch.setattr(snap_qc, "_cache_dir", lambda: cache)
-    _install_fake_requests(monkeypatch, on_get=_exploding_get)
 
     with pytest.raises(FileNotFoundError) as excinfo:
         load_qc_units(2024, data_dir=empty)
@@ -1620,7 +1114,6 @@ def test_env_directory_without_the_csv_never_falls_through(
     empty.mkdir()
     monkeypatch.setenv(DATA_DIR_ENV_VAR, str(empty))
     monkeypatch.setattr(snap_qc, "_cache_dir", lambda: cache)
-    _install_fake_requests(monkeypatch, on_get=_exploding_get)
 
     with pytest.raises(FileNotFoundError) as excinfo:
         load_qc_units(2024)
@@ -1667,7 +1160,6 @@ def test_fetch_pinned_puf_output_passes_the_loader(tmp_path, monkeypatch) -> Non
     archive_dir = tmp_path / "archive"
     archive_dir.mkdir()
     (archive_dir / f"{pin.sha256}.zip").write_bytes(payload)
-    _install_fake_requests(monkeypatch, on_get=_exploding_get)
 
     path = fetch_pinned_puf(2024, tmp_path / "data", archive_dir=archive_dir)
     units, log = load_qc_units(2024, data_dir=tmp_path / "data")
@@ -1688,7 +1180,6 @@ def test_hand_extracted_csv_passes_the_loader(tmp_path, monkeypatch) -> None:
         csv_sha256=hashlib.sha256(extracted.read_bytes()).hexdigest(),
     )
     monkeypatch.setitem(SNAP_QC_PINS, 2024, pin)
-    _install_fake_requests(monkeypatch, on_get=_exploding_get)
 
     units, log = load_qc_units(2024, data_dir=hand)
 
@@ -1696,18 +1187,12 @@ def test_hand_extracted_csv_passes_the_loader(tmp_path, monkeypatch) -> None:
     assert log.source.sha256 == pin.csv_sha256
 
 
-def test_extraction_refuses_a_csv_that_disagrees_with_the_pin(
-    tmp_path, monkeypatch
-) -> None:
+def test_extraction_refuses_a_csv_that_disagrees_with_the_pin(tmp_path) -> None:
     payload = _zip_bytes(_fixture_csv_text())
     pin = dataclasses.replace(_pin_for_payload(payload), csv_sha256="d" * 64)
 
-    def fake_get(url, *, headers, timeout):
-        return _FakeResponse(payload)
-
-    _install_fake_requests(monkeypatch, on_get=fake_get)
     with pytest.raises(QcCsvVerificationError, match="Correct csv_sha256") as excinfo:
-        _download_qc_csv(pin, tmp_path)
+        snap_qc._extract_qc_csv(pin, payload, tmp_path)
 
     assert excinfo.value.expected == "d" * 64
     assert (
@@ -1726,7 +1211,6 @@ def test_year_without_a_csv_hash_refuses_before_any_lookup(
     cache.mkdir()
     monkeypatch.setattr(snap_qc, "_cache_dir", lambda: cache)
     monkeypatch.delenv(DATA_DIR_ENV_VAR, raising=False)
-    _install_fake_requests(monkeypatch, on_get=_exploding_get)
 
     def exploding_resolve(*args, **kwargs):  # pragma: no cover - must not run
         raise AssertionError("a year without a CSV hash must not look for a file")
@@ -1876,7 +1360,6 @@ def test_a_csv_renamed_over_an_extraction_is_hashed_again(
     archive_dir = tmp_path / "archive"
     archive_dir.mkdir()
     (archive_dir / f"{pin.sha256}.zip").write_bytes(payload)
-    _install_fake_requests(monkeypatch, on_get=_exploding_get)
     data_dir = tmp_path / "data"
 
     extraction = fetch_pinned_puf_extraction(2024, data_dir, archive_dir=archive_dir)
@@ -1914,7 +1397,6 @@ def test_a_csv_renamed_over_an_extraction_before_any_stat_is_hashed_again(
     archive_dir = tmp_path / "archive"
     archive_dir.mkdir()
     (archive_dir / f"{pin.sha256}.zip").write_bytes(payload)
-    _install_fake_requests(monkeypatch, on_get=_exploding_get)
     data_dir = tmp_path / "data"
     destination = data_dir / "qc_pub_fy2024.csv"
     swapped = _changed_month(csv_bytes)
@@ -2048,7 +1530,7 @@ def _wait_for(condition, what: str) -> None:
 
 
 @_needs_flock
-def test_two_loaders_on_an_empty_cache_download_once(tmp_path, monkeypatch) -> None:
+def test_two_loaders_on_an_empty_cache_extract_once(tmp_path, monkeypatch) -> None:
     csv_bytes = _fixture_csv_text().encode("utf-8")
     payload = _zip_bytes(_fixture_csv_text())
     pin = dataclasses.replace(
@@ -2058,9 +1540,8 @@ def test_two_loaders_on_an_empty_cache_download_once(tmp_path, monkeypatch) -> N
     cache = tmp_path / "cache"
     monkeypatch.setattr(snap_qc, "_cache_dir", lambda: cache)
     monkeypatch.delenv(DATA_DIR_ENV_VAR, raising=False)
-    _install_fake_requests(monkeypatch, on_get=_exploding_get)
-    fetches: list[str] = []
-    fetching = threading.Event()
+    reads: list[str] = []
+    reading = threading.Event()
     second_asks = threading.Event()
     release = threading.Event()
     lock = cache / ".qc_pub_fy2024.csv.lock"
@@ -2069,7 +1550,7 @@ def test_two_loaders_on_an_empty_cache_download_once(tmp_path, monkeypatch) -> N
     def asking_flock(fd: int, operation: int) -> None:
         # The second loader signals from inside its own blocking flock
         # request on the cache lock file, which the first loader holds while
-        # its fetch waits, so a second loader that skips the lock never
+        # its read waits, so a second loader that skips the lock never
         # signals.
         if (
             threading.current_thread().name == "second"
@@ -2079,15 +1560,15 @@ def test_two_loaders_on_an_empty_cache_download_once(tmp_path, monkeypatch) -> N
             second_asks.set()
         return real_flock(fd, operation)
 
-    def held_fetch(fetched_pin: SnapQcPin) -> bytes:
-        fetches.append(threading.current_thread().name)
-        fetching.set()
+    def held_read(read_pin: SnapQcPin, archive_dir: Path) -> bytes:
+        reads.append(threading.current_thread().name)
+        reading.set()
         if not release.wait(_HANG_GUARD_SECONDS):
-            raise AssertionError("the test never released the fetch")
+            raise AssertionError("the test never released the read")
         return payload
 
     monkeypatch.setattr(fcntl, "flock", asking_flock)
-    monkeypatch.setattr(snap_qc, "_fetch_verified_archive", held_fetch)
+    monkeypatch.setattr(snap_qc, "_read_stored_archive", held_read)
     results: list[tuple[list[str], QcCsvSource]] = []
     errors: list[BaseException] = []
 
@@ -2104,8 +1585,8 @@ def test_two_loaders_on_an_empty_cache_download_once(tmp_path, monkeypatch) -> N
     try:
         first.start()
         started.append(first)
-        assert fetching.wait(_HANG_GUARD_SECONDS), "the first loader never fetched"
-        # The first loader holds the lock while its fetch waits.
+        assert reading.wait(_HANG_GUARD_SECONDS), "the first loader never read the zip"
+        # The first loader holds the lock while its read waits.
         _assert_another_holder_has_the_lock(cache / ".qc_pub_fy2024.csv.lock")
         second.start()
         started.append(second)
@@ -2117,7 +1598,7 @@ def test_two_loaders_on_an_empty_cache_download_once(tmp_path, monkeypatch) -> N
 
     assert not any(thread.is_alive() for thread in started)
     assert errors == []
-    assert fetches == ["first"]
+    assert reads == ["first"]
     assert len(results) == 2
     assert results[0] == results[1]
     assert results[0][0] == _FIXTURE_CASE_IDS
@@ -2131,14 +1612,14 @@ def test_two_loaders_on_an_empty_cache_download_once(tmp_path, monkeypatch) -> N
 # A child process for the two-process lock test. It pins a small zip and
 # points the loader's default cache at a temporary directory. It writes its
 # asked file from inside its own blocking flock request on the cache lock
-# file, so a child that skips the lock never writes it. Its archive fetch
+# file, so a child that skips the lock never writes it. Its zip read
 # records its pid and waits for the test's release file.
 _TWO_PROCESS_CHILD = """
 import dataclasses, fcntl, hashlib, os, sys, time
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 from axiom_oracles.populations import snap_qc
-cache, payload_file, fetches, asked, release = (Path(arg) for arg in sys.argv[2:7])
+cache, payload_file, reads, asked, release = (Path(arg) for arg in sys.argv[2:7])
 payload = payload_file.read_bytes()
 with snap_qc.zipfile.ZipFile(snap_qc.io.BytesIO(payload)) as archive:
     csv_bytes = archive.read("qc_pub_fy2024.csv")
@@ -2160,31 +1641,31 @@ def asking_flock(fd, operation):
     return real_flock(fd, operation)
 
 
-def held_fetch(pin):
-    with open(fetches, "a") as handle:
+def held_read(pin, archive_dir):
+    with open(reads, "a") as handle:
         handle.write(f"{os.getpid()}\\n")
     deadline = time.monotonic() + float(sys.argv[7])
     while not release.exists():
         if time.monotonic() > deadline:
-            raise SystemExit("the test never released the fetch")
+            raise SystemExit("the test never released the read")
         time.sleep(0.01)
     return payload
 
 
 fcntl.flock = asking_flock
-snap_qc._fetch_verified_archive = held_fetch
+snap_qc._read_stored_archive = held_read
 with snap_qc.open_verified_qc_csv(2024) as (handle, source):
     assert handle.read() == csv_bytes
 """
 
 
 @_needs_flock
-def test_two_processes_on_an_empty_cache_download_once(tmp_path) -> None:
+def test_two_processes_on_an_empty_cache_extract_once(tmp_path) -> None:
     repo = Path(snap_qc.__file__).resolve().parents[2]
     cache = tmp_path / "cache"
     payload_file = tmp_path / "payload.zip"
     payload_file.write_bytes(_zip_bytes(_fixture_csv_text()))
-    fetches = tmp_path / "fetches.txt"
+    reads = tmp_path / "reads.txt"
     asked = [tmp_path / f"asked-{index}" for index in range(2)]
     release = tmp_path / "release"
     script = tmp_path / "child.py"
@@ -2200,7 +1681,7 @@ def test_two_processes_on_an_empty_cache_download_once(tmp_path) -> None:
                 str(repo),
                 str(cache),
                 str(payload_file),
-                str(fetches),
+                str(reads),
                 str(asked[index]),
                 str(release),
                 str(_HANG_GUARD_SECONDS),
@@ -2211,17 +1692,17 @@ def test_two_processes_on_an_empty_cache_download_once(tmp_path) -> None:
         children.append(child)
         return child
 
-    def fetched() -> list[str]:
-        return fetches.read_text().splitlines() if fetches.exists() else []
+    def readers() -> list[str]:
+        return reads.read_text().splitlines() if reads.exists() else []
 
     try:
         first = start(0)
         _wait_for(
-            lambda: fetched() or first.poll() is not None,
-            "the first child never fetched",
+            lambda: readers() or first.poll() is not None,
+            "the first child never read the zip",
         )
         assert first.poll() is None, first.communicate()[1].decode()
-        # The first child holds the lock while its fetch waits.
+        # The first child holds the lock while its read waits.
         _assert_another_holder_has_the_lock(cache / ".qc_pub_fy2024.csv.lock")
         second = start(1)
         _wait_for(
@@ -2247,36 +1728,11 @@ def test_two_processes_on_an_empty_cache_download_once(tmp_path) -> None:
                         child.communicate(timeout=10)
 
     assert all(path.exists() for path in asked)
-    assert fetched() == [str(first.pid)]
+    assert readers() == [str(first.pid)]
     assert sorted(path.name for path in cache.iterdir()) == [
         ".qc_pub_fy2024.csv.lock",
         "qc_pub_fy2024.csv",
     ]
-
-
-def test_a_failed_kept_zip_write_leaves_no_partial_file(tmp_path, monkeypatch) -> None:
-    csv_bytes = _fixture_csv_text().encode("utf-8")
-    payload = _zip_bytes(_fixture_csv_text())
-    pin = dataclasses.replace(
-        _pin_for_payload(payload), csv_sha256=hashlib.sha256(csv_bytes).hexdigest()
-    )
-    monkeypatch.setitem(SNAP_QC_PINS, 2024, pin)
-    monkeypatch.setattr(snap_qc, "_fetch_verified_archive", lambda fetched: payload)
-    archive_dir = tmp_path / "archive"
-    real_replace = os.replace
-
-    def replace_fails_for_the_zip(src, dst) -> None:
-        if Path(dst).parent == archive_dir:
-            raise OSError("disk full")
-        real_replace(src, dst)
-
-    monkeypatch.setattr(snap_qc.os, "replace", replace_fails_for_the_zip)
-    with pytest.raises(OSError, match="disk full"):
-        snap_qc.fetch_pinned_puf_extraction(
-            2024, tmp_path / "data", archive_dir=archive_dir
-        )
-    assert list(archive_dir.iterdir()) == []
-    assert not (tmp_path / "data").exists()
 
 
 def test_the_source_size_is_the_byte_count_the_loader_hashed(
@@ -2313,11 +1769,11 @@ def test_the_source_size_is_the_byte_count_the_loader_hashed(
     assert source.sha256 == real_sha256(csv_bytes).hexdigest()
 
 
-def _cold_cache(tmp_path: Path, monkeypatch) -> tuple[SnapQcPin, Path, list[str]]:
+def _cold_cache(tmp_path: Path, monkeypatch) -> tuple[SnapQcPin, Path, list[Path]]:
     """Pin a small zip, point the default cache at an empty directory, and
-    replace the archive fetch with one that records each call.
+    replace the read of the stored zip with one that records each call.
 
-    Returns the pin, the cache directory and the list of fetched URLs.
+    Returns the pin, the cache directory and the list of directories read.
     """
     csv_bytes = _fixture_csv_text().encode("utf-8")
     payload = _zip_bytes(_fixture_csv_text())
@@ -2328,21 +1784,20 @@ def _cold_cache(tmp_path: Path, monkeypatch) -> tuple[SnapQcPin, Path, list[str]
     cache = tmp_path / "cache"
     monkeypatch.setattr(snap_qc, "_cache_dir", lambda: cache)
     monkeypatch.delenv(DATA_DIR_ENV_VAR, raising=False)
-    _install_fake_requests(monkeypatch, on_get=_exploding_get)
-    fetches: list[str] = []
+    reads: list[Path] = []
 
-    def fetch(fetched_pin: SnapQcPin) -> bytes:
-        fetches.append(fetched_pin.url)
+    def read(read_pin: SnapQcPin, archive_dir: Path) -> bytes:
+        reads.append(archive_dir)
         return payload
 
-    monkeypatch.setattr(snap_qc, "_fetch_verified_archive", fetch)
-    return pin, cache, fetches
+    monkeypatch.setattr(snap_qc, "_read_stored_archive", read)
+    return pin, cache, reads
 
 
-def test_a_cold_cache_load_without_fcntl_downloads_without_a_lock(
+def test_a_cold_cache_load_without_fcntl_extracts_without_a_lock(
     tmp_path, monkeypatch
 ) -> None:
-    pin, cache, fetches = _cold_cache(tmp_path, monkeypatch)
+    pin, cache, reads = _cold_cache(tmp_path, monkeypatch)
     # With None in sys.modules, `import fcntl` raises ImportError, as it does
     # on native Windows.
     monkeypatch.setitem(sys.modules, "fcntl", None)
@@ -2351,7 +1806,7 @@ def test_a_cold_cache_load_without_fcntl_downloads_without_a_lock(
 
     assert [unit.case_id for unit in units] == _FIXTURE_CASE_IDS
     assert log.source.sha256 == pin.csv_sha256
-    assert fetches == [pin.url]
+    assert reads == [cache / "archives"]
     assert sorted(path.name for path in cache.iterdir()) == ["qc_pub_fy2024.csv"]
 
 
@@ -2359,7 +1814,7 @@ def test_a_cold_cache_load_without_fcntl_downloads_without_a_lock(
 def test_a_symlink_at_the_lock_file_name_stops_a_cold_cache_load(
     tmp_path, monkeypatch
 ) -> None:
-    _, cache, fetches = _cold_cache(tmp_path, monkeypatch)
+    _, cache, reads = _cold_cache(tmp_path, monkeypatch)
     cache.mkdir()
     outside = tmp_path / "outside"
     outside.mkdir()
@@ -2371,7 +1826,7 @@ def test_a_symlink_at_the_lock_file_name_stops_a_cold_cache_load(
 
     assert str(lock) in str(excinfo.value)
     assert list(outside.iterdir()) == []
-    assert fetches == []
+    assert reads == []
     assert sorted(path.name for path in cache.iterdir()) == [lock.name]
 
 
@@ -2379,7 +1834,7 @@ def test_a_symlink_at_the_lock_file_name_stops_a_cold_cache_load(
 def test_a_fifo_at_the_lock_file_name_stops_a_cold_cache_load(
     tmp_path, monkeypatch
 ) -> None:
-    _, cache, fetches = _cold_cache(tmp_path, monkeypatch)
+    _, cache, reads = _cold_cache(tmp_path, monkeypatch)
     cache.mkdir()
     lock = cache / ".qc_pub_fy2024.csv.lock"
     os.mkfifo(lock)
@@ -2408,22 +1863,22 @@ def test_a_fifo_at_the_lock_file_name_stops_a_cold_cache_load(
     assert isinstance(errors[0], OSError)
     assert "not a regular file" in str(errors[0])
     assert str(lock) in str(errors[0])
-    assert fetches == []
+    assert reads == []
     assert sorted(path.name for path in cache.iterdir()) == [lock.name]
 
 
 @_needs_flock
-def test_a_cold_cache_load_without_o_nofollow_stops_before_any_fetch(
+def test_a_cold_cache_load_without_o_nofollow_stops_before_any_read(
     tmp_path, monkeypatch
 ) -> None:
-    _, cache, fetches = _cold_cache(tmp_path, monkeypatch)
+    _, cache, reads = _cold_cache(tmp_path, monkeypatch)
     monkeypatch.delattr(os, "O_NOFOLLOW", raising=False)
 
     with pytest.raises(OSError, match="without following a symlink") as excinfo:
         load_qc_units(2024)
 
     assert str(cache / ".qc_pub_fy2024.csv.lock") in str(excinfo.value)
-    assert fetches == []
+    assert reads == []
     assert not cache.exists()
 
 
@@ -2433,7 +1888,7 @@ def test_a_cold_cache_load_without_o_nofollow_stops_before_any_fetch(
     reason="root opens a file whatever its mode",
 )
 def test_a_write_only_lock_file_still_locks(tmp_path, monkeypatch) -> None:
-    pin, cache, fetches = _cold_cache(tmp_path, monkeypatch)
+    pin, cache, reads = _cold_cache(tmp_path, monkeypatch)
     cache.mkdir()
     lock = cache / ".qc_pub_fy2024.csv.lock"
     lock.write_bytes(b"")
@@ -2443,12 +1898,12 @@ def test_a_write_only_lock_file_still_locks(tmp_path, monkeypatch) -> None:
 
     assert [unit.case_id for unit in units] == _FIXTURE_CASE_IDS
     assert log.source.sha256 == pin.csv_sha256
-    assert fetches == [pin.url]
+    assert reads == [cache / "archives"]
     assert stat.S_IMODE(lock.stat().st_mode) == 0o200
 
 
-def _stub_verified_fetch(monkeypatch) -> tuple[SnapQcPin, bytes, bytes]:
-    """Pin a small zip and replace the archive fetch with one that returns it.
+def _stub_stored_zip(monkeypatch) -> tuple[SnapQcPin, bytes, bytes]:
+    """Pin a small zip and replace the read of the stored zip with one that returns it.
 
     Returns the pin, the zip's bytes and the CSV's bytes.
     """
@@ -2458,34 +1913,31 @@ def _stub_verified_fetch(monkeypatch) -> tuple[SnapQcPin, bytes, bytes]:
         _pin_for_payload(payload), csv_sha256=hashlib.sha256(csv_bytes).hexdigest()
     )
     monkeypatch.setitem(SNAP_QC_PINS, 2024, pin)
-    monkeypatch.setattr(snap_qc, "_fetch_verified_archive", lambda fetched: payload)
+    monkeypatch.setattr(snap_qc, "_read_stored_archive", lambda *args: payload)
     return pin, payload, csv_bytes
 
 
-def _extract_under_umask(umask: int, data_dir: Path, **kwargs) -> QcCsvExtraction:
+def _extract_under_umask(umask: int, data_dir: Path) -> QcCsvExtraction:
     previous = os.umask(umask)
     try:
-        return fetch_pinned_puf_extraction(2024, data_dir, **kwargs)
+        return fetch_pinned_puf_extraction(
+            2024, data_dir, archive_dir=data_dir.parent / "archive"
+        )
     finally:
         os.umask(previous)
 
 
 @pytest.mark.skipif(os.name != "posix", reason="checks POSIX file modes")
 @pytest.mark.parametrize(("umask", "mode"), [(0o022, 0o644), (0o027, 0o640)])
-def test_a_new_extraction_and_a_kept_zip_take_the_umask_mode(
+def test_a_new_extraction_takes_the_umask_mode(
     tmp_path, monkeypatch, umask, mode
 ) -> None:
-    pin, payload, csv_bytes = _stub_verified_fetch(monkeypatch)
-    data_dir = tmp_path / "data"
-    archive_dir = tmp_path / "archive"
+    _, _, csv_bytes = _stub_stored_zip(monkeypatch)
 
-    extraction = _extract_under_umask(umask, data_dir, archive_dir=archive_dir)
+    extraction = _extract_under_umask(umask, tmp_path / "data")
 
-    kept = archive_dir / f"{pin.sha256}.zip"
     assert extraction.path.read_bytes() == csv_bytes
-    assert kept.read_bytes() == payload
     assert stat.S_IMODE(extraction.path.stat().st_mode) == mode
-    assert stat.S_IMODE(kept.stat().st_mode) == mode
 
 
 @pytest.mark.skipif(os.name != "posix", reason="checks POSIX file modes and hard links")
@@ -2493,7 +1945,7 @@ def test_a_new_extraction_and_a_kept_zip_take_the_umask_mode(
 def test_a_refresh_rewrites_the_csv_in_place(
     tmp_path, monkeypatch, earlier_mode
 ) -> None:
-    _, _, csv_bytes = _stub_verified_fetch(monkeypatch)
+    _, _, csv_bytes = _stub_stored_zip(monkeypatch)
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     earlier = data_dir / "qc_pub_fy2024.csv"
@@ -2519,7 +1971,7 @@ def test_a_refresh_rewrites_the_csv_in_place(
 
 @pytest.mark.skipif(os.name != "posix", reason="needs POSIX symlinks and file modes")
 def test_a_refresh_over_a_symlink_takes_the_umask_mode(tmp_path, monkeypatch) -> None:
-    _, _, csv_bytes = _stub_verified_fetch(monkeypatch)
+    _, _, csv_bytes = _stub_stored_zip(monkeypatch)
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     outside = tmp_path / "outside.csv"
@@ -2561,17 +2013,14 @@ class _FailingWrites:
 
 
 @pytest.mark.parametrize("stage", ["wrap", "write"])
-@pytest.mark.parametrize("target", ["extraction", "kept zip"])
 def test_a_failed_wrap_or_write_closes_the_descriptor_once(
-    tmp_path, monkeypatch, target, stage
+    tmp_path, monkeypatch, stage
 ) -> None:
     csv_bytes = _fixture_csv_text().encode("utf-8")
     payload = _zip_bytes(_fixture_csv_text())
     pin = dataclasses.replace(
         _pin_for_payload(payload), csv_sha256=hashlib.sha256(csv_bytes).hexdigest()
     )
-    monkeypatch.setitem(SNAP_QC_PINS, 2024, pin)
-    monkeypatch.setattr(snap_qc, "_fetch_verified_archive", lambda fetched: payload)
     wrapped: list[int] = []
     closed: list[int] = []
     real_close = snap_qc._close_descriptor
@@ -2592,18 +2041,13 @@ def test_a_failed_wrap_or_write_closes_the_descriptor_once(
     monkeypatch.setattr(snap_qc, "open", failing_open, raising=False)
     monkeypatch.setattr(snap_qc, "_close_descriptor", counting_close)
     data_dir = tmp_path / "data"
-    archive_dir = tmp_path / "archive"
     with pytest.raises(_InjectedFailure):
-        if target == "extraction":
-            snap_qc._extract_qc_csv(pin, payload, data_dir)
-        else:
-            fetch_pinned_puf_extraction(2024, data_dir, archive_dir=archive_dir)
+        snap_qc._extract_qc_csv(pin, payload, data_dir)
     monkeypatch.undo()
 
-    written = data_dir if target == "extraction" else archive_dir
     assert len(wrapped) == 1
     assert closed == wrapped
-    assert list(written.iterdir()) == []
+    assert list(data_dir.iterdir()) == []
     with pytest.raises(OSError):
         os.fstat(wrapped[0])
 
@@ -2673,7 +2117,7 @@ def test_a_refresh_whose_member_fails_its_pin_leaves_the_file_unchanged(
 def test_a_failed_refresh_write_leaves_a_file_the_loader_refuses(
     tmp_path, monkeypatch
 ) -> None:
-    pin, _, csv_bytes = _stub_verified_fetch(monkeypatch)
+    pin, _, csv_bytes = _stub_stored_zip(monkeypatch)
     data_dir = tmp_path / "data"
     earlier = _earlier_csv(data_dir, csv_bytes)
     before = earlier.stat()
@@ -2687,7 +2131,7 @@ def test_a_failed_refresh_write_leaves_a_file_the_loader_refuses(
 
     monkeypatch.setattr(snap_qc, "_stream_member", fail_while_writing)
     with pytest.raises(_InjectedFailure):
-        fetch_pinned_puf_extraction(2024, data_dir)
+        fetch_pinned_puf_extraction(2024, data_dir, archive_dir=tmp_path)
     monkeypatch.setattr(snap_qc, "_stream_member", real_stream)
 
     assert sorted(path.name for path in data_dir.iterdir()) == [earlier.name]
@@ -2697,7 +2141,7 @@ def test_a_failed_refresh_write_leaves_a_file_the_loader_refuses(
         load_qc_units(2024, data_dir=data_dir)
 
     # Another fetch-puf run rewrites the file, and the loader then reads it.
-    fetch_pinned_puf_extraction(2024, data_dir)
+    fetch_pinned_puf_extraction(2024, data_dir, archive_dir=tmp_path)
     assert earlier.read_bytes() == csv_bytes
     assert earlier.stat().st_ino == before.st_ino
     _, log = load_qc_units(2024, data_dir=data_dir)
@@ -2707,7 +2151,7 @@ def test_a_failed_refresh_write_leaves_a_file_the_loader_refuses(
 def test_a_refresh_that_writes_other_bytes_than_it_verified_raises(
     tmp_path, monkeypatch
 ) -> None:
-    _, _, csv_bytes = _stub_verified_fetch(monkeypatch)
+    _, _, csv_bytes = _stub_stored_zip(monkeypatch)
     data_dir = tmp_path / "data"
     earlier = _earlier_csv(data_dir)
     real_stream = snap_qc._stream_member
@@ -2719,7 +2163,7 @@ def test_a_refresh_that_writes_other_bytes_than_it_verified_raises(
 
     monkeypatch.setattr(snap_qc, "_stream_member", write_changed_bytes)
     with pytest.raises(QcCsvVerificationError) as excinfo:
-        fetch_pinned_puf_extraction(2024, data_dir)
+        fetch_pinned_puf_extraction(2024, data_dir, archive_dir=tmp_path)
     monkeypatch.setattr(snap_qc, "_stream_member", real_stream)
 
     message = str(excinfo.value)
@@ -2738,7 +2182,7 @@ def test_a_refresh_that_writes_other_bytes_than_it_verified_raises(
 def test_a_refresh_retries_a_leased_csv_without_reopening_its_name(
     tmp_path, monkeypatch, swap_fifo
 ) -> None:
-    pin, payload, csv_bytes = _stub_verified_fetch(monkeypatch)
+    pin, payload, csv_bytes = _stub_stored_zip(monkeypatch)
     directory = tmp_path / "data"
     earlier = _earlier_csv(directory)
     saved = tmp_path / "checked.csv"
@@ -2781,7 +2225,7 @@ def test_a_leased_csv_retry_refuses_a_name_swapped_before_it_pins_the_file(
     # open, so only the fstat of the O_PATH descriptor can stop the retry.
     # Without that check the /proc reopen of a FIFO would wait for a reader,
     # so the hook fails the test at any /proc open instead of letting it hang.
-    pin, payload, _ = _stub_verified_fetch(monkeypatch)
+    pin, payload, _ = _stub_stored_zip(monkeypatch)
     directory = tmp_path / "data"
     earlier = _earlier_csv(directory)
     saved = tmp_path / "checked.csv"
@@ -2839,7 +2283,7 @@ def test_a_leased_csv_retry_refuses_a_name_swapped_before_it_pins_the_file(
 def test_a_csv_name_swapped_during_a_refresh_stops_it_before_it_writes(
     tmp_path, monkeypatch, swap
 ) -> None:
-    pin, payload, _ = _stub_verified_fetch(monkeypatch)
+    pin, payload, _ = _stub_stored_zip(monkeypatch)
     directory = tmp_path / "data"
     earlier = _earlier_csv(directory)
     checked = tmp_path / "checked.csv"
@@ -2906,7 +2350,7 @@ def test_a_csv_name_swapped_during_a_refresh_stops_it_before_it_writes(
 def test_a_csv_name_replaced_after_the_refresh_opens_it_is_reported(
     tmp_path, monkeypatch
 ) -> None:
-    pin, payload, csv_bytes = _stub_verified_fetch(monkeypatch)
+    pin, payload, csv_bytes = _stub_stored_zip(monkeypatch)
     directory = tmp_path / "data"
     earlier = _earlier_csv(directory)
     opened = tmp_path / "opened.csv"
@@ -3044,7 +2488,6 @@ def test_messages_quote_the_directory_and_name_the_year(
     (stale_dir / "qc_pub_fy2024.csv").write_text(_stale_text(), encoding="utf-8")
     empty = tmp_path / "empty QC data"
     empty.mkdir()
-    _install_fake_requests(monkeypatch, on_get=_exploding_get)
     assert shlex.quote(str(stale_dir)) != str(stale_dir)
 
     with pytest.raises(QcCsvVerificationError) as excinfo:
@@ -3056,12 +2499,10 @@ def test_messages_quote_the_directory_and_name_the_year(
         "repository root (the command quotes the directory for a POSIX shell)."
     ) in message
     assert (
-        f"fetch-puf reuses ARCHIVE/{SNAP_QC_PINS[2024].sha256}.zip only when that "
-        "zip's sha256 matches the pin; otherwise it deletes any zip at that name "
-        "and downloads the posting."
+        f"fetch-puf reads ARCHIVE/{SNAP_QC_PINS[2024].sha256}.zip and stops when "
+        "that zip is missing or its sha256 differs from the pin."
     ) in message
-    assert "verification downloaded no replacement" in message
-    assert "downloaded nothing" not in message
+    assert "read no rows and replaced nothing" in message
 
     with pytest.raises(FileNotFoundError) as excinfo:
         load_qc_units(2024, data_dir=empty)

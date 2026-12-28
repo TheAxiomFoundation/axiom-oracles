@@ -219,7 +219,7 @@ def test_puf_cache_key_holds_for_the_fy2024_pin(monkeypatch):
     from axiom_oracles.populations import snap_qc
 
     # The GitHub Actions cache key of the FY2024 PUF zip. A different key would
-    # make the next replay miss the cache and download the zip again.
+    # make the next replay miss the cache and stop, since no run downloads the zip.
     key = "snap-qc-puf-b85155d262ffab0106299aa415b8b144"
     assert replay.puf_cache_key([2024]) == key
     # The key reads the url and zip sha256 alone, so csv_sha256 leaves it alone.
@@ -258,7 +258,7 @@ def test_fetch_puf_prints_the_hash_and_size_the_extraction_computed(
     (archive_dir / f"{pin.sha256}.zip").write_bytes(payload)
 
     def exploding_get(*args, **kwargs):  # pragma: no cover - must not run
-        raise AssertionError("fetch-puf must reuse the kept zip")
+        raise AssertionError("fetch-puf must not ask a website")
 
     requests_stub = types.ModuleType("requests")
     requests_stub.get = exploding_get
@@ -351,12 +351,11 @@ def test_fetch_puf_refuses_a_suite_year_before_it_touches_an_archive(
     requests_stub = types.ModuleType("requests")
     requests_stub.get = exploding
     monkeypatch.setitem(sys.modules, "requests", requests_stub)
-    monkeypatch.setattr(snap_qc, "_fetch_verified_archive", exploding)
+    monkeypatch.setattr(snap_qc, "_read_stored_archive", exploding)
     monkeypatch.setattr(snap_qc, "fetch_pinned_puf_extraction", exploding)
     archive_dir = tmp_path / "archive"
     archive_dir.mkdir()
-    # A kept zip that fails its pin, which any provisioning would read and
-    # delete.
+    # A stored zip that fails its pin, which any provisioning would refuse.
     kept = archive_dir / f"{snap_qc.SNAP_QC_PINS[2024].sha256}.zip"
     kept.write_bytes(b"a kept zip\n")
     data_dir = tmp_path / "data"
@@ -390,21 +389,16 @@ def test_fetch_puf_extracts_an_explicit_fy2023_from_a_verified_archive(
     )
     assert pin.csv_sha256 is None
     monkeypatch.setitem(snap_qc.SNAP_QC_PINS, 2023, pin)
-    fetched: list[int] = []
-
-    def verified_archive(fetched_pin):
-        fetched.append(fetched_pin.fiscal_year)
-        return payload
-
     def exploding(*args, **kwargs):  # pragma: no cover - must not run
         raise AssertionError("an explicit --fiscal-year reads no suite and no URL")
 
-    monkeypatch.setattr(snap_qc, "_fetch_verified_archive", verified_archive)
     requests_stub = types.ModuleType("requests")
     requests_stub.get = exploding
     monkeypatch.setitem(sys.modules, "requests", requests_stub)
     monkeypatch.setattr(replay, "registered_suites", exploding)
     archive_dir = tmp_path / "archive"
+    archive_dir.mkdir()
+    (archive_dir / f"{pin.sha256}.zip").write_bytes(payload)
     data_dir = tmp_path / "data"
 
     argv = ["fetch-puf", "--archive-dir", str(archive_dir), "--data-dir"]
@@ -412,10 +406,40 @@ def test_fetch_puf_extracts_an_explicit_fy2023_from_a_verified_archive(
 
     out = capsys.readouterr().out
     digest = hashlib.sha256(csv_bytes).hexdigest()
-    assert fetched == [2023]
     assert (data_dir / "qc_pub_fy2023.csv").read_bytes() == csv_bytes
     assert (archive_dir / f"{pin.sha256}.zip").read_bytes() == payload
     assert f"({len(csv_bytes)} bytes, csv sha256 {digest})" in out
+
+
+def test_fetch_puf_without_the_stored_zip_exits_with_the_sentence(
+    tmp_path, monkeypatch
+):
+    import socket
+
+    from axiom_oracles.populations import snap_qc
+
+    # This test uses the real pin, so nothing here may reach its address.
+    attempts: list[tuple] = []
+
+    def refuse(*args, **kwargs):  # pragma: no cover - must not run
+        attempts.append(args)
+        raise AssertionError("fetch-puf must not open a connection")
+
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    monkeypatch.setattr(socket, "getaddrinfo", refuse)
+    monkeypatch.setitem(sys.modules, "requests", None)
+    pin = snap_qc.SNAP_QC_PINS[2024]
+    archive_dir = tmp_path / "archive"
+    argv = ["fetch-puf", "--archive-dir", str(archive_dir), "--data-dir"]
+
+    with pytest.raises(SystemExit) as excinfo:
+        replay.main([*argv, str(tmp_path / "data")])
+
+    assert str(excinfo.value.code).startswith(
+        f"Put the FY2024 SNAP QC zip at {archive_dir / pin.sha256}.zip: "
+    )
+    assert list(tmp_path.iterdir()) == []
+    assert attempts == []
 
 
 # --------------------------------------------------------------------------- #
@@ -1021,6 +1045,36 @@ def test_cached_engine_retains_build_receipt_and_every_job_verifies_its_own_byte
     assert "--repo ../engine" in build["run"]
     assert "-j 4" in build["run"]
     assert "receipt-v1" in "\n".join(step.get("run", "") for step in _steps("prepare"))
+
+
+def test_every_job_extracts_the_puf_from_the_cached_archive():
+    # The cached zip was saved under this path and key. Another path or key in
+    # any job would leave that job without the zip, and no job can download it.
+    for job in ("prepare", "replay", "live-tests"):
+        steps = _steps(job)
+        cache = next(
+            i for i, step in enumerate(steps)
+            if (step.get("with") or {}).get("path") == "puf-archive"
+        )
+        extract = next(
+            i for i, step in enumerate(steps)
+            if "snap_qc_replay.py fetch-puf" in step.get("run", "")
+        )
+        assert cache < extract, job
+        source = "steps.suites" if job == "prepare" else "needs.prepare"
+        assert steps[cache]["with"]["key"] == (
+            "${{ " + source + ".outputs.puf_cache_key }}"
+        )
+        if job != "prepare":
+            assert steps[cache]["with"]["fail-on-cache-miss"] is True
+        assert "if" not in steps[cache] and "if" not in steps[extract]
+        assert steps[extract]["working-directory"] == "axiom-oracles"
+        words = steps[extract]["run"].split()
+        assert words[words.index("--archive-dir") + 1] == "../puf-archive"
+        assert words[words.index("--data-dir") + 1] == '"$RUNNER_TEMP/snap-qc-data"'
+    assert _workflow()["jobs"]["prepare"]["outputs"]["puf_cache_key"] == (
+        "${{ steps.suites.outputs.puf_cache_key }}"
+    )
 
 
 def test_every_job_runs_on_one_pinned_image():

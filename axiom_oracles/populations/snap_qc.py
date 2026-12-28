@@ -17,8 +17,8 @@ reproduces Mathematica's calculation from the edited inputs.
 
 This module holds the loader, which pins each fiscal year's PUF (URL, zip
 sha256, archive member and, once a maintainer records it, CSV sha256),
-downloads and verifies it on demand, checks the CSV against its pin on every
-load, parses the bytes it hashed with the standard-library :mod:`csv` reader
+verifies and extracts a stored copy of the zip, checks the CSV against its pin
+on every load, parses the bytes it hashed with the standard-library :mod:`csv` reader
 (each load reads the ~92 MB file whole
 into memory), and projects each row into a :class:`QcUnit` — participating and
 non-participating person records with per-source monthly income, the
@@ -178,7 +178,6 @@ from enum import Enum
 from pathlib import Path
 from types import MappingProxyType
 from typing import BinaryIO, Mapping
-from urllib.parse import urlsplit
 
 # ---------------------------------------------------------------------------
 # Pins
@@ -190,12 +189,13 @@ class SnapQcPin:
     """A content pin for one fiscal year's SNAP QC public-use file.
 
     ``url`` names one ``snapqcdata.net`` CSV-zip posting, ``sha256`` the
-    expected hash of the downloaded **zip**, ``archive_member`` the CSV name
-    inside it, and ``csv_sha256`` the hash of that member once extracted
-    (``None`` until a maintainer records it). The loader hashes the zip on
-    every download, and on every load it hashes the CSV bytes it then parses,
-    so a replaced posting, a corrupt transfer or a CSV left from another
-    posting stops the load with an error.
+    expected hash of the **zip**, ``archive_member`` the CSV name inside it,
+    and ``csv_sha256`` the hash of that member once extracted (``None`` until
+    a maintainer records it). ``url`` says where the file comes from. A person
+    downloads it there in a browser; no code here asks that address. The
+    loader hashes the stored zip on every extraction, and on every load it
+    hashes the CSV bytes it then parses, so another posting, a corrupt copy or
+    a CSV left from another posting stops the load with an error.
     """
 
     fiscal_year: int
@@ -219,6 +219,8 @@ SNAP_QC_PINS: dict[int, SnapQcPin] = {
     # order (STATE/YRMONTH/HHLDNO/CASE keys match position by position); only
     # HWGT and FYWGT (16,948 rows each) and HWGT_OLD and FYWGT_OLD (10,072 rows
     # each) changed. FSBEN and every input column are unchanged.
+    # Downloaded by hand in a browser on December 27, 2026; scripts don't ask
+    # that site.
     2024: SnapQcPin(
         fiscal_year=2024,
         url="https://snapqcdata.net/sites/default/files/2026-08/qcfy2024_csv.zip",
@@ -236,22 +238,11 @@ SNAP_QC_PINS: dict[int, SnapQcPin] = {
 }
 
 
-#: The user agent a SNAP QC download sends: the project's name and site, not a
-#: browser's. ``snapqcdata.net`` has refused clients that do not look like a
-#: browser with HTTP 403. When it refuses this one, the download stops with
-#: :class:`SnapQcDownloadRefused`, which asks for a stored copy of the pinned
-#: zip. The loader tries no other identity and sends no referer. ``requests``
-#: follows redirects, and each redirect hop gets the same label and no referer.
-DOWNLOAD_USER_AGENT = "axiom-oracles-snap-qc/1 (+https://axiom.org)"
-
-#: HTTP statuses that mean the host refused the client, not that the file moved.
-_REFUSAL_STATUSES = frozenset({401, 403, 429})
-
-#: What a refusal message prints for a URL :func:`_url_for_message` cannot render.
-_UNPRINTABLE_URL = "<unprintable URL>"
-
-#: Default on-disk cache for downloaded PUFs.
+#: Default on-disk cache for extracted PUFs.
 _CACHE_SUBPATH = Path(".cache/axiom-oracles/snap-qc")
+
+#: The directory in that cache where the loader looks for stored zips.
+_ARCHIVES_NAME = "archives"
 
 #: Environment override: the directory the loader reads ``qc_pub_fy{YYYY}.csv``
 #: from when no data_dir argument names one. The loader checks a CSV there
@@ -292,28 +283,12 @@ class QcCsvVerificationError(RuntimeError):
         self.actual = actual
 
 
-class SnapQcDownloadRefused(RuntimeError):
-    """A pinned download ended on HTTP 401, 403 or 429.
+class SnapQcArchiveError(RuntimeError):
+    """The stored zip of a pinned year is missing or isn't the pinned file.
 
-    ``status`` is the HTTP status, ``url`` the pinned posting and
-    ``response_url`` the full URL that answered with that status. The two can
-    differ after a redirect, or in spelling alone, since ``requests``
-    normalizes a URL before it sends it. They can also be equal after a
-    redirect, when the last hop leads back to the posting.
-    The message prints each URL without userinfo, path parameters, query or
-    fragment (see :func:`_url_for_message`). The loader raises it once it has
-    the final response's status, before it reads that response's body or
-    keeps or extracts anything. It retries nothing: the remedy is a stored
-    copy of the pinned zip.
+    The message is one sentence that says where the zip belongs and where a
+    person gets it.
     """
-
-    def __init__(
-        self, message: str, *, url: str, response_url: str, status: int
-    ) -> None:
-        super().__init__(message)
-        self.url = url
-        self.response_url = response_url
-        self.status = status
 
 
 @dataclass(frozen=True)
@@ -674,7 +649,7 @@ def _flag(value: str | None) -> bool | None:
 
 
 # ---------------------------------------------------------------------------
-# Download / cache resolution
+# Stored copies / cache resolution
 # ---------------------------------------------------------------------------
 
 
@@ -721,164 +696,31 @@ def qc_csv_path(fiscal_year: int, data_dir: str | Path | None = None) -> Path:
     return _csv_location(fiscal_year, data_dir)[0]
 
 
-def _verify_sha256(data: bytes, *, expected: str, source: str) -> None:
-    """Raise unless ``data`` hashes to ``expected`` (loud integrity gate)."""
-    actual = hashlib.sha256(data).hexdigest()
-    if actual != expected:
-        raise RuntimeError(
-            f"SNAP QC file {source} failed its sha256 check: expected "
-            f"{expected}, got {actual}. The pinned snapqcdata.net posting was "
-            "moved or the download is corrupt — refusing to run a comparison "
-            "against an unverified ground truth. Delete the cached download and "
-            "retry, or update SNAP_QC_PINS if this is an intended, verified "
-            "re-pin."
-        )
+def _read_stored_archive(pin: SnapQcPin, archive_dir: Path) -> bytes:
+    """Return the bytes of the stored zip once they pass the pin.
 
-
-def _fetch_verified_archive(pin: SnapQcPin) -> bytes:
-    """Download a pinned PUF zip and return its bytes once they pass the pin.
-
-    ``requests`` follows redirects and sends each hop the same label and no
-    referer. The GET streams (``stream=True``), and ``requests`` streams every
-    hop, but it reads the body of each redirect response before it sends the
-    next GET, so only the final response's body stays unread until the call
-    has its status. A refusal status (401, 403 or 429) raises
-    :class:`SnapQcDownloadRefused` without reading that body, so a refusal
-    whose body breaks off still reports its status and remedy. The final
-    response can come from a URL other than the pin's; when the response's
-    ``history`` records a redirect, the refusal names both. Any other error
-    status raises ``requests.HTTPError`` with the status and the final URL
-    from :func:`_url_for_message`. The exception keeps the original response.
-    A success reads the whole body and checks it against the pin's zip sha256.
-    The ``with`` block closes the response either way.
-
-    ``requests`` is imported lazily inside this function so the rest of the
-    loader (and its tests) never require the dependency at import time and can
-    patch it through :mod:`sys.modules`, mirroring
-    :mod:`axiom_oracles.populations.populace_us`.
+    The zip is ``{zip sha256}.zip`` in ``archive_dir``. A person downloads it
+    from the pin's ``url`` in a browser and puts it there; this call opens no
+    connection. It raises :class:`SnapQcArchiveError` when the file is missing
+    or its sha256 differs from the pin, and leaves that file as it is.
     """
-    import requests
-
-    with requests.get(
-        pin.url,
-        headers={"User-Agent": DOWNLOAD_USER_AGENT},
-        timeout=300,
-        stream=True,
-    ) as response:
-        status = response.status_code
-        if status in _REFUSAL_STATUSES:
-            raise SnapQcDownloadRefused(
-                _refused_message(
-                    pin, status, response.url, redirected=bool(response.history)
-                ),
-                url=pin.url,
-                response_url=response.url,
-                status=status,
-            )
-        try:
-            response.raise_for_status()
-        except requests.HTTPError as error:
-            # Replace the message in place so no chained error prints the raw URL.
-            _, url = _url_for_message(response.url)
-            error.args = (f"HTTP {status} for {url}",)
-            raise
-        payload = response.content
-    _verify_sha256(payload, expected=pin.sha256, source=pin.url)
-    return payload
-
-
-def _url_for_message(url: object) -> tuple[str, str]:
-    """Return a URL's host and its ``scheme://host[:port]/path`` form for a message.
-
-    A redirect can carry credentials or a session identifier in its URL, and
-    an HTTP error message reaches stderr and CI logs. The form drops the userinfo
-    (``user:password@``), the query and the fragment, and cuts each path
-    segment at its first ``;``, where a server can put a session parameter.
-    It keeps the scheme, the host (an IPv6 address inside its brackets), the
-    port and the path as sent, percent escapes included, so a token inside a
-    plain path segment still prints. The call never raises: for a value that
-    is not a plain ``str``, that ``urlsplit`` rejects, that has no scheme or host,
-    whose port is not a number from 0 to 65535, or that renders with a
-    character that is not printable, it returns :data:`_UNPRINTABLE_URL` as
-    both host and form.
-    """
-    unprintable = (_UNPRINTABLE_URL, _UNPRINTABLE_URL)
-    # A subclass can override what urlsplit calls, its hash for one.
-    if type(url) is not str:
-        return unprintable
+    archive = archive_dir / f"{pin.sha256}.zip"
     try:
-        parts = urlsplit(url)
-        host = parts.hostname
-        port = parts.port
-    except ValueError:
-        return unprintable
-    if not parts.scheme or not host:
-        return unprintable
-    if ":" in host:
-        host = f"[{host}]"
-    netloc = host if port is None else f"{host}:{port}"
-    path = "/".join(segment.split(";", 1)[0] for segment in parts.path.split("/"))
-    shown = f"{parts.scheme}://{netloc}{path}"
-    if not shown.isprintable():
-        return unprintable
-    return host, shown
-
-
-def _refused_message(
-    pin: SnapQcPin, status: int, response_url: str, *, redirected: bool
-) -> str:
-    """Explain a refused download and name the stored-copy remedies that work.
-
-    ``redirected`` says whether ``requests`` followed a redirect to reach the
-    refusing response, which its ``history`` records. Only then does the
-    message say so and name the URL that answered apart from the pinned
-    posting, since ``requests`` can also respell a URL without a redirect (it
-    decodes ``%7E`` to ``~``, for example). The message prints each URL
-    through :func:`_url_for_message`. It offers a directory that holds the
-    CSV as a remedy only for a pin that records ``csv_sha256``, because the
-    loader refuses every CSV for a year whose pin records none
-    (:func:`require_csv_pin`).
-    """
-    year = pin.fiscal_year
-    responder, answered = _url_for_message(response_url)
-    posting = _url_for_message(pin.url)[1]
-    if not redirected:
-        refusal = (
-            f"{responder} refused the FY{year} download of {posting} with "
-            f"HTTP {status}."
+        payload = archive.read_bytes()
+    except FileNotFoundError:
+        raise SnapQcArchiveError(
+            f"Put the FY{pin.fiscal_year} SNAP QC zip at {archive}: a person "
+            f"downloads it in a browser from {pin.url}, because scripts don't "
+            "ask that site."
+        ) from None
+    actual = hashlib.sha256(payload).hexdigest()
+    if actual != pin.sha256:
+        raise SnapQcArchiveError(
+            f"{archive} is not the pinned FY{pin.fiscal_year} SNAP QC zip: its "
+            f"sha256 is {actual}, so replace it with the zip that a person "
+            f"downloads in a browser from {pin.url}."
         )
-    else:
-        refusal = (
-            f"The FY{year} download of the pinned posting {posting} was "
-            f"redirected to {answered}, and {responder} refused it with "
-            f"HTTP {status}."
-        )
-    remedy = (
-        "Use a stored copy of the pinned zip instead: put a zip whose sha256 is "
-        f"{pin.sha256} at ARCHIVE/{pin.sha256}.zip and run "
-        f"{_fetch_puf_command(year, None)} from the repository root."
-    )
-    if pin.csv_sha256 is None:
-        remedy += (
-            " That command checks the zip against the pin, extracts "
-            f"{_csv_name(year)} into DIR without a download and prints the "
-            f"CSV's sha256. The pin records no csv_sha256 for FY{year}, so the "
-            f"loader reads no FY{year} CSV until a maintainer records that hash "
-            "in SNAP_QC_PINS."
-        )
-    else:
-        remedy += (
-            " That command checks the zip against the pin and the extracted CSV "
-            "against the pin's csv_sha256, without a download. Then pass DIR "
-            f"as data_dir or set {DATA_DIR_ENV_VAR} to it. A directory that "
-            f"already holds a {_csv_name(year)} whose sha256 is "
-            f"{pin.csv_sha256} works the same way, with no fetch-puf run."
-        )
-    return (
-        f"{refusal} SNAP QC downloads name themselves {DOWNLOAD_USER_AGENT!r} "
-        "and do not pose as a browser, so the download stops here and the "
-        f"loader retries nothing. {remedy}"
-    )
+    return payload
 
 
 def _exclusive_partial(target: Path) -> tuple[int, Path]:
@@ -1169,11 +1011,6 @@ def _extract_qc_csv(
     return extraction
 
 
-def _download_qc_csv(pin: SnapQcPin, cache_dir: Path) -> Path:
-    """Download, verify, and extract a pinned PUF; return the local CSV path."""
-    return _extract_qc_csv(pin, _fetch_verified_archive(pin), cache_dir).path
-
-
 @contextlib.contextmanager
 def _cache_lock(destination: Path) -> Iterator[None]:
     """Hold an exclusive lock on a lock file beside ``destination``.
@@ -1189,10 +1026,10 @@ def _cache_lock(destination: Path) -> Iterator[None]:
     open a file elsewhere, and a FIFO there cannot hold the open until a
     reader arrives. On a platform that provides :mod:`fcntl` but no
     ``os.O_NOFOLLOW``, the call raises an error that names the lock file
-    before it creates the directory or any file, so the loader downloads
+    before it creates the directory or any file, so the loader extracts
     nothing there. On a platform without :mod:`fcntl`, such as native Windows,
     the call takes no lock and creates no lock file, so loaders that start
-    together on an empty cache there can each download the posting; the
+    together on an empty cache there can each extract the stored zip; the
     caller still checks for the CSV again inside the block.
     """
     try:
@@ -1206,7 +1043,7 @@ def _cache_lock(destination: Path) -> Iterator[None]:
         raise OSError(
             f"This platform provides fcntl but no os.O_NOFOLLOW, so the loader "
             f"cannot open the lock file {lock_path} without following a symlink, "
-            "and it neither locks nor downloads. Write a verified extraction "
+            "and it neither locks nor extracts. Write a verified extraction "
             "with fetch-puf and pass its directory as data_dir or set "
             f"{DATA_DIR_ENV_VAR} to it."
         )
@@ -1216,7 +1053,7 @@ def _cache_lock(destination: Path) -> Iterator[None]:
         return
     refusal = (
         f"{lock_path} is a symlink or another file that is not a regular file, "
-        "so the loader neither locks on it nor downloads beside it. Remove it "
+        "so the loader neither locks on it nor extracts beside it. Remove it "
         "and load again."
     )
     # O_NONBLOCK keeps a FIFO at the name from holding the open until a reader
@@ -1304,7 +1141,7 @@ def require_csv_pin(fiscal_year: int) -> SnapQcPin:
     if pin.csv_sha256 is None:
         raise QcCsvVerificationError(
             f"SNAP_QC_PINS records no csv_sha256 for FY{fiscal_year}, so the "
-            "loader will neither read nor download its CSV. From the repository "
+            "loader will neither read nor extract its CSV. From the repository "
             f"root, run {_fetch_puf_command(fiscal_year, None)}, which checks the "
             "zip against its pin and prints the extracted CSV's sha256, and "
             "record that hash as the pin's csv_sha256.",
@@ -1316,19 +1153,15 @@ def require_csv_pin(fiscal_year: int) -> SnapQcPin:
 
 
 def fetch_pinned_puf_extraction(
-    fiscal_year: int,
-    data_dir: str | Path,
-    *,
-    archive_dir: str | Path | None = None,
+    fiscal_year: int, data_dir: str | Path, *, archive_dir: str | Path
 ) -> QcCsvExtraction:
-    """Materialize a pinned fiscal year's PUF CSV into ``data_dir``.
+    """Extract a pinned fiscal year's PUF CSV from its stored zip into ``data_dir``.
 
-    This checks the zip against its pin on every call, so a persisted download
-    (a CI cache restore, a shared directory) can never stand in for an
-    unverified ground truth. With ``archive_dir`` the verified zip is kept
-    there, named by its pinned sha256, and reused by later calls; a kept zip
-    that no longer verifies (a truncated restore, bit rot) is discarded and
-    downloaded afresh, and a fresh download that fails its pin still raises.
+    ``archive_dir`` holds the zip, named by its pinned sha256. This checks the
+    zip against its pin on every call, so a stored copy (a CI cache restore, a
+    shared directory) can never stand in for an unverified ground truth. When
+    the zip is missing or fails its pin, the call raises, leaves a file at
+    that name as it is and extracts nothing (:func:`_read_stored_archive`).
     The call always extracts the CSV again and returns its path with the
     sha256 and byte count the extraction computed as it wrote the file. When
     the pin records ``csv_sha256``, the extraction checks the member against
@@ -1345,47 +1178,19 @@ def fetch_pinned_puf_extraction(
     rewrites that file in place, so it keeps its inode, owner, group,
     ordinary permission bits, ACLs and hard links; the filesystem may clear
     its set-user-ID and set-group-ID bits on the write, as it may on any
-    in-place write (see :func:`_refresh_qc_csv`). A new
-    CSV and a newly kept zip each reach their names through a partial file of
-    their own (:func:`_exclusive_partial`) and take the mode the process
-    gives any new file.
+    in-place write (see :func:`_refresh_qc_csv`). A new CSV reaches its name
+    through a partial file of its own (:func:`_exclusive_partial`) and takes
+    the mode the process gives any new file.
     """
     pin = _pin_for(fiscal_year)
-    payload: bytes | None = None
-    archive: Path | None = None
-    if archive_dir is not None:
-        archive = Path(archive_dir) / f"{pin.sha256}.zip"
-        if archive.exists():
-            kept = archive.read_bytes()
-            if hashlib.sha256(kept).hexdigest() == pin.sha256:
-                payload = kept
-            else:
-                archive.unlink()
-    if payload is None:
-        payload = _fetch_verified_archive(pin)
-        if archive is not None:
-            archive.parent.mkdir(parents=True, exist_ok=True)
-            fd, partial = _exclusive_partial(archive)
-            try:
-                try:
-                    with open(fd, "wb", closefd=False) as handle:
-                        handle.write(payload)
-                finally:
-                    _close_descriptor(fd)
-                os.replace(partial, archive)
-            except BaseException:
-                partial.unlink(missing_ok=True)
-                raise
+    payload = _read_stored_archive(pin, Path(archive_dir))
     return _extract_qc_csv(pin, payload, Path(data_dir))
 
 
 def fetch_pinned_puf(
-    fiscal_year: int,
-    data_dir: str | Path,
-    *,
-    archive_dir: str | Path | None = None,
+    fiscal_year: int, data_dir: str | Path, *, archive_dir: str | Path
 ) -> Path:
-    """Materialize a pinned fiscal year's PUF CSV into ``data_dir``; return its path.
+    """Extract a pinned fiscal year's PUF CSV into ``data_dir``; return its path.
 
     :func:`fetch_pinned_puf_extraction` does the work and also returns the
     sha256 and byte count the extraction computed.
@@ -1396,26 +1201,26 @@ def fetch_pinned_puf(
 
 
 def _resolve_csv_path(
-    pin: SnapQcPin, data_dir: str | Path | None, *, download: bool
+    pin: SnapQcPin, data_dir: str | Path | None, *, extract: bool
 ) -> tuple[Path, str | None]:
     """Return the PUF CSV path and the setting that named its directory.
 
     When the ``data_dir`` argument or :data:`DATA_DIR_ENV_VAR` names a
     directory, the loader reads that directory and raises
     :class:`FileNotFoundError` when it lacks the CSV, with no fall-back to the
-    default cache and no download. With neither set, the loader reads the
-    default cache and, when ``download`` allows it, downloads the pinned
-    posting into the cache when the cache lacks the file. The download runs
-    under :func:`_cache_lock`, and the loader checks for the file again once
-    it holds the lock. When loaders start together on an empty cache, the
-    first to take the lock downloads the posting, extracts the CSV and
-    renames it into the cache, and the others then read the file it wrote,
-    so they download the posting once. When that loader's download,
-    extraction or rename fails, the next loader to take the lock downloads
+    default cache. With neither set, the loader reads the default cache. When
+    the cache lacks the CSV and ``extract`` allows it, the loader extracts it
+    from the stored zip in the cache's ``archives`` directory, and raises when
+    that zip is missing or fails its pin (:func:`_read_stored_archive`). The
+    extraction runs under :func:`_cache_lock`, and the loader checks for the
+    file again once it holds the lock. When loaders start together on an empty
+    cache, the first to take the lock extracts the CSV and renames it into the
+    cache, and the others then read the file it wrote. When that loader's
+    extraction or rename fails, the next loader to take the lock extracts
     again. On a platform with :mod:`fcntl` but no ``os.O_NOFOLLOW`` the lock
-    raises before any download, and on a platform without :mod:`fcntl` it
-    does nothing, so loaders that start together there can each download
-    the posting (see :func:`_cache_lock`).
+    raises before any extraction, and on a platform without :mod:`fcntl` it
+    does nothing, so loaders that start together there can each extract the
+    zip (see :func:`_cache_lock`).
     """
     path, setting = _csv_location(pin.fiscal_year, data_dir)
     if path.exists():
@@ -1430,22 +1235,23 @@ def _resolve_csv_path(
         raise FileNotFoundError(
             f"{directory}, the directory {setting} names, holds no {path.name}. "
             "The loader reads that directory and never falls back to the "
-            "default cache or downloads. Write a verified extraction there by "
+            "default cache. Write a verified extraction there by "
             f"running {_fetch_puf_command(pin.fiscal_year, directory)} from the "
             "repository root (the command quotes the directory for a POSIX shell), or "
             f"{remedy}"
         )
-    if not download:
+    if not extract:
         raise FileNotFoundError(
             f"{directory}, the default cache, holds no {path.name}, and this "
-            "caller does not download. Write a verified extraction by running "
+            "caller does not extract. Write a verified extraction by running "
             f"{_fetch_puf_command(pin.fiscal_year, None)} from the repository "
             f"root, and pass DIR as data_dir or set {DATA_DIR_ENV_VAR} to it."
         )
     with _cache_lock(path):
         # Another loader may have written the file while this one waited.
         if not path.exists():
-            _download_qc_csv(pin, directory)
+            payload = _read_stored_archive(pin, directory / _ARCHIVES_NAME)
+            _extract_qc_csv(pin, payload, directory)
     return path, None
 
 
@@ -1456,12 +1262,12 @@ def _mismatch_message(
         f"{path} does not match the FY{pin.fiscal_year} pin: the file hashes to "
         f"sha256 {actual}, and the pinned posting {pin.url} (zip sha256 "
         f"{pin.sha256}) extracts to sha256 {pin.csv_sha256}. The loader read no "
-        "rows, and verification downloaded no replacement. To rewrite the file "
+        "rows and replaced nothing. To rewrite the file "
         "with a verified extraction, run "
         f"{_fetch_puf_command(pin.fiscal_year, path.parent)} from the repository "
-        "root (the command quotes the directory for a POSIX shell). fetch-puf reuses "
-        f"ARCHIVE/{pin.sha256}.zip only when that zip's sha256 matches the pin; "
-        "otherwise it deletes any zip at that name and downloads the posting."
+        "root (the command quotes the directory for a POSIX shell). fetch-puf reads "
+        f"ARCHIVE/{pin.sha256}.zip and stops when that zip is missing or its sha256 "
+        "differs from the pin."
     )
     if setting == _DATA_DIR_ARGUMENT:
         return (
@@ -1476,7 +1282,8 @@ def _mismatch_message(
     return (
         f"{message} Or point {DATA_DIR_ENV_VAR} at a directory that holds the CSV "
         f"extracted from the pinned zip. Or delete {path}, and the next "
-        "load_qc_units call downloads the pinned posting into this cache."
+        "load_qc_units call extracts the stored zip in this cache's "
+        f"{_ARCHIVES_NAME} directory."
     )
 
 
@@ -1485,7 +1292,8 @@ def open_verified_qc_csv(
     fiscal_year: int,
     data_dir: str | Path | None = None,
     *,
-    download: bool = True,
+    extract: bool = True,
+    download: bool | None = None,
 ) -> Iterator[tuple[BinaryIO, QcCsvSource]]:
     """Read a fiscal year's PUF CSV once and yield those bytes if they match the pin.
 
@@ -1497,12 +1305,17 @@ def open_verified_qc_csv(
     The caller parses the bytes the function hashed, so a write to the file
     after the read cannot reach the parser. It raises
     :class:`QcCsvVerificationError` for a year whose pin records no
-    ``csv_sha256`` (:func:`require_csv_pin`, before any lookup or download)
-    and for a CSV whose hash differs from the pin (with no download to
-    replace it).
+    ``csv_sha256`` (:func:`require_csv_pin`, before any lookup)
+    and for a CSV whose hash differs from the pin (with nothing written to
+    replace it). ``extract`` False keeps the call from writing the CSV into
+    the default cache (:func:`_resolve_csv_path`). ``download`` is the earlier
+    name of ``extract`` and still works: False means the same. No value of it
+    downloads anything.
     """
+    if download is not None:
+        extract = extract and download
     pin = require_csv_pin(fiscal_year)
-    path, setting = _resolve_csv_path(pin, data_dir, download=download)
+    path, setting = _resolve_csv_path(pin, data_dir, extract=extract)
     with open(path, "rb") as handle:
         data = handle.read()
     actual = hashlib.sha256(data).hexdigest()
@@ -1757,7 +1570,6 @@ def _member_income_field_names() -> set[str]:
 
 __all__ = [
     "DATA_DIR_ENV_VAR",
-    "DOWNLOAD_USER_AGENT",
     "EARNED_INCOME_SOURCES",
     "EXCLUSION_MFIP",
     "EXCLUSION_MISSING_BENEFIT",
@@ -1770,7 +1582,7 @@ __all__ = [
     "QcMember",
     "QcUnit",
     "SNAP_QC_PINS",
-    "SnapQcDownloadRefused",
+    "SnapQcArchiveError",
     "SnapQcPin",
     "UNEARNED_INCOME_SOURCES",
     "UtilityTier",

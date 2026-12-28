@@ -621,7 +621,7 @@ def test_snap_qc_probe_and_loader_agree_on_the_csv_path(
     # The loader looks in the same directory and reports the same missing file.
     with (
         pytest.raises(FileNotFoundError) as excinfo,
-        snap_qc.open_verified_qc_csv(2024, data_dir, download=False),
+        snap_qc.open_verified_qc_csv(2024, data_dir, extract=False),
     ):
         pass  # pragma: no cover - the file is missing
     assert str(excinfo.value).startswith(f"{expected.parent}, ")
