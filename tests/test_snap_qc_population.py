@@ -12,6 +12,7 @@ import csv
 import dataclasses
 import errno
 import hashlib
+import importlib
 import io
 import os
 import shlex
@@ -81,6 +82,28 @@ def trust_csv(monkeypatch):
     return pin
 
 
+@contextlib.contextmanager
+def _record_requests_imports():
+    attempts = []
+
+    class RefuseRequests:
+        def find_spec(self, fullname, path=None, target=None):
+            if fullname.partition(".")[0] == "requests":
+                attempts.append(fullname)
+                raise ImportError(fullname)
+
+    finder = RefuseRequests()
+    with pytest.MonkeyPatch.context() as patch:
+        for name in tuple(sys.modules):
+            if name.partition(".")[0] == "requests":
+                patch.delitem(sys.modules, name)
+        sys.meta_path.insert(0, finder)
+        try:
+            yield attempts
+        finally:
+            sys.meta_path.remove(finder)
+
+
 @pytest.fixture(autouse=True)
 def _no_connection(monkeypatch):
     """Fail a test whose code imports ``requests`` or tries a connection.
@@ -95,8 +118,9 @@ def _no_connection(monkeypatch):
 
     monkeypatch.setattr(socket.socket, "connect", refuse)
     monkeypatch.setattr(socket, "getaddrinfo", refuse)
-    monkeypatch.setitem(sys.modules, "requests", None)
-    yield
+    with _record_requests_imports() as imports:
+        yield
+    assert imports == []
     assert attempts == []
 
 
@@ -2584,3 +2608,41 @@ def test_file_blocks_archive_folder(tmp_path, block_parent):
     assert f"{SNAP_QC_PINS[2024].sha256}.zip" in message
     assert blocker.read_bytes() == b"unchanged"
     assert not (tmp_path / "data").exists()
+
+
+@pytest.mark.parametrize("preloaded", [False, True])
+def test_caught_requests_imports(monkeypatch, tmp_path, preloaded):
+    names = ("requests", "requests.sessions")
+    if preloaded:
+        for name in names:
+            monkeypatch.setitem(sys.modules, name, type(sys)(name))
+    before = {name: sys.modules.get(name) for name in names}
+    finders = sys.meta_path.copy()
+    monkeypatch.syspath_prepend(str(tmp_path))
+    probe = f"_snap_qc_import_probe_{preloaded}"
+    (tmp_path / f"{probe}.py").touch(exist_ok=False)
+
+    def nested_import():
+        import requests  # noqa: F401
+
+    with _record_requests_imports() as attempts:
+        assert all(name not in sys.modules for name in names)
+        with pytest.raises(ImportError):
+            import requests  # noqa: F401
+        with pytest.raises(ImportError):
+            from requests import get  # noqa: F401
+        with pytest.raises(ImportError):
+            import requests.sessions  # noqa: F401
+        with pytest.raises(ImportError):
+            nested_import()
+        loaded = importlib.import_module(probe)
+
+    # Even a dotted import first tries to load the blocked parent package.
+    assert attempts == ["requests"] * 4
+    assert sys.meta_path == finders
+    for name in names:
+        if preloaded:
+            assert sys.modules[name] is before[name]
+        else:
+            assert name not in sys.modules
+    assert sys.modules[probe] is loaded
