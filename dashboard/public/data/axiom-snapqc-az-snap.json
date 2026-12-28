@@ -6678,7 +6678,7 @@
       "version": "0.1.2",
       "working_tree": "clean"
     },
-    "generated_at": "2026-12-27T18:41:36Z",
+    "generated_at": "2026-12-28T00:57:42Z",
     "generated_by": "scripts/run_comparison.py::az-snap-qc",
     "oracle": {
       "csv_sha256": "e871a8e9caca0be72e2003b09bdf71e1d020984b52289d2b74c4c6b88c4f793b",
@@ -6691,7 +6691,7 @@
       {
         "dirty": false,
         "repo": "TheAxiomFoundation/rulespec-us",
-        "sha": "9826a1167947de6c4e029b4d2508a8c6635943b3",
+        "sha": "81798950b530e53a3a162d153abdb50a736ab526",
         "sha_toplevel": ".",
         "worktree_toplevel": "."
       }
