@@ -124,11 +124,24 @@ class Symbol(np.lib.mixins.NDArrayOperatorsMixin):
         if op in {"mul", "add"} and any(n.kind == "bool" for n in ns):
             if all(n.kind == "bool" for n in ns):
                 op = "and" if op == "mul" else "or"
+            elif op == "mul":
+                mask, amount = ns if ns[0].kind == "bool" else reversed(ns)
+                return Symbol(make("if", mask, amount, 0))
             else:
                 ns = list(map(numeric, ns))
         return Symbol(make(op, *ns))
 
     def __array_function__(self, func, types, args, kwargs):
+        if func is np.select and len(args) == 2 and set(kwargs) <= {"default"}:
+            conditions, choices = args
+            if not conditions or len(conditions) != len(choices):
+                raise ValueError("expected paired select conditions and choices")
+            result = lift(kwargs.get("default", 0))
+            for condition, choice in zip(
+                reversed(conditions), reversed(choices), strict=True
+            ):
+                result = make("if", lift(condition), lift(choice), result)
+            return Symbol(result)
         if func is np.round and set(kwargs) <= {"decimals"} and 1 <= len(args) <= 2:
             decimals = args[1] if len(args) == 2 else kwargs.get("decimals", 0)
             if (
@@ -177,7 +190,15 @@ class MemberArray(np.lib.mixins.NDArrayOperatorsMixin):
         if (
             method != "__call__"
             or kwargs
-            or ufunc not in (np.logical_not, np.invert, np.multiply, np.maximum)
+            or ufunc
+            not in (
+                np.logical_not,
+                np.invert,
+                np.multiply,
+                np.maximum,
+                np.greater_equal,
+                np.bitwise_and,
+            )
             or any(
                 a.rec is not self.rec
                 if isinstance(a, MemberArray)
