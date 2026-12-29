@@ -2,6 +2,8 @@ name: CI
 
 on:
   pull_request:
+    # A draft runs the short jobs only. Marking it ready starts all of them.
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
   push:
     branches: [main]
@@ -272,10 +274,12 @@ jobs:
 
   # Keep the ten-runner peak. Four short jobs free four slots for refresh,
   # three others free three for the rest. Their results remain independent:
-  # even after a failure, run the shards unless the workflow was cancelled.
+  # even after a failure, run the shards unless the workflow was cancelled or
+  # the pull request is a draft. A skipped shard fails `test` below, so a draft
+  # never shows that required check as passed.
   refresh-1: &refresh
     needs: [pinned-artifacts, dashboard, gettsim-live, snap-income-boundary-live]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps: &pytest-steps
@@ -293,7 +297,7 @@ jobs:
 
   suite-1: &suite
     needs: [policyengine-live, policyengine-roles-native, investment-income-live]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps: *pytest-steps
@@ -315,6 +319,9 @@ jobs:
           sparse-checkout: |
             .github/scripts
             tests
+      - name: Say why a draft fails this check
+        if: github.event.pull_request.draft
+        run: echo "::error::This is a draft. The full tests run when it is marked ready for review."
       - name: Require every part of test to succeed
         env:
           RESULTS: ${{ toJSON(needs) }}
