@@ -218,14 +218,14 @@ variables:
   - net_capital_gains
   - filer_loss_limited_net_capital_gains
 known:
-  - issue: "open: taxable annuities outside a retirement plan"
+  - issue: policyengine-us#14211
     when:
       - and
       - [not, nonresident]
       - [gt, annuity_total, [add, primary_borrowing_cost, spouse_borrowing_cost]]
       - [gt, axiom, policyengine]
       - [lte, [sub, axiom, policyengine], [mul, 0.038, [sub, annuity_total, [add, primary_borrowing_cost, spouse_borrowing_cost]]]]
-  - issue: "open: nonresident aliens"
+  - issue: policyengine-us#14212
     when: [and, nonresident, [eq, axiom, 0], [gt, policyengine, 0]]
   - issue: policyengine-us#10219
     when:
