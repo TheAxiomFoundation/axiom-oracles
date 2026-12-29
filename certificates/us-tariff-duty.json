@@ -17,7 +17,7 @@
       "artifact": "conformance/exercise-census.json",
       "claim": "exercise census",
       "mode": "computed",
-      "sha256": "38b1eac774e789fe7daab4a8d512d03082438c6da244ed2228aa534afa2d9239"
+      "sha256": "4e931762eb3c4d4e21a536cb04ccc7290964357ed8f8458f1a4854cf86c9b1b1"
     },
     {
       "artifact": "conformance/detail/us-tariff-schedule.json",
