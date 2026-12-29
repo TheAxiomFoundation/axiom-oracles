@@ -70,6 +70,8 @@ def model(spec):
 def parameter_value(value):
     """Snapshot the actual rows read, including ordered lists and entire scales."""
     kind = type(value).__name__
+    if kind == "MarginalRateTaxScale":
+        return kind, tuple(value.thresholds), tuple(value.rates)
     if kind == "SingleAmountTaxScale":
         return kind, tuple(value.thresholds), tuple(value.amounts)
     if isinstance(value, (list, tuple)):
