@@ -6,7 +6,7 @@ from decimal import Decimal
 from fractions import Fraction
 from itertools import batched
 
-from .graph import evaluate
+from .graph import evaluate, literal
 from .policyengine import check_country
 
 
@@ -80,19 +80,24 @@ def _batch(spec, program, path, binary, rows):
                 for owner in sorted(program.owners[name])
             )
         for relation, people in case.relations.items():
+            slot = program.member_slot(relation)
             for i, facts in enumerate(people):
                 person = f"{key}_p{i}"
+                pair = [key, person] if slot == 1 else [person, key]
                 relations.append(
-                    {"name": relation, "tuple": [person, key], "interval": interval}
+                    {"name": relation, "tuple": pair, "interval": interval}
                 )
                 for name, value in facts.items():
+                    observed = evaluate(literal(value, fixed=True), values)
                     inputs.extend(
                         {
                             "name": owner,
                             "entity": "Person",
                             "entity_id": person,
                             "interval": interval,
-                            "value": wire(value, False),
+                            "value": wire(
+                                observed, name in spec.get("integer_inputs", [])
+                            ),
                         }
                         for owner in sorted(program.owners[name])
                     )

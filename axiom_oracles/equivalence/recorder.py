@@ -51,9 +51,16 @@ UFUNCS = {
 class Symbol(np.lib.mixins.NDArrayOperatorsMixin):
     __array_priority__ = 1000
 
-    def __init__(self, node, enum=None):
+    def __init__(self, node, enum=None, *, storage=None):
         self.node = lift(node)
         self.possible_values = enum
+        self.storage = storage
+
+    @property
+    def dtype(self):
+        if self.storage != np.float32:
+            raise ValueError("unsupported storage dtype")
+        return np.dtype(self.storage, metadata={"stored_sum": self.node})
 
     def __bool__(self):
         raise ValueError("Python branch on a household value")
@@ -72,6 +79,27 @@ class Symbol(np.lib.mixins.NDArrayOperatorsMixin):
                 )
             if dtype in (int, np.int64) and self.node.kind == "bool":
                 return Symbol(numeric(self.node))
+            if dtype is float and self.storage == np.float32:
+                return Symbol(self.node)
+            if isinstance(dtype, np.dtype) and dtype == np.float32:
+                # Schedule D casts a recomputed aggregate to its own storage
+                # precision. Accept only the same ordered component sum.
+                def same_sum(a, b):
+                    return a is b or (
+                        a.op == b.op == "add"
+                        and len(a.args) == len(b.args)
+                        and all(
+                            same_sum(x, y) for x, y in zip(a.args, b.args, strict=True)
+                        )
+                    )
+
+                stored = (dtype.metadata or {}).get("stored_sum")
+                if (
+                    stored is not None
+                    and stored.op == "add"
+                    and same_sum(stored, self.node)
+                ):
+                    return Symbol(stored, storage=np.float32)
         raise ValueError(f"unsupported cast to {dtype}")
 
     def __array_ufunc__(self, ufunc, method, *args, **kwargs):
@@ -79,6 +107,11 @@ class Symbol(np.lib.mixins.NDArrayOperatorsMixin):
         if method != "__call__" or kwargs or name not in UFUNCS:
             raise ValueError(f"unsupported numpy {name}.{method} {list(kwargs)}")
         op = UFUNCS[name]
+        if op == "add" and type(args[0]) is np.ndarray:
+            # tax_unit_non_dep_add starts with one zero per tax unit.
+            zero, right = args
+            if zero.shape == (1,) and zero.dtype == np.float32 and zero[0] == 0:
+                return Symbol(make("add", literal(0, fixed=True), lift(right)))
         for i, arg in enumerate(args):
             if isinstance(arg, Symbol) and arg.possible_values:
                 other = args[1 - i]
@@ -121,6 +154,44 @@ class Symbol(np.lib.mixins.NDArrayOperatorsMixin):
                 tests = [make("eq", lift(args[0]), lift(x)) for x in args[1]]
                 return Symbol(make("or", *tests) if tests else False)
         raise ValueError(f"unsupported numpy {func.__name__} {list(kwargs)}")
+
+
+class MemberArray(np.lib.mixins.NDArrayOperatorsMixin):
+    """A tax unit's person values, in the same order used by replay."""
+
+    def __init__(self, rec, items):
+        self.rec = rec
+        self.items = tuple(items)
+        if len(self.items) != rec.size or not all(
+            isinstance(item, Symbol) and not item.possible_values for item in self.items
+        ):
+            raise ValueError("expected one numeric or boolean symbol per member")
+
+    def __bool__(self):
+        raise ValueError("Python branch on member values")
+
+    def __array__(self, *args, **kwargs):
+        raise ValueError("untracked member array conversion")
+
+    def __array_ufunc__(self, ufunc, method, *args, **kwargs):
+        if (
+            method != "__call__"
+            or kwargs
+            or ufunc not in (np.logical_not, np.invert, np.multiply, np.maximum)
+            or any(
+                a.rec is not self.rec
+                if isinstance(a, MemberArray)
+                else not isinstance(a, (int, float))
+                for a in args
+            )
+        ):
+            raise ValueError(f"unsupported member operation {ufunc.__name__}.{method}")
+        columns = [
+            a.items if isinstance(a, MemberArray) else [a] * self.rec.size for a in args
+        ]
+        return MemberArray(
+            self.rec, (ufunc(*row) for row in zip(*columns, strict=True))
+        )
 
 
 class Parameters:
@@ -184,6 +255,22 @@ class Entity:
             return Entity(self.rec, key)
         raise AttributeError(key)
 
+    @property
+    def entity(self):
+        return next(e for e in self.rec.system.entities if e.key == self.key)
+
+    @property
+    def count(self):
+        if self.key != "tax_unit":
+            raise ValueError("only one tax unit is recorded at a time")
+        return 1
+
+    def all(self, *args, **kwargs):
+        raise ValueError("unsupported all reduction")
+
+    # Core's add looks up these reducers before selecting sum.
+    min = max = all
+
     def __call__(self, name, period, options=None):
         if options or not self.rec.allowed(name, period):
             raise ValueError(f"{name}: unsupported options or period {period}")
@@ -191,6 +278,26 @@ class Entity:
         if actual != self.key:
             raise ValueError(f"{name}: {actual} read from {self.key}")
         return self.rec.var(name, self.member)
+
+    def members(self, name, period, options=None):
+        if self.key != "tax_unit":
+            raise ValueError(f"unsupported members of {self.key}")
+        return MemberArray(
+            self.rec,
+            (
+                Entity(self.rec, "person", i)(name, period, options)
+                for i in range(self.rec.size)
+            ),
+        )
+
+    def sum(self, values):
+        if (
+            self.key != "tax_unit"
+            or not isinstance(values, MemberArray)
+            or values.rec is not self.rec
+        ):
+            raise ValueError("expected members of this tax unit")
+        return Symbol(make("add", *(numeric(x.node) for x in values.items)))
 
     def add(self, period, names):
         if period != self.rec.period:
@@ -200,6 +307,8 @@ class Entity:
             key = self.rec.system.variables[name].entity.key
             if key == self.key:
                 terms.append(numeric(lift(self(name, period))))
+            elif key == "person" and self.key == "tax_unit":
+                terms.append(self.sum(self.members(name, period)).node)
             elif key == "person":
                 for j in range(self.rec.size):
                     terms.append(numeric(lift(self.rec.var(name, j))))
@@ -296,4 +405,4 @@ class Recorder:
             (v.value_type is bool) != (result.kind == "bool")
         ):
             raise ValueError("unhandled result cast")
-        return Symbol(result)
+        return Symbol(result, storage=getattr(v, "dtype", None))

@@ -57,6 +57,8 @@ class Program:
         self.parameters = unique(program["parameters"])
         self.start, self.end = map(date.fromisoformat, (start, end))
         self.owners = {}
+        self.relations = unique(program.get("relations", []))
+        self.slots = {}
 
         def collect(obj, prefix):
             if isinstance(obj, list):
@@ -67,11 +69,28 @@ class Program:
                     name = obj["name"]
                     owner = f"{prefix}#input.{name}"
                     self.owners.setdefault(name, set()).add(owner)
+                elif obj.get("kind") in {"sum_related", "count_related"}:
+                    order = obj["current_slot"], obj["related_slot"]
+                    self.slots.setdefault(obj["relation"], set()).add(order)
                 for item in obj.values():
                     collect(item, prefix)
 
         for row in self.derived.values():
             collect(row, row["id"].split("#")[0])
+
+    def member_slot(self, name):
+        """A single binary direction must serve every use and every replay."""
+        orders = self.slots.get(name, set())
+        schema = self.relations.get(name, {})
+        if len(orders) != 1 or schema.get("arity", 2) != 2 or schema.get("derivation"):
+            raise ValueError(f"missing or conflicting relation slots for {name}")
+        ((current, related),) = orders
+        if (current, related) not in {(0, 1), (1, 0)}:
+            raise ValueError(f"unsupported relation slots for {name}")
+        kinds = schema.get("slot_entities")
+        if kinds and (len(kinds) != 2 or kinds[related] != "Person"):
+            raise ValueError(f"conflicting person slot for {name}")
+        return related
 
     @classmethod
     def read(cls, path, interval):
@@ -155,16 +174,14 @@ class Program:
                 return make("if", cond, sub(e["then_expr"]), sub(e["else_expr"]))
             if op in ("sum_related", "count_related"):
                 name = e["relation"]
-                if person is not None or (e["current_slot"], e["related_slot"]) != (
-                    1,
-                    0,
-                ):
+                if person is not None:
                     raise ValueError(f"unsupported relation slots for {name}")
                 people = (relations or {}).get(name, [])
                 if not people:
                     if not (empty or {}).get(name, "").strip():
                         raise ValueError(f"{name}: empty relation needs a reason")
                     return literal(0, fixed=True)
+                self.member_slot(name)
                 terms = []
                 for member in people:
                     where = expr(e["where"], member)

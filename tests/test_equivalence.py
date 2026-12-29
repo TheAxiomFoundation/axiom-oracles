@@ -61,6 +61,19 @@ def test_shared_input_reaches_every_owner_once(monkeypatch):
     data = {"derived": [first, second], "parameters": []}
     assert Program(data, "2026-01-01", "2026-12-31").owners == {"x": {"left#input.x"}}
     second["id"] = "right#b"
+    data["derived"].append(
+        {
+            "name": "count",
+            "id": "left#count",
+            "expr": {
+                "kind": "count_related",
+                "relation": "members",
+                "current_slot": 1,
+                "related_slot": 0,
+                "where": {"kind": "literal", "value": {"kind": "bool", "value": True}},
+            },
+        }
+    )
     program = Program(data, "2026-01-01", "2026-12-31")
 
     def capture(*args, **kwargs):
@@ -162,7 +175,14 @@ def test_rule_inventory_and_grid_outputs():
 
     from axiom_oracles.equivalence.rules import ROOT, load
 
-    for name, count in (("salt", 5), ("savers", 5), ("az-snap", 17)):
+    for name, count in (
+        ("salt", 5),
+        ("savers", 5),
+        ("az-snap", 17),
+        ("additional-medicare", 5),
+        ("self-employment", 5),
+        ("niit", 5),
+    ):
         spec = load(name)
         assert len(spec["cases"]) == count
         if grid := spec.get("grid"):
@@ -438,7 +458,8 @@ def test_cli_requires_both_paths_or_environment(tmp_path, monkeypatch):
         assert result.exit_code == 2 and missing in result.output
     received = []
 
-    def stub(rule, binary, artifacts, timeout):
+    def stub(rule, binary, artifacts, timeout, *, checkpoint, scoped):
+        assert callable(checkpoint) and not scoped
         received.append((binary, artifacts))
         return {"ok": True, "status": "Same", "witnesses": []}
 
@@ -455,7 +476,7 @@ def test_cli_never_reuses_a_previous_success(tmp_path, monkeypatch):
     target = tmp_path / "result.json"
     target.write_text('{"ok":true}')
 
-    def interrupted(*args):
+    def interrupted(*args, **kwargs):
         raise SystemExit(9)
 
     monkeypatch.setattr(run, "run", interrupted)
@@ -474,7 +495,7 @@ def test_cli_never_reuses_a_previous_success(tmp_path, monkeypatch):
     assert result.exit_code != 0 and not json.loads(target.read_text())["ok"]
     for ok, status in ((False, "Unknown"), (True, "Same")):
         report = {"status": status, "ok": ok, "witnesses": []}
-        monkeypatch.setattr(run, "run", lambda *args, r=report: r)
+        monkeypatch.setattr(run, "run", lambda *args, r=report, **kwargs: r)
         result = CliRunner().invoke(cli, command)
         assert result.exit_code == int(not ok)
         assert json.loads(target.read_text()) == report

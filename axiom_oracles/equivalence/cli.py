@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 import click
 
@@ -27,28 +28,47 @@ def equivalence():
 )
 @click.option("--output", "-o", type=click.Path(path_type=Path))
 @click.option("--timeout-ms", type=click.IntRange(1, 120000), default=25000)
-def run_rule(rule, engine, artifacts, output, timeout_ms):
+@click.option(
+    "--scoped",
+    is_flag=True,
+    help="Stop before the whole PolicyEngine program. Such a run never passes.",
+)
+@click.option(
+    "--counts-only", is_flag=True, help="Print no amounts. The report keeps them."
+)
+def run_rule(rule, engine, artifacts, output, timeout_ms, scoped, counts_only):
     """Compare RULE and save one JSON report."""
     from .run import run
 
     target = output or Path("reports") / f"equivalence-{Path(rule).name}.json"
     target.parent.mkdir(parents=True, exist_ok=True)
+
+    def save(report):
+        # Keep the last complete JSON if a later write is interrupted.
+        with NamedTemporaryFile(
+            "w", encoding="utf-8", dir=target.parent, delete_on_close=False
+        ) as tmp:
+            json.dump(report, tmp, indent=2, allow_nan=False)
+            tmp.write("\n")
+            tmp.close()
+            Path(tmp.name).replace(target)
+
     # Invalidate a previous success even if the interpreter is interrupted.
-    target.write_text(
-        json.dumps(
-            {
-                "rule": rule,
-                "status": "Unknown",
-                "ok": False,
-                "error": "Run did not complete",
-            }
-        )
-        + "\n"
+    save(
+        {
+            "rule": rule,
+            "status": "Unknown",
+            "ok": False,
+            "error": "Run did not complete",
+        }
     )
-    result = run(rule, engine, artifacts, timeout_ms)
-    target.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
+    result = run(rule, engine, artifacts, timeout_ms, checkpoint=save, scoped=scoped)
+    save(result)
     click.echo(f"{rule} · {result['status']} · {target}")
     for w in result["witnesses"]:
+        if counts_only:
+            click.echo(w["issue"])
+            continue
         click.echo(
             f"{w['issue']}  Axiom ${w['axiom']:.2f}  PolicyEngine ${w['policyengine']:.2f}"
         )
@@ -58,8 +78,11 @@ def run_rule(rule, engine, artifacts, output, timeout_ms):
         click.echo(result["error"], err=True)
     if "plants" in result:
         p = result["plants"]
+        audit = result["audit"]
         click.echo(
-            f"{result['tests']['axiom']['count']} households · {p['detected']}/{p['checked']} planted errors detected"
+            f"{result['tests']['axiom']['count']} households · "
+            f"{p['detected']}/{p['checked']} planted errors detected · "
+            f"audit {audit['status']} ({audit['undecided']} undecided)"
         )
     if not result["ok"]:
         raise click.exceptions.Exit(1)

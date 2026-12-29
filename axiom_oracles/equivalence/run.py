@@ -2,9 +2,12 @@
 
 import multiprocessing
 import subprocess
+import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
+from contextvars import ContextVar
+from copy import deepcopy
 from fractions import Fraction
 from hashlib import sha256
 from importlib.metadata import version
@@ -30,13 +33,60 @@ def stage(report, name):
 
 
 @contextmanager
-def country_worker():
-    # Start before the scoped loader installs its package stub. Country
-    # initialization can overlap both translation and the local replays.
+def _fresh_country():
+    # Keep the real US import independent of the scoped loader.
     with ProcessPoolExecutor(
         max_workers=1, mp_context=multiprocessing.get_context("spawn")
     ) as pool:
         yield pool, pool.submit(load_country)
+
+
+_session = ContextVar("country_session", default=None)
+
+
+@contextmanager
+def country_session():
+    """Keep one isolated country system for a sequence of serial runs."""
+    with ExitStack() as stack:
+        token = _session.set((stack, []))
+        try:
+            yield
+        finally:
+            _session.reset(token)
+
+
+@contextmanager
+def country_worker():
+    session = _session.get()
+    if session is None:
+        with _fresh_country() as worker:
+            yield worker
+    else:
+        stack, workers = session
+        if not workers:
+            workers.append(stack.enter_context(_fresh_country()))
+        yield workers[0]
+
+
+def await_worker(future, label):
+    start = time.monotonic()
+    print(f"{label} started", file=sys.stderr, flush=True)
+    while True:
+        try:
+            value = future.result(timeout=30)
+        except TimeoutError:
+            if future.done():
+                return future.result()
+            elapsed = time.monotonic() - start
+            print(
+                f"{label} still running after {elapsed:.0f}s",
+                file=sys.stderr,
+                flush=True,
+            )
+        else:
+            elapsed = time.monotonic() - start
+            print(f"{label} finished in {elapsed:.1f}s", file=sys.stderr, flush=True)
+            return value
 
 
 def digest(path):
@@ -83,6 +133,35 @@ def verdict(spec, witnesses, *, full=False):
     return {"status": status, "ok": ok, "missing": missing}
 
 
+def witness(spec, issue, case, env, exact):
+    return {
+        "issue": issue,
+        spec["axis"]: case.label,
+        "inputs": {
+            k: money(v) if isinstance(v, Fraction) else v for k, v in env.items()
+        },
+        "formulas": {k: str(v) for k, v in exact.items()},
+    }
+
+
+def scoped_comparison(report, spec, found, rows, ax, pe):
+    """Keep every solver example, including repeated matches of known issues."""
+    examples = []
+    for i, (issue, case, env) in enumerate(found):
+        if rows[i] != (f"w{i}", case, env):
+            raise ValueError("misordered scoped replay witnesses")
+        exact = {side: evaluate(getattr(case, side), env) for side in SIDES}
+        examples.append(
+            {
+                **witness(spec, issue, case, env, exact),
+                "axiom": str(ax[i]),
+                "policyengine": str(pe[i]),
+            }
+        )
+    report["scoped"] = {"witnesses": examples}
+    report["tests"] = compare(spec, rows, {"axiom": ax, "policyengine": pe})
+
+
 def validate(report, spec, found, rows, ax, pe, full_rows, full_pe):
     """Check the replayed gap independently of the formula search."""
     by_id = {row[0]: value for row, value in zip(rows, ax, strict=True)}
@@ -114,13 +193,7 @@ def validate(report, spec, found, rows, ax, pe, full_rows, full_pe):
                 report["witnesses"].remove(examples[issue])
         report["witnesses"].append(
             {
-                "issue": issue,
-                spec["axis"]: c.label,
-                "inputs": {
-                    k: money(v) if isinstance(v, Fraction) else v
-                    for k, v in env.items()
-                },
-                "formulas": {k: str(v) for k, v in exact.items()},
+                **witness(spec, issue, c, env, exact),
                 "axiom": float(full_ax[i]),
                 "policyengine": float(full_pe[i]),
                 "reproduced": reproduced,
@@ -131,7 +204,8 @@ def validate(report, spec, found, rows, ax, pe, full_rows, full_pe):
     # Preserve a failed reproduction even when it also violates a translation limit.
     if result["status"] == "Formula only":
         report.update(result)
-    report["tests"] = compare(spec, rows, {"axiom": ax, "policyengine": pe})
+    if "tests" not in report:
+        report["tests"] = compare(spec, rows, {"axiom": ax, "policyengine": pe})
     report["full_policyengine"]["tests"] = compare(
         spec, full_rows, {"axiom": full_ax, "policyengine": full_pe}
     )["policyengine"]
@@ -145,7 +219,7 @@ def validate(report, spec, found, rows, ax, pe, full_rows, full_pe):
     report["comparison"] = result
 
 
-def run(name, binary, artifacts, timeout=25000):
+def run(name, binary, artifacts, timeout=25000, *, checkpoint=None, scoped=False):
     report = {
         "rule": name,
         "seconds": {},
@@ -179,7 +253,7 @@ def run(name, binary, artifacts, timeout=25000):
             versions["artifact_sha256"] = digest(path)
             report["versions"] = versions
         loading = time.monotonic()
-        with country_worker() as (country, ready), model(spec) as system:
+        with model(spec) as system:
             report["seconds"]["policyengine_load"] = round(
                 time.monotonic() - loading, 3
             )
@@ -232,11 +306,24 @@ def run(name, binary, artifacts, timeout=25000):
                 ax = axiom_batch(spec, program, path, binary, rows)
             with stage(report, "policyengine"):
                 pe = pe_batch(spec, system, rows)
+        with stage(report, "scoped_comparison"):
+            scoped_comparison(report, spec, found, rows, ax, pe)
+        if scoped:
+            report["error"] = "Stopped before the full replay as requested"
+            return report
+        if checkpoint is not None:
+            checkpoint({**deepcopy(report), "error": "Full replay pending"})
+        # Finish scoped Core simulation before starting the country process.
+        with country_worker() as (country, ready):
+            with stage(report, "country_wait"):
+                report["seconds"]["country_load"] = await_worker(ready, "Country load")
+            if checkpoint:
+                checkpoint(report)
             with stage(report, "full_policyengine"):
-                report["seconds"]["country_load"] = ready.result()
-                full_pe = country.submit(
-                    full_replay, spec, full_rows, reads, formulas
-                ).result()
+                full_pe = await_worker(
+                    country.submit(full_replay, spec, full_rows, reads, formulas),
+                    f"Full replay of {len(full_rows)} rows",
+                )
                 report["full_policyengine"] = {
                     "variables": sorted(formulas),
                     "parameters": sorted(".".join(path) for path in reads),
@@ -247,7 +334,16 @@ def run(name, binary, artifacts, timeout=25000):
             with stage(report, "validation"):
                 validate(report, spec, found, rows, ax, pe, full_rows, full_pe)
         with stage(report, "plants"):
-            progress = report["plants"] = {"checked": 0, "detected": 0, "missed": []}
+            # Preserve the completed comparison. Only a finished audit can pass.
+            comparison = report["comparison"]
+            report.update(status=comparison["status"], missing=comparison["missing"])
+            audit = report["audit"] = {"status": "incomplete", "undecided": 0}
+            progress = report["plants"] = {
+                "checked": 0,
+                "detected": 0,
+                "missed": [],
+                "undecided": [],
+            }
             for s in searches:
                 data = [v for _, c, v in tests if c is s.case]
                 for side in SIDES:
@@ -259,13 +355,18 @@ def run(name, binary, artifacts, timeout=25000):
                     for plant in s.plants(side, data[:25] + data[-12:]):
                         count += 1
                         progress["checked"] += 1
-                        if plant["why"]:
+                        if plant.get("undecided"):
+                            progress["undecided"].append(plant)
+                            audit["undecided"] += 1
+                        elif plant["why"]:
                             progress["missed"].append(plant)
                         else:
                             progress["detected"] += 1
                     if count != expected or not expected:
                         raise ValueError("missing planted error checks")
-        report.update(report["comparison"])
+            if not audit["undecided"]:
+                audit["status"] = "complete"
+                report["ok"] = comparison["ok"]
     except Exception as exc:  # noqa: BLE001 - preserve failed stage evidence in the CLI report
         report["error"] = f"{type(exc).__name__}: {exc}"
     return report

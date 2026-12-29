@@ -21,6 +21,11 @@ The directory must contain the compiled JSON files with top-level
 engine 98af0dce. The report records hashes of the binary and artifact.
 Keep SNAP reports outside the repository for the maintainers.
 
+`--scoped` stops before the whole PolicyEngine program, for work on a new rule
+or a slow computer. A run stopped there never passes. The Equivalence workflow
+runs the federal rules in full on GitHub with `--counts-only`, so its public log
+shows no amounts. Add a new federal rule to its two lists. SNAP rules stay out.
+
 Each run writes `reports/equivalence-<rule>.json` or the file selected with
 `-o`. It invalidates any old success before starting. A new difference, a
 missing known difference, a replay failure, incomplete checks or Unknown

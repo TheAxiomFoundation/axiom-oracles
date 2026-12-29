@@ -285,7 +285,21 @@ class Search:
                             if x in required.get(root, ()) and x not in (n, root)
                         ],
                     )
-            result, _ = check(test, self.timeout)
+            site = {
+                "case": self.case.label,
+                "side": side,
+                "node": i,
+                "variable": n.source,
+                "change": description,
+            }
+            try:
+                result, _ = check(test, self.timeout)
+            except Unknown:
+                try:
+                    result, _ = check(test, 4 * self.timeout)
+                except Unknown as exc:
+                    yield {**site, "undecided": True, "why": str(exc)}
+                    continue
             why = None
             if result is None:
                 why = (
@@ -293,14 +307,7 @@ class Search:
                     if revised.eq(base)
                     else "no in-scope input changes this output (both solvers)"
                 )
-            yield {
-                "case": self.case.label,
-                "side": side,
-                "node": i,
-                "variable": n.source,
-                "change": description,
-                "why": why,
-            }
+            yield {**site, "why": why}
 
 
 def differs(a, b, gap):

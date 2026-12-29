@@ -193,7 +193,18 @@ def bind(spec, label, system):
             literal((i == role if tax else role == 0), fixed=True) for i in range(size)
         ]
     if members := spec.get("members"):
-        relations[members["relation"]] = [members["facts"].copy() for _ in range(size)]
+        rows = relations[members["relation"]] = []
+        for i in range(size):
+            facts = {}
+            for key, value in members["facts"].items():
+                if isinstance(value, str):
+                    name = value.format(role=roles[i]) if tax else value
+                    if name not in env:
+                        raise ValueError(f"{key}: unknown member input {name}")
+                    facts[key] = env[name]
+                else:
+                    facts[key] = literal(value, fixed=True)
+            rows.append(facts)
     constraints = [predicate(p, env) for p in spec.get("constraints", [])]
     for name, item in fields.items():
         if item.get("kind") != "bool":
