@@ -55,10 +55,24 @@ def model(spec):
                 path = path.with_suffix(".yaml")
             parent.add_child(key, load_parameter_file(str(path), name))
         system.parameters = tree
+        loaded = set()
         for name in sorted(set(spec["variables"])):
+            if name in {
+                "retired_on_total_disability",
+                "qualifies_for_elderly_or_disabled_credit",
+            }:
+                files.setdefault(name, []).append(
+                    root
+                    / "variables/gov/irs/credits/elderly_and_disabled/eligibility.py"
+                )
             if len(files.get(name, [])) != 1:
                 raise ValueError(f"missing or ambiguous installed variable {name}")
-            system.add_variables_from_file(str(files[name][0]))
+            path = files[name][0]
+            if path not in loaded:
+                system.add_variables_from_file(str(path))
+                loaded.add(path)
+            if name not in system.variables:
+                raise ValueError(f"{path} did not define {name}")
         yield system
     finally:
         if temporary:

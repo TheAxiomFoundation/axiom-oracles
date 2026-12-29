@@ -161,3 +161,31 @@ def test_nested_add_and_schedule_d_against_policyengine():
             return sim
 
         pe_batch(spec, system, rows, simulate)
+
+
+def test_select_priority_and_default_against_numpy():
+    conditions = [Symbol(variable(k, "bool")) for k in ("first", "second")]
+    result = np.select(conditions, [3, 7], default=0)
+    for flags in product((False, True), repeat=2):
+        env = dict(zip(("first", "second"), flags, strict=True))
+        assert evaluate(result.node, env) == np.select(flags, [3, 7], default=0).item()
+    with pytest.raises(ValueError):
+        np.select(conditions, [1])
+    with pytest.raises(ValueError):
+        np.select([Symbol(variable("money"))], [1])
+
+
+def test_member_comparisons_and_masks_against_numpy():
+    person = SimpleNamespace(entity=SimpleNamespace(key="person"))
+    system = SimpleNamespace(parameters=lambda _: {}, variables={"x": person})
+    inputs = {"x": [variable("a"), variable("b")]}
+    unit = Entity(Recorder(system, "y", inputs, 2), "tax_unit")
+    values = unit.members("x", "y")
+    mask = (values >= 3) & ~(values >= 5)
+    for pair in product(range(2, 6), repeat=2):
+        data = np.asarray(pair)
+        expected = (data >= 3) & ~(data >= 5)
+        env = dict(zip(("a", "b"), pair, strict=True))
+        assert evaluate(unit.sum(mask).node, env) == expected.sum()
+        for masked in (values * mask, mask * values):
+            assert evaluate(unit.sum(masked).node, env) == (data * expected).sum()
