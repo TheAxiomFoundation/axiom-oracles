@@ -10,6 +10,7 @@ build-backend = "hatchling.build"
 packages = ["axiom_oracles"]
 
 [tool.hatch.build.targets.wheel.force-include]
+"equivalence/us" = "equivalence/us"
 "grids/us.yaml" = "grids/us.yaml"
 "grids/be.yaml" = "grids/be.yaml"
 "grids/de.yaml" = "grids/de.yaml"
@@ -35,6 +36,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+solver = ["z3-solver==5.5.0.0", "cvc5==1.5.0"]
 dev = [
   "pytest>=8.0",
   "ruff>=0.14",
