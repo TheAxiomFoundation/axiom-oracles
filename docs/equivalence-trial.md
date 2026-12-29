@@ -21,6 +21,8 @@ This page fixes the rules, the scoring and the decision before the first run.
 
 Rules 1 to 3 test the tool. It has to find rulespec-us#1655, policyengine-us#9167 and the dependent question in rulespec-us#3991 again, and show the $1 limit for Arizona. Rules 4 to 10 count toward the score.
 
+The seven new rules run in this order: 6, 4, 5, 7, 8, 9, 10. The federal rules under Colorado and California SNAP are due to be encoded again, so those two go last. The order was set on December 29, 2026, before any of the seven ran.
+
 Tax year 2026, and February 2026 for SNAP. If a rule can't be translated, the trial reports it as not done and doesn't replace it.
 
 ## What each answer means
@@ -35,10 +37,12 @@ Tax year 2026, and February 2026 for SNAP. If a rule can't be translated, the tr
 A **new error** meets all four conditions:
 1. Both real programs reproduce the difference, and it is $1 or more.
 2. The law settles which engine is wrong. A choice the law leaves open doesn't count.
-3. No open or closed issue in rulespec-us or policyengine-us described it before December 29, 2026, 13:15 UTC, and no existing grid or recorded disposition in this repo did.
+3. No open or closed issue in rulespec-us or policyengine-us described it before December 29, 2026, 13:15 UTC, no existing grid or recorded disposition in this repo did, and the rule's maintainers hadn't already recorded it.
 4. It isn't an effect of an input we matched wrongly.
 
 Report beside the count: agent time by stage, rules not done, differences already known, and unclear inputs found.
+
+Finds in SNAP go to the rule's maintainers before they appear in this repo.
 
 ## Decision
 

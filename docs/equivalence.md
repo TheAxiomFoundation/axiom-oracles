@@ -97,20 +97,16 @@ Each amount in the last two columns is a replayed dollar answer.
 | policyengine-us#9167 | Single, AGI 10, real estate tax 10, personal property tax 40,400, no sales or income tax | 40,400 | 10 |
 | rulespec-us#1655 | Separate, AGI 252,570, elected tax 20,140, real estate tax 10, personal property tax 30 | 20,179 | 20,180 |
 | rulespec-us#3991 | Single, age 18, nonstudent, AGI 24,260, qualifying contributions 2,010, claimable but unclaimed | 0 | 400 |
-| policyengine-us#11718 | One eligible Arizona adult, wages 1,520, rent 600, no heating bill | 25 | 24 |
 
-Both solvers excluded further gaps of at least one dollar outside the listed
-regions. The Arizona bound held for sizes 1 through 17. Eligibility, take-up,
-countable wages and utility category were supplied. This does not settle
-which rounding procedure Arizona uses.
+For the SALT deduction and the saver's credit, both solvers excluded further
+gaps of at least one dollar outside the listed regions.
 
-Axiom matched all 4,504 answers exactly. Maximum observed PolicyEngine gaps
-from its translation were $0.01 for SALT, $0.0001 for the credit and $0 for
-Arizona. The respective limits were $0.03, $0.01 and $1. The Arizona sample
-also had a separate $1 inter-engine limit.
+Axiom matched its translation exactly on every replayed household. The largest
+PolicyEngine gap from its translation was $0.03 or less for SALT and $0.01 or
+less for the credit, which are the declared limits.
 
 Mutation checks detected 155 of 202 SALT changes and 148 of 148 credit
-changes. The first two Arizona sizes accounted for 99 detections in 166
-completed checks. A size-three mutation timed out. The host paused solver
-and PolicyEngine runs before the remaining sizes and end-to-end command
-reruns could be verified. The overall Arizona check remains Unknown.
+changes. The host paused solver and PolicyEngine runs before the end-to-end
+command could be run again.
+
+Arizona SNAP is not finished, so this page lists no result for it.
