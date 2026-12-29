@@ -76,6 +76,8 @@ excludes gaps at or above the rule's threshold, subject to the regions below.
 Money inputs are integer cents throughout the search, so every witness can
 be replayed without losing fractional cents. Every claimed status or size
 gets a satisfiability check.
+Among the households that answer a question, the search prefers one whose gap
+exceeds the threshold by the replay limits, so rounding can't erase it.
 The search looks outside the union of known regions for every status or
 size and keeps every such witness. Z3 and cvc5 parse the same SMT-LIB for
 every negative answer.

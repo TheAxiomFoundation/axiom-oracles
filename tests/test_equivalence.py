@@ -445,6 +445,37 @@ def test_solver_checks_all_cases_and_known_residuals(solver, axis, labels):
     assert [c.label for issue, c, _ in found if issue == "outside"] == labels
 
 
+def test_example_leaves_room_for_the_replay_limit(monkeypatch, solver):
+    from axiom_oracles.equivalence.graph import literal
+    from axiom_oracles.equivalence.rules import Case
+
+    x = variable("x")
+
+    def find(ceiling):
+        scope = [make("gte", x, 0), make("lte", x, ceiling)]
+        c = Case("a", 1, {"x": {}}, {}, {}, {"x": x}, scope, {}, x, literal(0))
+        spec = {"cases": ["a"], "gap": 1, "limits": {"axiom": 0, "policyengine": 0.03}}
+        queries, ((issue, _, env),), _ = solver.search(spec, [c], 1500)
+        assert issue == "outside" and queries[-1]["z3"] == "sat"
+        return env["x"]
+
+    # A model may sit exactly at the threshold.
+    monkeypatch.setattr(
+        solver, "household", lambda c, m, real=solver.household: marginal(c, m, real)
+    )
+    seen = []
+
+    def marginal(case, model, real):
+        env = real(case, model)
+        seen.append(env["x"])
+        return {"x": 1} if len(seen) == 2 else env
+
+    assert find(500) >= Fraction(103, 100)
+    # Without room the marginal household is still reported.
+    seen.clear()
+    assert 1 <= find(1) < Fraction(103, 100)
+
+
 def test_cli_requires_both_paths_or_environment(tmp_path, monkeypatch):
     from axiom_oracles.equivalence import run
     from axiom_oracles.equivalence.cli import equivalence

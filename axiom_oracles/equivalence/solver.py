@@ -318,6 +318,23 @@ def differs(a, b, gap):
     )
 
 
+def sturdy(s, test, env, spec):
+    """Prefer an example that the real programs' own rounding can't erase.
+
+    The answer to test stands either way. A solver often returns a gap barely
+    over the threshold, and a replay within its limit can then fall below it.
+    """
+    a, b = s.case.axiom, s.case.policyengine
+    room = spec["gap"] + sum(Fraction(str(x)) for x in spec.get("limits", {}).values())
+    if abs(evaluate(a, env) - evaluate(b, env)) >= room:
+        return env
+    try:
+        better, _ = s.query(make("and", test, differs(a, b, room)))
+    except Unknown:
+        return env
+    return better or env
+
+
 def search(spec, cases, timeout):
     if not cases or [case.label for case in cases] != spec["cases"]:
         raise ValueError("incomplete scope inventory")
@@ -351,6 +368,7 @@ def search(spec, cases, timeout):
             queries.append({"case": case.label, "ask": issue, **result})
             if env is None:
                 continue
+            env = sturdy(s, test, env, spec)
             if issue in found:
                 s.additional.append((issue, case, env))
             else:
@@ -362,6 +380,7 @@ def search(spec, cases, timeout):
                 label = f"residual:{issue}"
                 queries.append({"case": case.label, "ask": label, **result})
                 if extra is not None:
+                    extra = sturdy(s, make("and", test, residual), extra, spec)
                     witnesses.append((label, case, extra))
 
         bound = (
@@ -377,5 +396,5 @@ def search(spec, cases, timeout):
         env, result = s.query(test, bound=bound)
         queries.append({"case": case.label, "ask": "outside", **result})
         if env is not None:
-            witnesses.append(("outside", case, env))
+            witnesses.append(("outside", case, sturdy(s, test, env, spec)))
     return queries, witnesses, searches
