@@ -106,3 +106,151 @@ def test_rule_inventory_and_grid_outputs():
                 (ROOT.parents[1] / "comparisons" / f"{grid}.yaml").read_text()
             )
             assert data["runner"]["parameters"]["concept"].endswith("#" + spec["axiom"])
+
+
+@pytest.mark.parametrize(
+    ("ids", "values"),
+    [
+        ([], []),
+        (["a"], [1]),
+        (["a", "b", "c"], [1, 2, 3]),
+        (["b", "a"], [1, 2]),
+        (["a", "a"], [1, 2]),
+        (["a", "b"], [1]),
+        (["a", "b"], [1, float("nan")]),
+        (["a", "b"], [float("inf"), 0]),
+    ],
+)
+def test_untrustworthy_answers(ids, values):
+    from axiom_oracles.equivalence.replay import ordered
+
+    with pytest.raises(ValueError):
+        ordered(["a", "b"], ids, values)
+
+
+def test_replay_rejects_error_even_with_output(monkeypatch):
+    import subprocess
+    from types import SimpleNamespace
+
+    from axiom_oracles.equivalence.replay import axiom_batch
+
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda *a, **kw: subprocess.CompletedProcess(
+            [], 7, '{"results": []}', "bad run"
+        ),
+    )
+    spec = {"axis": "size", "interval": {}, "axiom": "out"}
+    program = SimpleNamespace(derived={"out": {"id": "out"}})
+    with pytest.raises(ValueError, match="exit 7"):
+        axiom_batch(
+            spec,
+            program,
+            "test",
+            "test",
+            [("a", SimpleNamespace(ax={}, relations={}), {})],
+        )
+
+
+def test_verdict_guards():
+    from axiom_oracles.equivalence.run import verdict
+
+    spec = {"known": [{"issue": "known"}]}
+    good = {"issue": "known", "reproduced": True}
+    assert verdict(spec, [good])["ok"]
+    assert not verdict(spec, [])["ok"]
+    assert not verdict(spec, [good, {"issue": "outside", "reproduced": True}])["ok"]
+    failed = verdict(spec, [{"issue": "known", "reproduced": False}])
+    assert failed["status"] == "Formula only" and not failed["ok"]
+    assert verdict({}, [])["status"] == "Same"
+
+
+def test_reproducible_threshold_sampling():
+    from axiom_oracles.equivalence.rules import Case
+    from axiom_oracles.equivalence.sample import samples
+
+    x = variable("x")
+    c = Case(
+        "a",
+        1,
+        {"x": {"sample": 500}},
+        {},
+        {},
+        {"x": x},
+        [],
+        {},
+        make("min", x, 25),
+        make("max", x, 50),
+    )
+    rows, counts = samples([c], 23, 6)
+    assert samples([c], 23, 6) == (rows, counts)
+    assert sum(counts.values()) == 12
+    for i, (_, _, env) in enumerate(rows[:12]):
+        assert env["x"] == (25 if i < 6 else 50) + Fraction(i % 3 - 1, 100)
+
+
+def test_two_solver_negative_and_nonvacuity(monkeypatch):
+    pytest.importorskip("z3")
+    pytest.importorskip("cvc5")
+    from axiom_oracles.equivalence import solver
+    from axiom_oracles.equivalence.rules import Case
+
+    x = variable("x")
+    c = Case(
+        "a",
+        1,
+        {"x": {}},
+        {},
+        {},
+        {"x": x},
+        [make("gte", x, 0)],
+        {},
+        make("floor", x),
+        make("floor", x),
+    )
+    spec = {"cases": ["a"], "gap": 1}
+    queries, witnesses, _ = solver.search(spec, [c], 1000)
+    assert not witnesses
+    assert queries[0]["z3"] == "sat"
+    assert queries[1]["cvc5"] == queries[1]["z3"] == "unsat"
+    with pytest.raises(ValueError, match="inventory"):
+        solver.search(spec, [], 1000)
+    c.scope.append(make("lt", x, 0))
+    with pytest.raises(ValueError, match="empty scope"):
+        solver.search(spec, [c], 1000)
+
+    def disagree(smt, timeout):
+        assert "(assert" in smt
+        raise solver.Unknown("second solver")
+
+    monkeypatch.setattr(solver, "confirm", disagree)
+    with pytest.raises(solver.Unknown, match="second solver"):
+        solver.search(spec, [c], 1000)
+
+
+def test_solver_witness_and_mutations_at_distinct_sites():
+    pytest.importorskip("z3")
+    pytest.importorskip("cvc5")
+    from axiom_oracles.equivalence.rules import Case
+    from axiom_oracles.equivalence.solver import search
+
+    x = variable("x")
+    c = Case(
+        1,
+        1,
+        {"x": {}},
+        {},
+        {},
+        {"x": x},
+        [make("gte", x, 0)],
+        {},
+        make("min", make("add", x, 1), 1),
+        x,
+    )
+    _, found, searches = search({"cases": [1], "gap": 1}, [c], 1500)
+    assert found[0][0] == "outside"
+    assert (found[0][2]["x"] * 100).denominator == 1
+    plants = list(searches[0].plants("axiom"))
+    assert len(plants) == 3
+    assert [bool(p["why"]) for p in plants] == [True, False, False]
