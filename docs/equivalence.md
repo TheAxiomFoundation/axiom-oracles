@@ -15,6 +15,7 @@ export AXIOM_EQUIVALENCE_ARTIFACTS=/path/to/compiled-programs
 export AXIOM_EQUIVALENCE_RULESPEC=<full rulespec-us commit of those programs>
 axiom-oracles equivalence run salt
 axiom-oracles equivalence run savers
+axiom-oracles equivalence run lifetime-learning
 axiom-oracles equivalence run az-snap -o "$(mktemp -d)/report.json"
 ```
 
@@ -56,13 +57,17 @@ Use the following conventions.
   A bare Axiom input name supplies the same value to every module that
   references it. Use this only when all those inputs mean the same thing.
 * Give every fixed value a reason. Use `members` for repeated relation
-  rows, or `empty` with a reason for each empty relation.
+  rows, or `empty` with a reason for each empty relation. Member facts
+  can refer to a shared input, a `{role}_` input or the corresponding
+  `{role}_is_tax_unit_head` and `{role}_is_tax_unit_spouse` flags.
 * List intermediate PolicyEngine variable names and parameter files or
   subtrees, omitting input and output variables from `variables`. The loader
   builds the scoped translation from these files. The independent replay
   uses the entire installed country package.
 * Put each known issue in `known`. Use a prefix expression in `when`
-  over the named inputs and answers, or `max_gap` for an absolute rounding
+  over the named inputs and answers. `region_variables` can name recorded
+  PolicyEngine tax-unit results or filer flags for these predicates. An
+  absent spouse has false flags. Use `max_gap` for an absolute rounding
   bound. Use the same expression syntax in `constraints`. Neither field
   defines either engine's formula. Unsupported operators require extending
   the readers and their regression tests.
@@ -70,6 +75,30 @@ Use the following conventions.
   `isolate`. Use `parameters` to change a setting or `person_inputs` to align
   a person input with the other program. The recorder runs the installed
   formula again for this question only.
+
+## Lifetime learning credit
+
+Compile `us/policies/income_tax/lifetime_learning_credit_pipeline.yaml` as
+`policies_income_tax_lifetime_learning_credit_pipeline.json`. The comparison
+uses the allowed credit after phaseout and earlier credits. It keeps the
+two joint filers' expenses and elections separate. Axiom takes tuition
+before aid and PolicyEngine takes the linked net amount. Both filers must
+meet the ID test in this comparison. That convention leaves the mixed-ID
+legal question open.
+
+The search covers filer students only. It assumes eligible schools,
+expenses already cleared of duplicate deductions, and assistance allocated
+to the appropriate tuition. It cannot check dependent students, term
+allocation, separate course materials, SSN timing or the underlying
+determinations of MAGI, section 1(g) status and available tax. Check the
+feasibility of those completed facts before interpreting a witness.
+A separate return still has internal threshold probes even though the
+eligibility gate prevents a positive final credit.
+
+The known regions distinguish an actual dependency claim, an eligible
+student choosing lifetime learning when PolicyEngine assumes AOTC, and
+tax already used by Schedule R. Election differences concern the choice
+of credit. They do not settle the combined benefit.
 
 ## What is checked
 
@@ -96,6 +125,13 @@ as large as the reporting threshold remains in that region after the
 specified change. A residual witness fails the check. Live replay tests
 the original gap. This diagnostic cannot establish causation or exclude
 another effect that cancels out or falls below the threshold.
+
+For products with a variable phaseout, the search first tries a fixed
+input for an exact witness. To prove absence it can replace products with
+free values subject to zero, sign and shared-factor ordering constraints.
+Every exact product satisfies those constraints. Both solvers must reject
+the wider domain or the search returns to the exact query. A candidate
+from the wider domain never counts as a witness.
 
 For whole-dollar outputs a difference above an integral bound of one dollar
 is at least two dollars. For the bound query we first widen the domain by

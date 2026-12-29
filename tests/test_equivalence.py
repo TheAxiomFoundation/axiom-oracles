@@ -182,6 +182,7 @@ def test_rule_inventory_and_grid_outputs():
         ("additional-medicare", 5),
         ("self-employment", 5),
         ("niit", 5),
+        ("lifetime-learning", 5),
     ):
         spec = load(name)
         assert len(spec["cases"]) == count
