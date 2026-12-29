@@ -301,31 +301,24 @@ jobs:
   suite-2: *suite
   mutants: *suite
 
-  # Keep the required check. Each shard has its own result, including when
-  # a job never starts. Only the direct dependencies belong to this gate.
+  # Keep the required check. Each part has its own result, including when a job
+  # never starts. The script compares the results with the jobs that it gives
+  # tests to, so a job missing here or there fails this check.
   test:
     needs: [checks, mutants, suite-1, suite-2, refresh-1, refresh-2, refresh-3, refresh-4]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            .github/scripts
+            tests
       - name: Require every part of test to succeed
         env:
           RESULTS: ${{ toJSON(needs) }}
-        run: |
-          python3 - <<'PY'
-          import json
-          import os
-          import sys
-
-          results = json.loads(os.environ["RESULTS"])
-          required = "checks mutants suite-1 suite-2 refresh-1 refresh-2 refresh-3 refresh-4".split()
-          for job in required:
-              print(job, results.get(job, {}).get("result", "missing"))
-          sys.exit(set(results) != set(required) or any(
-              part.get("result") != "success" for part in results.values()
-          ))
-          PY
+        run: python3 .github/scripts/ci_tests.py collect
 
   # Native relation regressions need both sides of the strict-binding change,
   # plus the original encoded tax modules. Missing prerequisites fail this job.
@@ -614,7 +607,7 @@ jobs:
       - name: Build dashboard
         run: bun run build
 
-  # The TAXSIM pin tests skip in the dev-only `test` job: it installs neither
+  # The TAXSIM pin tests skip in the dev-only `suite` jobs: they install neither
   # policyengine-taxsim nor any pinned TAXSIM executable. This job syncs the
   # locked taxsim extra, fetches every profile's pinned Linux binaries into the
   # verified cache (sha256 + size checked before anything is written), and

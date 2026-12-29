@@ -1169,7 +1169,9 @@ def test_racing_pusher_converges_when_remote_advances_mid_push(origin, tmp_path)
         time.sleep(0.05)
     _git(sibling, "push", "-q", "origin", f"HEAD:{DATA_BRANCH}")
     landed.touch()
-    stdout, stderr = proc.communicate(timeout=240)
+    # The retry runs about two more cycles. Another test process may share the
+    # machine, so leave the same allowance as above for a slow one.
+    stdout, stderr = proc.communicate(timeout=600)
     assert proc.returncode == 0, stderr
     assert "push rejected (attempt 1" in stderr
     assert _main_tip(clone) == protected_main, "the racing publisher moved main"

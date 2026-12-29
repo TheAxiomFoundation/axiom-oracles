@@ -1,9 +1,11 @@
 """List assignments with 'python .github/scripts/ci_tests.py plan' at the repo root.
 
-CI passes the job ID instead. Only refresh jobs load this file as a pytest
+CI passes the job ID instead, or 'collect' to require that every job in the plan
+succeeded, no more and no fewer. Only refresh jobs load this file as a pytest
 plugin, so the split follows actual collection, including parametrized cases.
 """
 
+import json
 import os
 import subprocess
 import sys
@@ -168,8 +170,21 @@ def run_refresh(job):
         return int(any(results))
 
 
+def collect(groups, results):
+    """Every job with tests must be among the results, and all must have passed."""
+    jobs = {*groups, *REFRESH_JOBS} - {"refresh"}
+    for job in sorted(jobs | results.keys()):
+        print(job, results.get(job, {}).get("result", "missing"))
+    if results.keys() != jobs:
+        print(f"The jobs in ci.yml and the plan differ: {sorted(results.keys() ^ jobs)}")
+        return 1
+    return int(any(part.get("result") != "success" for part in results.values()))
+
+
 def main(job):
     groups = file_plan(discover())
+    if job == "collect":
+        return collect(groups, json.loads(os.environ["RESULTS"]))
     if job == "plan":
         for name, paths in groups.items():
             print(f"{name} ({len(paths)})")
