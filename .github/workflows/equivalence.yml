@@ -91,8 +91,11 @@ jobs:
       - name: Install the solvers and PolicyEngine
         run: |
           uv venv --python 3.14
-          uv pip install --exclude-newer 2026-12-29 -e ".[solver]" \
-            policyengine-us==2.276.19 policyengine-core==3.63.0
+          uv pip install -e ".[solver]"
+          # Verify the recorded wheels, in case PyPI drops them from its index.
+          pin=$(uv run --no-sync python -m axiom_oracles.pinned_artifacts "policyengine-us==2.276.19")
+          core_pin=$(uv run --no-sync python -m axiom_oracles.pinned_artifacts "policyengine-core==3.63.0")
+          uv pip install --exclude-newer 2026-12-29 "$pin" "$core_pin"
 
       - name: Compare
         env:
