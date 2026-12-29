@@ -15,6 +15,7 @@ export AXIOM_EQUIVALENCE_ARTIFACTS=/path/to/compiled-programs
 export AXIOM_EQUIVALENCE_RULESPEC=<full rulespec-us commit of those programs>
 axiom-oracles equivalence run salt
 axiom-oracles equivalence run savers
+axiom-oracles equivalence run elderly-disabled
 axiom-oracles equivalence run az-snap -o "$(mktemp -d)/report.json"
 ```
 
@@ -23,6 +24,18 @@ The directory must contain the compiled JSON files with top-level
 engine 98af0dce. The report records that commit and the hashes of the
 binary and artifact. A result holds for that commit only.
 Keep SNAP reports outside the repository for the maintainers.
+
+For `elderly-disabled`, compile `us/policies/income_tax/elderly_disabled_credit_pipeline.yaml`
+as `policies_income_tax_elderly_disabled_credit_pipeline.json`. Run it locally.
+The comparison stops at section 22 potential, before the section 26 tax limit.
+Only filers enter the member list. Disability facts describe retirement.
+The pipeline and statute use separate names for the same empty service-injury
+payment list. Supply completed AGI and taxable Social Security. Include only
+fully excluded workers' compensation offsets and count each offset once.
+Include railroad, VA and other excluded annuities in gross pensions. Track
+private cost recovery separately from those benefits. Separately coded benefits,
+dependent income and eligibility, and changes in disability after retirement
+remain outside this comparison.
 
 `--scoped` stops before the whole PolicyEngine program, for work on a new rule
 or a slow computer. A run stopped there never passes. The Equivalence workflow,

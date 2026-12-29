@@ -38,12 +38,19 @@ def _plan(case):
         if condition.op != "eq":
             continue
         left, right = condition.args
+        if left.op == "input" and left.kind == "bool":
+            partition[left.value] = right
+            continue
         if right.op != "add" or any(
             part.op not in {"input", "fixed"} for part in right.args
         ):
             continue
         if left.op == "input" and left.kind == "money":
             totals[left.value] = right
+        elif left.op == "add" and len(left.args) == 2:
+            primary, spouse = left.args
+            if primary.op == "input" and primary.kind == "money":
+                partition[primary.value] = make("sub", right, spouse)
         elif left.op == "sub" and left.args[1].op == "add":
             # The signed input equality splits a sum into nonnegative gain,
             # capped loss and excess. Sample each part of this partition.
@@ -124,6 +131,31 @@ def _fill(row, totals):
     return row
 
 
+def _benefits(row, rng):
+    """Allocate the spouse's share before balancing the two gross totals."""
+    for name in (
+        "railroad",
+        "veterans",
+        "other",
+        "excluded_ss",
+        "compensation",
+        "taxable_ss",
+    ):
+        if rng.choice((True, False)):
+            row[name] = 0
+    if row["compensation"]:
+        row["taxable_ss"] = 0
+    if "spouse_pension" in row:
+        excluded = row["railroad"] + row["veterans"] + row["other"]
+        row["spouse_pension"] = (
+            row["spouse_taxable_pension"]
+            + row["spouse_basis"]
+            + _money(rng, 0, excluded)
+        )
+        benefits = row["taxable_ss"] + row["excluded_ss"] + row["compensation"]
+        row["spouse_social_security"] = _money(rng, 0, benefits)
+
+
 def draw(case, rng, plan=None):
     totals, targets = plan or _plan(case)
     for _ in range(100):
@@ -140,6 +172,15 @@ def draw(case, rng, plan=None):
                     row[key] = _money(rng, item.get("min", 0), item["sample"])
         for expr, ranges in targets:
             _spread(row, case.fields, expr, ranges, rng)
+        if "primary_disabled_retiree" in totals:
+            _benefits(row, rng)
+            for role in ("primary", "spouse"):
+                flag = f"{role}_disabled_retiree"
+                if flag in totals and rng.randrange(4) == 0:
+                    for key in ("retired", "unable", "medical", "proof"):
+                        row[f"{role}_{key}"] = True
+                if flag in totals and not evaluate(totals[flag], row):
+                    row[f"{role}_disability_income"] = 0
         _fill(row, totals)
         if all(evaluate(c, row) for c in case.scope):
             return row
