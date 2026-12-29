@@ -6,6 +6,8 @@ period: "2026-02"
 scope: February 2026 continuing Arizona cases with 1 to 17 eligible nonstudent working-age adults, fully countable steady wages, rent and a verified heating bill or no utilities. Monthly amounts are nonnegative whole cents. Eligibility and take-up are given.
 sizes: [1, 17]
 gap: 1
+integer_inputs: [household_size, az_utility_allowance_participant_count]
+roles: Each adult heads a separate tax unit in the same SNAP household.
 limits: {axiom: 0, policyengine: 1}
 audit: [snap_allotment_before_eligibility]
 inputs:

@@ -267,6 +267,23 @@ class Search:
                     if z3.is_true(probe):
                         test = probe
                         break
+                else:
+                    # Every path by which the edit could affect the output
+                    # passes through these nodes. This helps the solvers find
+                    # narrow counterexamples before insensitive rounding steps.
+                    required = {n: {n}}
+                    for parent in graph[i + 1 :]:
+                        if parent in patch:
+                            paths = [required[x] for x in parent.args if x in required]
+                            required[parent] = {parent} | set.intersection(*paths)
+                    test = z3.And(
+                        test,
+                        *[
+                            patch[x] != self.cache[x]
+                            for x in graph
+                            if x in required.get(root, ()) and x not in (n, root)
+                        ],
+                    )
             result, _ = check(test, self.timeout)
             why = None
             if result is None:

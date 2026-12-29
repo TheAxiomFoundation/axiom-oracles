@@ -4,8 +4,10 @@ artifact: policies_income_tax_salt_deduction_pipeline
 axiom: federal_salt_deduction
 policyengine: salt_deduction
 period: "2026"
-scope: All five filing statuses, completed personal taxes in whole cents, no foreign or possession exclusions or exemptions.
+scope: All five filing statuses, nonnegative AGI and completed personal taxes in whole cents, no foreign or possession exclusions or exemptions.
 gap: 1
+integer_inputs: [filing_status]
+roles: Each return has a head and only a joint return has a spouse. Any real estate taxes are assigned to the head.
 limits: {axiom: 0, policyengine: 0.03}
 inputs:
   filing_status:

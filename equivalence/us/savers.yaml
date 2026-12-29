@@ -6,6 +6,8 @@ policyengine: savers_credit_potential
 period: "2026"
 scope: All five filing statuses, one filer or a joint couple aged 0 through 120, nonnegative completed amounts in cents. A person claimed elsewhere must be claimable.
 gap: 1
+integer_inputs: [filing_status, primary_age_at_close_of_taxable_year, spouse_age_at_close_of_taxable_year]
+roles: Give the primary filer the head role and the second joint filer the spouse role, even for minors.
 limits: {axiom: 0, policyengine: 0.01}
 inputs:
   filing_status:

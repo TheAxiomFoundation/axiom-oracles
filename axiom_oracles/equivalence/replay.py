@@ -4,6 +4,7 @@ import json
 import subprocess
 from decimal import Decimal
 from fractions import Fraction
+from itertools import batched
 
 from .graph import evaluate
 
@@ -47,11 +48,10 @@ def wire(v, integer):
 def axiom_batch(spec, program, path, binary, rows):
     # The explain evaluator searches the dataset for each query. Keep both
     # its working set and its trace output bounded.
-    from itertools import batched
 
     return [
         x
-        for batch in batched(rows, 80)
+        for batch in batched(rows, 150)
         for x in _batch(spec, program, path, binary, batch)
     ]
 
@@ -72,15 +72,8 @@ def _batch(spec, program, path, binary, rows):
                     "interval": interval,
                     "value": wire(
                         evaluate(node, values),
-                        node.kind == "int"
-                        and node.op != "fixed"
-                        or name
-                        in {
-                            "filing_status",
-                            "household_size",
-                            "az_utility_allowance_participant_count",
-                        }
-                        or name.endswith("_age_at_close_of_taxable_year"),
+                        (node.kind == "int" and node.op != "fixed")
+                        or name in spec.get("integer_inputs", []),
                     ),
                 }
             )
@@ -129,6 +122,10 @@ def _batch(spec, program, path, binary, rows):
 
 
 def pe_batch(spec, system, rows):
+    return [x for part in batched(rows, 150) for x in _pe_batch(spec, system, part)]
+
+
+def _pe_batch(spec, system, rows):
     from policyengine_core.simulations import Simulation
 
     tax = spec["axis"] == "filing_status"
@@ -197,11 +194,15 @@ def pe_batch(spec, system, rows):
 def compare(spec, rows, answers):
     if not rows or set(answers) != {"axiom", "policyengine"}:
         raise ValueError("incomplete translation test")
+    if len({key for key, _, _ in rows}) != len(rows):
+        raise ValueError("duplicate requested household")
     tests = {}
     for side, values in answers.items():
         limit = Fraction(str(spec["limits"][side]))
         errors = []
         for (key, case, env), actual in zip(rows, values, strict=True):
+            if not isinstance(actual, Fraction):
+                raise TypeError(f"{key}: unvalidated {side} answer")
             expected = evaluate(getattr(case, side), env)
             gap = abs(actual - expected)
             if gap > limit:

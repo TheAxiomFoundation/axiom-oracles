@@ -54,7 +54,35 @@ def verdict(spec, witnesses):
     return {"status": status, "ok": ok, "missing": missing}
 
 
-def run(name, binary=BINARY, artifacts=ARTIFACTS, timeout=6000):
+def validate(report, spec, found, rows, ax, pe):
+    """Check the replayed gap independently of the formula search."""
+    for i, (issue, c, env) in enumerate(found):
+        exact = {side: evaluate(getattr(c, side), env) for side in SIDES}
+        report["witnesses"].append(
+            {
+                "issue": issue,
+                spec["axis"]: c.label,
+                "inputs": {
+                    k: money(v) if isinstance(v, Fraction) else v
+                    for k, v in env.items()
+                },
+                "formulas": {k: str(v) for k, v in exact.items()},
+                "axiom": float(ax[i]),
+                "policyengine": float(pe[i]),
+                "reproduced": abs(ax[i] - pe[i]) >= spec["gap"]
+                and (ax[i] - pe[i]) * (exact["axiom"] - exact["policyengine"]) > 0,
+            }
+        )
+    report["tests"] = compare(spec, rows, {"axiom": ax, "policyengine": pe})
+    for item in spec.get("known", []):
+        if "max_gap" in item and any(
+            abs(a - b) > item["max_gap"] for a, b in zip(ax, pe, strict=True)
+        ):
+            raise ValueError("sample exceeds inter-engine bound")
+    report["comparison"] = verdict(spec, report["witnesses"])
+
+
+def run(name, binary=BINARY, artifacts=ARTIFACTS, timeout=25000):
     report = {
         "rule": name,
         "seconds": {},
@@ -129,35 +157,9 @@ def run(name, binary=BINARY, artifacts=ARTIFACTS, timeout=6000):
             with stage(report, "policyengine"):
                 pe = pe_batch(spec, system, rows)
             with stage(report, "validation"):
-                for i, (issue, c, env) in enumerate(found):
-                    exact = {side: evaluate(getattr(c, side), env) for side in SIDES}
-                    report["witnesses"].append(
-                        {
-                            "issue": issue,
-                            spec["axis"]: c.label,
-                            "inputs": {
-                                k: money(v) if isinstance(v, Fraction) else v
-                                for k, v in env.items()
-                            },
-                            "formulas": {k: str(v) for k, v in exact.items()},
-                            "axiom": float(ax[i]),
-                            "policyengine": float(pe[i]),
-                            "reproduced": abs(ax[i] - pe[i]) >= spec["gap"]
-                            and (ax[i] - pe[i])
-                            * (exact["axiom"] - exact["policyengine"])
-                            > 0,
-                        }
-                    )
-                report["tests"] = compare(spec, rows, {"axiom": ax, "policyengine": pe})
-                for item in spec.get("known", []):
-                    if "max_gap" in item and any(
-                        abs(a - b) > item["max_gap"]
-                        for a, b in zip(ax, pe, strict=True)
-                    ):
-                        raise ValueError("sample exceeds inter-engine bound")
+                validate(report, spec, found, rows, ax, pe)
         with stage(report, "plants"):
-            attempts = 0
-            missed = []
+            progress = report["plants"] = {"checked": 0, "detected": 0, "missed": []}
             for s in searches:
                 data = [v for _, c, v in tests if c is s.case]
                 for side in SIDES:
@@ -165,17 +167,17 @@ def run(name, binary=BINARY, artifacts=ARTIFACTS, timeout=6000):
                         n.op in {"number", "min", "max"}
                         for n in nodes(getattr(s.case, side))
                     )
-                    plants = list(s.plants(side, data[:25] + data[-12:]))
-                    if len(plants) != expected or not expected:
+                    count = 0
+                    for plant in s.plants(side, data[:25] + data[-12:]):
+                        count += 1
+                        progress["checked"] += 1
+                        if plant["why"]:
+                            progress["missed"].append(plant)
+                        else:
+                            progress["detected"] += 1
+                    if count != expected or not expected:
                         raise ValueError("missing planted error checks")
-                    attempts += len(plants)
-                    missed.extend(p for p in plants if p["why"])
-            report["plants"] = {
-                "checked": attempts,
-                "detected": attempts - len(missed),
-                "missed": missed,
-            }
-        report.update(verdict(spec, report["witnesses"]))
+        report.update(report["comparison"])
     except Exception as exc:  # noqa: BLE001 - preserve failed stage evidence in the CLI report
         report["error"] = f"{type(exc).__name__}: {exc}"
     return report

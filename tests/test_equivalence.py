@@ -254,3 +254,79 @@ def test_solver_witness_and_mutations_at_distinct_sites():
     plants = list(searches[0].plants("axiom"))
     assert len(plants) == 3
     assert [bool(p["why"]) for p in plants] == [True, False, False]
+
+
+def test_cli_never_reuses_a_previous_success(tmp_path, monkeypatch):
+    import json
+
+    from click.testing import CliRunner
+
+    from axiom_oracles.cli import cli
+    from axiom_oracles.equivalence import run
+
+    target = tmp_path / "result.json"
+    target.write_text('{"ok":true}')
+
+    def interrupted(*args):
+        raise SystemExit(9)
+
+    monkeypatch.setattr(run, "run", interrupted)
+    command = ["equivalence", "run", "salt", "-o", str(target)]
+    result = CliRunner().invoke(cli, command)
+    assert result.exit_code != 0 and not json.loads(target.read_text())["ok"]
+    for ok, status in ((False, "Unknown"), (True, "Same")):
+        report = {"status": status, "ok": ok, "witnesses": []}
+        monkeypatch.setattr(run, "run", lambda *args, r=report: r)
+        result = CliRunner().invoke(cli, command)
+        assert result.exit_code == int(not ok)
+        assert json.loads(target.read_text()) == report
+
+
+def test_compare_requires_a_limit_finite_values_and_every_row():
+    from types import SimpleNamespace
+
+    from axiom_oracles.equivalence.replay import compare
+
+    x = variable("x")
+    rows = [("row", SimpleNamespace(label=1, axiom=x, policyengine=x), {"x": 3})]
+    limits = {"limits": {"axiom": 0, "policyengine": 0}}
+    for answers in ([], [float("nan")], [Fraction(3), Fraction(3)], [Fraction(4)]):
+        with pytest.raises((ValueError, TypeError)):
+            compare(limits, rows, {"axiom": [Fraction(3)], "policyengine": answers})
+
+
+def test_scale_follows_loaded_table_and_rejects_missing_rows():
+    pytest.importorskip("numpy")
+    from axiom_oracles.equivalence.recorder import Parameters, Symbol
+
+    class SingleAmountTaxScale:
+        thresholds = (-float("inf"), 7)
+        amounts = (10, 20)
+
+    x = Symbol(variable("x"))
+    scale = Parameters(SingleAmountTaxScale())
+    assert evaluate(scale.calc(x, right=True).node, {"x": 7}) == 10
+    assert evaluate(scale.calc(x).node, {"x": 7}) == 20
+    scale.value.amounts = [10]
+    with pytest.raises(ValueError):
+        scale.calc(x)
+
+
+def test_saver_grid_boundary_fixture_and_mapping_are_attached():
+    import yaml
+
+    from axiom_oracles.bridges import load_policyengine_registry
+    from axiom_oracles.equivalence.rules import ROOT, load
+
+    spec = load("savers")
+    grid = ROOT.parents[1] / "comparisons"
+    probes = yaml.safe_load(
+        (grid / "fixtures" / f"{spec['grid']}-boundary-probes.yaml").read_text()
+    )
+    concept = yaml.safe_load((grid / f"{spec['grid']}.yaml").read_text())["runner"][
+        "parameters"
+    ]["concept"]
+    mapping = load_policyengine_registry().mapping_for_legal_id(concept, country="us")
+    assert spec["policyengine"] == mapping.policyengine_variable
+    assert len(probes) == 9
+    assert all(set(case["output"]) == {concept} for case in probes)

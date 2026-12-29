@@ -18,13 +18,25 @@ def equivalence():
     "--artifacts", envvar="AXIOM_EQUIVALENCE_ARTIFACTS", type=click.Path(path_type=Path)
 )
 @click.option("--output", "-o", type=click.Path(path_type=Path))
-@click.option("--timeout-ms", type=click.IntRange(1, 120000), default=6000)
+@click.option("--timeout-ms", type=click.IntRange(1, 120000), default=25000)
 def run_rule(rule, engine, artifacts, output, timeout_ms):
     """Compare RULE and save one JSON report."""
     from .run import ARTIFACTS, BINARY, run
 
     target = output or Path("reports") / f"equivalence-{Path(rule).name}.json"
     target.parent.mkdir(parents=True, exist_ok=True)
+    # Invalidate a previous success even if the interpreter is interrupted.
+    target.write_text(
+        json.dumps(
+            {
+                "rule": rule,
+                "status": "Unknown",
+                "ok": False,
+                "error": "Run did not complete",
+            }
+        )
+        + "\n"
+    )
     result = run(rule, engine or BINARY, artifacts or ARTIFACTS, timeout_ms)
     target.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
     click.echo(f"{rule} · {result['status']} · {target}")
