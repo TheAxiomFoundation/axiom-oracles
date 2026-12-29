@@ -65,3 +65,44 @@ def test_person_scope_and_empty_relation():
         evaluate(p.build("output", {}, relations={"members": people}), {"a": 3, "b": 7})
         == 10
     )
+
+
+def test_unsupported_numpy_and_python_paths_stop():
+    np = pytest.importorskip("numpy")
+    from axiom_oracles.equivalence.recorder import Symbol
+
+    x = Symbol(variable("x"))
+    alias = np.zeros(1)
+    with pytest.raises(ValueError, match="branch"):
+        bool(x > 0)
+    for bad in [
+        lambda: np.sin(x),
+        lambda: np.add(x, 1, out=x),
+        lambda: np.add(alias, x, out=alias),
+        lambda: np.add(x, 1, where=False),
+        lambda: x.astype(int),
+        lambda: x.astype(np.float32),
+        lambda: np.asarray(x),
+        lambda: np.sum(x),
+        lambda: np.round(x, 2, out=x),
+    ]:
+        with pytest.raises(ValueError):
+            bad()
+    assert alias[0] == 0
+    with pytest.raises(ValueError):
+        alias += x
+
+
+def test_rule_inventory_and_grid_outputs():
+    import yaml
+
+    from axiom_oracles.equivalence.rules import ROOT, load
+
+    for name, count in (("salt", 5), ("savers", 5), ("az-snap", 17)):
+        spec = load(name)
+        assert len(spec["cases"]) == count
+        if grid := spec.get("grid"):
+            data = yaml.safe_load(
+                (ROOT.parents[1] / "comparisons" / f"{grid}.yaml").read_text()
+            )
+            assert data["runner"]["parameters"]["concept"].endswith("#" + spec["axiom"])

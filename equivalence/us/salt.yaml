@@ -1,0 +1,77 @@
+title: SALT deduction
+grid: us-salt-deduction-grid
+artifact: policies_income_tax_salt_deduction_pipeline
+axiom: federal_salt_deduction
+policyengine: salt_deduction
+period: "2026"
+scope: All five filing statuses, completed personal taxes in whole cents, no foreign or possession exclusions or exemptions.
+gap: 1
+limits: {axiom: 0, policyengine: 0.03}
+inputs:
+  filing_status:
+    axiom: [filing_status]
+    pe: [filing_status]
+    meaning: Use the same return category in the grid's five-status order.
+  agi:
+    axiom: [adjusted_gross_income]
+    pe: [adjusted_gross_income, agi_plus_section_911_931_933_exclusions]
+    meaning: With no excluded income, modified AGI equals the return's adjusted gross income.
+    sample: 800000
+  income_tax:
+    axiom: [state_and_local_sales_or_income_tax]
+    pe: [state_and_local_sales_or_income_tax]
+    meaning: Use the completed personal income or sales tax after the taxpayer's election.
+    sample: 60000
+  property:
+    axiom: [real_estate_taxes]
+    pe: [real_estate_taxes]
+    meaning: Assign the return's full real estate tax to the head so the sum across filers is unchanged.
+    sample: 40000
+  personal:
+    axiom: [state_and_local_personal_property_tax]
+    pe: [personal_property_tax_deduction]
+    meaning: Both receive the completed eligible personal property tax directly.
+    sample: 10000
+fixed:
+  - value: true
+    reason: Completed amounts meet the grid's personal-use and refund attestations.
+    axiom:
+      - completed_personal_tax_amounts_exclude_business_and_section_212_taxes
+      - completed_personal_tax_amounts_exclude_acquisition_capitalized_taxes
+      - completed_personal_tax_amounts_are_net_of_refunds
+      - completed_personal_tax_amounts_exclude_nondeductible_taxes
+      - section_911_exclusion_relation_includes_every_tax_unit_individual
+  - value: false
+    reason: No person has possession residency, citizenship or a move from Puerto Rico in the possession worksheet.
+    axiom:
+      - individual_is_bona_fide_resident_of_puerto_rico_during_entire_taxable_year
+      - individual_is_citizen_of_united_states
+      - individual_changes_residence_from_puerto_rico_during_taxable_year
+      - bona_fide_resident_of_specified_possession_during_entire_taxable_year
+  - value: 0
+    reason: No possession income, US government pay there, or years of Puerto Rico residence.
+    axiom:
+      - income_effectively_connected_with_trade_or_business_within_specified_possessions
+      - amounts_paid_for_services_as_employee_of_united_states_or_agency
+      - income_derived_from_sources_within_puerto_rico
+      - amounts_received_for_services_performed_as_employee_of_united_states_or_agency
+      - bona_fide_resident_of_puerto_rico_years_before_change
+      - puerto_rico_source_income_attributable_to_puerto_rican_residence_period_before_change
+      - amounts_received_for_services_performed_as_employee_of_united_states_or_agency_attributable_to_period_before_change
+      - income_derived_from_sources_within_specified_possessions
+  - value: 0
+    reason: No personal exemption amounts reduce taxable income in this comparison.
+    pe: [exemptions]
+empty:
+  us:policies/income_tax/salt_deduction_pipeline#relation.salt_section_911_individual_of_tax_unit: Nobody qualifies for a section 911 exclusion.
+parameters:
+  - gov.irs.deductions.itemized.salt_and_real_estate
+  - gov.simulation.limit_itemized_deductions_to_taxable_income
+variables: [salt, salt_cap]
+known:
+  - issue: rulespec-us#1655
+    reason: A separate filer's phased-down cap is lower in Axiom.
+    when: [and, [eq, filing_status, 2], [gt, agi, 252500], [lte, agi, 353833.33], [gt, policyengine, axiom]]
+  - issue: policyengine-us#9167
+    reason: The low-AGI ceiling in dispositions/us-salt-deduction-grid.yaml cuts PolicyEngine's answer to AGI.
+    when: [and, [lt, agi, axiom], [eq, policyengine, agi]]

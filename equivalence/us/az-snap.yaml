@@ -1,0 +1,107 @@
+title: Arizona SNAP monthly benefit
+artifact: az_snap
+axiom: snap_benefit
+policyengine: snap
+period: "2026-02"
+scope: February 2026 continuing Arizona cases with 1 to 17 eligible nonstudent working-age adults, fully countable steady wages, rent and a verified heating bill or no utilities. Monthly amounts are nonnegative whole cents. Eligibility and take-up are given.
+sizes: [1, 17]
+gap: 1
+limits: {axiom: 0, policyengine: 1}
+audit: [snap_allotment_before_eligibility]
+inputs:
+  size:
+    axiom: [household_size, az_utility_allowance_participant_count]
+    pe: [snap_unit_size, spm_unit_size]
+    meaning: Everyone lives together, qualifies and counts for the utility allowance.
+  wages:
+    axiom: [snap_gross_monthly_earned_income]
+    pe: [snap_earned_income]
+    meaning: Monthly wages are all countable with no work-study or self-employment income.
+    sample: 13000
+  rent:
+    axiom: [household_shelter_costs_incurred]
+    pe: [housing_cost]
+    meaning: Rent is the only housing cost and the annual PolicyEngine amount covers twelve equal months.
+    sample: 6000
+  heating:
+    kind: bool
+    axiom:
+      - budgetary_unit_billed_separately_for_utility_expenses
+      - budgetary_unit_has_verified_allowable_utility_expenses
+      - budgetary_unit_obligated_to_pay_allowable_utility_expenses
+      - budgetary_unit_obligated_to_pay_heating_or_cooling_expense_separately_from_rent_or_mortgage_on_regular_basis
+    pe: [snap_utility_allowance_type]
+    enum: [NONE, SUA]
+    meaning: A separate verified heating bill qualifies for the standard utility allowance and no bill means no allowance.
+fixed:
+  - value: true
+    reason: Everyone qualifies and takes up benefits.
+    axiom: [na_budgetary_unit_is_eligible]
+    pe: [is_snap_eligible, takes_up_snap_if_eligible]
+  - value: 1
+    reason: No expenses are apportioned to ineligible members.
+    pe: [snap_expense_counted_share]
+  - value: 0
+    reason: No unearned income, exclusions, care costs, medical bills, child support, homeless deduction, energy assistance or first-month proration.
+    axiom: [liheap_annual_payment_amount, snap_allowable_monthly_child_support_payments, snap_allowable_monthly_dependent_care_expenses, snap_claimed_homeless_shelter_deduction, snap_income_exclusions, snap_initial_month_prorated_allotment, snap_total_medical_expenses, snap_total_monthly_unearned_income]
+    pe: [snap_unearned_income, snap_child_support_gross_income_deduction, snap_dependent_care_deduction, snap_child_support_deduction, snap_excess_medical_expense_deduction]
+  - value: false
+    reason: No elderly, disabled or homeless members, energy aid or utilities other than the possible heating bill.
+    axiom: [budgetary_unit_has_participant_who_is_elderly_or_has_disability, budgetary_unit_heating_or_cooling_expenses_exceed_energy_assistance_payments, budgetary_unit_obligated_to_pay_at_least_two_non_heating_or_non_cooling_utility_expenses, budgetary_unit_obligated_to_pay_only_telephone_expense, budgetary_unit_received_liheap_payment, household_entitled_to_excess_medical_deduction, liheap_payment_received_in_application_month_or_lookback_period]
+    pe: [has_snap_elderly_disabled_member, is_homeless, md_snap_elderly_present]
+  - value: false
+    reason: Continuing case using the compiled Arizona plan's benefit rounding option.
+    axiom: [household_initial_month, state_agency_rounds_thirty_percent_net_income_up]
+  - value: 0
+    reason: No lesser utility category, emergency allotment or District of Columbia supplement applies.
+    pe: [snap_limited_utility_allowance, snap_individual_utility_allowance, snap_emergency_allotment, dc_snap_temporary_local_benefit]
+  - value: AZ
+    reason: Arizona is both the state and its utility region.
+    pe: [state_code_str, snap_utility_region_str]
+  - value: CONTIGUOUS_US
+    reason: Arizona belongs to the contiguous states for deductions and allotments.
+    pe: [snap_region_str, state_group_str]
+  - value: true
+    reason: Arizona's standard utility allowance varies by household size.
+    pe: [snap_standard_utility_allowance_by_household_size]
+members:
+  relation: us:statutes/7/2012/j#relation.member_of_household
+  facts: {snap_member_is_elderly_or_disabled: false}
+  reason: Every adult is under 60 and has no disability.
+parameters:
+  - gov.usda.snap.income.deductions.allowed
+  - gov.usda.snap.income.deductions.earned_income
+  - gov.usda.snap.income.deductions.standard
+  - gov.usda.snap.income.deductions.excess_shelter_expense
+  - gov.usda.snap.income.deductions.utility.standard
+  - gov.usda.snap.expected_contribution
+  - gov.usda.snap.low_allotment_uplift
+  - gov.usda.snap.min_allotment
+  - gov.usda.snap.max_allotment
+  - gov.usda.snap.abolish_snap
+  - gov.usda.snap.emergency_allotment
+  - gov.states.md.usda.snap.min_allotment
+  - gov.states.dc.dhs.snap.min_allotment
+  - gov.states.nj.snap
+variables:
+  - snap_if_takes_up
+  - snap_normal_allotment
+  - snap_allotment_before_eligibility
+  - snap_federal_allotment_before_eligibility
+  - snap_expected_contribution
+  - snap_max_allotment
+  - snap_min_allotment
+  - snap_gross_income
+  - snap_net_income
+  - snap_deductions
+  - snap_earned_income_deduction
+  - snap_standard_deduction
+  - snap_excess_shelter_expense_deduction
+  - snap_net_income_pre_shelter
+  - snap_utility_allowance
+  - snap_standard_utility_allowance
+known:
+  - issue: policyengine-us#11718
+    related: [rulespec-us#1302, rulespec-us#4094, rulespec-us#4476]
+    reason: Rounding can move the monthly benefit by at most one dollar in either direction.
+    when: [and, [lte, [sub, axiom, policyengine], 1], [lte, [sub, policyengine, axiom], 1]]

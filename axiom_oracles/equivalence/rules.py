@@ -1,0 +1,180 @@
+"""Declarative input matching shared by both readers and both replays."""
+
+from dataclasses import dataclass
+from pathlib import Path
+
+import yaml
+
+from ..bridges.tax_populace import FILING_STATUS_CODES
+from .graph import literal, make, variable
+
+ROOT = Path(__file__).resolve().parents[2] / "equivalence" / "us"
+
+
+def load(name):
+    if name not in {p.stem for p in ROOT.glob("*.yaml")}:
+        raise ValueError(f"unknown equivalence rule {name}")
+    spec = yaml.safe_load((ROOT / f"{name}.yaml").read_text())
+    if (
+        spec["period"] not in {"2026", "2026-02"}
+        or not spec["scope"]
+        or spec["gap"] <= 0
+    ):
+        raise ValueError("invalid period, scope or gap")
+    spec["interval"] = (
+        {"start": "2026-02-01", "end": "2026-02-28"}
+        if "-" in spec["period"]
+        else {"start": "2026-01-01", "end": "2026-12-31"}
+    )
+    axis = "size" if "sizes" in spec else "filing_status"
+    if axis not in spec["inputs"]:
+        raise ValueError(f"missing {axis}")
+    spec["axis"] = axis
+    if axis == "size":
+        lo, hi = spec["sizes"]
+        if not 1 <= lo <= hi:
+            raise ValueError("empty size range")
+        spec["cases"] = list(range(lo, hi + 1))
+    else:
+        spec["cases"] = list(FILING_STATUS_CODES)
+    for inp in spec["inputs"].values():
+        if not inp["meaning"].strip():
+            raise ValueError("empty input match")
+    for item in [
+        *spec["fixed"],
+        *[spec[k] for k in ("absent_spouse", "members") if k in spec],
+    ]:
+        if not item["reason"].strip():
+            raise ValueError("missing fixed input reason")
+    for item in [*spec["inputs"].values(), *spec["fixed"]]:
+        spec["variables"].extend(item.get("pe", []))
+    spec["variables"].extend(
+        [
+            spec["policyengine"],
+            "tax_unit_role_input",
+            "is_tax_unit_head",
+            "is_tax_unit_spouse",
+        ]
+    )
+    if len(set(spec["variables"])) != len(spec["variables"]):
+        raise ValueError("duplicate PolicyEngine mapping or variable")
+    return spec
+
+
+def predicate(tree, env):
+    if isinstance(tree, list):
+        op, *args = tree
+        return make(op, *(predicate(arg, env) for arg in args))
+    if isinstance(tree, str):
+        return env[tree]
+    return literal(tree, fixed=True)
+
+
+@dataclass
+class Case:
+    label: str | int
+    size: int
+    fields: dict
+    ax: dict
+    pe: dict
+    env: dict
+    scope: list
+    relations: dict
+    axiom: object = None
+    policyengine: object = None
+
+    def translate(self, spec, program, system):
+        from policyengine_core.periods import period
+
+        from .recorder import Recorder
+
+        self.axiom = program.build(
+            spec["axiom"], self.ax, relations=self.relations, empty=spec.get("empty")
+        )
+        rec = Recorder(system, period(spec["period"]), self.pe, self.size)
+        self.policyengine = rec.var(spec["policyengine"]).node
+        self.env.update(axiom=self.axiom, policyengine=self.policyengine)
+        return self
+
+    def known(self, item):
+        return predicate(item["when"], self.env)
+
+
+def bind(spec, label, system):
+    tax = spec["axis"] == "filing_status"
+    size = (2 if label == "JOINT" else 1) if tax else label
+    axis = FILING_STATUS_CODES[label] if tax else size
+    roles = ["primary", "spouse"]
+    fields, env, ax, pe, relations = {}, {}, {}, {}, {}
+
+    def put(target, key, value):
+        if key in target:
+            raise ValueError(f"duplicate input {key}")
+        target[key] = value
+
+    for name, item in spec["inputs"].items():
+        kind = item.get("kind", "money")
+        individual = item.get("person", False)
+        values = []
+        for j, role in enumerate(roles if individual else [""]):
+            key = f"{role}_{name}" if role else name
+            if name == spec["axis"]:
+                node = literal(axis, fixed=True)
+            elif j >= size:
+                node = literal(spec["absent_spouse"][name], fixed=True)
+            else:
+                fields[key] = item
+                node = variable(key, kind)
+            env[key] = node
+            values.append(node)
+            for target in item.get("axiom", []):
+                put(ax, target.format(role=role), node)
+        for target in item.get("pe", []):
+            v = system.variables[target]
+            if individual:
+                if v.entity.key != "person":
+                    raise ValueError(f"{target} must belong to a person")
+                value = values[:size]
+            else:
+                value = values[0]
+                if name == "filing_status" and list(
+                    v.possible_values.__members__
+                ) != list(FILING_STATUS_CODES):
+                    raise ValueError("filing status codes disagree")
+                if "enum" in item:
+                    no, yes = [
+                        list(v.possible_values.__members__).index(x)
+                        for x in item["enum"]
+                    ]
+                    value = make(
+                        "if", value, literal(yes, fixed=True), literal(no, fixed=True)
+                    )
+                if v.entity.key == "person":
+                    value = [value] + [literal(0, fixed=True)] * (size - 1)
+            put(pe, target, value)
+    for item in spec["fixed"]:
+        value = item["value"]
+        for target in item.get("axiom", []):
+            put(ax, target, literal(value, fixed=True))
+        for target in item.get("pe", []):
+            fixed = value if isinstance(value, str) else literal(value, fixed=True)
+            put(
+                pe,
+                target,
+                [fixed] * size
+                if system.variables[target].entity.key == "person"
+                else fixed,
+            )
+    for key, role in [("is_tax_unit_head", 0), ("is_tax_unit_spouse", 1)]:
+        pe[key] = [
+            literal((i == role if tax else role == 0), fixed=True) for i in range(size)
+        ]
+    if members := spec.get("members"):
+        relations[members["relation"]] = [members["facts"].copy() for _ in range(size)]
+    constraints = [predicate(p, env) for p in spec.get("constraints", [])]
+    for name, item in fields.items():
+        if item.get("kind") != "bool":
+            constraints.append(make("gte", env[name], item.get("min", 0)))
+            if "max" in item:
+                constraints.append(make("lte", env[name], item["max"]))
+    return Case(label, size, fields, ax, pe, env, constraints, relations)
