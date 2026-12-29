@@ -36,27 +36,32 @@ jobs:
       - name: Check every pinned PolicyEngine artifact
         run: python3 scripts/check_pinned_artifacts.py --verbose
 
-  test:
+  checks:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - &full-checkout
+        uses: actions/checkout@v4
         with:
           # Closure's pending-only-falls gate derives its immutable floor from
           # committed ancestor universes, so a shallow checkout is insufficient.
           fetch-depth: 0
 
-      - uses: actions/setup-python@v5
+      - &test-python
+        uses: actions/setup-python@v5
         with:
           python-version: "3.14"
 
-      - uses: astral-sh/setup-uv@v5
+      - &test-uv
+        uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
 
       # tests/test_dashboard_comparison_units.py drives the dashboard's roster
       # helpers through Bun and skips when bun is not on PATH, which
       # ubuntu-latest does not provide. Pin the dashboard job's Bun.
-      - uses: oven-sh/setup-bun@v2
+      - &test-bun
+        uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.3.12"
 
@@ -65,7 +70,8 @@ jobs:
       - name: Check uv.lock matches pyproject.toml
         run: uv lock --check
 
-      - name: Install package
+      - &test-install
+        name: Install package
         run: uv sync --extra dev --extra solver
 
       - name: Lint
@@ -258,13 +264,63 @@ jobs:
       - name: Validate conformance burn-down series is up to date
         run: uv run scripts/conformance_burndown.py --check
 
-      - name: Test
-        env:
-          AXIOM_REQUIRE_SOLVERS: "1"
-        run: uv run pytest -q -rs
+      - name: Test conformance in this checkout after all validators finish
+        run: python .github/scripts/ci_tests.py "$GITHUB_JOB"
 
       - name: Build package
         run: uv build
+
+  # Keep the ten-runner peak. Four short jobs free four slots for refresh,
+  # three others free three for the rest. Their results remain independent:
+  # even after a failure, run the shards unless the workflow was cancelled.
+  refresh-1: &refresh
+    needs: [pinned-artifacts, dashboard, gettsim-live, snap-income-boundary-live]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps: &pytest-steps
+      - *full-checkout
+      - *test-python
+      - *test-uv
+      - *test-bun
+      - *test-install
+      - name: Test
+        env:
+          AXIOM_REQUIRE_SOLVERS: "1"
+        run: python .github/scripts/ci_tests.py "$GITHUB_JOB"
+
+  refresh-2: *refresh
+  refresh-3: *refresh
+  refresh-4: *refresh
+
+  suite-1: &suite
+    needs: [policyengine-live, policyengine-roles-native, investment-income-live]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps: *pytest-steps
+
+  suite-2: *suite
+  mutants: *suite
+
+  # Keep the required check. Each part has its own result, including when a job
+  # never starts. The script compares the results with the jobs that it gives
+  # tests to, so a job missing here or there fails this check.
+  test:
+    needs: [checks, mutants, suite-1, suite-2, refresh-1, refresh-2, refresh-3, refresh-4]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            .github/scripts
+            tests
+      - name: Require every part of test to succeed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: python3 .github/scripts/ci_tests.py collect
 
   # Native relation regressions need both sides of the strict-binding change,
   # plus the original encoded tax modules. Missing prerequisites fail this job.
@@ -553,7 +609,7 @@ jobs:
       - name: Build dashboard
         run: bun run build
 
-  # The TAXSIM pin tests skip in the dev-only `test` job: it installs neither
+  # The TAXSIM pin tests skip in the dev-only `suite` jobs: they install neither
   # policyengine-taxsim nor any pinned TAXSIM executable. This job syncs the
   # locked taxsim extra, fetches every profile's pinned Linux binaries into the
   # verified cache (sha256 + size checked before anything is written), and

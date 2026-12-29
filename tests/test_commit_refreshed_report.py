@@ -215,10 +215,22 @@ def _seed_source_fingerprint() -> str:
 def seed_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """This repo's relevant subtrees, committed once as a throwaway git repo."""
     cache = os.environ.get("AXIOM_ORACLES_PUBLICATION_SEED")
+    if not cache:
+        return _prepare_seed(tmp_path_factory.mktemp("affected-rerun") / "seed")
+
+    # The two CI processes share only this baseline. Serialize creation and
+    # validation, then release the lock before either test clones its own origin.
+    import fcntl
+
+    seed = Path(cache).expanduser().resolve()
+    seed.parent.mkdir(parents=True, exist_ok=True)
+    with seed.with_name(f"{seed.name}.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return _prepare_seed(seed, cache=True)
+
+
+def _prepare_seed(seed: Path, *, cache: bool = False) -> Path:
     fingerprint = _seed_source_fingerprint() if cache else None
-    seed = Path(cache).expanduser().resolve() if cache else (
-        tmp_path_factory.mktemp("affected-rerun") / "seed"
-    )
     marker = seed.parent / f"{seed.name}.source-fingerprint.json"
     if cache and seed.exists():
         if not marker.exists():
@@ -1157,7 +1169,9 @@ def test_racing_pusher_converges_when_remote_advances_mid_push(origin, tmp_path)
         time.sleep(0.05)
     _git(sibling, "push", "-q", "origin", f"HEAD:{DATA_BRANCH}")
     landed.touch()
-    stdout, stderr = proc.communicate(timeout=240)
+    # The retry runs about two more cycles. Another test process may share the
+    # machine, so leave the same allowance as above for a slow one.
+    stdout, stderr = proc.communicate(timeout=600)
     assert proc.returncode == 0, stderr
     assert "push rejected (attempt 1" in stderr
     assert _main_tip(clone) == protected_main, "the racing publisher moved main"
