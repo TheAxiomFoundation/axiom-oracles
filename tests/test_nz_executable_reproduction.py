@@ -310,7 +310,7 @@ def test_ci_wires_the_pinned_source_build_and_live_replay():
 
     module = _load_script()
     workflow = yaml.safe_load((REPO_ROOT / ".github/workflows/ci.yml").read_text())
-    steps = workflow["jobs"]["test"]["steps"]
+    steps = workflow["jobs"]["checks"]["steps"]
     cache = next(
         step
         for step in steps
