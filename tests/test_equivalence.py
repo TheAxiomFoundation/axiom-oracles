@@ -179,6 +179,8 @@ def test_rule_inventory_and_grid_outputs():
         ("salt", 5),
         ("savers", 5),
         ("az-snap", 17),
+        ("co-snap", 17),
+        ("ca-snap", 17),
         ("additional-medicare", 5),
         ("self-employment", 5),
         ("niit", 5),

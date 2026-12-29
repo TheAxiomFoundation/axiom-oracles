@@ -110,8 +110,10 @@ eligibility gate prevents a positive final credit.
 
 The known regions distinguish an actual dependency claim, an eligible
 student choosing lifetime learning when PolicyEngine assumes AOTC, and
-tax already used by Schedule R. Election differences concern the choice
-of credit. They do not settle the combined benefit.
+tax already used by Schedule R. The choice belongs to the taxpayer under
+[26 CFR 1.25A-1(b) and (d)](https://www.ecfr.gov/current/title-26/section-1.25A-1),
+and PolicyEngine has no input for it. This comparison covers one credit, not
+the larger of the two.
 
 ## What is checked
 
@@ -153,6 +155,8 @@ the interval `(x - 1, x]`. Every exact evaluation is admitted. Only a
 negative answer transfers from this larger search. A possible difference
 requires a fresh exact query. The resulting proof concerns the translations.
 Floating-point behavior of the executable programs is sampled.
+In a region for whole-dollar outputs, write a limit of at most N dollars as
+less than N + 1. The wider search admits fractions between the two.
 
 The Axiom engine and scoped Core simulation each get 500 seeded random
 households, 500 verified crossings from each graph and all solver examples.
