@@ -1,6 +1,6 @@
 """Declarative input matching shared by both readers and both replays."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
@@ -82,8 +82,9 @@ class Case:
     relations: dict
     axiom: object = None
     policyengine: object = None
+    isolated: dict = field(default_factory=dict)
 
-    def translate(self, spec, program, system):
+    def translate(self, spec, program, system, reads):
         from policyengine_core.periods import period
 
         from .recorder import Recorder
@@ -91,9 +92,23 @@ class Case:
         self.axiom = program.build(
             spec["axiom"], self.ax, relations=self.relations, empty=spec.get("empty")
         )
-        rec = Recorder(system, period(spec["period"]), self.pe, self.size)
+        when = period(spec["period"])
+        rec = Recorder(system, when, self.pe, self.size, reads)
         self.policyengine = rec.var(spec["policyengine"]).node
         self.env.update(axiom=self.axiom, policyengine=self.policyengine)
+        # Re-record the installed code with just the named issue neutralized.
+        # These graphs are for residual queries only, never for live replay.
+        for item in spec.get("known", []):
+            if change := item.get("isolate"):
+                inputs = self.pe.copy()
+                for name, keys in change.get("person_inputs", {}).items():
+                    if len(inputs[name]) != self.size:
+                        raise ValueError(f"invalid person mapping for {name}")
+                    inputs[name] = [self.env[key] for key in keys[: self.size]]
+                alt = Recorder(
+                    system, when, inputs, self.size, reads, change.get("parameters")
+                )
+                self.isolated[item["issue"]] = alt.var(spec["policyengine"]).node
         return self
 
     def known(self, item):

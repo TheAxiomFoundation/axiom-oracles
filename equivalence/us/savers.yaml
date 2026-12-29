@@ -67,4 +67,8 @@ constraints:
 known:
   - issue: rulespec-us#3991
     reason: At least one filer could be claimed but was not and PolicyEngine gives more credit.
+    isolate:
+      reason: Check for a remaining gap if both programs use each filer's claimability.
+      person_inputs:
+        claimed_as_dependent_on_another_return: [primary_claimable, spouse_claimable]
     when: [and, [gt, policyengine, axiom], [or, [ne, primary_claimed, primary_claimable], [ne, spouse_claimed, spouse_claimable]]]

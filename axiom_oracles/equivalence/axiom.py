@@ -64,9 +64,9 @@ class Program:
                     collect(item, prefix)
             elif isinstance(obj, dict):
                 if obj.get("kind") == "input":
-                    self.owners.setdefault(
-                        obj["name"], prefix + "#input." + obj["name"]
-                    )
+                    name = obj["name"]
+                    owner = f"{prefix}#input.{name}"
+                    self.owners.setdefault(name, set()).add(owner)
                 for item in obj.values():
                     collect(item, prefix)
 
@@ -75,9 +75,11 @@ class Program:
 
     @classmethod
     def read(cls, path, interval):
-        return cls(
-            json.loads(path.read_text(), parse_float=Decimal)["program"], **interval
-        )
+        artifact = json.loads(path.read_text(), parse_float=Decimal)
+        fmt = artifact.get("artifact_format_version", "missing")
+        if type(fmt) is not int or fmt != 2:
+            raise ValueError(f"{path}: artifact_format_version {fmt!r}, expected 2")
+        return cls(artifact["program"], **interval)
 
     def build(self, output, inputs, *, relations=None, empty=None):
         memo = {}

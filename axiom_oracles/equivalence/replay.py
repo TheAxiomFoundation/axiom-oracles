@@ -7,6 +7,7 @@ from fractions import Fraction
 from itertools import batched
 
 from .graph import evaluate
+from .policyengine import check_country
 
 
 def ordered(expected, actual, answers):
@@ -64,9 +65,9 @@ def _batch(spec, program, path, binary, rows):
     inputs, relations, queries = [], [], []
     for key, case, values in rows:
         for name, node in case.ax.items():
-            inputs.append(
+            inputs.extend(
                 {
-                    "name": program.owners[name],
+                    "name": owner,
                     "entity": "TaxUnit" if tax else "Household",
                     "entity_id": key,
                     "interval": interval,
@@ -76,6 +77,7 @@ def _batch(spec, program, path, binary, rows):
                         or name in spec.get("integer_inputs", []),
                     ),
                 }
+                for owner in sorted(program.owners[name])
             )
         for relation, people in case.relations.items():
             for i, facts in enumerate(people):
@@ -84,14 +86,15 @@ def _batch(spec, program, path, binary, rows):
                     {"name": relation, "tuple": [person, key], "interval": interval}
                 )
                 for name, value in facts.items():
-                    inputs.append(
+                    inputs.extend(
                         {
-                            "name": program.owners[name],
+                            "name": owner,
                             "entity": "Person",
                             "entity_id": person,
                             "interval": interval,
                             "value": wire(value, False),
                         }
+                        for owner in sorted(program.owners[name])
                     )
         queries.append({"entity_id": key, "period": period, "outputs": [target]})
     payload = {
@@ -121,13 +124,34 @@ def _batch(spec, program, path, binary, rows):
     )
 
 
-def pe_batch(spec, system, rows):
-    return [x for part in batched(rows, 150) for x in _pe_batch(spec, system, part)]
+def full_replay(spec, rows, reads, formulas):
+    from policyengine_us import Simulation
+
+    def simulate(data):
+        sim = Simulation(situation=data)
+        check_country(sim.tax_benefit_system, spec["period"], reads, formulas)
+        return sim
+
+    return pe_batch(
+        spec, Simulation.default_tax_benefit_system_instance, rows, simulate
+    )
 
 
-def _pe_batch(spec, system, rows):
-    from policyengine_core.simulations import Simulation
+def pe_batch(spec, system, rows, simulate=None):
+    if simulate is None:
+        from policyengine_core.simulations import Simulation
 
+        def simulate(data):
+            return Simulation(tax_benefit_system=system, situation=data)
+
+    return [
+        x
+        for part in batched(rows, 150)
+        for x in _pe_batch(spec, system, part, simulate)
+    ]
+
+
+def _pe_batch(spec, system, rows, simulate):
     tax = spec["axis"] == "filing_status"
     period = spec["period"]
     year = period[:4]
@@ -169,7 +193,7 @@ def _pe_batch(spec, system, rows):
                     put(people[pid], node)
             else:
                 put(data[v.entity.plural][key], expr)
-    sim = Simulation(tax_benefit_system=system, situation=data)
+    sim = simulate(data)
     ids = [row[0] for row in rows]
 
     def read(name):

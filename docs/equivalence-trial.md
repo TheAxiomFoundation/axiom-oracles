@@ -40,7 +40,9 @@ A **new error** meets all four conditions:
 3. No open or closed issue in rulespec-us or policyengine-us described it before December 29, 2026, 13:15 UTC, no existing grid or recorded disposition in this repo did, and the rule's maintainers hadn't already recorded it.
 4. It isn't an effect of an input we matched wrongly.
 
-Report beside the count: agent time by stage, rules not done, differences already known, and unclear inputs found.
+Setting up a rule means reading both programs' code, which can show an error before the solver runs. Those are listed before the first run and counted separately, as found by reading. The score counts only what the solver found first. This was added on December 29, 2026, before any of the seven new rules ran.
+
+Report beside the count: errors found by reading, agent time by stage, rules not done, differences already known, and unclear inputs found.
 
 Finds in SNAP go to the rule's maintainers before they appear in this repo.
 

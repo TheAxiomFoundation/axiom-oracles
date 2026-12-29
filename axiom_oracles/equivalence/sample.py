@@ -8,6 +8,7 @@ from random import Random
 from .graph import CMP, evaluate
 
 CENT = Fraction(1, 100)
+COUNT = 500
 
 
 def draw(case, rng):
@@ -81,7 +82,7 @@ def boundary(root, row, key, offset, rng):
     return None
 
 
-def samples(cases, seed, count=500):
+def samples(cases, seed, count=COUNT):
     rng = Random(seed)
     rows = []
     edges = Counter()
@@ -119,3 +120,11 @@ def samples(cases, seed, count=500):
         case = cases[i % len(cases)]
         rows.append((f"t{len(rows)}", case, draw(case, rng)))
     return rows, dict(edges)
+
+
+def full_sample(tests):
+    """Take 50 exact hits per graph (offset zero) and 100 seeded random rows."""
+    if len(tests) != 3 * COUNT:
+        raise ValueError("incomplete full replay sample")
+    hits = [tests[start + 1 + 3 * i] for start in (0, COUNT) for i in range(50)]
+    return hits + tests[2 * COUNT : 2 * COUNT + 100]

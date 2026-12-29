@@ -1,8 +1,13 @@
 """Engine-free regression probes for the equivalence runner."""
 
+import json
+import os
 from fractions import Fraction
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from click.testing import CliRunner
 
 from axiom_oracles.equivalence.axiom import Program
 from axiom_oracles.equivalence.graph import evaluate, make, round_even, variable
@@ -25,6 +30,65 @@ def test_exact_arithmetic_and_nonlinearity():
 def program(expr, **kw):
     row = dict(name="output", id="test#output", expr=expr, **kw)
     return Program({"derived": [row], "parameters": []}, "2026-01-01", "2026-12-31")
+
+
+def test_only_compiled_format_two(tmp_path):
+    path = tmp_path / "rule.json"
+    interval = {"start": "2026-01-01", "end": "2026-12-31"}
+    artifact = {"program": {"derived": [], "parameters": []}}
+    for fmt in ("missing", None, 1, 3, "2", 2.0, True):
+        if fmt != "missing":
+            artifact["artifact_format_version"] = fmt
+        path.write_text(json.dumps(artifact))
+        with pytest.raises(
+            ValueError, match="rule.json.*artifact_format_version"
+        ) as exc:
+            Program.read(path, interval)
+        assert str(fmt) in str(exc.value)
+    artifact["artifact_format_version"] = 2
+    path.write_text(json.dumps(artifact))
+    assert Program.read(path, interval).derived == {}
+
+
+def test_shared_input_reaches_every_owner_once(monkeypatch):
+    import subprocess
+
+    from axiom_oracles.equivalence.graph import literal
+    from axiom_oracles.equivalence.replay import axiom_batch
+
+    first = {"name": "a", "id": "left#a", "expr": {"kind": "input", "name": "x"}}
+    second = dict(first, name="b", id="left#b")
+    data = {"derived": [first, second], "parameters": []}
+    assert Program(data, "2026-01-01", "2026-12-31").owners == {"x": {"left#input.x"}}
+    second["id"] = "right#b"
+    program = Program(data, "2026-01-01", "2026-12-31")
+
+    def capture(*args, **kwargs):
+        inputs = json.loads(kwargs["input"])["dataset"]["inputs"]
+        assert [r["name"] for r in inputs] == ["left#input.x", "right#input.x"]
+        assert inputs[0]["value"] == inputs[1]["value"]
+        return subprocess.CompletedProcess(
+            [],
+            0,
+            json.dumps(
+                {
+                    "results": [
+                        {
+                            "entity_id": "a",
+                            "outputs": {"left#a": {"value": {"value": 1}}},
+                        }
+                    ]
+                }
+            ),
+        )
+
+    monkeypatch.setattr(subprocess, "run", capture)
+    spec = {"axis": "size", "interval": {}, "axiom": "a"}
+    for case in (
+        SimpleNamespace(ax={"x": literal(1)}, relations={}),
+        SimpleNamespace(ax={}, relations={"members": [{"x": 1}]}),
+    ):
+        assert axiom_batch(spec, program, "test", "test", [("a", case, {})]) == [1]
 
 
 def test_refuse_partial_overlap_missing_input_bad_index_or_operator():
@@ -130,7 +194,6 @@ def test_untrustworthy_answers(ids, values):
 
 def test_replay_rejects_error_even_with_output(monkeypatch):
     import subprocess
-    from types import SimpleNamespace
 
     from axiom_oracles.equivalence.replay import axiom_batch
 
@@ -158,17 +221,66 @@ def test_verdict_guards():
 
     spec = {"known": [{"issue": "known"}]}
     good = {"issue": "known", "reproduced": True}
-    assert verdict(spec, [good])["ok"]
-    assert not verdict(spec, [])["ok"]
-    assert not verdict(spec, [good, {"issue": "outside", "reproduced": True}])["ok"]
-    failed = verdict(spec, [{"issue": "known", "reproduced": False}])
+    assert verdict(spec, [good])["status"] == verdict({}, [])["status"] == "Unknown"
+    assert verdict(spec, [good], full=True)["ok"]
+    assert not verdict(spec, [], full=True)["ok"]
+    for issue in ("outside", "residual:known"):
+        assert not verdict(
+            spec, [good, {"issue": issue, "reproduced": True}], full=True
+        )["ok"]
+    failed = verdict(spec, [{"issue": "known", "reproduced": False}], full=True)
     assert failed["status"] == "Formula only" and not failed["ok"]
-    assert verdict({}, [])["status"] == "Same"
+    assert verdict({}, [], full=True)["status"] == "Same"
+
+
+def test_only_full_replay_can_reproduce_a_witness():
+    from axiom_oracles.equivalence.graph import literal
+    from axiom_oracles.equivalence.run import known_regions, validate
+
+    spec = {"axis": "size", "gap": 1, "limits": {"axiom": 0, "policyengine": 0.01}}
+    case = SimpleNamespace(axiom=literal(1), policyengine=literal(0), label=1)
+    found = [("outside", case, {})]
+    rows = [(f"w{i}", case, {}) for i in range(201)]
+    ax, pe = [Fraction(1)] * 201, [Fraction(0)] * 201
+    report = {"witnesses": [], "full_policyengine": {}}
+    with pytest.raises(ValueError, match="incomplete full replay"):
+        validate(report, spec, found, rows, ax, pe, rows[:-1], pe[:-1])
+    full = pe.copy()
+    full[0] = Fraction(1, 100)
+    validate(report, spec, found, rows, ax, pe, rows, full)
+    assert report["comparison"]["status"] == "Formula only"
+    assert report["witnesses"][0]["policyengine"] == 0.01
+    assert not report["witnesses"][0]["reproduced"]
+    report = {"witnesses": [], "full_policyengine": {}}
+    full[0] = Fraction(1)
+    with pytest.raises(ValueError, match="exceeds"):
+        validate(report, spec, found, rows, ax, pe, rows, full)
+    assert report["status"] == "Formula only"
+
+    # A second status can fail even though the first one reproduced.
+    spec.update(known=[{"issue": "k"}], cases=[1, 2])
+    other = SimpleNamespace(axiom=case.axiom, policyengine=case.policyengine, label=2)
+    found = [("k", case, {}), ("k", other, {})]
+    rows[1] = ("w1", other, {})
+    rows.append(("last", case, {}))
+    ax.append(ax[0])
+    pe.append(pe[0])
+    full = pe.copy()
+    full[1] = Fraction(1, 100)
+    report = {
+        "witnesses": [],
+        "full_policyengine": {},
+        "known": known_regions(spec, []),
+    }
+    validate(report, spec, found, rows, ax, pe, rows, full)
+    assert report["comparison"]["status"] == "Formula only"
+    assert [w["size"] for w in report["witnesses"]] == [2]
+    assert [c["reproduced"] for c in report["known"][0]["cases"]] == [True, False]
 
 
 def test_reproducible_threshold_sampling():
     from axiom_oracles.equivalence.rules import Case
-    from axiom_oracles.equivalence.sample import samples
+    from axiom_oracles.equivalence.sample import full_sample, samples
 
     x = variable("x")
     c = Case(
@@ -188,12 +300,25 @@ def test_reproducible_threshold_sampling():
     assert sum(counts.values()) == 12
     for i, (_, _, env) in enumerate(rows[:12]):
         assert env["x"] == (25 if i < 6 else 50) + Fraction(i % 3 - 1, 100)
+    tests, _ = samples([c], 23)
+    full = full_sample(tests)
+    assert [env["x"] for _, _, env in full[:100]] == [25] * 50 + [50] * 50
+    assert full[100:] == tests[1000:1100]
+    with pytest.raises(ValueError, match="incomplete"):
+        full_sample(tests[:-1])
 
 
-def test_two_solver_negative_and_nonvacuity(monkeypatch):
-    pytest.importorskip("z3")
-    pytest.importorskip("cvc5")
+@pytest.fixture
+def solver():
+    if not os.environ.get("AXIOM_REQUIRE_SOLVERS"):
+        pytest.importorskip("z3")
+        pytest.importorskip("cvc5")
     from axiom_oracles.equivalence import solver
+
+    return solver
+
+
+def test_two_solver_negative_and_nonvacuity(monkeypatch, solver):
     from axiom_oracles.equivalence.rules import Case
 
     x = variable("x")
@@ -229,11 +354,8 @@ def test_two_solver_negative_and_nonvacuity(monkeypatch):
         solver.search(spec, [c], 1000)
 
 
-def test_solver_witness_and_mutations_at_distinct_sites():
-    pytest.importorskip("z3")
-    pytest.importorskip("cvc5")
+def test_solver_witness_and_mutations_at_distinct_sites(solver):
     from axiom_oracles.equivalence.rules import Case
-    from axiom_oracles.equivalence.solver import search
 
     x = variable("x")
     c = Case(
@@ -248,7 +370,7 @@ def test_solver_witness_and_mutations_at_distinct_sites():
         make("min", make("add", x, 1), 1),
         x,
     )
-    _, found, searches = search({"cases": [1], "gap": 1}, [c], 1500)
+    _, found, searches = solver.search({"cases": [1], "gap": 1}, [c], 1500)
     assert found[0][0] == "outside"
     assert (found[0][2]["x"] * 100).denominator == 1
     plants = list(searches[0].plants("axiom"))
@@ -256,11 +378,77 @@ def test_solver_witness_and_mutations_at_distinct_sites():
     assert [bool(p["why"]) for p in plants] == [True, False, False]
 
 
+@pytest.mark.parametrize(
+    "axis,labels", [("size", [1, 2, 3]), ("filing_status", ["a", "b", "c"])]
+)
+def test_solver_checks_all_cases_and_known_residuals(solver, axis, labels):
+    from axiom_oracles.equivalence.graph import literal
+    from axiom_oracles.equivalence.rules import Case
+    from axiom_oracles.equivalence.run import known_regions
+
+    x = variable("x")
+    spec = {
+        "cases": labels,
+        "axis": axis,
+        "gap": 1,
+        "known": [{"issue": "k", "when": ["gte", "x", 2], "reason": "top range"}],
+    }
+    cases = [
+        Case(
+            label,
+            1,
+            {"x": {}},
+            {},
+            {},
+            {"x": x},
+            [make("gte", x, 0)],
+            {},
+            x,
+            literal(0),
+            {"k": x if i else literal(0)},
+        )
+        for i, label in enumerate(labels)
+    ]
+    queries, found, searches = solver.search(spec, cases, 1500)
+    assert [c.label for issue, c, _ in found if issue == "outside"] == labels
+    assert [issue for issue, _, _ in found if issue != "outside"] == ["k", "residual:k"]
+    assert [len(s.additional) for s in searches] == [0, 1, 1]
+    (region,) = known_regions(spec, queries)
+    assert region["when"] == ["gte", "x", 2]
+    assert [c["match"] for c in region["cases"]] == ["sat"] * 3
+    assert [c["excess"] for c in region["cases"]] == ["sat", "unsat", "unsat"]
+    spec["known"] = [{"issue": "rounding", "max_gap": 1}]
+    queries, found, _ = solver.search(spec, cases, 1500)
+    (region,) = known_regions(spec, queries)
+    assert [c["match"] for c in region["cases"]] == ["sat", "not asked", "not asked"]
+    assert [c["excess"] for c in region["cases"]] == ["sat"] * 3
+    assert [c.label for issue, c, _ in found if issue == "outside"] == labels
+
+
+def test_cli_requires_both_paths_or_environment(tmp_path, monkeypatch):
+    from axiom_oracles.equivalence import run
+    from axiom_oracles.equivalence.cli import equivalence
+
+    for var in ("AXIOM_EQUIVALENCE_ENGINE", "AXIOM_EQUIVALENCE_ARTIFACTS"):
+        monkeypatch.delenv(var, raising=False)
+    cmd = ["run", "salt", "-o", str(tmp_path / "report")]
+    runner = CliRunner()
+    for missing, other in (("--engine", "--artifacts"), ("--artifacts", "--engine")):
+        result = runner.invoke(equivalence, [*cmd, other, "dummy"])
+        assert result.exit_code == 2 and missing in result.output
+    received = []
+
+    def stub(rule, binary, artifacts, timeout):
+        received.append((binary, artifacts))
+        return {"ok": True, "status": "Same", "witnesses": []}
+
+    monkeypatch.setattr(run, "run", stub)
+    env = {"AXIOM_EQUIVALENCE_ENGINE": "bin", "AXIOM_EQUIVALENCE_ARTIFACTS": "art"}
+    assert runner.invoke(equivalence, cmd, env=env).exit_code == 0
+    assert received == [(Path("bin"), Path("art"))]
+
+
 def test_cli_never_reuses_a_previous_success(tmp_path, monkeypatch):
-    import json
-
-    from click.testing import CliRunner
-
     from axiom_oracles.cli import cli
     from axiom_oracles.equivalence import run
 
@@ -271,7 +459,17 @@ def test_cli_never_reuses_a_previous_success(tmp_path, monkeypatch):
         raise SystemExit(9)
 
     monkeypatch.setattr(run, "run", interrupted)
-    command = ["equivalence", "run", "salt", "-o", str(target)]
+    command = [
+        "equivalence",
+        "run",
+        "salt",
+        "--engine",
+        "bin",
+        "--artifacts",
+        "art",
+        "-o",
+        str(target),
+    ]
     result = CliRunner().invoke(cli, command)
     assert result.exit_code != 0 and not json.loads(target.read_text())["ok"]
     for ok, status in ((False, "Unknown"), (True, "Same")):
@@ -283,8 +481,6 @@ def test_cli_never_reuses_a_previous_success(tmp_path, monkeypatch):
 
 
 def test_compare_requires_a_limit_finite_values_and_every_row():
-    from types import SimpleNamespace
-
     from axiom_oracles.equivalence.replay import compare
 
     x = variable("x")
@@ -304,12 +500,149 @@ def test_scale_follows_loaded_table_and_rejects_missing_rows():
         amounts = (10, 20)
 
     x = Symbol(variable("x"))
-    scale = Parameters(SingleAmountTaxScale())
+    table = SingleAmountTaxScale()
+    scale = Parameters(table)
     assert evaluate(scale.calc(x, right=True).node, {"x": 7}) == 10
     assert evaluate(scale.calc(x).node, {"x": 7}) == 20
-    scale.value.amounts = [10]
+    table.amounts = [10]
     with pytest.raises(ValueError):
         scale.calc(x)
+
+
+def test_parameter_check_tracks_row_switch_scale_and_declarative_sum():
+    from axiom_oracles.equivalence.policyengine import check_country
+    from axiom_oracles.equivalence.recorder import Recorder
+
+    class Tree(dict):
+        _children = ()
+        __getattr__ = dict.__getitem__
+
+    class SingleAmountTaxScale:
+        thresholds = (-float("inf"), 7)
+        amounts = (10, 20)
+
+    year = "2026"
+    params = Tree(
+        enabled=True,
+        table=Tree(x=3, other=9),
+        scale=SingleAmountTaxScale(),
+        names=["x"],
+    )
+    entity = SimpleNamespace(key="unit")
+    variables = {
+        "x": SimpleNamespace(entity=entity),
+        "sum": SimpleNamespace(
+            entity=entity, value_type=float, get_formula=lambda p: None, adds="names"
+        ),
+    }
+    system = SimpleNamespace(parameters={year: params}.__getitem__, variables=variables)
+    reads = {}
+    r = Recorder(system, year, {"x": variable("x")}, 1, reads, {"enabled": False})
+    assert r.params(year).enabled is False
+    assert r.params(year).table["x"] == 3
+    r.params(year).scale.calc(5)
+    r.var("sum")
+    assert set(reads) == {("enabled",), ("table", "x"), ("scale",), ("names",)}
+    params.table["other"] = 99
+    check_country(system, year, reads, {})
+    for key, changed in [
+        ("table", Tree(x=4)),
+        ("table", Tree()),
+        ("enabled", 1),
+        ("names", ["y"]),
+    ]:
+        original = params[key]
+        params[key] = changed
+        with pytest.raises(ValueError, match="table.x" if key == "table" else key):
+            check_country(system, year, reads, {})
+        params[key] = original
+    params.scale.amounts = (11, 20)
+    with pytest.raises(ValueError, match="scale"):
+        check_country(system, year, reads, {})
+
+
+def test_formula_check_compares_active_file_and_code(monkeypatch):
+    import inspect
+
+    from axiom_oracles.equivalence.policyengine import check_country, formula_at
+
+    def first():
+        pass
+
+    def second():
+        pass
+
+    selected = {"2026": first, "2025": second}
+    v = SimpleNamespace(
+        get_formula=selected.__getitem__,
+        entity=SimpleNamespace(key="unit"),
+        definition_period="year",
+        value_type=float,
+        adds=None,
+        subtracts=None,
+        defined_for=None,
+    )
+    system = SimpleNamespace(variables={"target": v}, parameters=lambda p: {})
+    formulas = {"target": formula_at(system, "target", "2026")}
+    check_country(system, "2026", {}, formulas)
+    with pytest.raises(ValueError, match="formula mismatch.*target"):
+        check_country(system, "2025", {}, formulas)
+    original = inspect.getsourcefile
+    monkeypatch.setattr(
+        inspect, "getsourcefile", lambda f: "other.py" if f is first else original(f)
+    )
+    with pytest.raises(ValueError, match="target"):
+        check_country(system, "2026", {}, formulas)
+    del system.variables["target"]
+    with pytest.raises(ValueError, match="target"):
+        check_country(system, "2026", {}, formulas)
+
+
+def test_full_batch_checks_person_ids_roles_and_audit():
+    from axiom_oracles.equivalence.replay import pe_batch
+
+    person = SimpleNamespace(key="person", plural="people", ids=["a_p0"])
+    unit = SimpleNamespace(key="unit", plural="units", ids=["a"])
+    v = SimpleNamespace(entity=unit)
+    system = SimpleNamespace(
+        entities=[person, unit], variables={"answer": v, "audit": v}
+    )
+    spec = {
+        "period": "2026",
+        "axis": "size",
+        "policyengine": "answer",
+        "audit": ["audit"],
+    }
+    rows = [("a", SimpleNamespace(size=1, pe={}), {})]
+    answers = {
+        "tax_unit_role_input": SimpleNamespace(decode_to_str=lambda: ["HEAD"]),
+        "is_tax_unit_head": [True],
+        "is_tax_unit_spouse": [False],
+        "answer": [3],
+        "audit": [3],
+    }
+
+    def simulate(data):
+        assert list(data["people"]) == ["a_p0"]
+        return SimpleNamespace(
+            populations={"person": person, "unit": unit},
+            calculate=lambda n, p: answers[n],
+        )
+
+    assert pe_batch(spec, system, rows, simulate) == [3]
+    for key, value in (
+        ("audit", [4]),
+        ("answer", [float("nan")]),
+        ("is_tax_unit_head", [False]),
+    ):
+        original = answers[key]
+        answers[key] = value
+        with pytest.raises(ValueError):
+            pe_batch(spec, system, rows, simulate)
+        answers[key] = original
+    person.ids = ["other"]
+    with pytest.raises(ValueError, match="person order"):
+        pe_batch(spec, system, rows, simulate)
 
 
 def test_saver_grid_boundary_fixture_and_mapping_are_attached():

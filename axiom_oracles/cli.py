@@ -1,12 +1,12 @@
 from __future__ import annotations
 
+from dataclasses import replace
 import gc
 import json
 import os
 import sys
-import tempfile
-from dataclasses import replace
 from pathlib import Path
+import tempfile
 
 import click
 
@@ -16,12 +16,12 @@ from .adapters.accessnyc import (
     AccessNycPythonRunner,
 )
 from .adapters.axiom import (
-    US_SNAP_CO_COMPILED_ARTIFACT_PATH,
-    US_SNAP_CO_COMPILED_ARTIFACT_SHA256,
+    AxiomRulesRunner,
     US_TAX_ORACLE_BRIDGE_TARGET,
     US_TAX_ORACLE_IMPORTS,
     US_TAX_ORACLE_PROGRAM_RULES,
-    AxiomRulesRunner,
+    US_SNAP_CO_COMPILED_ARTIFACT_PATH,
+    US_SNAP_CO_COMPILED_ARTIFACT_SHA256,
     attach_axiom_snap_co_inputs,
     attach_axiom_tax_inputs,
     attach_axiom_tax_itemization_choice,
@@ -58,7 +58,6 @@ from .core.engine import EngineAdapter
 from .core.geography import GeographyScope, scope_contains, scope_intersection
 from .equivalence.cli import equivalence
 from .populations import load_populace_us_cases
-from .populations.populace_us import CaseUnit, CaseUnitSelector
 from .populations.taxsim_csv import (
     TAXSIM_CSV_ENV_VAR,
     TAXSIM_CSV_SOURCE,
@@ -66,7 +65,9 @@ from .populations.taxsim_csv import (
     parse_taxsim_csv_origin,
     read_taxsim_csv,
 )
+from .populations.populace_us import CaseUnit, CaseUnitSelector
 from .suites import available_suites, load_suite
+
 
 NYC_BENEFITS_DATASET_URL = (
     "https://data.cityofnewyork.us/resource/kvhd-5fmu.json?"

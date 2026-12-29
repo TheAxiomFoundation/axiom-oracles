@@ -3,21 +3,23 @@
 [The trial](equivalence-trial.md) defines the population of rules and scoring.
 The first three are controls. They do not count as new findings.
 
-Run these commands separately in an environment with the `solver` extra and
-PolicyEngine-US 2.276.19. The existing `policyengine` extra pins the older
-stack used by other suites. Leave that environment separate.
+Run each command separately in an environment with the `solver` extra and
+PolicyEngine-US 2.276.19. The `policyengine` extra pins the older stack used
+by other suites. Leave that environment separate. Set both paths below or
+pass `--engine` and `--artifacts` on each run. Neither has a default.
 
 ```sh
+export AXIOM_EQUIVALENCE_ENGINE=/path/to/axiom-rules-engine
+export AXIOM_EQUIVALENCE_ARTIFACTS=/path/to/compiled-programs
 axiom-oracles equivalence run salt
 axiom-oracles equivalence run savers
-axiom-oracles equivalence run az-snap
+axiom-oracles equivalence run az-snap -o "$(mktemp -d)/report.json"
 ```
 
-Set `AXIOM_EQUIVALENCE_ENGINE` to the executable and
-`AXIOM_EQUIVALENCE_ARTIFACTS` to the directory of compiled JSON programs,
-or use `--engine` and `--artifacts`. The defaults point at the local trial
-inputs. The control run used rulespec-us 8150309e and engine 98af0dce.
-The report records hashes of the actual binary and artifact.
+The directory must contain the compiled JSON files with top-level
+`artifact_format_version` 2. The control run used rulespec-us 8150309e and
+engine 98af0dce. The report records hashes of the binary and artifact.
+Keep SNAP reports outside the repository for the maintainers.
 
 Each run writes `reports/equivalence-<rule>.json` or the file selected with
 `-o`. It invalidates any old success before starting. A new difference, a
@@ -43,26 +45,47 @@ Use the following conventions.
   `min`, `max` and `constraints` bound the search. For a filer-specific
   field set `person: true`, use `{role}` in Axiom names and document
   absent-spouse values. An `enum` pair maps false and true to category names.
+  A bare Axiom input name supplies the same value to every module that
+  references it. Use this only when all those inputs mean the same thing.
 * Give every fixed value a reason. Use `members` for repeated relation
   rows, or `empty` with a reason for each empty relation.
 * List intermediate PolicyEngine variable names and parameter files or
   subtrees, omitting input and output variables from `variables`. The loader
-  uses the installed US model API, variable files and parameter loaders with
-  PolicyEngine Core's Simulation. It skips country-wide initialization and
-  unrelated reforms. The test is conditional on the supplied input boundaries.
+  builds the scoped translation from these files. The independent replay
+  uses the entire installed country package.
 * Put each known issue in `known`. Use a prefix expression in `when`
   over the named inputs and answers, or `max_gap` for an absolute rounding
   bound. Use the same expression syntax in `constraints`. Neither field
   defines either engine's formula. Unsupported operators require extending
   the readers and their regression tests.
+  To check for another gap inside a region, describe a single change under
+  `isolate`. Use `parameters` to change a setting or `person_inputs` to align
+  a person input with the other program. The recorder runs the installed
+  formula again for this question only.
 
 ## What is checked
 
-The graph uses exact rational arithmetic. Money inputs are integer cents
-throughout the search, so every witness can be replayed without losing
-fractional cents. Every claimed status or size gets a satisfiability check.
-The search asks for a witness in each known region and looks outside their
-union. Z3 and cvc5 parse the same SMT-LIB for every negative answer.
+**The proof covers only the translated formulas for the inputs in scope,
+in exact arithmetic.** Replay tests the real programs. A negative search
+excludes gaps at or above the rule's threshold, subject to the regions below.
+Money inputs are integer cents throughout the search, so every witness can
+be replayed without losing fractional cents. Every claimed status or size
+gets a satisfiability check.
+The search looks outside the union of known regions for every status or
+size and keeps every such witness. Z3 and cvc5 parse the same SMT-LIB for
+every negative answer.
+
+`known` gives each region's reason, exact predicate and per-case answers.
+`match` asks whether a gap can occur in the region. The report keeps one
+example per known issue in `witnesses`, preferring a failed replay, and
+records `reproduced` for each case with a match.
+After finding a rounding example, the search
+marks additional example queries `not asked`. It still checks the bound
+for every size. For the tax controls, `excess` asks whether a gap at least
+as large as the reporting threshold remains in that region after the
+specified change. A residual witness fails the check. Live replay tests
+the original gap. This diagnostic cannot establish causation or exclude
+another effect that cancels out or falls below the threshold.
 
 For whole-dollar outputs a difference above an integral bound of one dollar
 is at least two dollars. For the bound query we first widen the domain by
@@ -72,11 +95,24 @@ negative answer transfers from this larger search. A possible difference
 requires a fresh exact query. The resulting proof concerns the translations.
 Floating-point behavior of the executable programs is sampled.
 
-Each engine gets 500 seeded random households and 500 verified crossings
-from its own graph, plus the other graph's 500 crossings and all witnesses.
+The Axiom engine and scoped Core simulation each get 500 seeded random
+households, 500 verified crossings from each graph and all solver examples.
 The probes use a threshold itself or a cent on either side, checking the
 actual node at the proposed crossing. The runner validates identities, counts,
 roles, finite answers, tolerances and any declared audit outputs.
+
+A fresh worker imports PolicyEngine-US once. Allow a minute or two for
+initialization, which overlaps the search. It uses `policyengine_us.Simulation`
+with its own system. For each batch it checks the selected formula's file
+and code, declarative sums, and each parameter value the recorder read at
+the rule's period, including list and scale contents. It reruns all solver
+households and a seeded subset of 100 random households and 50 exact
+threshold hits from each graph, with the same checks and limits.
+
+Only Axiom and the full US simulation determine `reproduced`. They must
+show a gap in the same direction that reaches the rule's threshold. A
+witness reproduced only by the scoped simulation is **Formula only**.
+A missing full replay or a parameter or formula mismatch means **Unknown**.
 
 For each specialized graph, change each numeric literal independently,
 including parameter values, and exchange each minimum and maximum. Numeric
@@ -87,8 +123,10 @@ in scope. The report lists surviving sites by engine, case, variable and node.
 This checks solver sensitivity after translation. Real-engine replay tests
 the translations independently.
 
-## Stage 1 observations
+## Stage 1 observations before full replay
 
+These historical observations used the scoped simulation. They do not
+establish a verdict under the full replay requirement.
 The search and engine checks ran in separate batches on the trial host.
 Each amount in the last two columns is a replayed dollar answer.
 

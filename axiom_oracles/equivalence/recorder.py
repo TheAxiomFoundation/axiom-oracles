@@ -6,6 +6,7 @@ from types import FunctionType
 import numpy as np
 
 from .graph import Node, literal, make, round_even, source
+from .policyengine import parameter_value
 
 
 def lift(x):
@@ -125,20 +126,24 @@ class Symbol(np.lib.mixins.NDArrayOperatorsMixin):
 class Parameters:
     """Only permit fully determined row selections and supported scales."""
 
-    def __init__(self, value):
-        self.value = value
+    def __init__(self, value, reads=None, overrides=None, path=()):
+        self._value = value
+        self._reads = reads if reads is not None else {}
+        self._overrides = overrides or {}
+        self._path = path
 
-    @staticmethod
-    def wrap(value):
-        if (
-            hasattr(value, "_children")
-            or type(value).__name__ == "SingleAmountTaxScale"
-        ):
-            return Parameters(value)
-        return value
+    def _wrap(self, key, value):
+        path = (*self._path, key)
+        if not hasattr(value, "_children"):
+            snapshot = parameter_value(value)
+            if self._reads.setdefault(path, snapshot) != snapshot:
+                raise ValueError(f"inconsistent parameter {'.'.join(path)}")
+            if type(value).__name__ != "SingleAmountTaxScale":
+                return self._overrides.get(".".join(path), value)
+        return Parameters(value, self._reads, self._overrides, path)
 
     def __getattr__(self, name):
-        return self.wrap(getattr(self.value, name))
+        return self._wrap(name, getattr(self._value, name))
 
     def __getitem__(self, index):
         if isinstance(index, Symbol):
@@ -150,10 +155,10 @@ class Parameters:
                 if index.possible_values
                 else str(i)
             )
-        return self.wrap(self.value[str(index)])
+        return self._wrap(str(index), self._value[str(index)])
 
     def calc(self, x, *, right=False):
-        scale = self.value
+        scale = self._value
         if type(scale).__name__ != "SingleAmountTaxScale":
             raise ValueError(f"unsupported scale {type(scale)}")
         result = literal(0)
@@ -204,10 +209,10 @@ class Entity:
 
 
 class Recorder:
-    def __init__(self, system, period, inputs, size):
+    def __init__(self, system, period, inputs, size, reads=None, overrides=None):
         self.system, self.period, self.inputs, self.size = system, period, inputs, size
         self.memo = {}
-        self.parameters = Parameters(system.parameters(period))
+        self.parameters = Parameters(system.parameters(period), reads, overrides)
 
     def allowed(self, name, period):
         return period == self.period or (
@@ -268,7 +273,7 @@ class Recorder:
 
             def total(names):
                 if isinstance(names, str):
-                    p = self.system.parameters(self.period)
+                    p = self.parameters
                     for part in names.split("."):
                         p = getattr(p, part)
                     names = p

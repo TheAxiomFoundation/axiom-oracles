@@ -12,16 +12,24 @@ def equivalence():
 @equivalence.command("run")
 @click.argument("rule")
 @click.option(
-    "--engine", envvar="AXIOM_EQUIVALENCE_ENGINE", type=click.Path(path_type=Path)
+    "--engine",
+    envvar="AXIOM_EQUIVALENCE_ENGINE",
+    required=True,
+    show_envvar=True,
+    type=click.Path(path_type=Path, dir_okay=False),
 )
 @click.option(
-    "--artifacts", envvar="AXIOM_EQUIVALENCE_ARTIFACTS", type=click.Path(path_type=Path)
+    "--artifacts",
+    envvar="AXIOM_EQUIVALENCE_ARTIFACTS",
+    required=True,
+    show_envvar=True,
+    type=click.Path(path_type=Path, file_okay=False),
 )
 @click.option("--output", "-o", type=click.Path(path_type=Path))
 @click.option("--timeout-ms", type=click.IntRange(1, 120000), default=25000)
 def run_rule(rule, engine, artifacts, output, timeout_ms):
     """Compare RULE and save one JSON report."""
-    from .run import ARTIFACTS, BINARY, run
+    from .run import run
 
     target = output or Path("reports") / f"equivalence-{Path(rule).name}.json"
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -37,7 +45,7 @@ def run_rule(rule, engine, artifacts, output, timeout_ms):
         )
         + "\n"
     )
-    result = run(rule, engine or BINARY, artifacts or ARTIFACTS, timeout_ms)
+    result = run(rule, engine, artifacts, timeout_ms)
     target.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
     click.echo(f"{rule} · {result['status']} · {target}")
     for w in result["witnesses"]:

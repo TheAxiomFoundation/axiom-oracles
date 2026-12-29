@@ -73,7 +73,15 @@ variables: [salt, salt_cap]
 known:
   - issue: rulespec-us#1655
     reason: A separate filer's phased-down cap is lower in Axiom.
+    isolate:
+      reason: Check for a remaining gap if the separate-filer reduction is no longer halved in the installed salt_cap formula.
+      parameters:
+        gov.irs.deductions.itemized.salt_and_real_estate.phase_out.separate_fraction: 1
     when: [and, [eq, filing_status, 2], [gt, agi, 252500], [lte, agi, 353833.33], [gt, policyengine, axiom]]
   - issue: policyengine-us#9167
     reason: The low-AGI ceiling in dispositions/us-salt-deduction-grid.yaml cuts PolicyEngine's answer to AGI.
+    isolate:
+      reason: Check for a remaining gap with the simulation ceiling switched off.
+      parameters:
+        gov.simulation.limit_itemized_deductions_to_taxable_income: false
     when: [and, [lt, agi, axiom], [eq, policyengine, agi]]

@@ -177,6 +177,7 @@ class Search:
     def __init__(self, case, timeout):
         self.case, self.timeout = case, timeout
         self.cache = {}
+        self.additional = []
         self.scope = z3.simplify(z3.And(*[encode(x, self.cache) for x in case.scope]))
 
     def query(self, condition=None, *, bound=False, prefer=False):
@@ -302,6 +303,14 @@ class Search:
             }
 
 
+def differs(a, b, gap):
+    return make(
+        "or",
+        make("gte", make("sub", a, b), gap),
+        make("gte", make("sub", b, a), gap),
+    )
+
+
 def search(spec, cases, timeout):
     if not cases or [case.label for case in cases] != spec["cases"]:
         raise ValueError("incomplete scope inventory")
@@ -312,45 +321,54 @@ def search(spec, cases, timeout):
         queries.append({"case": s.case.label, "ask": "scope", **result})
         if env is None:
             raise ValueError(f"empty scope for {s.case.label}")
+        s.scope_example = env
     witnesses = []
     found = set()
+    known = spec.get("known", [])
     for s in searches:
         case = s.case
         a, b = case.axiom, case.policyengine
-        gap = make(
-            "or",
-            make("gte", make("sub", a, b), spec["gap"]),
-            make("gte", make("sub", b, a), spec["gap"]),
-        )
-        known = {item["issue"]: case.known(item) for item in spec.get("known", [])}
-        tests = {
-            **known,
-            "outside": make("and", *[make("not", p) for p in known.values()])
-            if known
-            else True,
-        }
-        for issue, condition in tests.items():
-            if issue in found:
+        gap = differs(a, b, spec["gap"])
+        outside = [gap]
+        for item in known:
+            issue = item["issue"]
+            region = case.known(item)
+            outside.append(make("not", region))
+            # Finding another exact rounding witness may be expensive. The
+            # stronger bound question below still runs for every size.
+            if issue in found and "max_gap" in item:
+                queries.append({"case": case.label, "ask": issue, "z3": "not asked"})
                 continue
-            bound = (
-                issue == "outside"
-                and len(known) == 1
-                and "max_gap" in spec.get("known", [{}])[0]
-                and a.kind == b.kind == "int"
-            )
-            if bound:
-                # For integer-valued outputs, strictly more than N is at least N+1.
-                threshold = spec["known"][0]["max_gap"] + 1
-                test = make(
-                    "or",
-                    make("gte", make("sub", a, b), threshold),
-                    make("gte", make("sub", b, a), threshold),
-                )
-            else:
-                test = make("and", gap, condition)
-            env, result = s.query(test, bound=bound, prefer=issue != "outside")
+            test = make("and", gap, region)
+            env, result = s.query(test, prefer=issue not in found)
             queries.append({"case": case.label, "ask": issue, **result})
-            if env is not None:
+            if env is None:
+                continue
+            if issue in found:
+                s.additional.append((issue, case, env))
+            else:
                 found.add(issue)
                 witnesses.append((issue, case, env))
+            if issue in case.isolated:
+                residual = differs(a, case.isolated[issue], spec["gap"])
+                extra, result = s.query(make("and", test, residual))
+                label = f"residual:{issue}"
+                queries.append({"case": case.label, "ask": label, **result})
+                if extra is not None:
+                    witnesses.append((label, case, extra))
+
+        bound = (
+            len(known) == 1
+            and type(known[0].get("max_gap")) is int
+            and a.kind == b.kind == "int"
+        )
+        if bound:
+            # Integer outputs strictly above N differ by at least N+1.
+            test = differs(a, b, max(spec["gap"], known[0]["max_gap"] + 1))
+        else:
+            test = make("and", *outside)
+        env, result = s.query(test, bound=bound)
+        queries.append({"case": case.label, "ask": "outside", **result})
+        if env is not None:
+            witnesses.append(("outside", case, env))
     return queries, witnesses, searches
