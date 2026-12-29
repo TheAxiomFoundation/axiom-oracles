@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -26,6 +27,13 @@ def equivalence():
     show_envvar=True,
     type=click.Path(path_type=Path, file_okay=False),
 )
+@click.option(
+    "--rulespec",
+    envvar="AXIOM_EQUIVALENCE_RULESPEC",
+    required=True,
+    show_envvar=True,
+    help="Full rulespec commit the artifacts were compiled from.",
+)
 @click.option("--output", "-o", type=click.Path(path_type=Path))
 @click.option("--timeout-ms", type=click.IntRange(1, 120000), default=25000)
 @click.option(
@@ -36,9 +44,14 @@ def equivalence():
 @click.option(
     "--counts-only", is_flag=True, help="Print no amounts. The report keeps them."
 )
-def run_rule(rule, engine, artifacts, output, timeout_ms, scoped, counts_only):
+def run_rule(
+    rule, engine, artifacts, rulespec, output, timeout_ms, scoped, counts_only
+):
     """Compare RULE and save one JSON report."""
     from .run import run
+
+    if not re.fullmatch("[0-9a-f]{40}", rulespec):
+        raise click.BadParameter("expected a full commit", param_hint="--rulespec")
 
     target = output or Path("reports") / f"equivalence-{Path(rule).name}.json"
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -62,7 +75,9 @@ def run_rule(rule, engine, artifacts, output, timeout_ms, scoped, counts_only):
             "error": "Run did not complete",
         }
     )
-    result = run(rule, engine, artifacts, timeout_ms, checkpoint=save, scoped=scoped)
+    result = run(
+        rule, engine, artifacts, rulespec, timeout_ms, checkpoint=save, scoped=scoped
+    )
     save(result)
     click.echo(f"{rule} · {result['status']} · {target}")
     for w in result["witnesses"]:

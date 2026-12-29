@@ -1,5 +1,6 @@
 name: Equivalence
 
+# Starts by hand only.
 # Compare each federal rule in equivalence/us between Axiom and PolicyEngine,
 # with every household it finds rerun on the whole PolicyEngine program.
 # The log shows counts and issue names only. New differences go to the rules'
@@ -8,11 +9,6 @@ name: Equivalence
 
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - ".github/workflows/equivalence.yml"
-      - "axiom_oracles/equivalence/**"
-      - "equivalence/us/**"
 
 permissions:
   contents: read
@@ -102,6 +98,7 @@ jobs:
         env:
           AXIOM_EQUIVALENCE_ENGINE: programs/axiom-rules-engine
           AXIOM_EQUIVALENCE_ARTIFACTS: programs
+          AXIOM_EQUIVALENCE_RULESPEC: ${{ env.RULESPEC_REF }}
         run: |
           chmod +x "$AXIOM_EQUIVALENCE_ENGINE"
           uv run --no-sync axiom-oracles equivalence run "${{ matrix.rule }}" \

@@ -219,7 +219,16 @@ def validate(report, spec, found, rows, ax, pe, full_rows, full_pe):
     report["comparison"] = result
 
 
-def run(name, binary, artifacts, timeout=25000, *, checkpoint=None, scoped=False):
+def run(
+    name,
+    binary,
+    artifacts,
+    rulespec,
+    timeout=25000,
+    *,
+    checkpoint=None,
+    scoped=False,
+):
     report = {
         "rule": name,
         "seconds": {},
@@ -249,6 +258,7 @@ def run(name, binary, artifacts, timeout=25000, *, checkpoint=None, scoped=False
             versions["axiom"] = subprocess.check_output(
                 [binary, "--version"], text=True, timeout=10
             ).strip()
+            versions["rulespec"] = rulespec
             versions["binary_sha256"] = digest(binary)
             versions["artifact_sha256"] = digest(path)
             report["versions"] = versions

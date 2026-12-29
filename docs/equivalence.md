@@ -5,12 +5,14 @@ The first three are controls. They do not count as new findings.
 
 Run each command separately in an environment with the `solver` extra and
 PolicyEngine-US 2.276.19. The `policyengine` extra pins the older stack used
-by other suites. Leave that environment separate. Set both paths below or
-pass `--engine` and `--artifacts` on each run. Neither has a default.
+by other suites. Leave that environment separate. Set the three
+variables below or pass `--engine`, `--artifacts` and `--rulespec` on each run.
+None has a default.
 
 ```sh
 export AXIOM_EQUIVALENCE_ENGINE=/path/to/axiom-rules-engine
 export AXIOM_EQUIVALENCE_ARTIFACTS=/path/to/compiled-programs
+export AXIOM_EQUIVALENCE_RULESPEC=<full rulespec-us commit of those programs>
 axiom-oracles equivalence run salt
 axiom-oracles equivalence run savers
 axiom-oracles equivalence run az-snap -o "$(mktemp -d)/report.json"
@@ -18,13 +20,14 @@ axiom-oracles equivalence run az-snap -o "$(mktemp -d)/report.json"
 
 The directory must contain the compiled JSON files with top-level
 `artifact_format_version` 2. The control run used rulespec-us 8150309e and
-engine 98af0dce. The report records hashes of the binary and artifact.
+engine 98af0dce. The report records that commit and the hashes of the
+binary and artifact. A result holds for that commit only.
 Keep SNAP reports outside the repository for the maintainers.
 
 `--scoped` stops before the whole PolicyEngine program, for work on a new rule
-or a slow computer. A run stopped there never passes. The Equivalence workflow
-runs the federal rules in full on GitHub with `--counts-only`, so its public log
-shows no amounts. Add a new federal rule to its two lists. SNAP rules stay out.
+or a slow computer. A run stopped there never passes. The Equivalence workflow,
+started by hand, runs the federal rules in full on GitHub with `--counts-only`,
+so its public log shows no amounts. Add a new federal rule to its two lists. SNAP rules stay out.
 
 Each run writes `reports/equivalence-<rule>.json` or the file selected with
 `-o`. It invalidates any old success before starting. A new difference, a

@@ -1,7 +1,8 @@
 # Free next: excess business losses, section 911 adjustments and excluded
 # distributions when the guard permits, then trading-business income.
 # Both finals measure individual section 1411 tax after the MAGI and net
-# income limits. Keep genuine PE source omissions visible at the input level.
+# income limits. Keep a source that only one program
+# counts visible at the input level.
 title: Net investment income tax on individual returns
 grid: us-niit-grid
 artifact: policies_income_tax_net_investment_income_tax_pipeline
@@ -14,7 +15,10 @@ scope: >-
   $250,000 per person, with no excess business loss. Capital losses can
   exceed the current deduction limit.
   Investment interest is fully deductible by itemizers. No foreign adjustments,
-  qualified distributions, section 1401(b) income or active business dispositions.
+  section 1401(b) income or active business dispositions. This leaves out Axiom's
+  open faults in rulespec-us#1052. Payouts from retirement plans are zero, and a
+  net capital loss reaches Axiom only as the allowed deduction, never as a
+  negative gain, so the result says nothing about either.
 gap: 1
 integer_inputs: [filing_status]
 roles: Each filer owns separate investments. Only a joint return combines two filers.
@@ -55,7 +59,7 @@ inputs:
   annuity:
     person: true
     pe: [taxable_pension_income]
-    meaning: Restrict PE's broader taxable pension field to taxable nonqualified investment annuities even though PE omits it from NIIT.
+    meaning: Restrict PE's broader taxable pension field to taxable nonqualified investment annuities.
     sample: 30000
   annuity_total:
     axiom: [annuity_income]
@@ -137,7 +141,7 @@ inputs:
   borrowing_cost:
     person: true
     pe: [investment_interest_expense]
-    meaning: Include only interest actually deductible on debt used to buy taxable bonds, which PE's NIIT source list omits.
+    meaning: Include only interest actually deductible on debt used to buy taxable bonds.
     sample: 20000
   deductions:
     axiom: [allocable_investment_deductions]
@@ -214,14 +218,14 @@ variables:
   - net_capital_gains
   - filer_loss_limited_net_capital_gains
 known:
-  - issue: trial-find-1
+  - issue: "open: taxable annuities outside a retirement plan"
     when:
       - and
       - [not, nonresident]
       - [gt, annuity_total, [add, primary_borrowing_cost, spouse_borrowing_cost]]
       - [gt, axiom, policyengine]
       - [lte, [sub, axiom, policyengine], [mul, 0.038, [sub, annuity_total, [add, primary_borrowing_cost, spouse_borrowing_cost]]]]
-  - issue: trial-find-2
+  - issue: "open: nonresident aliens"
     when: [and, nonresident, [eq, axiom, 0], [gt, policyengine, 0]]
   - issue: policyengine-us#10219
     when:

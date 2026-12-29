@@ -480,24 +480,31 @@ def test_cli_requires_both_paths_or_environment(tmp_path, monkeypatch):
     from axiom_oracles.equivalence import run
     from axiom_oracles.equivalence.cli import equivalence
 
-    for var in ("AXIOM_EQUIVALENCE_ENGINE", "AXIOM_EQUIVALENCE_ARTIFACTS"):
-        monkeypatch.delenv(var, raising=False)
+    names = ("--engine", "--artifacts", "--rulespec")
+    for name in names:
+        monkeypatch.delenv(f"AXIOM_EQUIVALENCE_{name[2:].upper()}", raising=False)
     cmd = ["run", "salt", "-o", str(tmp_path / "report")]
     runner = CliRunner()
-    for missing, other in (("--engine", "--artifacts"), ("--artifacts", "--engine")):
-        result = runner.invoke(equivalence, [*cmd, other, "dummy"])
+    for missing in names:
+        given = [x for name in names if name != missing for x in (name, "dummy")]
+        result = runner.invoke(equivalence, [*cmd, *given])
         assert result.exit_code == 2 and missing in result.output
+    dummies = [x for name in names for x in (name, "dummy")]
+    result = runner.invoke(equivalence, [*cmd, *dummies])
+    assert result.exit_code == 2 and "full commit" in result.output
     received = []
 
-    def stub(rule, binary, artifacts, timeout, *, checkpoint, scoped):
+    def stub(rule, binary, artifacts, rulespec, timeout, *, checkpoint, scoped):
         assert callable(checkpoint) and not scoped
-        received.append((binary, artifacts))
+        received.append((binary, artifacts, rulespec))
         return {"ok": True, "status": "Same", "witnesses": []}
 
     monkeypatch.setattr(run, "run", stub)
+    commit = "0" * 40
     env = {"AXIOM_EQUIVALENCE_ENGINE": "bin", "AXIOM_EQUIVALENCE_ARTIFACTS": "art"}
+    env["AXIOM_EQUIVALENCE_RULESPEC"] = commit
     assert runner.invoke(equivalence, cmd, env=env).exit_code == 0
-    assert received == [(Path("bin"), Path("art"))]
+    assert received == [(Path("bin"), Path("art"), commit)]
 
 
 def test_cli_never_reuses_a_previous_success(tmp_path, monkeypatch):
@@ -519,6 +526,8 @@ def test_cli_never_reuses_a_previous_success(tmp_path, monkeypatch):
         "bin",
         "--artifacts",
         "art",
+        "--rulespec",
+        "0" * 40,
         "-o",
         str(target),
     ]

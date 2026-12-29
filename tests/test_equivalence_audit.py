@@ -87,7 +87,8 @@ def trial(tmp_path, monkeypatch, status, failures, *, stop_before=None, flags=()
 
     monkeypatch.setattr(solver, "check", interrupt)
     path = tmp_path / "report.json"
-    cmd = ["run", "toy", "--engine", "toy", "--artifacts", ".", "-o", str(path)]
+    cmd = ["run", "toy", "--engine", "toy", "--artifacts", "."]
+    cmd += ["--rulespec", "0" * 40, "-o", str(path)]
     result = CliRunner().invoke(equivalence, cmd + ["--timeout-ms", "1000", *flags])
     return json.loads(path.read_text()), result, calls
 
@@ -176,7 +177,8 @@ def test_failed_final_write_keeps_last_checkpoint(tmp_path, monkeypatch):
         return {"ok": True, "invalid": float("nan")}
 
     monkeypatch.setattr(run, "run", invalid_result)
-    cmd = ["run", "toy", "--engine", "toy", "--artifacts", ".", "-o", str(path)]
+    cmd = ["run", "toy", "--engine", "toy", "--artifacts", "."]
+    cmd += ["--rulespec", "0" * 40, "-o", str(path)]
     result = CliRunner().invoke(equivalence, cmd)
     assert isinstance(result.exception, ValueError)
     assert json.loads(path.read_text()) == pending
