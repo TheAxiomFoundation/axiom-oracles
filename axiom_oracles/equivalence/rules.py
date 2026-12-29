@@ -97,6 +97,14 @@ class Case:
         return self
 
     def known(self, item):
+        if "max_gap" in item:
+            v = item["max_gap"]
+            a, b = self.axiom, self.policyengine
+            return make(
+                "and",
+                make("lte", make("sub", a, b), v),
+                make("lte", make("sub", b, a), v),
+            )
         return predicate(item["when"], self.env)
 
 

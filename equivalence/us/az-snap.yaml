@@ -104,4 +104,4 @@ known:
   - issue: policyengine-us#11718
     related: [rulespec-us#1302, rulespec-us#4094, rulespec-us#4476]
     reason: Rounding can move the monthly benefit by at most one dollar in either direction.
-    when: [and, [lte, [sub, axiom, policyengine], 1], [lte, [sub, policyengine, axiom], 1]]
+    max_gap: 1

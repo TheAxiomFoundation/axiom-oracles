@@ -1,0 +1,339 @@
+"""Quantifier-free queries. Dollars are rationals over integral cents."""
+
+import hashlib
+from fractions import Fraction
+
+import cvc5
+import z3
+
+from .graph import CMP, evaluate, make, nodes
+
+
+class Unknown(RuntimeError):
+    pass
+
+
+def denominator(x):
+    """Common denominator for this arithmetic term on integer inputs."""
+    import math
+
+    if z3.is_rational_value(x):
+        return x.denominator_as_long()
+    if z3.is_to_real(x):
+        return 1
+    if z3.is_add(x) or z3.is_app_of(x, z3.Z3_OP_ITE):
+        return math.lcm(*(denominator(a) for a in x.children() if not z3.is_bool(a)))
+    if z3.is_mul(x):
+        return math.prod(map(denominator, x.children()))
+    return 0  # unknown, so retain the tie check
+
+
+def term(op, args):
+    if op == "round":
+        scale = 10 ** args[1].as_fraction().numerator
+        y = z3.simplify(args[0] * scale)
+        step = denominator(y)
+        if step == 1:
+            return args[0]
+        half = y + z3.RealVal("1/2")
+        up = z3.ToReal(z3.ToInt(half))
+        if step % 2 == 0:
+            odd = up != 2 * z3.ToReal(z3.ToInt(up / 2))
+            up = z3.If(z3.And(up == half, odd), up - 1, up)
+        return up / scale
+    if op in CMP:
+        return CMP[op](*args)
+    if op == "if":
+        return z3.If(*args)
+    if op == "not":
+        return z3.Not(*args)
+    if op == "or":
+        return z3.Or(*args)
+    if op == "and":
+        return z3.And(*args)
+    if op == "add":
+        return z3.Sum(args)
+    if op == "mul":
+        return args[0] * args[1]
+    if op == "sub":
+        return args[0] - args[1]
+    if op == "div":
+        return args[0] / args[1]
+    if op == "floor":
+        return z3.ToReal(z3.ToInt(args[0]))
+    if op == "ceil":
+        return -z3.ToReal(z3.ToInt(-args[0]))
+    if op in {"min", "max"}:
+        value = args[0]
+        for x in args[1:]:
+            value = z3.If(value <= x if op == "min" else value >= x, value, x)
+        return value
+    raise ValueError(f"unsupported solver operation {op}")
+
+
+def encode(root, cache):
+    if root in cache:
+        return cache[root]
+    if root.op == "input":
+        if root.kind == "bool":
+            result = z3.Bool(root.value)
+        else:
+            result = z3.ToReal(z3.Int(root.value))
+            if root.kind == "money":
+                result = result / 100
+    elif root.op in {"number", "bool", "fixed"}:
+        result = (
+            z3.BoolVal(root.value)
+            if root.kind == "bool"
+            else z3.RealVal(str(root.value))
+        )
+    else:
+        result = term(root.op, [encode(a, cache) for a in root.args])
+    cache[root] = z3.simplify(result)
+    return cache[root]
+
+
+def confirm(smt, timeout):
+    other = cvc5.Solver(cvc5.TermManager())
+    other.setOption("tlimit-per", str(timeout))
+    parser = cvc5.InputParser(other)
+    parser.setStringInput(cvc5.InputLanguage.SMT_LIB_2_6, smt, "equivalence")
+    while True:
+        command = parser.nextCommand()
+        if command.isNull():
+            break
+        response = command.invoke(other, parser.getSymbolManager())
+        if response.strip() not in {"", "success"}:
+            raise Unknown(f"cvc5 parsing: {response}")
+    answer = other.checkSat()
+    if not answer.isUnsat():
+        raise Unknown(f"Z3 unsat, cvc5 {answer}")
+
+
+def check(expr, timeout):
+    solver = z3.Solver()
+    solver.set(timeout=timeout)
+    solver.add(expr)
+    smt = "(set-logic ALL)\n" + solver.sexpr()
+    # Both parsers consume the same bytes, including declarations and casts.
+    solver.reset()
+    solver.from_string(smt)
+    answer = solver.check()
+    if answer == z3.unknown:
+        raise Unknown(f"Z3: {solver.reason_unknown()}")
+    if answer == z3.unsat:
+        confirm(smt, timeout)
+    return (solver.model() if answer == z3.sat else None), hashlib.sha256(
+        smt.encode()
+    ).hexdigest()
+
+
+def household(case, model):
+    values = {}
+    for key, item in case.fields.items():
+        kind = item.get("kind", "money")
+        symbol = z3.Bool(key) if kind == "bool" else z3.Int(key)
+        value = model.eval(symbol, model_completion=True)
+        if kind == "bool":
+            values[key] = z3.is_true(value)
+        elif kind == "int":
+            values[key] = value.as_long()
+        else:
+            values[key] = Fraction(value.as_long(), 100)
+    return values
+
+
+def relaxed(expr):
+    """Superset for proving an integral bound. Each floor is in (x-1,x].
+
+    Reuse a single fresh symbol for each common subexpression. An unsat
+    result transfers to exact floors. Sat here proves nothing.
+    """
+    bounds = []
+    memo = {}
+
+    def visit(x):
+        key = x.get_id()
+        if key in memo:
+            return memo[key]
+        if z3.is_to_real(x):
+            child = x.arg(0)
+            value = z3.Real(f"relaxed_{len(memo)}")
+            if z3.is_to_int(child):
+                arg = visit(child.arg(0))
+                value = z3.Real(f"relaxed_{len(memo)}")
+                bounds.extend((value <= arg, arg < value + 1))
+        elif not x.num_args():
+            value = x
+        else:
+            value = x.decl()(*map(visit, x.children()))
+        memo[key] = value
+        return value
+
+    return z3.simplify(z3.And(visit(expr), *bounds))
+
+
+class Search:
+    def __init__(self, case, timeout):
+        self.case, self.timeout = case, timeout
+        self.cache = {}
+        self.scope = z3.simplify(z3.And(*[encode(x, self.cache) for x in case.scope]))
+
+    def query(self, condition=None, *, bound=False, prefer=False):
+        expr = self.scope
+        if condition is not None:
+            expr = z3.simplify(z3.And(expr, encode(condition, self.cache)))
+        if bound:
+            model, digest = check(relaxed(expr), self.timeout)
+            if model is None:
+                return None, {
+                    "z3": "unsat",
+                    "cvc5": "unsat",
+                    "sha256": digest,
+                    "relaxed": True,
+                }
+        model = None
+        if prefer:
+            # Prefer a simple, whole-dollar witness. Always fall back to cents.
+            simple = z3.And(
+                expr,
+                *[
+                    z3.Int(k) % 1000 == 0
+                    for k, v in self.case.fields.items()
+                    if v.get("kind", "money") == "money"
+                ],
+            )
+            model, digest = check(simple, self.timeout)
+        if model is None:
+            model, digest = check(expr, self.timeout)
+        if model is None:
+            return None, {"z3": "unsat", "cvc5": "unsat", "sha256": digest}
+        env = household(self.case, model)
+        if not all(evaluate(p, env) for p in self.case.scope) or (
+            condition is not None and not evaluate(condition, env)
+        ):
+            raise ValueError("model failed exact cent recheck")
+        return env, {"z3": "sat", "sha256": digest}
+
+    def plants(self, side, probes=()):
+        root = getattr(self.case, side)
+        base = encode(root, self.cache)
+        graph = nodes(root)
+        precision = {x.args[1] for x in graph if x.op == "round"}
+        points = []
+        for env in probes:
+            pairs = []
+            for k, x in env.items():
+                if isinstance(x, bool):
+                    pairs.append((z3.Bool(k), z3.BoolVal(x)))
+                else:
+                    units = 100 if self.case.env[k].kind == "money" else 1
+                    pairs.append((z3.Int(k), z3.IntVal(int(x * units))))
+            points.append(pairs)
+        # Re-encode only ancestors. Replacing a shared SMT numeral would
+        # accidentally change every occurrence, including independent sites.
+        for i, n in enumerate(graph):
+            if n.op == "number":
+                new = n.value + 1 if n.value != -1 else n.value - 1
+                if n in precision and n.value > 0:
+                    new = n.value - 1
+                changed = z3.RealVal(str(new))
+                description = f"{n.value} to {new}"
+            elif n.op in {"min", "max"}:
+                op = "max" if n.op == "min" else "min"
+                changed = term(op, [self.cache[a] for a in n.args])
+                description = f"{n.op} to {op}"
+            else:
+                continue
+            patch = {n: z3.simplify(changed)}
+            for parent in graph[i + 1 :]:
+                if any(a in patch for a in parent.args):
+                    revised = z3.simplify(
+                        term(
+                            parent.op,
+                            [patch.get(a, self.cache[a]) for a in parent.args],
+                        )
+                    )
+                    if not revised.eq(self.cache[parent]):
+                        patch[parent] = revised
+            revised = patch.get(root, base)
+            test = z3.simplify(z3.And(self.scope, base != revised))
+            # A concrete SAT certificate is sufficient for detection. Use Z3
+            # on the same scope and the single-site mutant, first at seeded
+            # points, then on the entire domain if none distinguish it.
+            if not z3.is_false(test):
+                for point in points:
+                    probe = z3.simplify(z3.substitute(test, *point))
+                    if z3.is_true(probe):
+                        test = probe
+                        break
+            result, _ = check(test, self.timeout)
+            why = None
+            if result is None:
+                why = (
+                    "unchanged after simplification with fixed inputs"
+                    if revised.eq(base)
+                    else "no in-scope input changes this output (both solvers)"
+                )
+            yield {
+                "case": self.case.label,
+                "side": side,
+                "node": i,
+                "variable": n.source,
+                "change": description,
+                "why": why,
+            }
+
+
+def search(spec, cases, timeout):
+    if not cases or [case.label for case in cases] != spec["cases"]:
+        raise ValueError("incomplete scope inventory")
+    searches = [Search(c, timeout) for c in cases]
+    queries = []
+    for s in searches:
+        env, result = s.query()
+        queries.append({"case": s.case.label, "ask": "scope", **result})
+        if env is None:
+            raise ValueError(f"empty scope for {s.case.label}")
+    witnesses = []
+    found = set()
+    for s in searches:
+        case = s.case
+        a, b = case.axiom, case.policyengine
+        gap = make(
+            "or",
+            make("gte", make("sub", a, b), spec["gap"]),
+            make("gte", make("sub", b, a), spec["gap"]),
+        )
+        known = {item["issue"]: case.known(item) for item in spec.get("known", [])}
+        tests = {
+            **known,
+            "outside": make("and", *[make("not", p) for p in known.values()])
+            if known
+            else True,
+        }
+        for issue, condition in tests.items():
+            if issue in found:
+                continue
+            bound = (
+                issue == "outside"
+                and len(known) == 1
+                and "max_gap" in spec.get("known", [{}])[0]
+                and a.kind == b.kind == "int"
+            )
+            if bound:
+                # For integer-valued outputs, strictly more than N is at least N+1.
+                threshold = spec["known"][0]["max_gap"] + 1
+                test = make(
+                    "or",
+                    make("gte", make("sub", a, b), threshold),
+                    make("gte", make("sub", b, a), threshold),
+                )
+            else:
+                test = make("and", gap, condition)
+            env, result = s.query(test, bound=bound, prefer=issue != "outside")
+            queries.append({"case": case.label, "ask": issue, **result})
+            if env is not None:
+                found.add(issue)
+                witnesses.append((issue, case, env))
+    return queries, witnesses, searches

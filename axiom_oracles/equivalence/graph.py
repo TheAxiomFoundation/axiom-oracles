@@ -5,6 +5,7 @@ import operator
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from fractions import Fraction
+from functools import lru_cache
 
 source = ContextVar("source", default="input")
 CMP = {
@@ -93,6 +94,8 @@ def make(op, *values):
 
 
 def calculate(op, args):
+    if op == "round":
+        return round(args[0], int(args[1]))
     if op in BINARY:
         return BINARY[op](*args)
     if op in REDUCE:
@@ -106,6 +109,7 @@ def calculate(op, args):
     raise ValueError(f"unknown operation {op}")
 
 
+@lru_cache(maxsize=1024)
 def nodes(root):
     seen = set()
 
@@ -120,6 +124,8 @@ def nodes(root):
 
 
 def evaluate(root, inputs, trace=None):
+    if trace is None and root.op in ("fixed", "bool", "number"):
+        return root.value
     values = {} if trace is None else trace
     for n in nodes(root):
         if n.op == "input":
@@ -127,7 +133,7 @@ def evaluate(root, inputs, trace=None):
             if (n.kind == "bool") != isinstance(v, bool):
                 raise ValueError(f"{n.value}: wrong input type")
             if n.kind != "bool":
-                v = Fraction(str(v))
+                v = v if isinstance(v, Fraction) else Fraction(str(v))
                 if n.kind == "int" and v.denominator != 1:
                     raise ValueError(f"{n.value}: not an integer")
         elif n.op in ("number", "bool", "fixed"):
@@ -139,11 +145,7 @@ def evaluate(root, inputs, trace=None):
 
 
 def round_even(value, decimals):
-    """NumPy's nearest with ties to even, over rationals."""
-    scale = 10**decimals
-    scaled = make("mul", value, scale)
-    up = make("add", scaled, Fraction(1, 2))
-    nearest = make("floor", up)
-    twice = make("mul", 2, make("floor", make("div", nearest, 2)))
-    tie = make("and", make("eq", nearest, up), make("ne", nearest, twice))
-    return make("div", make("if", tie, make("sub", nearest, 1), nearest), scale)
+    """Preserve the actual NumPy precision argument as a mutation site."""
+    return Node(
+        "round", (value, literal(decimals)), kind="int" if decimals == 0 else "money"
+    )
