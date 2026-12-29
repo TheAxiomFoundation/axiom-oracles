@@ -173,12 +173,79 @@ def relaxed(expr):
     return z3.simplify(z3.And(visit(expr), *bounds))
 
 
+def products(expr):
+    """Relax variable products, preserving zero and order for shared factors."""
+    terms = {}
+    shared = {}
+    guards = []
+
+    def visit(x):
+        key = x.get_id()
+        if key in terms:
+            return terms[key]
+        args = [visit(a) for a in x.children()]
+        result = x.decl()(*args) if args else x
+        if (
+            z3.is_mul(x)
+            and len(args) == 2
+            and all(z3.is_real(a) and not z3.is_rational_value(a) for a in args)
+        ):
+            a, b = args
+            result = z3.FreshReal("product")
+            guards.extend(
+                [
+                    z3.Implies(z3.Or(a == 0, b == 0), result == 0),
+                    z3.Implies(z3.And(a >= 0, b >= 0), result >= 0),
+                ]
+            )
+            for factor, base in ((a, b), (b, a)):
+                others = shared.setdefault(factor, [])
+                for other, value in others:
+                    guards.append(
+                        z3.Implies(z3.And(factor >= 0, base <= other), result <= value)
+                    )
+                    guards.append(
+                        z3.Implies(z3.And(factor >= 0, base >= other), result >= value)
+                    )
+                others.append((base, result))
+        terms[key] = result
+        return result
+
+    body = visit(expr)
+    return z3.And(body, *guards)
+
+
 class Search:
     def __init__(self, case, timeout):
         self.case, self.timeout = case, timeout
         self.cache = {}
         self.additional = []
+        # A fixed phaseout input can turn a witness query into linear arithmetic.
+        self.factors = set()
+        for root in (case.axiom, case.policyengine):
+            for node in nodes(root):
+                if node.nonlinear:
+                    for arg in node.args:
+                        parts = nodes(arg)
+                        if any(n.op == "div" for n in parts):
+                            self.factors.update(
+                                n.value
+                                for n in parts
+                                if n.op == "input" and n.kind == "money"
+                            )
         self.scope = z3.simplify(z3.And(*[encode(x, self.cache) for x in case.scope]))
+
+    def _check(self, expr, timeout):
+        if self.factors and not (z3.is_true(expr) or z3.is_false(expr)):
+            simple = z3.And(expr, *[z3.Int(k) == 0 for k in sorted(self.factors)])
+            model, digest = check(simple, timeout)
+            if model is not None:
+                return model, digest
+            # Only a negative answer transfers from the wider product domain.
+            model, digest = check(products(expr), timeout)
+            if model is None:
+                return None, digest
+        return check(expr, timeout)
 
     def query(self, condition=None, *, bound=False, prefer=False):
         expr = self.scope
@@ -204,9 +271,9 @@ class Search:
                     if v.get("kind", "money") == "money"
                 ],
             )
-            model, digest = check(simple, self.timeout)
+            model, digest = self._check(simple, self.timeout)
         if model is None:
-            model, digest = check(expr, self.timeout)
+            model, digest = self._check(expr, self.timeout)
         if model is None:
             return None, {"z3": "unsat", "cvc5": "unsat", "sha256": digest}
         env = household(self.case, model)
@@ -293,10 +360,10 @@ class Search:
                 "change": description,
             }
             try:
-                result, _ = check(test, self.timeout)
+                result, _ = self._check(test, self.timeout)
             except Unknown:
                 try:
-                    result, _ = check(test, 4 * self.timeout)
+                    result, _ = self._check(test, 4 * self.timeout)
                 except Unknown as exc:
                     yield {**site, "undecided": True, "why": str(exc)}
                     continue
