@@ -55,7 +55,7 @@ jobs:
           cargo build --locked --release --manifest-path engine/Cargo.toml --bin axiom-rules-engine
           mkdir -p programs
           cp engine/target/release/axiom-rules-engine programs/
-          for rule in salt_deduction savers_credit additional_medicare_tax self_employment_tax net_investment_income_tax; do
+          for rule in salt_deduction savers_credit additional_medicare_tax self_employment_tax net_investment_income_tax lifetime_learning_credit elderly_disabled_credit; do
             programs/axiom-rules-engine compile \
               --program "rulespec-us/us/policies/income_tax/${rule}_pipeline.yaml" \
               --output "programs/policies_income_tax_${rule}_pipeline.json"
@@ -74,7 +74,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        rule: [salt, savers, additional-medicare, self-employment, niit]
+        rule: [salt, savers, additional-medicare, self-employment, niit, lifetime-learning, elderly-disabled]
     steps:
       - uses: actions/checkout@v4
 

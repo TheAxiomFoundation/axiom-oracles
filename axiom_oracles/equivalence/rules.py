@@ -96,6 +96,27 @@ class Case:
         rec = Recorder(system, when, self.pe, self.size, reads)
         self.policyengine = rec.var(spec["policyengine"]).node
         self.env.update(axiom=self.axiom, policyengine=self.policyengine)
+        for alias, name in spec.get("region_variables", {}).items():
+            if any(
+                prefix + alias in self.env for prefix in ("", "primary_", "spouse_")
+            ):
+                raise ValueError(f"duplicate region name {alias}")
+            v = system.variables[name]
+            if v.entity.key == "tax_unit":
+                self.env[alias] = rec.var(name).node
+            elif (
+                v.entity.key == "person"
+                and v.value_type is bool
+                and spec["axis"] == "filing_status"
+            ):
+                for i, role in enumerate(("primary", "spouse")):
+                    self.env[f"{role}_{alias}"] = (
+                        rec.var(name, i).node
+                        if i < self.size
+                        else literal(False, fixed=True)
+                    )
+            else:
+                raise ValueError(f"unsupported region variable {name}")
         # Re-record the installed code with just the named issue neutralized.
         # These graphs are for residual queries only, never for live replay.
         for item in spec.get("known", []):
@@ -192,6 +213,9 @@ def bind(spec, label, system):
         pe[key] = [
             literal((i == role if tax else role == 0), fixed=True) for i in range(size)
         ]
+        if tax:
+            for name, flag in zip(roles, pe[key]):
+                put(env, f"{name}_{key}", flag)
     if members := spec.get("members"):
         rows = relations[members["relation"]] = []
         for i in range(size):

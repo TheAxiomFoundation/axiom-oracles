@@ -183,6 +183,7 @@ def test_rule_inventory_and_grid_outputs():
         ("self-employment", 5),
         ("niit", 5),
         ("elderly-disabled", 5),
+        ("lifetime-learning", 5),
     ):
         spec = load(name)
         assert len(spec["cases"]) == count
@@ -444,6 +445,30 @@ def test_solver_checks_all_cases_and_known_residuals(solver, axis, labels):
     assert [c["match"] for c in region["cases"]] == ["sat", "not asked", "not asked"]
     assert [c["excess"] for c in region["cases"]] == ["sat"] * 3
     assert [c.label for issue, c, _ in found if issue == "outside"] == labels
+
+
+def test_rounding_limit_and_known_region_apply_together(solver):
+    from axiom_oracles.equivalence.graph import literal
+    from axiom_oracles.equivalence.rules import Case
+
+    # The answers differ by at most $1 below $50 and by $5 from there on.
+    x = variable("x")
+    gap = make("if", make("gte", x, 50), 5, make("if", make("gte", x, 9), 1, 0))
+    scope = [make("gte", x, 0)]
+    case = Case(1, 1, {"x": {}}, {}, {}, {"x": x}, scope, {}, gap, literal(0))
+    rounding = {"issue": "rounding", "max_gap": 1}
+    region = {"issue": "k", "when": ["gte", "x", 50]}
+    spec = {"cases": [1], "axis": "size", "gap": 1}
+
+    def outside(*known):
+        found = solver.search({**spec, "known": list(known)}, [case], 1500)[1]
+        return [env["x"] for issue, _, env in found if issue == "outside"]
+
+    assert outside(rounding, region) == []
+    (x,) = outside(rounding)
+    assert x >= 50
+    (x,) = outside(rounding, {**region, "when": ["gte", "x", 60]})
+    assert 50 <= x < 60
 
 
 def test_example_leaves_room_for_the_replay_limit(monkeypatch, solver):

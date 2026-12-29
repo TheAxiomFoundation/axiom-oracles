@@ -5,7 +5,7 @@ from collections import Counter
 from fractions import Fraction
 from random import Random
 
-from .graph import CMP, evaluate, make
+from .graph import CMP, evaluate, make, nodes
 
 CENT = Fraction(1, 100)
 COUNT = 500
@@ -156,6 +156,22 @@ def _benefits(row, rng):
         row["spouse_social_security"] = _money(rng, 0, benefits)
 
 
+def _link_flags(row, scope, rng):
+    """Try single flag changes before rejecting a draw with linked booleans."""
+    for condition in scope:
+        if evaluate(condition, row):
+            continue
+        keys = [
+            n.value for n in nodes(condition) if n.op == "input" and n.kind == "bool"
+        ]
+        rng.shuffle(keys)
+        for key in keys:
+            row[key] = not row[key]
+            if evaluate(condition, row):
+                break
+            row[key] = not row[key]
+
+
 def draw(case, rng, plan=None):
     totals, targets = plan or _plan(case)
     for _ in range(100):
@@ -182,6 +198,12 @@ def draw(case, rng, plan=None):
                 if flag in totals and not evaluate(totals[flag], row):
                     row[f"{role}_disability_income"] = 0
         _fill(row, totals)
+        if any(c.op == "eq" and c.args[0].kind == "bool" for c in case.scope):
+            for _ in range(6):
+                before = row.copy()
+                _link_flags(row, case.scope, rng)
+                if row == before:
+                    break
         if all(evaluate(c, row) for c in case.scope):
             return row
     raise ValueError(f"could not sample {case.label}")

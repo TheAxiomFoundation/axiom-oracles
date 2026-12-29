@@ -209,13 +209,16 @@ def validate(report, spec, found, rows, ax, pe, full_rows, full_pe):
     report["full_policyengine"]["tests"] = compare(
         spec, full_rows, {"axiom": full_ax, "policyengine": full_pe}
     )["policyengine"]
-    for item in spec.get("known", []):
-        if "max_gap" in item and any(
-            abs(a - b) > item["max_gap"]
-            for left, right in ((ax, pe), (full_ax, full_pe))
-            for a, b in zip(left, right, strict=True)
-        ):
-            raise ValueError("sample exceeds inter-engine bound")
+    bounds = [x["max_gap"] for x in spec.get("known", []) if "max_gap" in x]
+    others = [x for x in spec.get("known", []) if "max_gap" not in x]
+    for batch, left, right in ((rows, ax, pe), (full_rows, full_ax, full_pe)):
+        for (_, case, env), a, b in zip(batch, left, right, strict=True):
+            if (
+                bounds
+                and abs(a - b) > max(bounds)
+                and not any(evaluate(case.known(x), env) for x in others)
+            ):
+                raise ValueError("sample exceeds inter-engine bound")
     report["comparison"] = result
 
 

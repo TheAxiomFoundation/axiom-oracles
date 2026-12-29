@@ -56,16 +56,16 @@ def model(spec):
             parent.add_child(key, load_parameter_file(str(path), name))
         system.parameters = tree
         loaded = set()
+        installed = [Path(path) for group in files.values() for path in group]
         for name in sorted(set(spec["variables"])):
-            if name in {
-                "retired_on_total_disability",
-                "qualifies_for_elderly_or_disabled_credit",
-            }:
-                files.setdefault(name, []).append(
-                    root
-                    / "variables/gov/irs/credits/elderly_and_disabled/eligibility.py"
-                )
-            if len(files.get(name, [])) != 1:
+            if name not in files:
+                # A few files define several variables under another file name.
+                files[name] = [
+                    path
+                    for path in installed
+                    if f"class {name}(Variable)" in path.read_text(encoding="utf-8")
+                ]
+            if len(files[name]) != 1:
                 raise ValueError(f"missing or ambiguous installed variable {name}")
             path = files[name][0]
             if path not in loaded:
@@ -84,6 +84,8 @@ def model(spec):
 def parameter_value(value):
     """Snapshot the actual rows read, including ordered lists and entire scales."""
     kind = type(value).__name__
+    if kind == "MarginalRateTaxScale":
+        return kind, tuple(value.thresholds), tuple(value.rates)
     if kind == "SingleAmountTaxScale":
         return kind, tuple(value.thresholds), tuple(value.amounts)
     if isinstance(value, (list, tuple)):

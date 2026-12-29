@@ -183,5 +183,5 @@ known:
       - [not, nonresident]
       - [gt, axiom, policyengine]
       - [lte, [sub, axiom, policyengine], [mul, 0.15, [add, primary_basis, spouse_basis]]]
-  - issue: "R7: nonresident aliens"
+  - issue: "open: nonresident aliens"
     when: [and, nonresident, [eq, axiom, 0], [gt, policyengine, 0]]

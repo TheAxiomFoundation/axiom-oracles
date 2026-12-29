@@ -124,10 +124,10 @@ class Symbol(np.lib.mixins.NDArrayOperatorsMixin):
         if op in {"mul", "add"} and any(n.kind == "bool" for n in ns):
             if all(n.kind == "bool" for n in ns):
                 op = "and" if op == "mul" else "or"
-            elif op == "mul":
-                mask, amount = ns if ns[0].kind == "bool" else reversed(ns)
-                return Symbol(make("if", mask, amount, 0))
             else:
+                if op == "mul":
+                    flag, amount = ns if ns[0].kind == "bool" else reversed(ns)
+                    return Symbol(make("if", flag, amount, literal(0, fixed=True)))
                 ns = list(map(numeric, ns))
         return Symbol(make(op, *ns))
 
@@ -198,6 +198,7 @@ class MemberArray(np.lib.mixins.NDArrayOperatorsMixin):
                 np.maximum,
                 np.greater_equal,
                 np.bitwise_and,
+                np.bitwise_or,
             )
             or any(
                 a.rec is not self.rec
@@ -230,7 +231,10 @@ class Parameters:
             snapshot = parameter_value(value)
             if self._reads.setdefault(path, snapshot) != snapshot:
                 raise ValueError(f"inconsistent parameter {'.'.join(path)}")
-            if type(value).__name__ != "SingleAmountTaxScale":
+            if type(value).__name__ not in {
+                "SingleAmountTaxScale",
+                "MarginalRateTaxScale",
+            }:
                 return self._overrides.get(".".join(path), value)
         return Parameters(value, self._reads, self._overrides, path)
 
@@ -249,8 +253,29 @@ class Parameters:
             )
         return self._wrap(str(index), self._value[str(index)])
 
-    def calc(self, x, *, right=False):
+    def calc(self, x, *, right=None):
         scale = self._value
+        if type(scale).__name__ == "MarginalRateTaxScale":
+            if right is not None or not isinstance(x, MemberArray):
+                raise ValueError("expected unrounded member scale")
+            thresholds, rates = scale._open_brackets()
+            bounds = list(map(lift, thresholds))
+            weights = list(map(lift, rates))
+
+            def apply(base):
+                # Core's unrounded dot product uses the width in each open bracket.
+                terms = []
+                for i, (lo, rate) in enumerate(zip(bounds, weights, strict=True)):
+                    end = (
+                        base
+                        if i + 1 == len(bounds)
+                        else make("min", base, bounds[i + 1])
+                    )
+                    width = make("max", make("sub", end, lo), 0)
+                    terms.append(make("mul", rate, width))
+                return Symbol(make("add", *terms))
+
+            return MemberArray(x.rec, (apply(item.node) for item in x.items))
         if type(scale).__name__ != "SingleAmountTaxScale":
             raise ValueError(f"unsupported scale {type(scale)}")
         result = literal(0)
@@ -286,11 +311,16 @@ class Entity:
             raise ValueError("only one tax unit is recorded at a time")
         return 1
 
-    def all(self, *args, **kwargs):
-        raise ValueError("unsupported all reduction")
+    def min(self, *args, **kwargs):
+        raise ValueError("unsupported member reduction")
 
-    # Core's add looks up these reducers before selecting sum.
-    min = max = all
+    max = min
+
+    def all(self, values):
+        return Symbol(make("and", *self._nodes(values)))
+
+    def any(self, values):
+        return Symbol(make("or", *self._nodes(values)))
 
     def __call__(self, name, period, options=None):
         if options or not self.rec.allowed(name, period):
@@ -311,14 +341,17 @@ class Entity:
             ),
         )
 
-    def sum(self, values):
+    def _nodes(self, values):
         if (
             self.key != "tax_unit"
             or not isinstance(values, MemberArray)
             or values.rec is not self.rec
         ):
             raise ValueError("expected members of this tax unit")
-        return Symbol(make("add", *(numeric(x.node) for x in values.items)))
+        return [x.node for x in values.items]
+
+    def sum(self, values):
+        return Symbol(make("add", *map(numeric, self._nodes(values))))
 
     def add(self, period, names):
         if period != self.rec.period:
@@ -336,6 +369,27 @@ class Entity:
             else:
                 raise ValueError(f"unsupported sum of {name} over {key}")
         return Symbol(make("add", *terms))
+
+
+class People:
+    """Keep all people together when a person formula reduces over its tax unit."""
+
+    def __init__(self, rec):
+        self.tax_unit = ProjectedUnit(rec, "tax_unit")
+
+    def __call__(self, *args, **kwargs):
+        return self.tax_unit.members(*args, **kwargs)
+
+
+class ProjectedUnit(Entity):
+    def _project(self, value):
+        return MemberArray(self.rec, [value] * self.rec.size)
+
+    def __call__(self, *args, **kwargs):
+        return self._project(super().__call__(*args, **kwargs))
+
+    def any(self, values):
+        return self._project(super().any(values))
 
 
 class Recorder:
@@ -395,10 +449,17 @@ class Recorder:
                 formula.__defaults__,
                 formula.__closure__,
             )
-            args = [entity, self.period, self.params][
+            # A projected any must see the other filer before we select a row.
+            vector = member is not None and "any" in f.__code__.co_names
+            args = [People(self) if vector else entity, self.period, self.params][
                 : len(inspect.signature(f).parameters)
             ]
-            result = lift(f(*args))
+            answer = f(*args)
+            if vector:
+                if not isinstance(answer, MemberArray) or answer.rec is not self:
+                    raise ValueError("expected projected person answers")
+                answer = answer.items[member]
+            result = lift(answer)
         elif getattr(v, "adds", None):
 
             def total(names):

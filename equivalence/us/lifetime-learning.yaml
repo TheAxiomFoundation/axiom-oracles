@@ -1,0 +1,260 @@
+title: Lifetime learning credit after the tax liability limit
+grid: us-llc-grid
+artifact: policies_income_tax_lifetime_learning_credit_pipeline
+axiom: federal_lifetime_learning_credit
+policyengine: lifetime_learning_credit
+period: "2026"
+scope: >-
+  All five statuses, filer students at eligible institutions, MAGI from
+  -$1 million and no duplicate deductions. Both filers can have tuition,
+  tax-free aid and different credit choices. No Form 8978 adjustment.
+  PolicyEngine automatically prefers AOTC when eligible.
+gap: 1
+integer_inputs: [filing_status, aotc_prior_year_election_count]
+roles: Only the head and joint spouse can be students. No dependent students.
+limits: {axiom: 0, policyengine: 0.02}
+inputs:
+  filing_status:
+    axiom: [filing_status]
+    pe: [filing_status]
+    meaning: Match separate-return eligibility and joint phaseout.
+  magi:
+    axiom: [modified_adjusted_gross_income]
+    pe: [agi_plus_section_911_931_933_exclusions]
+    meaning: Both take completed MAGI including sections 911, 931 and 933 exclusions.
+    min: -1000000
+    sample: 210000
+  tax:
+    axiom: [income_tax_before_credits]
+    pe: [income_tax_before_credits]
+    meaning: Income tax before nonrefundable credits.
+    sample: 15000
+  foreign:
+    axiom: [foreign_tax_credit]
+    pe: [foreign_tax_credit]
+    meaning: Allowed foreign tax credit ahead of education credits.
+    sample: 2000
+  care:
+    axiom: [cdcc]
+    pe: [cdcc]
+    meaning: Allowed child and dependent care credit ahead of education credits.
+    sample: 2000
+  elderly:
+    pe: [elderly_disabled_credit]
+    meaning: Only PolicyEngine takes the allowed Schedule R credit.
+    max: 1125
+    sample: 1000
+  child_filer:
+    kind: bool
+    axiom: [taxpayer_is_section_1_g_child]
+    pe: [amt_kiddie_tax_applies]
+    meaning: Completed section 1(g) determination for AOTC refundability.
+  nonresident:
+    kind: bool
+    axiom: [is_nonresident_alien]
+    meaning: Nonresident alien during the year before any election.
+  resident_election:
+    kind: bool
+    axiom: [section_6013_resident_alien_election]
+    meaning: A section 6013 election treats that filer as resident.
+  alien_bar:
+    kind: bool
+    pe: [is_nonresident_alien_for_lifetime_learning_credit, is_nonresident_alien_for_american_opportunity_credit]
+    meaning: Effective bar after the election for both credits.
+  disallowed:
+    kind: bool
+    pe: [is_barred_from_american_opportunity_credit_due_to_improper_claims]
+    meaning: Apply the same AOTC disallowance period to each student.
+  claimable:
+    person: true
+    kind: bool
+    pe: [claimable_as_dependent_on_another_return]
+    meaning: Another taxpayer could claim this filer.
+  claimed:
+    person: true
+    kind: bool
+    pe: [claimed_as_dependent_on_another_return]
+    meaning: Another taxpayer actually claimed this filer. Axiom lacks that input.
+  filing_exception:
+    person: true
+    kind: bool
+    pe: [dependent_claimant_filing_exception]
+    meaning: The potential claimant need not file and files at most for a refund of payments.
+  tuition:
+    person: true
+    meaning: Qualified tuition and fees after removing other deductions and before aid.
+    sample: 18000
+  aid:
+    person: true
+    meaning: Tax-free assistance allocated to this student's qualified expenses.
+    sample: 10000
+  net_tuition:
+    person: true
+    pe: [qualified_tuition_expenses]
+    meaning: PolicyEngine takes this student's remaining expenses after assistance.
+    sample: 18000
+  ssn:
+    person: true
+    kind: bool
+    pe: [has_ssn_valid_for_work]
+    meaning: This filer supplied a timely qualifying SSN.
+  identified:
+    kind: bool
+    meaning: Use a common Axiom attestation covering all filers on this return.
+  statement:
+    person: true
+    kind: bool
+    pe: [has_lifetime_learning_credit_1098_t_or_exception, has_american_opportunity_credit_1098_t_or_exception]
+    meaning: Form 1098-T or a valid exception for this student.
+  credential:
+    person: true
+    kind: bool
+    pe: [is_pursuing_credential_for_american_opportunity_credit]
+    meaning: Credential pursuit meets the Higher Education Act student condition here.
+  half_time:
+    person: true
+    kind: bool
+    pe: [is_enrolled_at_least_half_time_for_american_opportunity_credit]
+    meaning: Half-time enrollment during a qualifying academic period.
+  prior:
+    person: true
+    kind: int
+    max: 4
+    pe: [american_opportunity_credit_claimed_prior_years]
+    meaning: Count prior AOTC election years for the student across claimants.
+  completed:
+    person: true
+    kind: bool
+    pe: [has_completed_first_four_years_of_postsecondary_education]
+    meaning: Four postsecondary years completed before 2026.
+  conviction:
+    person: true
+    kind: bool
+    pe: [has_felony_drug_conviction]
+    meaning: The same disqualifying felony drug conviction for both programs.
+  ein:
+    person: true
+    kind: bool
+    pe: [has_american_opportunity_credit_institution_ein]
+    meaning: The AOTC claim supplies the institution's EIN.
+  aotc:
+    person: true
+    kind: bool
+    meaning: Axiom takes a student election for AOTC. PolicyEngine assumes it when eligible.
+  llc:
+    person: true
+    kind: bool
+    meaning: The filer elects lifetime learning for this student.
+fixed:
+  - value: true
+    axiom: [qualified_tuition_and_related_expenses_are_net_of_deduction_allowed_expenses]
+    reason: The pipeline requires removal of expenses deducted elsewhere.
+  - value: true
+    pe: [attends_eligible_educational_institution_for_lifetime_learning_credit, attends_eligible_educational_institution_for_american_opportunity_credit]
+    reason: Axiom starts with qualified expenses at eligible institutions.
+absent_spouse:
+  reason: A nonjoint return has no second filer, expenses, election or identification requirement.
+  claimable: false
+  claimed: false
+  filing_exception: false
+  tuition: 0
+  aid: 0
+  net_tuition: 0
+  ssn: false
+  statement: false
+  credential: false
+  half_time: false
+  prior: 0
+  completed: false
+  conviction: false
+  ein: false
+  aotc: false
+  llc: false
+members:
+  relation: us:statutes/26/25A#relation.education_credit_member_of_tax_unit
+  reason: Each actual filer has a separate education record with the same role in both programs.
+  facts:
+    is_taxpayer: "{role}_is_tax_unit_head"
+    is_spouse: "{role}_is_tax_unit_spouse"
+    is_tax_unit_dependent: false
+    qualified_tuition_and_related_expenses: "{role}_tuition"
+    excludable_educational_assistance: "{role}_aid"
+    education_credit_identification_requirements_met: identified
+    payee_statement_received: "{role}_statement"
+    meets_higher_education_act_student_requirements: "{role}_credential"
+    at_least_half_time_student: "{role}_half_time"
+    aotc_prior_year_election_count: "{role}_prior"
+    completed_first_four_years_postsecondary_before_year: "{role}_completed"
+    has_felony_drug_conviction: "{role}_conviction"
+    institution_employer_identification_number_included: "{role}_ein"
+    aotc_disallowance_period_applies: disallowed
+    aotc_election_in_effect: "{role}_aotc"
+    education_credit_election_in_effect: "{role}_llc"
+constraints:
+  - [lte, [add, foreign, care, elderly], tax]
+  - [or, [eq, filing_status, 1], [lte, elderly, 750]]
+  - [or, [ne, filing_status, 2], [lte, elderly, 562.5]]
+  - [or, [not, child_filer], [ne, filing_status, 1]]
+  - [or, [not, resident_election], nonresident]
+  - [or, [not, resident_election], [eq, filing_status, 1], [eq, filing_status, 2]]
+  - [eq, alien_bar, [and, nonresident, [not, resident_election]]]
+  - [or, [not, alien_bar], [ne, filing_status, 1]]
+  - [eq, identified, [and, primary_ssn, [or, [ne, filing_status, 1], spouse_ssn]]]
+  - [or, [not, primary_claimed], [and, primary_claimable, [not, primary_filing_exception]]]
+  - [or, [not, spouse_claimed], [and, spouse_claimable, [not, spouse_filing_exception]]]
+  - [or, [not, primary_filing_exception], primary_claimable]
+  - [or, [not, spouse_filing_exception], spouse_claimable]
+  # Joint filers with positive tax cannot file solely for a refund of withholding.
+  - [or, [ne, filing_status, 1], [eq, tax, 0], [not, [or, primary_claimable, spouse_claimable]]]
+  - [eq, primary_tuition, [add, primary_net_tuition, primary_aid]]
+  - [eq, spouse_tuition, [add, spouse_net_tuition, spouse_aid]]
+  - [ne, primary_llc, primary_aotc]
+  - [eq, [ne, spouse_llc, spouse_aotc], [eq, filing_status, 1]]
+  # Require eligibility for an AOTC election but allow an eligible filer to choose LLC.
+  - [or, [not, [or, primary_aotc, spouse_aotc]], [and, identified, [not, alien_bar], [ne, filing_status, 2], [not, disallowed], [not, primary_claimed], [not, spouse_claimed]]]
+  - [or, [not, primary_aotc], [and, primary_credential, primary_half_time, [lt, primary_prior, 4], [not, primary_completed], [not, primary_conviction], primary_statement, primary_ein]]
+  - [or, [not, spouse_aotc], [and, spouse_credential, spouse_half_time, [lt, spouse_prior, 4], [not, spouse_completed], [not, spouse_conviction], spouse_statement, spouse_ein]]
+parameters: [gov.irs.credits.education]
+variables:
+  - tax_unit_is_joint
+  - is_tax_unit_head_or_spouse
+  - is_tax_unit_dependent
+  - is_dependent_elsewhere_without_filing_exception
+  - head_or_spouse_is_dependent_elsewhere_without_filing_exception
+  - is_barred_from_education_credits_by_dependency
+  - meets_lifetime_learning_credit_identification_requirements
+  - filer_meets_lifetime_learning_credit_identification_requirements
+  - is_eligible_for_lifetime_learning_credit
+  - lifetime_learning_credit_phase_out
+  - lifetime_learning_credit_potential
+  - lifetime_learning_credit_credit_limit
+  - meets_american_opportunity_credit_identification_requirements
+  - filer_meets_american_opportunity_credit_identification_requirements
+  - is_eligible_for_american_opportunity_credit
+  - american_opportunity_credit
+  - education_credit_phase_out
+  - refundable_american_opportunity_credit
+  - non_refundable_american_opportunity_credit
+  - non_refundable_american_opportunity_credit_potential
+  - non_refundable_american_opportunity_credit_credit_limit
+region_variables:
+  aotc_eligible: is_eligible_for_american_opportunity_credit
+  credit_limit: lifetime_learning_credit_credit_limit
+known:
+  - issue: rulespec-us#4081
+    when: [and, [or, primary_claimed, spouse_claimed], [eq, policyengine, 0], [gt, axiom, 0]]
+  - issue: "open: elects lifetime learning while eligible for the American opportunity credit"
+    when: &election
+      - and
+      - [gt, axiom, policyengine]
+      - - or
+        - [and, primary_llc, [gt, primary_net_tuition, 0], primary_aotc_eligible]
+        - [and, spouse_llc, [gt, spouse_net_tuition, 0], spouse_aotc_eligible]
+  - issue: rulespec-us#1476
+    when:
+      - and
+      - [not, [or, primary_claimed, spouse_claimed]]
+      - [not, *election]
+      - [eq, policyengine, credit_limit]
+      - [gt, axiom, policyengine]
+      - [lte, [sub, axiom, policyengine], elderly]
