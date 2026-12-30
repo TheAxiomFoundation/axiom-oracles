@@ -42,7 +42,9 @@ def equivalence():
     help="Stop before the whole PolicyEngine program. Such a run never passes.",
 )
 @click.option(
-    "--counts-only", is_flag=True, help="Print no amounts. The report keeps them."
+    "--counts-only",
+    is_flag=True,
+    help="Print no household or amount, not even in errors. The report keeps them.",
 )
 def run_rule(
     rule, engine, artifacts, rulespec, output, timeout_ms, scoped, counts_only
@@ -70,6 +72,7 @@ def run_rule(
     save(
         {
             "rule": rule,
+            "rulespec": rulespec,
             "status": "Unknown",
             "ok": False,
             "error": "Run did not complete",
@@ -90,7 +93,10 @@ def run_rule(
     if result.get("missing"):
         click.echo("Known differences absent — " + ", ".join(result["missing"]))
     if result.get("error"):
-        click.echo(result["error"], err=True)
+        # An error can quote a household and both answers.
+        kind = result.get("error_type", "Stopped early")
+        where = result.get("failed_stage", "outside the stages")
+        click.echo(f"{kind} ({where})" if counts_only else result["error"], err=True)
     if "plants" in result:
         p = result["plants"]
         audit = result["audit"]

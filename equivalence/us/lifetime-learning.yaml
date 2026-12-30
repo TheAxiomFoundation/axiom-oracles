@@ -243,7 +243,7 @@ region_variables:
 known:
   - issue: rulespec-us#4081
     when: [and, [or, primary_claimed, spouse_claimed], [eq, policyengine, 0], [gt, axiom, 0]]
-  - issue: "open: elects lifetime learning while eligible for the American opportunity credit"
+  - issue: "default: PolicyEngine takes the American opportunity credit unless the user enters otherwise"
     when: &election
       - and
       - [gt, axiom, policyengine]

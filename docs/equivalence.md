@@ -22,8 +22,9 @@ axiom-oracles equivalence run az-snap -o "$(mktemp -d)/report.json"
 
 The directory must contain the compiled JSON files with top-level
 `artifact_format_version` 2. The control run used rulespec-us 8150309e and
-engine 98af0dce. The report records that commit and the hashes of the
-binary and artifact. A result holds for that commit only.
+engine 98af0dce. The report records the commit you pass and the hashes
+of the binary and artifact. It can't check that the artifact was compiled from
+that commit, so compile and run together. A result holds for that commit only.
 Keep SNAP reports outside the repository for the maintainers.
 
 For `elderly-disabled`, compile `us/policies/income_tax/elderly_disabled_credit_pipeline.yaml`
@@ -41,7 +42,8 @@ remain outside this comparison.
 `--scoped` stops before the whole PolicyEngine program, for work on a new rule
 or a slow computer. A run stopped there never passes. The Equivalence workflow,
 started by hand, runs the federal rules in full on GitHub with `--counts-only`,
-so its public log shows no amounts. Add a new federal rule to its two lists. SNAP rules stay out.
+so its public log shows counts, issue names and, after a failure, only the
+stage and the kind of error. Add a new federal rule to its two lists. SNAP rules stay out.
 
 Each run writes `reports/equivalence-<rule>.json` or the file selected with
 `-o`. It invalidates any old success before starting. A new difference, a
@@ -111,8 +113,9 @@ eligibility gate prevents a positive final credit.
 The known regions distinguish an actual dependency claim, an eligible
 student choosing lifetime learning when PolicyEngine assumes AOTC, and
 tax already used by Schedule R. The choice belongs to the taxpayer under
-[26 CFR 1.25A-1(b) and (d)](https://www.ecfr.gov/current/title-26/section-1.25A-1),
-and PolicyEngine has no input for it. This comparison covers one credit, not
+[26 CFR 1.25A-1(b) and (d)](https://www.ecfr.gov/current/title-26/section-1.25A-1).
+PolicyEngine takes the American opportunity credit unless the user enters
+otherwise. This comparison covers one credit, not
 the larger of the two.
 
 ## What is checked

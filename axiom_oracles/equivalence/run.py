@@ -28,6 +28,9 @@ def stage(report, name):
     start = time.monotonic()
     try:
         yield
+    except Exception:
+        report["failed_stage"] = name
+        raise
     finally:
         report["seconds"][name] = round(time.monotonic() - start, 3)
 
@@ -234,6 +237,7 @@ def run(
 ):
     report = {
         "rule": name,
+        "rulespec": rulespec,
         "seconds": {},
         "ok": False,
         "status": "Unknown",
@@ -261,7 +265,6 @@ def run(
             versions["axiom"] = subprocess.check_output(
                 [binary, "--version"], text=True, timeout=10
             ).strip()
-            versions["rulespec"] = rulespec
             versions["binary_sha256"] = digest(binary)
             versions["artifact_sha256"] = digest(path)
             report["versions"] = versions
@@ -382,4 +385,5 @@ def run(
                 report["ok"] = comparison["ok"]
     except Exception as exc:  # noqa: BLE001 - preserve failed stage evidence in the CLI report
         report["error"] = f"{type(exc).__name__}: {exc}"
+        report["error_type"] = type(exc).__name__
     return report

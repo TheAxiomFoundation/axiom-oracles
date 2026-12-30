@@ -168,6 +168,19 @@ def test_counts_only_prints_no_amounts(tmp_path, monkeypatch):
     assert all(report["witnesses"][0]["inputs"] for report, _, _ in (shown, hidden))
 
 
+def test_counts_only_hides_the_household_in_an_error(tmp_path, monkeypatch):
+    def broken(*args):
+        raise ValueError("w0 axiom: 987.65 vs 1, {'wages': 4321}")
+
+    monkeypatch.setattr(run, "scoped_comparison", broken)
+    shown = trial(tmp_path, monkeypatch, "Same", set())
+    hidden = trial(tmp_path, monkeypatch, "Same", set(), flags=["--counts-only"])
+    assert "987.65" in shown[1].output and "4321" in shown[1].output
+    assert "987.65" not in hidden[1].output and "4321" not in hidden[1].output
+    assert "ValueError (scoped_comparison)" in hidden[1].output
+    assert "987.65" in hidden[0]["error"] and hidden[0]["rulespec"] == "0" * 40
+
+
 def test_failed_final_write_keeps_last_checkpoint(tmp_path, monkeypatch):
     path = tmp_path / "report.json"
     pending = {"status": "Unknown", "ok": False}
