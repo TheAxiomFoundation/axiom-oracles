@@ -372,7 +372,8 @@ def _merge_binaries(lists: list[list[dict]], engine: str) -> list[dict]:
     binaries: dict[str, dict] = {}
     for records in lists:
         for binary in records:
-            # Rows, and rows per pin-profile scope, are counts to sum.
+            # Only counts are additive. Keep release_observed verbatim in
+            # the key. As with build_observed, absence differs from a value.
             identity = {
                 k: v for k, v in binary.items() if k not in ("rows", "scopes")
             }

@@ -1884,9 +1884,20 @@ def _echo_engine_identity(identity: dict | None) -> None:
     if taxsim.get("pin_profile"):
         click.echo(f"TAXSIM pin profile: {taxsim['pin_profile']}", err=True)
     for binary in taxsim.get("binaries", ()):
+        release = ""
+        build = binary["build_observed"] or binary["build"]
+        if name := binary.get("release_observed"):
+            # Display conventional punctuation only. The record keeps the
+            # exact column spelling because prerelease separators are lossy.
+            parts = name.removeprefix("taxsim_").split("_")
+            version = ".".join(parts[:3])
+            if len(parts) > 3:
+                version += "-" + ".".join(parts[3:])
+            release = f"release {version}, "
+            build = binary["build"] or build
         click.echo(
             f"TAXSIM binary: {binary['path']} sha256 {binary['sha256'][:12]} "
-            f"build {binary['build_observed'] or binary['build']} on "
+            f"{release}build {build} on "
             f"{binary['platform']}/{binary['machine']}"
             f"{'' if binary['pinned'] else ' (NOT the pinned binary)'}: "
             f"{binary['rows']} row(s)",

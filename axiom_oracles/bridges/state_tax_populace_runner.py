@@ -1809,7 +1809,7 @@ def calculate_taxsim_targets(
     range of the binary before the Microsimulation is built, and an
     ``identity_recorder``
     (:class:`axiom_oracles.adapters.taxsim.pins.TaxsimIdentityRecorder`)
-    receives the path, hash and printed build stamp of every run. A
+    receives the path, hash and printed build or release name of every run. A
     ``taxsim_runner_factory`` supplied by the caller is neither checked nor,
     unless its runner exposes ``taxsim_path``, recorded.
     """
@@ -2048,7 +2048,11 @@ def calculate_taxsim_targets(
         binary_path = getattr(runner, "taxsim_path", None)
         binary_sha256 = None
         if identity_recorder is not None and binary_path is not None:
-            from ..adapters.taxsim.pins import build_stamp_from_columns, sha256_file
+            from ..adapters.taxsim.pins import (
+                build_stamp_from_columns,
+                release_name_from_columns,
+                sha256_file,
+            )
 
             binary_path = Path(binary_path)
             binary_sha256 = sha256_file(binary_path)
@@ -2061,6 +2065,7 @@ def calculate_taxsim_targets(
                 binary_path,
                 rows=len(rows),
                 build_observed=build_stamp_from_columns(result.columns),
+                release_observed=release_name_from_columns(result.columns),
                 sha256=binary_sha256,
             )
         records = result.to_dict(orient="records")

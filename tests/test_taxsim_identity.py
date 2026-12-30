@@ -21,6 +21,7 @@ import json
 import os
 import re
 import sys
+from copy import deepcopy
 from pathlib import Path
 
 import pytest
@@ -69,6 +70,103 @@ def on_host(monkeypatch):
 
 
 # --- build stamps ------------------------------------------------------------
+
+
+_HEADER = 'taxsimid,year,state,fiitax,siitax,fica,frate,srate,ficar,tfica,"{stamp}"'
+
+
+def test_cd_stamp_requires_ten_digits_and_a_terminator() -> None:
+    quoted = b'"cd2026120313"'
+    terminated = b'"cd2026120313\0\0\0'
+    for data in (quoted, terminated, quoted + terminated):
+        assert pins.build_stamp_from_bytes(data) == "cd2026120313"
+    assert pins.build_stamp_from_bytes(terminated + b'"cd2026120314"') is None
+    for data in (
+        b'"cd202612031\0',
+        b'"cd20261203130\0',
+        b'"cd2026120313',
+        b'"cd2026120313x\0',
+        b'"cdate-compdate\0',
+    ):
+        assert pins.build_stamp_from_bytes(data) is None
+    assert pins.build_stamp_from_stdout('taxsimid,"cd2026120313\0') is None
+    assert pins.build_stamp_from_stdout('"cd2026120313$params ratmul=1  "') == (
+        "cd2026120313"
+    )
+
+
+@pytest.mark.parametrize(
+    "name", ["taxsim_75_0_0", "taxsim_75_0_0_rc_1", "taxsim_0_1_23_beta2_0"]
+)
+def test_release_name_is_separate_from_the_build(name) -> None:
+    header = _HEADER.format(stamp=name)
+    assert pins.release_name_from_stdout(f"diagnostic\n{header}\n") == name
+    assert pins.build_stamp_from_stdout(header) is None
+    assert pins.release_name_from_columns(["taxsimid", name, f'"{name}"']) == name
+    assert pins.build_stamp_from_columns(["taxsimid", name]) is None
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "taxsim_75_0",
+        "taxsim_075_0_0",
+        "taxsim_75_00_0",
+        "taxsim_75_0_01",
+        "taxsim_75_0_0_RC_1",
+        "taxsim_75_0_0_",
+        "taxsimid",
+        "taxsim_75_0_0 params",
+    ],
+)
+def test_invalid_release_name_is_not_a_prefix_match(name) -> None:
+    assert pins.release_name_from_stdout(_HEADER.format(stamp=name)) is None
+    assert pins.release_name_from_columns([name, f'"{name}"']) is None
+
+
+def test_release_name_only_comes_from_the_header() -> None:
+    name = "taxsim_75_0_0_rc_1"
+    banner = " NBER TAXSIM @(#) $Version of: 2026120313 With TCJA and BBB."
+    assert pins.build_stamp_from_stdout(banner) == "2026120313"
+    assert pins.release_name_from_stdout(banner) is None
+    assert pins.release_name_from_stdout(f'{banner}\n"{name}"') is None
+    assert pins.release_name_from_stdout(f'taxsimid,fiitax\n1,"{name}"') is None
+    assert pins.release_name_from_stdout(f'taxsimid,"{name}",fiitax') is None
+    assert pins.release_name_from_columns([name, "taxsim_75_0_0"]) is None
+
+
+@pytest.mark.parametrize(
+    "build, release",
+    [
+        (None, "taxsim_75_0_0"),
+        (None, "taxsim_75_0_0_rc_1"),
+        ("cd2026120313", None),
+        ("cdate-20260521", None),
+        ("cdate-" + "a" * 32, None),
+    ],
+)
+@pytest.mark.parametrize("marker", ["$", "&"])
+def test_parameters_are_excluded_from_the_name(build, release, marker) -> None:
+    for params in ("params ratmul=1", "params ratmul=1  ", "x" * 79):
+        field = f"{build or release}{marker}{params}"
+        header = _HEADER.format(stamp=field)
+        for column in (field, f'"{field}"'):
+            assert pins.release_name_from_columns([column]) == release
+            assert pins.build_stamp_from_columns([column]) == build
+        assert pins.release_name_from_stdout(header) == release
+        assert pins.build_stamp_from_stdout(header) == build
+
+
+def test_truncation_requires_a_complete_name_and_parameter_marker() -> None:
+    assert pins.release_name_from_stdout('taxsimid,"taxsim_75_0_0$') == "taxsim_75_0_0"
+    assert pins.build_stamp_from_stdout('taxsimid,"cd2026120313&') == "cd2026120313"
+    for field in ("taxsim_75_0$", "taxsim_75_0_0_rc_", "taxsim_75_0_0", "cd202612031&"):
+        header = f'taxsimid,fiitax,"{field}\n1,42,0\n'
+        assert pins.release_name_from_stdout(header) is None
+        assert pins.build_stamp_from_stdout(header) is None
+    long_name = "cdate-" + "a" * 33 + "$params"
+    assert pins.build_stamp_from_stdout(_HEADER.format(stamp=long_name)) is None
+    assert pins.build_stamp_from_columns([long_name]) is None
 
 
 def test_build_stamps_are_read_from_bytes_header_banner_and_columns() -> None:
@@ -275,6 +373,85 @@ def test_use_installed_false_checks_the_pin_not_the_local_venv(
 # --- TaxsimIdentityRecorder --------------------------------------------------
 
 
+@pytest.mark.parametrize("verbose_first", [True, False])
+def test_release_and_verbose_batches_keep_both_observations(tmp_path, verbose_first, capsys):
+    binary = tmp_path / "taxsim"
+    binary.write_bytes(b'"cd2026120313\0\0\0')
+    recorder = pins.TaxsimIdentityRecorder()
+    batches = [
+        {"release_observed": "taxsim_75_0_0"},
+        {"build_observed": "2026120313"},
+    ]
+    for batch in reversed(batches) if verbose_first else batches:
+        recorder.observe(binary, rows=1, **batch)
+    [entry] = recorder.binaries()
+    assert entry["build"] == "cd2026120313"
+    assert entry["build_observed"] == "2026120313"
+    assert entry["release_observed"] == "taxsim_75_0_0"
+    assert entry["rows"] == 2
+    cli_module._echo_engine_identity({"taxsim": recorder.to_dict()})
+    assert "release 75.0.0, build cd2026120313 on " in capsys.readouterr().err
+
+
+def test_recorder_rejects_a_second_release(tmp_path) -> None:
+    binary = tmp_path / "taxsim"
+    binary.write_bytes(b'"cd2026120313\0')
+    recorder = pins.TaxsimIdentityRecorder()
+    recorder.observe(binary, rows=1, release_observed="taxsim_75_0_0_rc_1")
+    recorder.observe(binary, rows=2, build_observed="2026120313")
+    before = recorder.binaries()
+    with pytest.raises(TaxsimIdentityError, match="taxsim_75_0_0_rc_1.*taxsim_75_0_0"):
+        recorder.observe(binary, rows=5, release_observed="taxsim_75_0_0")
+    assert recorder.binaries() == before
+
+
+@pytest.mark.parametrize(
+    "release, name",
+    [
+        ("75.0.0", "taxsim_75_0_0"),
+        ("75.0.0-rc.1", "taxsim_75_0_0_rc_1"),
+        ("75.0.0-rc-1", "taxsim_75_0_0_rc_1"),
+    ],
+)
+def test_release_pin_compares_in_column_form(
+    tmp_path, pin_taxsim_stand_in, release, name
+):
+    binary = tmp_path / "taxsim"
+    binary.write_bytes(b'"cd2026120313\0')
+    sha = pin_taxsim_stand_in(binary)
+    doc = pins.load_pins()
+    doc["binaries"][sha]["release"] = release
+    assert pins.parse_pin_document(doc).binaries[sha].release == release
+    recorder = pins.TaxsimIdentityRecorder()
+    with pytest.raises(TaxsimIdentityError) as caught:
+        recorder.observe(binary, rows=2, release_observed="taxsim_75_0_1")
+    assert release in str(caught.value)
+    assert "taxsim_75_0_1" in str(caught.value)
+    assert recorder.to_dict() is None
+    recorder.observe(binary, rows=1, build_observed="2026120313")
+    assert "release_observed" not in recorder.binaries()[0]
+    recorder.observe(binary, rows=1, release_observed=name)
+    assert recorder.binaries()[0]["release_observed"] == name
+
+
+def test_release_pin_is_checked_in_both_tables(monkeypatch) -> None:
+    doc = deepcopy(pins.load_pins())
+    monkeypatch.setattr(pins, "load_pins", lambda: doc)
+    bundled = doc["bundled_binaries"][LINUX_KEY]
+    sha = bundled["sha256"]
+    profile = doc["binaries"][sha]
+    for entry in (profile, bundled):
+        entry["release"] = "75.0.0"
+        assert pins.validate_pin_document(doc) == []
+        assert pins.pinned_entry_for_sha(sha)[1]["release"] == "75.0.0"
+        entry["release"] = "075.0.0"
+        assert any(".release" in e for e in pins.validate_pin_document(doc))
+        del entry["release"]
+    bundled["release"] = "75.0.1"
+    profile["release"] = "75.0.0"
+    assert any(".release disagrees" in e for e in pins.validate_pin_document(doc))
+
+
 def test_recorder_counts_rows_and_keeps_the_printed_build(tmp_path) -> None:
     binary = tmp_path / "taxsim"
     binary.write_bytes(b'"cdate-20260521"')
@@ -289,6 +466,7 @@ def test_recorder_counts_rows_and_keeps_the_printed_build(tmp_path) -> None:
     assert entry["path"] == str(binary)
     assert entry["build"] == "cdate-20260521"
     assert entry["build_observed"] == "cdate-20260521"
+    assert "release_observed" not in entry
     assert entry["platform"] == pins._host_platform()
     assert entry["pinned"] is False
     assert entry["pinned_key"] is None
@@ -348,9 +526,6 @@ def test_recorded_rows_equal_the_rows_run(tmp_path_factory, batches) -> None:
 
 
 # --- TaxsimPackageRunner -----------------------------------------------------
-
-
-_HEADER = 'taxsimid,year,state,fiitax,siitax,fica,frate,srate,ficar,tfica,"{stamp}"'
 
 
 def _fake_binary(tmp_path: Path, *, stamp: str, embed: str = "") -> tuple[Path, Path]:

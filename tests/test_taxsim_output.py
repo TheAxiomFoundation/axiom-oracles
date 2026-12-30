@@ -87,6 +87,26 @@ def _verbose_record(taxsimid: int) -> str:
 # --- parser -----------------------------------------------------------------
 
 
+@pytest.mark.parametrize("marker", ["$", "&"])
+@pytest.mark.parametrize("name", ["taxsim_75_0_0_rc_1", "cd2026120313", "cdate-20260521"])
+def test_open_parameter_field_keeps_the_name_and_results(name, marker) -> None:
+    # idtl=2 cuts the field at 80 characters, losing its closing quote.
+    field = f"{name}{marker}params ratmul=1".ljust(80)
+    header = f'taxsimid,year,state,fiitax,siitax,fica,frate,srate,ficar,tfica,actc,"{field}'
+    stdout = f"{header}\n1.,2024,0,13841.00,0.00,15300.00,22.00,0.00,15.30,7650.00,0,0\n"
+    parsed = parse_taxsim_stdout(stdout)
+    assert parsed.header[-1] == field.rstrip()
+    [record] = parsed.records
+    assert record.values["fiitax"] == 13841.0
+    assert record.values[parsed.header[-1]] == 0
+    if name.startswith("taxsim_"):
+        assert pins.release_name_from_stdout(stdout) == name
+        assert pins.build_stamp_from_stdout(stdout) is None
+    else:
+        assert pins.build_stamp_from_stdout(stdout) == name
+        assert pins.release_name_from_stdout(stdout) is None
+
+
 def test_parse_verbose_idtl5_preserves_legacy_fields() -> None:
     parsed = parse_taxsim_stdout(_fixture("california_idtl5_stdout.txt"))
 

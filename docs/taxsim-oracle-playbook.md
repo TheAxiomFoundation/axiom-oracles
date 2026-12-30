@@ -105,7 +105,11 @@ TAXSIM rows) is unaffected: one run, no partitioning, no binary lookup.
 **Provenance.** The CLI report's `engine_identity.taxsim` block gains
 `pin_profile`, and each binary entry gains `scopes`, the rows it ran per
 profile scope (`default` or `override:<id>`), next to the path, SHA-256,
-build stamps, platform and rows it already recorded. `run_comparison.py`
+build stamps, platform and rows it already recorded. Starting with TAXSIM
+75.0.0, release builds print a name such as `taxsim_75_0_0` in the last
+CSV column, which the adapter records as `release_observed` without any
+parameters. The executable still embeds a build stamp such as `cd2026120313`,
+and `idtl=5` still prints the build date in its banner. `run_comparison.py`
 lifts them into `provenance.oracle.taxsim_pin_profile` and
 `provenance.oracle.taxsim_binaries`, and `scripts/merge_shard_reports.py`
 sums rows and scope rows across shards and refuses shards run under

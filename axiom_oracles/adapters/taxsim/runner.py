@@ -370,6 +370,7 @@ class TaxsimPackageRunner(EngineAdapter):
                 binary,
                 rows=len(_frame_records(input_frame)),
                 build_observed=pins.build_stamp_from_stdout(execution.stdout),
+                release_observed=pins.release_name_from_stdout(execution.stdout),
                 sha256=pre_run_sha256,
                 scopes=scopes,
             )
