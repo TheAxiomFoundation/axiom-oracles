@@ -672,10 +672,32 @@ def test_dashboard_reads_publication_and_ci_validates_reviewed_snapshot():
     assert ci["jobs"]["dashboard"]["env"]["AXIOM_ORACLES_DATA_SOURCE"] == "checkout"
     triggers = ci.get("on", ci.get(True))
     assert "pull_request" in triggers
-    assert triggers["pull_request"] is None
+    # No branch or path filter: every pull request is validated.
+    assert triggers["pull_request"] == {
+        "types": ["opened", "synchronize", "reopened", "ready_for_review"]
+    }
     assert {name for name, job in ci["jobs"].items() if reads_published_data(job)} == {
         "dashboard"
     }
+
+
+def test_a_draft_skips_the_long_jobs_and_fails_the_required_check():
+    jobs = workflow("ci.yml")["jobs"]
+    waits_for_ready = {
+        name
+        for name, job in jobs.items()
+        if job.get("if") == "${{ !cancelled() && !github.event.pull_request.draft }}"
+    }
+    assert waits_for_ready == {
+        *(f"refresh-{number}" for number in range(1, 5)),
+        "suite-1",
+        "suite-2",
+        "mutants",
+    }
+    # GitHub counts a skipped required check as passed, so `test` always runs.
+    # It needs every long job, and its collector accepts nothing but success.
+    assert jobs["test"]["if"] == "always()"
+    assert waits_for_ready <= set(jobs["test"]["needs"])
 
 
 @pytest.mark.parametrize(
