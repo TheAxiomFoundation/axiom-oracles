@@ -684,7 +684,9 @@ def test_dashboard_reads_publication_and_ci_validates_reviewed_snapshot():
 def test_a_draft_skips_the_long_jobs_and_fails_the_required_check():
     jobs = workflow("ci.yml")["jobs"]
     waits_for_ready = {
-        name for name, job in jobs.items() if "draft" in job.get("if", "")
+        name
+        for name, job in jobs.items()
+        if job.get("if") == "${{ !cancelled() && !github.event.pull_request.draft }}"
     }
     assert waits_for_ready == {
         *(f"refresh-{number}" for number in range(1, 5)),
