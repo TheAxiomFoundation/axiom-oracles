@@ -13,6 +13,9 @@ because the register gives no invented case with an amount for them.
 A reduction for age goes up to the next 10 cents and a benefit down, the rule for months after
 May 1982 (POMS RS 00601.020). The case of 1973 comes out in whole dollars either way. The amounts
 stand before the last step, in which a monthly benefit goes down to whole dollars (same section).
+
+The test of a month of hardship belongs to another entry, on student loans. It works out whether the
+month counts, not an amount, and it doesn't check a program either.
 """
 
 from fractions import Fraction
@@ -206,3 +209,37 @@ def test_a_family_total_that_falls_after_a_spouse_joins():
     assert ssa_reading == money("1477.60")
     assert literal_reading == money("1500.00")
     assert literal_reading - ssa_reading == money("22.40")
+
+
+def test_a_month_of_hardship_after_three_years_of_deferment():
+    # 20 U.S.C. 1087e(q)(1)(F)(vi) counts "a month when the borrower did not make a payment because
+    # the borrower was in deferment under subsection (f)(2)(B) or due to an economic hardship described
+    # in subsection (f)(2)(D)". Subsection (f)(2)(D) gives a deferment "subject to paragraph (7), not in
+    # excess of 3 years during which the Secretary determines" that the borrower has an economic hardship.
+    # Paragraph (7) rules that deferment out for a loan made on or after July 1, 2027. This borrower's
+    # loan is older.
+    longest_deferment = 3 * 12
+    # The hardship began in month 1 and lasts. The borrower was in deferment for it in months 1 to 36,
+    # the longest there is, and has paid nothing in any month because of it.
+    last_month_within, month_after = 36, 37
+
+    def limits_apply(month):
+        """The hardship "described in" (f)(2)(D) is one within its limits: 3 years, then no longer."""
+        return month <= longest_deferment
+
+    def hardship_alone(month):
+        """Clause (vi) asks for the hardship, not for a deferment, so the 3 years don't matter."""
+        return True
+
+    def register_reading(month, stated_by_the_caller):
+        """The register takes no side: the month counts if the caller states that it is such a month."""
+        return stated_by_the_caller
+
+    # Within three years nothing depends on the question.
+    assert limits_apply(last_month_within) and hardship_alone(last_month_within)
+    # The month after them counts under one reading and not under the other.
+    assert limits_apply(month_after) is False
+    assert hardship_alone(month_after) is True
+    # Under the register's reading the answer is what the caller states, either way.
+    assert register_reading(month_after, stated_by_the_caller=False) is False
+    assert register_reading(month_after, stated_by_the_caller=True) is True
