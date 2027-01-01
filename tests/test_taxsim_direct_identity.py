@@ -23,12 +23,17 @@ pytestmark = pytest.mark.skipif(os.name == "nt", reason="uses a POSIX shell scri
 
 
 def _write_binary(
-    path: Path, *, payload: str = "original", mutate: bool = False, liability: int = 1
+    path: Path,
+    *,
+    payload: str = "original",
+    mutate: bool = False,
+    liability: int = 1,
+    column: str = "cdate-20260521",
 ):
     path.write_text(
         '#!/bin/sh\n# "cdate-20260521"\n'
         f"# {payload}\n"
-        "printf 'taxsimid,siitax,staxbc,cdate-20260521\\n'\n"
+        f"printf 'taxsimid,siitax,staxbc,{column}\\n'\n"
         'i=1\nwhile [ "$i" -le "$1" ]; do\n'
         f'  printf "%s,{liability},{liability},0\\n" "$i"\n'
         "  i=$((i + 1))\ndone\n"
@@ -118,6 +123,17 @@ def direct_call(request, monkeypatch, tmp_path):
             )
 
     return binary, invoke
+
+
+def test_direct_call_records_release_from_pandas_columns(direct_call):
+    binary, invoke = direct_call
+    _write_binary(binary, column='"taxsim_75_0_0_rc_1$params ratmul=1  "')
+    recorder = pins.TaxsimIdentityRecorder()
+    invoke(recorder)
+    [entry] = recorder.binaries()
+    assert entry["build"] == "cdate-20260521"
+    assert entry["build_observed"] is None
+    assert entry["release_observed"] == "taxsim_75_0_0_rc_1"
 
 
 def test_direct_call_rejects_binary_mutation_during_execution(direct_call):

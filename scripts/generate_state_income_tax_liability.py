@@ -1036,6 +1036,7 @@ def _taxsim_liabilities(
         binary_path,
         rows=len(rows),
         build_observed=taxsim_pins.build_stamp_from_columns(result.columns),
+        release_observed=taxsim_pins.release_name_from_columns(result.columns),
         sha256=binary_sha256,
     )
     records = result.to_dict(orient="records")

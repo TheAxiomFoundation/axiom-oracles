@@ -303,6 +303,26 @@ def test_merge_updates_existing_taxsim_provenance(second_sha: str) -> None:
     assert shards == original
 
 
+def test_merge_keeps_distinct_or_missing_taxsim_releases_separate() -> None:
+    binary = {"sha256": "a" * 64, "build": "cd2026120313", "build_observed": None}
+    release = {**binary, "release_observed": "taxsim_75_0_0"}
+    candidate = {**binary, "release_observed": "taxsim_75_0_0_rc_1"}
+    verbose = {**binary, "build_observed": "2026120313"}
+    shards = [
+        _taxsim_shard([{**entry, "rows": 1}])
+        for entry in (release, candidate, binary, verbose, release)
+    ]
+    merged = _load_merge_shard_reports().merge(shards)
+    expected = [
+        {**release, "rows": 2},
+        {**candidate, "rows": 1},
+        {**binary, "rows": 1},
+        {**verbose, "rows": 1},
+    ]
+    assert merged["engine_identity"]["taxsim"]["binaries"] == expected
+    assert merged["provenance"]["oracle"]["taxsim_binaries"] == expected
+
+
 def test_merge_equivalent_observed_taxsim_stamps() -> None:
     """CSV and verbose observations of one build share the first stamp."""
     binary = {

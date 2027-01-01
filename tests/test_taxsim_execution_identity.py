@@ -56,6 +56,44 @@ def _native_runner(monkeypatch, input_path):
 
 
 @pytest.mark.skipif(os.name == "nt", reason="uses a POSIX shell script")
+def test_runner_records_release_alongside_embedded_build(
+    tmp_path, monkeypatch, pin_taxsim_stand_in, capsys
+):
+    binary = tmp_path / "taxsim"
+    submitted = tmp_path / "submitted.csv"
+    binary.write_text(
+        '#!/bin/sh\n# "cd2026120313"\n'
+        f'cat > "{submitted}"\n'
+        "cat <<'END'\n"
+        'taxsimid,year,state,fiitax,siitax,fica,frate,srate,ficar,tfica,"taxsim_75_0_0_rc_1"\n'
+        "1.,2024,0,13841.00,0.00,15300.00,22.00,0.00,15.30,7650.00,0\n"
+        "END\n"
+    )
+    binary.chmod(0o755)
+    sha = pin_taxsim_stand_in(binary)
+    _native_runner(monkeypatch, tmp_path / "input.csv")
+    adapter = TaxsimPackageRunner()
+    row = dict(taxsimid=1, year=2024, state=0, mstat=1, page=40, pwages=100000, idtl=0)
+    case = Case(case_id="probe", period="2024", metadata={"taxsim_input": row})
+
+    [result] = adapter.run_cases([case])
+
+    assert submitted.read_text() == (
+        "taxsimid,year,state,mstat,page,pwages,idtl\n1,2024,0,1,40,100000,0\n"
+    )
+    assert result.values["fiitax"] == 13841.0
+    assert result.values["tfica"] == 7650.0
+    assert not result.errors
+    [record] = adapter.taxsim_identity()["binaries"]
+    assert record["sha256"] == sha
+    assert record["build"] == "cd2026120313"
+    assert record["build_observed"] is None
+    assert record["release_observed"] == "taxsim_75_0_0_rc_1"
+    cli._echo_engine_identity({"taxsim": adapter.taxsim_identity()})
+    assert "release 75.0.0-rc.1, build cd2026120313 on " in capsys.readouterr().err
+
+
+@pytest.mark.skipif(os.name == "nt", reason="uses a POSIX shell script")
 def test_runner_refuses_an_unpinned_source_layout_binary(tmp_path, monkeypatch):
     """A binary no pin profile names never runs, wherever it is found."""
     monkeypatch.chdir(tmp_path)
@@ -86,7 +124,7 @@ def test_runner_refuses_an_unpinned_source_layout_binary(tmp_path, monkeypatch):
 
 @pytest.mark.skipif(os.name == "nt", reason="uses a POSIX shell script")
 def test_cli_preflight_and_runner_check_the_same_pinned_binary(
-    tmp_path, monkeypatch, pin_taxsim_stand_in
+    tmp_path, monkeypatch, pin_taxsim_stand_in, capsys
 ):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(platform, "system", lambda: "Linux")
@@ -123,6 +161,15 @@ def test_cli_preflight_and_runner_check_the_same_pinned_binary(
     assert recorded["sha256"] == sha
     assert recorded["pinned"] is True
     assert recorded["scopes"] == {"default": 1}
+    assert "release_observed" not in recorded
+    assert recorded == {
+        **pins.binary_identity(binary.resolve()),
+        "build_observed": "cdate-20260521",
+        "rows": 1,
+        "scopes": {"default": 1},
+    }
+    cli._echo_engine_identity({"taxsim": identity})
+    assert f"sha256 {sha[:12]} build cdate-20260521 on " in capsys.readouterr().err
 
 
 @pytest.mark.skipif(os.name == "nt", reason="uses a POSIX shell script")

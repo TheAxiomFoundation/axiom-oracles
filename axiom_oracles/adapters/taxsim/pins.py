@@ -43,13 +43,22 @@ from .projection import _TAXSIM_STATE_CODES
 
 PINS_PATH = Path(__file__).resolve().parent / "taxsim_pins.json"
 
-# The NBER build stamp is a quoted literal in the executable's bytes, e.g.
-# "cdate-20260521", "cdate-compdate" or "cd2026081819". The macOS and Linux
-# builds print the same literal as the last column of their CSV header.
-_BUILD_STAMP = r'"(cdate-[^"\s\x00]{1,32}|cd\d{10})"'
-_BUILD_STAMP_BYTES = re.compile(_BUILD_STAMP.encode())
-_BUILD_STAMP_TEXT = re.compile(_BUILD_STAMP)
-_BUILD_STAMP_COLUMN = re.compile(r'^"?(cdate-[^"\s]{1,32}|cd\d{10})"?$')
+# Only the ten-digit cd literal can end in NUL in the executable.
+_BUILD_STAMP_BYTES = re.compile(rb'"(cdate-[^"\s\x00]{1,32}(?=")|cd\d{10})["\x00]')
+
+# The final CSV field names either a build or a release. Parameters start
+# with $ or & inside the quotes. idtl=2 can truncate the field mid-parameter.
+_BUILD_STAMP = r'cdate-[^"\s\x00$&]{1,32}|cd\d{10}'
+_NUMBER = r"(?:0|[1-9][0-9]*)"
+_RELEASE_NAME = rf"taxsim_{_NUMBER}_{_NUMBER}_{_NUMBER}(?:_[a-z0-9]+)*"
+_PIN_RELEASE = re.compile(
+    rf"{_NUMBER}\.{_NUMBER}\.{_NUMBER}(?:-[a-z0-9]+(?:[.-][a-z0-9]+)*)?"
+)
+_CSV_HEADER = re.compile(r'^[ \t]*(?:taxsimid|"taxsimid")[ \t]*,.*', re.MULTILINE)
+_BUILD_STAMP_TEXT = re.compile(rf'"({_BUILD_STAMP})(?:"|[$&])')
+_RELEASE_NAME_TEXT = re.compile(rf',\s*"({_RELEASE_NAME})(?:"|[$&][^"]*"?)\s*$')
+_BUILD_STAMP_COLUMN = re.compile(rf'^"?({_BUILD_STAMP})(?:"?$|[$&])')
+_RELEASE_NAME_COLUMN = re.compile(rf'^"?({_RELEASE_NAME})(?:"?$|[$&])')
 # idtl=5 output has no CSV header; its banner names the build instead:
 # " NBER TAXSIM @(#) $Version of: 20260521     With TCJA and BBB."
 _VERBOSE_VERSION = re.compile(r"\$Version of:\s*(\S+)")
@@ -79,6 +88,7 @@ def bundled_binaries() -> dict[str, dict[str, Any]]:
 
     Each entry carries ``sha256``, ``bytes``, ``format``, ``build`` and
     ``law_years`` (``None`` for an executable that has not been run).
+    It may also pin a TAXSIM ``release``.
     """
     return dict(load_pins()["bundled_binaries"])
 
@@ -182,10 +192,15 @@ def read_build_stamp(path: Path) -> str | None:
 def build_stamp_from_stdout(text: str) -> str | None:
     """Return the build stamp a TAXSIM run printed.
 
-    CSV output (``idtl`` 0 and 2) ends its header with the quoted stamp;
-    verbose ``idtl=5`` output names it in the ``$Version of:`` banner.
+    CSV output (``idtl`` 0 and 2) can end its header with the quoted stamp.
+    Verbose ``idtl=5`` output names it in the ``$Version of:`` banner.
     """
-    match = _BUILD_STAMP_TEXT.search(text) or _VERBOSE_VERSION.search(text)
+    header = _CSV_HEADER.search(text)
+    if header:
+        match = _BUILD_STAMP_TEXT.search(header.group())
+    else:
+        # Preserve the standalone quoted stamp and verbose banner forms.
+        match = _BUILD_STAMP_TEXT.search(text) or _VERBOSE_VERSION.search(text)
     return match.group(1) if match else None
 
 
@@ -195,12 +210,33 @@ def build_stamp_from_columns(columns: Iterable[Any]) -> str | None:
     ``pandas.read_csv`` (policyengine-taxsim's parser) keeps the header's
     stamp as a column name such as ``cdate-20260521``.
     """
-    stamps = {
+    return _name_from_columns(columns, _BUILD_STAMP_COLUMN)
+
+
+def release_name_from_stdout(text: str) -> str | None:
+    """Return the release column printed in the first TAXSIM CSV header."""
+    header = _CSV_HEADER.search(text)
+    match = _RELEASE_NAME_TEXT.search(header.group()) if header else None
+    return match.group(1) if match else None
+
+
+def release_name_from_columns(columns: Iterable[Any]) -> str | None:
+    """Return the unique release column name, without any parameters."""
+    return _name_from_columns(columns, _RELEASE_NAME_COLUMN)
+
+
+def _name_from_columns(columns: Iterable[Any], pattern: re.Pattern[str]) -> str | None:
+    names = {
         match.group(1)
         for column in columns
-        if (match := _BUILD_STAMP_COLUMN.match(str(column).strip()))
+        if (match := pattern.match(str(column).strip()))
     }
-    return stamps.pop() if len(stamps) == 1 else None
+    return names.pop() if len(names) == 1 else None
+
+
+def _release_column(release: str) -> str:
+    """Map the pin to TAXSIM's spelling, which loses prerelease punctuation."""
+    return "taxsim_" + release.replace(".", "_").replace("-", "_")
 
 
 def same_build(left: str | None, right: str | None) -> bool:
@@ -233,17 +269,24 @@ def pinned_entry_for_sha(sha256: str) -> tuple[str, dict[str, Any]] | None:
     ``law_years`` is ``None`` unless the pin records one, so its range is
     unknown and :func:`require_law_years` does not refuse on it.
     """
+    meta = (load_pins().get("binaries") or {}).get(sha256)
     for key, entry in bundled_binaries().items():
         if entry["sha256"] == sha256:
-            return key, dict(entry)
-    meta = (load_pins().get("binaries") or {}).get(sha256)
+            # A bundled executable can have its release pinned in either table.
+            entry = dict(entry)
+            if isinstance(meta, Mapping) and "release" in meta:
+                entry.setdefault("release", meta["release"])
+            return key, entry
     if isinstance(meta, Mapping):
-        return f"binaries/{sha256}", {
+        entry = {
             "sha256": sha256,
             "bytes": meta.get("bytes"),
             "build": meta.get("build"),
             "law_years": meta.get("law_years"),
         }
+        if "release" in meta:
+            entry["release"] = meta["release"]
+        return f"binaries/{sha256}", entry
     return None
 
 
@@ -460,10 +503,10 @@ class TaxsimIdentityRecorder:
     """Accumulate the identity of every TAXSIM binary a run executes.
 
     ``observe`` caches each binary's identity per path and keeps the build
-    stamp its output printed. When given ``sha256`` (the pre-run hash), it
+    stamp and release name printed across batches. When given ``sha256``, it
     hashes the file again after every invocation and requires that hash to
-    equal both the pre-run and recorded hashes. A mismatch, or a printed
-    stamp naming a different build, raises :class:`TaxsimIdentityError`
+    equal both the pre-run and recorded hashes. A mismatch, or a conflicting
+    build or release, raises :class:`TaxsimIdentityError`
     before any identity or input rows from that batch are published.
 
     A file swapped and swapped back entirely within one invocation is not
@@ -475,6 +518,7 @@ class TaxsimIdentityRecorder:
         self._identities: dict[str, dict[str, Any]] = {}
         self._rows: dict[str, int] = {}
         self._observed: dict[str, str | None] = {}
+        self._releases: dict[str, str] = {}
         self._scopes: dict[str, dict[str, int]] = {}
         #: The pin profile that selected the binaries, when one did.
         self.pin_profile: str | None = None
@@ -485,6 +529,7 @@ class TaxsimIdentityRecorder:
         *,
         rows: int,
         build_observed: str | None = None,
+        release_observed: str | None = None,
         sha256: str | None = None,
         scopes: Mapping[str, int] | None = None,
     ) -> dict[str, Any]:
@@ -515,13 +560,29 @@ class TaxsimIdentityRecorder:
                     f"TAXSIM binary {path} printed build {previous!r} and "
                     f"later {build_observed!r} in one run"
                 )
-        # Publish an identity only after its hash and printed build agree.
+        if release_observed is not None:
+            previous = self._releases.get(key)
+            if previous is not None and previous != release_observed:
+                raise TaxsimIdentityError(
+                    f"TAXSIM binary {path} printed release {previous!r} and "
+                    f"later {release_observed!r} in one run"
+                )
+            pinned = pinned_entry_for_sha(identity["sha256"])
+            release = pinned[1].get("release") if pinned else None
+            if release is not None and _release_column(release) != release_observed:
+                raise TaxsimIdentityError(
+                    f"TAXSIM binary {path} printed release {release_observed!r}, "
+                    f"but the pin specifies {release!r} ({_release_column(release)})"
+                )
+        # Publish only after the hash and all printed identities check out.
         if key not in self._identities:
             self._identities[key] = identity
             self._rows[key] = 0
             self._observed[key] = None
         if build_observed is not None:
             self._observed[key] = build_observed
+        if release_observed is not None:
+            self._releases[key] = release_observed
         self._rows[key] += int(rows)
         for scope, count in (scopes or {}).items():
             bucket = self._scopes.setdefault(key, {})
@@ -536,6 +597,8 @@ class TaxsimIdentityRecorder:
                 "build_observed": self._observed[key],
                 "rows": self._rows[key],
             }
+            if key in self._releases:
+                entry["release_observed"] = self._releases[key]
             if key in self._scopes:
                 # Rows per profile scope ("default" or "override:<id>").
                 entry["scopes"] = dict(sorted(self._scopes[key].items()))
@@ -600,6 +663,7 @@ class PinnedBinary:
     filename: str
     sources: tuple[Mapping[str, Any], ...]
     probe_results: tuple[Mapping[str, Any], ...] = ()
+    release: str | None = None
 
 
 @dataclass(frozen=True)
@@ -764,6 +828,15 @@ def validate_pin_document(doc: Mapping[str, Any]) -> list[str]:
                 f"binaries.{entry['sha256']}.build disagrees with "
                 f"bundled_binaries.{key}.build"
             )
+        if (
+            "release" in meta
+            and "release" in entry
+            and meta["release"] != entry["release"]
+        ):
+            errors.append(
+                f"binaries.{entry['sha256']}.release disagrees with "
+                f"bundled_binaries.{key}.release"
+            )
     return errors
 
 
@@ -789,6 +862,14 @@ def _validate_distribution(dist: Any) -> list[str]:
     return errors
 
 
+def _validate_release(label: str, meta: Mapping[str, Any]) -> list[str]:
+    if "release" in meta:
+        release = meta["release"]
+        if not isinstance(release, str) or not _PIN_RELEASE.fullmatch(release):
+            return [f"{label}.release must be X.Y.Z with an optional prerelease"]
+    return []
+
+
 def _validate_bundled(bundled: Any) -> list[str]:
     if not isinstance(bundled, Mapping) or not bundled:
         return ["bundled_binaries must be a non-empty mapping"]
@@ -802,6 +883,8 @@ def _validate_bundled(bundled: Any) -> list[str]:
             errors.append(f"bundled_binaries.{key}.sha256")
         elif not _positive_int(meta.get("bytes")):
             errors.append(f"bundled_binaries.{key}.bytes")
+        if isinstance(meta, Mapping):
+            errors.extend(_validate_release(f"bundled_binaries.{key}", meta))
     return errors
 
 
@@ -816,6 +899,7 @@ def _validate_binary(sha: str, meta: Any, probes: Mapping[str, Any]) -> list[str
         errors.append(f"{label}.platform must be one of {PLATFORMS}")
     if not isinstance(meta.get("build"), str) or not meta["build"]:
         errors.append(f"{label}.build must be a non-empty NBER build stamp")
+    errors.extend(_validate_release(label, meta))
     if not _positive_int(meta.get("bytes")):
         errors.append(f"{label}.bytes must be a positive int")
     filename = meta.get("filename")
@@ -990,6 +1074,7 @@ def parse_pin_document(doc: Mapping[str, Any]) -> PinDocument:
             sha256=sha,
             platform=meta["platform"],
             build=meta["build"],
+            release=meta.get("release"),
             bytes=int(meta["bytes"]),
             filename=meta["filename"],
             sources=tuple(meta["sources"]),
