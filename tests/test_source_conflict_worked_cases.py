@@ -16,6 +16,9 @@ stand before the last step, in which a monthly benefit goes down to whole dollar
 
 The test of a month of hardship belongs to another entry, on student loans. It works out whether the
 month counts, not an amount, and it doesn't check a program either.
+
+Two more tests, of a payment above the amount that is due, belong to entries on student loans too.
+They work out amounts and don't check a program.
 """
 
 from fractions import Fraction
@@ -243,3 +246,74 @@ def test_a_month_of_hardship_after_three_years_of_deferment():
     # Under the register's reading the answer is what the caller states, either way.
     assert register_reading(month_after, stated_by_the_caller=False) is False
     assert register_reading(month_after, stated_by_the_caller=True) is True
+
+
+def test_a_payment_above_the_applicable_monthly_payment_and_its_order():
+    # 20 U.S.C. 1087e(q)(1)(A) lets a borrower repay "an amount that exceeds" the applicable monthly
+    # payment. Subparagraph (B) says how "the borrower's applicable monthly payment" is applied: "first
+    # toward interest due on each such loan, next toward any fees due on each loan, and then toward the
+    # principal of each loan". It doesn't mention the excess.
+    # The borrower has one loan. The applicable payment covers the month's interest, so the subsidy for
+    # unpaid interest in paragraph (2)(A) plays no part.
+    applicable_payment, paid = 100, 160
+    interest_due, fees_due, principal = 80, 30, 1_000
+
+    def in_order(amount):
+        """What the order in (B) gives to interest, to fees and to principal."""
+        interest = min(amount, interest_due)
+        fees = min(amount - interest, fees_due)
+        return interest, fees, min(amount - interest - fees, principal)
+
+    def applicable_amount_only():
+        """The order covers the payment up to the applicable amount. It leaves the excess open."""
+        return in_order(min(paid, applicable_payment))
+
+    def entire_payment():
+        """The order covers all that is paid."""
+        return in_order(paid)
+
+    def register_reading(amount_stated_by_the_caller):
+        """The register takes no side: the order covers the amount that the caller states."""
+        return in_order(amount_stated_by_the_caller)
+
+    assert applicable_amount_only() == (80, 20, 0)
+    assert entire_payment() == (80, 30, 50)
+    # Under the register's reading the caller's amount decides, either way.
+    assert register_reading(applicable_payment) == (80, 20, 0)
+    assert register_reading(paid) == (80, 30, 50)
+
+
+def test_a_payment_above_the_required_amount_and_the_reduction_of_principal():
+    # 20 U.S.C. 1087e(q)(2)(B) reduces the principal, in a month in which the payment itself reduces it
+    # "by less than $50", by "the lesser of" $50 and "the total amount paid by the borrower for such month
+    # pursuant to paragraph (1)(A)", minus the part of that total that is applied to principal. Paragraph
+    # (1)(A) sets the amount owed and lets the borrower repay more. It doesn't say if the excess is paid
+    # "pursuant to" it.
+    required, paid = 40, 70
+    # The payment is on time, and the borrower isn't in deferment or forbearance. Interest of $30 and no
+    # fees are due. Of the required $40, paragraph (1)(B) puts $30 toward the interest and $10 toward
+    # principal. The $30 above it goes to principal too. That is a fact of this case, because the law
+    # doesn't say where an excess goes. So principal falls by $40.
+    to_interest = 30
+    assert paid - to_interest < 50
+
+    def reduction(total_paid):
+        """One total for both clauses: the total paid, and the part of the same total for principal."""
+        return min(50, total_paid) - (total_paid - to_interest)
+
+    def include_excess():
+        return reduction(paid)
+
+    def exclude_excess():
+        return reduction(min(paid, required))
+
+    def register_reading(excess_counts):
+        """The register takes no side: the caller states whether the excess counts, once for both clauses."""
+        return reduction(paid if excess_counts else required)
+
+    # $50 less $40, and $40 less $10.
+    assert include_excess() == 10
+    assert exclude_excess() == 30
+    # Under the register's reading the caller's statement decides, either way.
+    assert register_reading(excess_counts=True) == 10
+    assert register_reading(excess_counts=False) == 30
