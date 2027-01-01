@@ -8,6 +8,9 @@ import z3
 
 from .graph import CMP, evaluate, make, nodes
 
+# Short tries for each planted error, each from another solver seed.
+SEEDS, QUICK = 12, 2000
+
 
 class Unknown(RuntimeError):
     pass
@@ -110,9 +113,9 @@ def confirm(smt, timeout):
         raise Unknown(f"Z3 unsat, cvc5 {answer}")
 
 
-def check(expr, timeout):
+def check(expr, timeout, seed=0):
     solver = z3.Solver()
-    solver.set(timeout=timeout)
+    solver.set(timeout=timeout, random_seed=seed)
     solver.add(expr)
     smt = "(set-logic ALL)\n" + solver.sexpr()
     # Both parsers consume the same bytes, including declarations and casts.
@@ -235,17 +238,32 @@ class Search:
                             )
         self.scope = z3.simplify(z3.And(*[encode(x, self.cache) for x in case.scope]))
 
-    def _check(self, expr, timeout):
+    def _check(self, expr, timeout, seed=0):
         if self.factors and not (z3.is_true(expr) or z3.is_false(expr)):
             simple = z3.And(expr, *[z3.Int(k) == 0 for k in sorted(self.factors)])
-            model, digest = check(simple, timeout)
+            model, digest = check(simple, timeout, seed)
             if model is not None:
                 return model, digest
             # Only a negative answer transfers from the wider product domain.
-            model, digest = check(products(expr), timeout)
+            model, digest = check(products(expr), timeout, seed)
             if model is None:
                 return None, digest
-        return check(expr, timeout)
+        return check(expr, timeout, seed)
+
+    def _try(self, expr):
+        """Decide a planted error, with several short tries before the long ones.
+
+        Z3 finds most of these households at once or not for minutes, and the
+        seed decides which. No seed can change an answer, only the time.
+        """
+        quick = min(QUICK, self.timeout)
+        tries = [(quick, seed) for seed in range(SEEDS)]
+        for timeout, seed in [*tries, (self.timeout, 0), (4 * self.timeout, 0)]:
+            try:
+                return self._check(expr, timeout, seed)
+            except Unknown as exc:
+                last = exc
+        raise last
 
     def query(self, condition=None, *, bound=False, prefer=False):
         expr = self.scope
@@ -360,13 +378,10 @@ class Search:
                 "change": description,
             }
             try:
-                result, _ = self._check(test, self.timeout)
-            except Unknown:
-                try:
-                    result, _ = self._check(test, 4 * self.timeout)
-                except Unknown as exc:
-                    yield {**site, "undecided": True, "why": str(exc)}
-                    continue
+                result, _ = self._try(test)
+            except Unknown as exc:
+                yield {**site, "undecided": True, "why": str(exc)}
+                continue
             why = None
             if result is None:
                 why = (

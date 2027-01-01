@@ -136,7 +136,8 @@ def _hints(row, hints, totals, rng):
     """Follow a setup file's sampling notes before filling in the totals.
 
     Independent draws would almost never meet its tight links between inputs.
-    A link that names an absent spouse's input doesn't apply.
+    A link doesn't apply if it names an absent spouse's input or a total, which
+    is computed later.
     """
     for name in hints.get("often_zero", []):
         if name in row and rng.choice((True, False)):

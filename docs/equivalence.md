@@ -73,8 +73,9 @@ Each run writes `reports/equivalence-<rule>.json` or the file selected with
 missing known difference, a replay failure, incomplete checks or Unknown
 give a nonzero exit. The `comparison` field records the replay outcome
 separately so an interrupted mutation audit cannot turn it into a passing run.
-The timeout applies per solver query. The mutation audit asks an undecided
-query once more with four times the limit. A timeout never supplies evidence of
+The timeout applies per solver query. The mutation audit first tries each query
+with up to twelve solver seeds for two seconds each, then with the full limit
+and last with four times the limit. A timeout never supplies evidence of
 agreement.
 
 ## Adding a rule

@@ -81,18 +81,21 @@ def trial(tmp_path, monkeypatch, status, failures, *, stop_before=None, flags=()
     check = solver.check
     calls = []
 
-    def interrupt(expr, timeout):
-        calls.append(timeout)
+    def interrupt(expr, timeout, seed=0):
+        calls.append((timeout, seed))
         if len(calls) in failures:
             raise solver.Unknown("timeout")
-        return check(expr, timeout)
+        return check(expr, timeout, seed)
 
     monkeypatch.setattr(solver, "check", interrupt)
     path = tmp_path / "report.json"
     cmd = ["run", "toy", "--engine", "toy", "--artifacts", "."]
     cmd += ["--rulespec", "0" * 40, "-o", str(path)]
-    result = CliRunner().invoke(equivalence, cmd + ["--timeout-ms", "1000", *flags])
+    result = CliRunner().invoke(equivalence, cmd + ["--timeout-ms", "5000", *flags])
     return json.loads(path.read_text()), result, calls
+
+
+FULL, QUICK = (5000, 0), [(2000, seed) for seed in range(12)]
 
 
 @pytest.mark.parametrize("status", ["Same", "Different", "Formula only"])
@@ -101,9 +104,10 @@ def test_undecided_mutation_keeps_comparison_and_checks_rest(
 ):
     # A difference takes one more query, for an example with room to spare.
     more = int(status != "Same")
-    failures = {3 + more, 4 + more}
+    failures = set(range(3 + more, 17 + more))
     report, result, calls = trial(tmp_path, monkeypatch, status, failures)
-    assert calls == [1000] * (3 + more) + [4000, 1000, 1000, 1000]
+    tries = [*QUICK, FULL, (20000, 0)]
+    assert calls == [FULL] * (2 + more) + tries + [QUICK[0]] * 3
     assert report["status"] == report["comparison"]["status"] == status
     assert not report["ok"] and result.exit_code == 1
     assert report["audit"] == {"status": "incomplete", "undecided": 1}
@@ -116,9 +120,9 @@ def test_undecided_mutation_keeps_comparison_and_checks_rest(
     assert site["change"] and site["why"] == "timeout"
 
 
-def test_successful_retry_completes_audit(tmp_path, monkeypatch):
-    report, result, calls = trial(tmp_path, monkeypatch, "Same", {3})
-    assert calls == [1000, 1000, 1000, 4000, 1000, 1000, 1000]
+def test_another_seed_completes_audit(tmp_path, monkeypatch):
+    report, result, calls = trial(tmp_path, monkeypatch, "Same", {3, 4})
+    assert calls == [FULL] * 2 + QUICK[:3] + [QUICK[0]] * 3
     assert report["status"] == "Same" and report["ok"] and result.exit_code == 0
     assert report["audit"] == {"status": "complete", "undecided": 0}
     assert not report["plants"]["undecided"]
@@ -127,7 +131,7 @@ def test_successful_retry_completes_audit(tmp_path, monkeypatch):
 
 def test_comparison_timeout_still_unknown(tmp_path, monkeypatch):
     report, result, calls = trial(tmp_path, monkeypatch, "Same", {2})
-    assert calls == [1000, 1000]
+    assert calls == [FULL] * 2
     assert report["status"] == "Unknown" and not report["ok"]
     assert "timeout" in report["error"] and result.exit_code == 1
     assert "plants" not in report

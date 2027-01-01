@@ -220,7 +220,7 @@ variables:
   - filer_loss_limited_net_capital_gains
 known:
   - issue: policyengine-us#14211
-    reason: PolicyEngine has only a broader pension input and doesn't count it as investment income. The gap is at most 3.8 percent of them, less any investment interest.
+    reason: PolicyEngine has only a broader pension input and doesn't count it as investment income. The gap is at most 3.8 percent of the annuities, less any investment interest.
     when:
       - and
       - [not, nonresident]
