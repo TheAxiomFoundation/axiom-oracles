@@ -243,7 +243,7 @@ region_variables:
   credit_limit: lifetime_learning_credit_credit_limit
 known:
   - issue: rulespec-us#4081
-    reason: Axiom gives the credit to a student whom someone else claims as a dependent.
+    reason: Axiom gives the credit even when someone else claims a filer as a dependent.
     when: [and, [or, primary_claimed, spouse_claimed], [eq, policyengine, 0], [gt, axiom, 0]]
   - issue: "default: PolicyEngine takes the American opportunity credit unless the user enters otherwise"
     reason: An eligible student may choose the lifetime learning credit instead. PolicyEngine then gives none for that student.

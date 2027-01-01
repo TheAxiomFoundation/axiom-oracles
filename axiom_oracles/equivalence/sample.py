@@ -136,17 +136,19 @@ def _hints(row, hints, totals, rng):
     """Follow a setup file's sampling notes before filling in the totals.
 
     Independent draws would almost never meet its tight links between inputs.
+    A link that names an absent spouse's input doesn't apply.
     """
     for name in hints.get("often_zero", []):
-        if rng.choice((True, False)):
+        if name in row and rng.choice((True, False)):
             row[name] = 0
     for kept, dropped in hints.get("not_both", []):
-        if row[kept]:
+        if {kept, dropped} <= row.keys() and row[kept]:
             row[dropped] = 0
     for name, parts in hints.get("share", {}).items():
-        if name in row:
-            own = sum(row[part] for part in parts.get("own", []))
-            pool = sum(row[part] for part in parts["pool"])
+        own, pool = parts.get("own", []), parts["pool"]
+        if {name, *own, *pool} <= row.keys():
+            own = sum(row[part] for part in own)
+            pool = sum(row[part] for part in pool)
             row[name] = own + _money(rng, 0, pool)
     for flag, item in hints.get("flags", {}).items():
         if flag not in totals:

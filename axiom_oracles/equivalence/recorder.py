@@ -371,6 +371,9 @@ class Entity:
         # Core joins these with +, which means "or" between two boolean arrays.
         if len(flags) > 1:
             raise ValueError(f"unsupported sum of flags {', '.join(flags)}")
+        # Core returns a single variable as it is, so a flag stays a flag.
+        if flags and len(names) == 1:
+            return self(flags[0], period)
         return self.total(period, names)
 
     def total(self, period, names):

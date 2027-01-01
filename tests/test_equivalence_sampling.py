@@ -1,11 +1,12 @@
 """Synthetic graph tests for sampling linked inputs."""
 
+from random import Random
 from types import SimpleNamespace
 
 import pytest
 
 from axiom_oracles.equivalence.graph import evaluate, literal, make, variable
-from axiom_oracles.equivalence.sample import CENT, samples
+from axiom_oracles.equivalence.sample import CENT, _hints, samples
 
 
 @pytest.mark.parametrize("fixed", [False, True])
@@ -111,3 +112,14 @@ def test_signed_partition_and_linked_crossings(guard):
     scope.append(make("lte", loss, CENT / 2))
     with pytest.raises(ValueError, match="whole-cent sampling cap"):
         samples([case], seed=17, count=1)
+
+
+def test_links_to_an_absent_spouse_are_skipped():
+    hints = {
+        "often_zero": ["spouse_x"],
+        "not_both": [["spouse_x", "spouse_y"]],
+        "share": {"y": {"pool": ["spouse_x"]}},
+    }
+    row = {"y": 3}
+    _hints(row, hints, {}, Random(1))
+    assert row == {"y": 3}

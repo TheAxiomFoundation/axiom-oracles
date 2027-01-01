@@ -107,8 +107,9 @@ jobs:
           set -euo pipefail
           chmod +x "$AXIOM_EQUIVALENCE_ENGINE"
           uv pip install pytest
+          # No failure details: they could show a household and its amounts.
           for file in tests/test_equivalence*.py; do
-            uv run --no-sync python -m pytest -q -rs "$file" | tee -a "$RUNNER_TEMP/tests.txt"
+            uv run --no-sync python -m pytest -v -rs --tb=no "$file" | tee -a "$RUNNER_TEMP/tests.txt"
           done
           if grep -q "^SKIPPED" "$RUNNER_TEMP/tests.txt"; then
             echo "A test was skipped here, where nothing should be missing."

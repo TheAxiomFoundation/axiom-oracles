@@ -65,6 +65,9 @@ def test_helper_sum_of_two_flags_is_refused():
     def both(person, period):
         return 1000 * add(person, period, ["a", "b"])
 
+    def alone(person, period):
+        return 1000 * (add(person, period, ["a"]) + person("b", period))
+
     def mixed(person, period):
         return add(person, period, ["a", "wage"])
 
@@ -73,6 +76,7 @@ def test_helper_sum_of_two_flags_is_refused():
         "b": standin(bool),
         "wage": standin(),
         "both": standin(formula=both),
+        "alone": standin(formula=alone),
         "mixed": standin(formula=mixed),
         # The adds attribute starts from zero, so its flags do count.
         "counted": standin(int, adds=["a", "b"]),
@@ -86,6 +90,7 @@ def test_helper_sum_of_two_flags_is_refused():
     with pytest.raises(ValueError, match="sum of flags a, b"):
         rec.var("both", 0)
     row = {"a": True, "b": True, "wage": 5}
+    assert evaluate(rec.var("alone", 0).node, row) == 1000
     assert evaluate(rec.var("mixed", 0).node, row) == 6
     assert evaluate(rec.var("counted", 0).node, row) == 2
 

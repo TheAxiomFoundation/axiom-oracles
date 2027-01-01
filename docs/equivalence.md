@@ -63,7 +63,10 @@ remain outside this comparison.
 or a slow computer. A run stopped there never passes. The Equivalence workflow,
 started by hand, runs the federal rules in full on GitHub with `--counts-only`,
 so its public log shows counts, issue names and, after a failure, only the
-stage and the kind of error. Add a new federal rule to its two lists. SNAP rules stay out.
+stage and the kind of error. Its `readers` job runs the equivalence tests
+with PolicyEngine and the compiled programs, which the ordinary suites lack.
+It prints test names and no failure details, and it fails if a test is
+skipped. Add a new federal rule to its two lists. SNAP rules stay out.
 
 Each run writes `reports/equivalence-<rule>.json` or the file selected with
 `-o`. It invalidates any old success before starting. A new difference, a
