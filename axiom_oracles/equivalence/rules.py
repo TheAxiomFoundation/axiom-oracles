@@ -46,6 +46,9 @@ def load(name):
     ]:
         if not item["reason"].strip():
             raise ValueError("missing fixed input reason")
+    for item in spec.get("known", []):
+        if not item.get("reason", "").strip():
+            raise ValueError(f"{item['issue']}: missing reason")
     for item in [*spec["inputs"].values(), *spec["fixed"]]:
         spec["variables"].extend(item.get("pe", []))
     spec["variables"].extend(
@@ -83,6 +86,7 @@ class Case:
     axiom: object = None
     policyengine: object = None
     isolated: dict = field(default_factory=dict)
+    sampling: dict = field(default_factory=dict)
 
     def translate(self, spec, program, system, reads):
         from policyengine_core.periods import period
@@ -235,4 +239,25 @@ def bind(spec, label, system):
             constraints.append(make("gte", env[name], item.get("min", 0)))
             if "max" in item:
                 constraints.append(make("lte", env[name], item["max"]))
-    return Case(label, size, fields, ax, pe, env, constraints, relations)
+    sampling = spec.get("sampling", {})
+    named = [
+        *sampling.get("often_zero", []),
+        *(name for pair in sampling.get("not_both", []) for name in pair),
+    ]
+    for name, parts in sampling.get("share", {}).items():
+        named += [name, *parts.get("own", []), *parts["pool"]]
+    for name, item in sampling.get("flags", {}).items():
+        named += [name, *item["needs"], item["allows"]]
+    if unknown := sorted(set(named) - set(env)):
+        raise ValueError(f"unknown sampling input {', '.join(unknown)}")
+    return Case(
+        label,
+        size,
+        fields,
+        ax,
+        pe,
+        env,
+        constraints,
+        relations,
+        sampling=sampling,
+    )

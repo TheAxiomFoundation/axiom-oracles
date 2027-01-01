@@ -5,8 +5,7 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
-from contextlib import ExitStack, contextmanager
-from contextvars import ContextVar
+from contextlib import contextmanager
 from copy import deepcopy
 from fractions import Fraction
 from hashlib import sha256
@@ -36,39 +35,12 @@ def stage(report, name):
 
 
 @contextmanager
-def _fresh_country():
+def country_worker():
     # Keep the real US import independent of the scoped loader.
     with ProcessPoolExecutor(
         max_workers=1, mp_context=multiprocessing.get_context("spawn")
     ) as pool:
         yield pool, pool.submit(load_country)
-
-
-_session = ContextVar("country_session", default=None)
-
-
-@contextmanager
-def country_session():
-    """Keep one isolated country system for a sequence of serial runs."""
-    with ExitStack() as stack:
-        token = _session.set((stack, []))
-        try:
-            yield
-        finally:
-            _session.reset(token)
-
-
-@contextmanager
-def country_worker():
-    session = _session.get()
-    if session is None:
-        with _fresh_country() as worker:
-            yield worker
-    else:
-        stack, workers = session
-        if not workers:
-            workers.append(stack.enter_context(_fresh_country()))
-        yield workers[0]
 
 
 def await_worker(future, label):

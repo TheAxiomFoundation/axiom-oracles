@@ -42,6 +42,13 @@ def test_per_filer_inputs():
         bind(spec, "JOINT", system)
 
 
+def test_unknown_sampling_input_is_refused():
+    spec, system = payroll_case()
+    spec["sampling"] = {"often_zero": ["primary_wages", "primary_typo"]}
+    with pytest.raises(ValueError, match="unknown sampling input primary_typo$"):
+        bind(spec, "JOINT", system)
+
+
 def test_refuse_conflicting_or_unsupported_relation_slots():
     def row(name, current, related):
         return {

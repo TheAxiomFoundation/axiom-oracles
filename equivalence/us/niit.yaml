@@ -10,12 +10,13 @@ axiom: federal_net_investment_income_tax
 policyengine: net_investment_income_tax
 period: "2026"
 scope: >-
-  All five statuses, completed AGI from -$1 million, separately classified
+  All five statuses, a nonresident only as single or separate, completed AGI from -$1 million, separately classified
   investments and currently allowed expenses. Each signed source can lose
   $250,000 per person, with no excess business loss. Capital losses can
   exceed the current deduction limit.
   Investment interest is fully deductible by itemizers. No foreign adjustments,
-  section 1401(b) income or active business dispositions. This leaves out Axiom's
+  section 1401(b) income, active business dispositions, trading-business income
+  or separately reported income on working capital. This leaves out Axiom's
   open faults in rulespec-us#1052. Payouts from retirement plans are zero, and a
   net capital loss reaches Axiom only as the allowed deduction, never as a
   negative gain, so the result says nothing about either.
@@ -219,6 +220,7 @@ variables:
   - filer_loss_limited_net_capital_gains
 known:
   - issue: policyengine-us#14211
+    reason: PolicyEngine has no input for annuities outside a retirement plan. The gap is at most 3.8 percent of them, less any investment interest.
     when:
       - and
       - [not, nonresident]
@@ -226,8 +228,10 @@ known:
       - [gt, axiom, policyengine]
       - [lte, [sub, axiom, policyengine], [mul, 0.038, [sub, annuity_total, [add, primary_borrowing_cost, spouse_borrowing_cost]]]]
   - issue: policyengine-us#14212
+    reason: PolicyEngine doesn't ask whether a filer is a nonresident, who is exempt.
     when: [and, nonresident, [eq, axiom, 0], [gt, policyengine, 0]]
   - issue: policyengine-us#10219
+    reason: PolicyEngine doesn't take deductible investment interest off investment income. The gap is at most 3.8 percent of it, less any annuities.
     when:
       - and
       - [not, nonresident]

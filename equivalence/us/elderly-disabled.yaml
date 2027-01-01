@@ -6,9 +6,10 @@ policyengine: elderly_disabled_credit_potential
 period: "2026"
 scope: >-
   All five statuses, filers aged 0 to 120, completed AGI from -$1 million,
-  with or without qualifying people. Disability facts refer to retirement.
-  No section 104(a)(4) payments. Only pension or annuity forms of the
-  non-Social-Security benefits are included.
+  with or without qualifying people. A nonresident files as single or
+  separately. Disability facts refer to retirement. No section 104(a)(4)
+  payments. Only pension or annuity forms of the non-Social-Security benefits
+  are included.
 gap: 1
 integer_inputs: [filing_status, age, impairment_duration_months]
 roles: Count only the taxpayer and joint spouse, including unqualified filers.
@@ -174,14 +175,30 @@ constraints:
   - [lte, [add, primary_taxable_pension, primary_basis], primary_pension]
   - [lte, [add, spouse_taxable_pension, spouse_basis], spouse_pension]
   - [eq, [add, primary_pension, spouse_pension], [add, primary_taxable_pension, spouse_taxable_pension, primary_basis, spouse_basis, railroad, veterans, other]]
+# Random households only. The constraints above still decide which ones count.
+sampling:
+  often_zero: [railroad, veterans, other, excluded_ss, compensation, taxable_ss]
+  not_both: [[compensation, taxable_ss]]
+  share:
+    spouse_pension: {own: [spouse_taxable_pension, spouse_basis], pool: [railroad, veterans, other]}
+    spouse_social_security: {pool: [taxable_ss, excluded_ss, compensation]}
+  flags:
+    primary_disabled_retiree:
+      needs: [primary_retired, primary_unable, primary_medical, primary_proof]
+      allows: primary_disability_income
+    spouse_disabled_retiree:
+      needs: [spouse_retired, spouse_unable, spouse_medical, spouse_proof]
+      allows: spouse_disability_income
 parameters: [gov.irs.credits.elderly_or_disabled]
 variables: [section_22_income, qualifies_for_elderly_or_disabled_credit, is_tax_unit_dependent, tax_unit_social_security]
 known:
   - issue: policyengine-us#11701
+    reason: PolicyEngine counts recovery of the filer's own cost as an excluded pension, which lowers the credit by at most 15 percent of it.
     when:
       - and
       - [not, nonresident]
       - [gt, axiom, policyengine]
       - [lte, [sub, axiom, policyengine], [mul, 0.15, [add, primary_basis, spouse_basis]]]
   - issue: policyengine-us#14212
+    reason: PolicyEngine doesn't bar nonresidents from this credit.
     when: [and, nonresident, [eq, axiom, 0], [gt, policyengine, 0]]

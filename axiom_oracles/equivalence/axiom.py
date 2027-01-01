@@ -184,7 +184,9 @@ class Program:
                 self.member_slot(name)
                 terms = []
                 for member in people:
-                    where = expr(e["where"], member)
+                    where = (
+                        expr(e["where"], member) if e.get("where") else literal(True)
+                    )
                     amount = 1 if op == "count_related" else expr(e["value"], member)
                     terms.append(make("if", where, amount, 0))
                 return make("add", *terms)

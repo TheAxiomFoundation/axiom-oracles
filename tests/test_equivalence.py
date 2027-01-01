@@ -10,7 +10,13 @@ import pytest
 from click.testing import CliRunner
 
 from axiom_oracles.equivalence.axiom import Program
-from axiom_oracles.equivalence.graph import evaluate, make, round_even, variable
+from axiom_oracles.equivalence.graph import (
+    evaluate,
+    literal,
+    make,
+    round_even,
+    variable,
+)
 
 
 def test_exact_arithmetic_and_nonlinearity():
@@ -142,6 +148,16 @@ def test_person_scope_and_empty_relation():
         evaluate(p.build("output", {}, relations={"members": people}), {"a": 3, "b": 7})
         == 10
     )
+
+
+def test_relation_without_a_filter_counts_everyone():
+    people = {"members": [{"x": 2}, {"x": 3}]}
+    slots = {"relation": "members", "current_slot": 1, "related_slot": 0}
+    count = program({"kind": "count_related", **slots, "where": None})
+    assert evaluate(count.build("output", {}, relations=people), {}) == 2
+    amount = {"kind": "input", "name": "x"}
+    total = program({"kind": "sum_related", **slots, "value": amount})
+    assert evaluate(total.build("output", {}, relations=people), {}) == 5
 
 
 def test_unsupported_numpy_and_python_paths_stop():
@@ -610,7 +626,10 @@ def test_parameter_check_tracks_row_switch_scale_and_declarative_sum():
         thresholds = (-float("inf"), 7)
         amounts = (10, 20)
 
-    year = "2026"
+    class Year(str):
+        unit = "year"
+
+    year = Year("2026")
     params = Tree(
         enabled=True,
         table=Tree(x=3, other=9),
@@ -621,7 +640,11 @@ def test_parameter_check_tracks_row_switch_scale_and_declarative_sum():
     variables = {
         "x": SimpleNamespace(entity=entity),
         "sum": SimpleNamespace(
-            entity=entity, value_type=float, get_formula=lambda p: None, adds="names"
+            entity=entity,
+            value_type=float,
+            definition_period="year",
+            get_formula=lambda p: None,
+            adds="names",
         ),
     }
     system = SimpleNamespace(parameters={year: params}.__getitem__, variables=variables)
@@ -685,6 +708,59 @@ def test_formula_check_compares_active_file_and_code(monkeypatch):
     del system.variables["target"]
     with pytest.raises(ValueError, match="target"):
         check_country(system, "2026", {}, formulas)
+
+
+def test_monthly_batch_multiplies_yearly_flows_but_not_stocks():
+    from axiom_oracles.equivalence.replay import pe_batch
+
+    person = SimpleNamespace(key="person", plural="people", ids=["a_p0"])
+    unit = SimpleNamespace(key="unit", plural="units", ids=["a"])
+
+    def yearly(quantity_type):
+        return SimpleNamespace(
+            entity=unit,
+            definition_period="year",
+            value_type=float,
+            quantity_type=quantity_type,
+        )
+
+    system = SimpleNamespace(
+        entities=[person, unit],
+        variables={"rent": yearly("flow"), "share": yearly("stock")},
+    )
+    system.variables["answer"] = SimpleNamespace(entity=unit)
+    inputs = {"rent": literal(500), "share": literal(1)}
+    rows = [("a", SimpleNamespace(size=1, pe=inputs), {})]
+    spec = {"period": "2026-02", "axis": "size", "policyengine": "answer"}
+    answers = {
+        "tax_unit_role_input": SimpleNamespace(decode_to_str=lambda: ["HEAD"]),
+        "is_tax_unit_head": [True],
+        "is_tax_unit_spouse": [False],
+        "answer": [3],
+    }
+
+    def simulate(data):
+        assert data["units"]["a"]["rent"] == {"2026": 6000}
+        assert data["units"]["a"]["share"] == {"2026": 1}
+        return SimpleNamespace(
+            populations={"person": person, "unit": unit},
+            calculate=lambda n, p: answers[n],
+        )
+
+    assert pe_batch(spec, system, rows, simulate) == [3]
+
+
+def test_known_difference_needs_a_reason(monkeypatch, tmp_path):
+    import yaml
+
+    from axiom_oracles.equivalence import rules
+
+    spec = yaml.safe_load((rules.ROOT / "salt.yaml").read_text())
+    del spec["known"][0]["reason"]
+    (tmp_path / "salt.yaml").write_text(yaml.safe_dump(spec))
+    monkeypatch.setattr(rules, "ROOT", tmp_path)
+    with pytest.raises(ValueError, match="1655: missing reason"):
+        rules.load("salt")
 
 
 def test_full_batch_checks_person_ids_roles_and_audit():

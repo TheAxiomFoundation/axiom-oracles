@@ -82,8 +82,9 @@ class Symbol(np.lib.mixins.NDArrayOperatorsMixin):
             if dtype is float and self.storage == np.float32:
                 return Symbol(self.node)
             if isinstance(dtype, np.dtype) and dtype == np.float32:
-                # Schedule D casts a recomputed aggregate to its own storage
-                # precision. Accept only the same ordered component sum.
+                # filer_schedule_d_lines in PolicyEngine-US's capital_gains folder
+                # casts a recomputed aggregate to its own storage precision.
+                # Accept only the same ordered component sum.
                 def same_sum(a, b):
                     return a is b or (
                         a.op == b.op == "add"
@@ -108,7 +109,8 @@ class Symbol(np.lib.mixins.NDArrayOperatorsMixin):
             raise ValueError(f"unsupported numpy {name}.{method} {list(kwargs)}")
         op = UFUNCS[name]
         if op == "add" and type(args[0]) is np.ndarray:
-            # tax_unit_non_dep_add starts with one zero per tax unit.
+            # tax_unit_non_dep_add in policyengine_us/tools/general.py starts
+            # with one zero per tax unit.
             zero, right = args
             if zero.shape == (1,) and zero.dtype == np.float32 and zero[0] == 0:
                 return Symbol(make("add", literal(0, fixed=True), lift(right)))
@@ -354,6 +356,25 @@ class Entity:
         return Symbol(make("add", *map(numeric, self._nodes(values))))
 
     def add(self, period, names):
+        """Stand in for the add helper in policyengine_core/commons/formulas.py.
+
+        For another group's variable, Core divides the amount among that group's
+        people before adding. The recorder refuses such a variable.
+        """
+        variables = self.rec.system.variables
+        flags = [
+            name
+            for name in names
+            if variables[name].entity.key == self.key
+            and variables[name].value_type is bool
+        ]
+        # Core joins these with +, which means "or" between two boolean arrays.
+        if len(flags) > 1:
+            raise ValueError(f"unsupported sum of flags {', '.join(flags)}")
+        return self.total(period, names)
+
+    def total(self, period, names):
+        """Add variables as Core does for adds and subtracts, starting from zero."""
         if period != self.rec.period:
             raise ValueError(f"sum for wrong period {period}")
         terms = []
@@ -399,10 +420,16 @@ class Recorder:
         self.parameters = Parameters(system.parameters(period), reads, overrides)
 
     def allowed(self, name, period):
-        return period == self.period or (
+        if period == self.period:
+            return True
+        # A monthly rule can read a yearly fact such as an age. An amount would
+        # differ: Core gives the whole year's and the input holds one month's.
+        v = self.system.variables[name]
+        return (
             period == self.period.this_year
             and name in self.inputs
-            and self.system.variables[name].definition_period == "year"
+            and v.definition_period == "year"
+            and v.value_type is not float
         )
 
     def params(self, period):
@@ -435,6 +462,11 @@ class Recorder:
                     raise ValueError("unexpected text")
                 return value
             return Symbol(value, getattr(v, "possible_values", None))
+        # Core would run the formula for its own periods and add or divide.
+        if v.definition_period != self.period.unit:
+            raise ValueError(
+                f"{v.definition_period} formula in a {self.period.unit} rule"
+            )
         entity = Entity(self, v.entity.key, member)
         formula = v.get_formula(self.period)
         if formula is not None:
@@ -468,7 +500,7 @@ class Recorder:
                     for part in names.split("."):
                         p = getattr(p, part)
                     names = p
-                return entity.add(self.period, names).node
+                return entity.total(self.period, names).node
 
             result = total(v.adds)
             if getattr(v, "subtracts", None):
@@ -478,10 +510,7 @@ class Recorder:
         gate = getattr(v, "defined_for", None)
         if gate is not None:
             result = make(
-                "if",
-                lift(entity(gate, self.period)),
-                result,
-                False if result.kind == "bool" else 0,
+                "if", lift(entity(gate, self.period)), result, lift(v.default_value)
             )
         if (v.value_type is int and result.kind != "int") or (
             (v.value_type is bool) != (result.kind == "bool")

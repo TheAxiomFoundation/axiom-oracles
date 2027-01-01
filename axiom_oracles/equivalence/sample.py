@@ -52,6 +52,7 @@ def _plan(case):
             if primary.op == "input" and primary.kind == "money":
                 partition[primary.value] = make("sub", right, spouse)
         elif left.op == "sub" and left.args[1].op == "add":
+            # Written for the capital losses in niit.yaml.
             # The signed input equality splits a sum into nonnegative gain,
             # capped loss and excess. Sample each part of this partition.
             gain, losses = left.args
@@ -131,29 +132,30 @@ def _fill(row, totals):
     return row
 
 
-def _benefits(row, rng):
-    """Allocate the spouse's share before balancing the two gross totals."""
-    for name in (
-        "railroad",
-        "veterans",
-        "other",
-        "excluded_ss",
-        "compensation",
-        "taxable_ss",
-    ):
+def _hints(row, hints, totals, rng):
+    """Follow a setup file's sampling notes before filling in the totals.
+
+    Independent draws would almost never meet its tight links between inputs.
+    """
+    for name in hints.get("often_zero", []):
         if rng.choice((True, False)):
             row[name] = 0
-    if row["compensation"]:
-        row["taxable_ss"] = 0
-    if "spouse_pension" in row:
-        excluded = row["railroad"] + row["veterans"] + row["other"]
-        row["spouse_pension"] = (
-            row["spouse_taxable_pension"]
-            + row["spouse_basis"]
-            + _money(rng, 0, excluded)
-        )
-        benefits = row["taxable_ss"] + row["excluded_ss"] + row["compensation"]
-        row["spouse_social_security"] = _money(rng, 0, benefits)
+    for kept, dropped in hints.get("not_both", []):
+        if row[kept]:
+            row[dropped] = 0
+    for name, parts in hints.get("share", {}).items():
+        if name in row:
+            own = sum(row[part] for part in parts.get("own", []))
+            pool = sum(row[part] for part in parts["pool"])
+            row[name] = own + _money(rng, 0, pool)
+    for flag, item in hints.get("flags", {}).items():
+        if flag not in totals:
+            continue
+        if rng.randrange(4) == 0:
+            for name in item["needs"]:
+                row[name] = True
+        if not evaluate(totals[flag], row):
+            row[item["allows"]] = 0
 
 
 def _link_flags(row, scope, rng):
@@ -188,15 +190,7 @@ def draw(case, rng, plan=None):
                     row[key] = _money(rng, item.get("min", 0), item["sample"])
         for expr, ranges in targets:
             _spread(row, case.fields, expr, ranges, rng)
-        if "primary_disabled_retiree" in totals:
-            _benefits(row, rng)
-            for role in ("primary", "spouse"):
-                flag = f"{role}_disabled_retiree"
-                if flag in totals and rng.randrange(4) == 0:
-                    for key in ("retired", "unable", "medical", "proof"):
-                        row[f"{role}_{key}"] = True
-                if flag in totals and not evaluate(totals[flag], row):
-                    row[f"{role}_disability_income"] = 0
+        _hints(row, case.sampling, totals, rng)
         _fill(row, totals)
         if any(c.op == "eq" and c.args[0].kind == "bool" for c in case.scope):
             for _ in range(6):

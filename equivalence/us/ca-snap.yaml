@@ -3,7 +3,7 @@ artifact: ca_snap
 axiom: snap_monthly_allotment
 policyengine: snap
 period: "2026-02"
-scope: February 2026 continuing California cases with 1 to 17 eligible nonstudent adults, with or without an elderly or disabled member, fully countable steady wages, rent and a verified heating bill or no utilities. Monthly amounts are nonnegative whole cents. Eligibility and take-up are given.
+scope: February 2026 continuing California cases with 1 to 17 eligible nonstudent adults, with or without an elderly or disabled member, fully countable steady wages, rent and a verified heating bill or no utilities. PolicyEngine assumes the state's energy payment for a household with an elderly or disabled member, and Axiom has no input for it. PolicyEngine's utility category is an input here, so its category formula isn't compared. Monthly amounts are nonnegative whole cents. Eligibility and take-up are given.
 sizes: [1, 17]
 gap: 1
 integer_inputs: [household_size]

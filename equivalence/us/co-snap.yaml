@@ -3,7 +3,7 @@ artifact: co_snap
 axiom: snap_monthly_allotment
 policyengine: snap
 period: "2026-02"
-scope: February 2026 continuing Colorado cases with 1 to 17 eligible nonstudent adults, with or without an elderly or disabled member, fully countable steady wages, rent and a verified heating bill or no utilities. A household with an elderly or disabled member has received the state's yearly energy payment. Monthly amounts are nonnegative whole cents. Eligibility and take-up are given.
+scope: February 2026 continuing Colorado cases with 1 to 17 eligible nonstudent adults, with or without an elderly or disabled member, fully countable steady wages, rent and a verified heating bill or no utilities. A household with an elderly or disabled member has received the state's yearly energy payment, and no other household has. PolicyEngine's utility category is an input here, so its category formula isn't compared. Monthly amounts are nonnegative whole cents. Eligibility and take-up are given.
 sizes: [1, 17]
 gap: 1
 integer_inputs: [household_size, average_rental_property_management_hours_per_week, child_support_payment_history_months]

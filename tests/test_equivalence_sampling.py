@@ -16,6 +16,7 @@ def test_linked_draws_and_signed_crossings(fixed):
     if not fixed:
         fields["y"] = {"min": -1, "sample": 1}
     case = SimpleNamespace(
+        sampling={},
         fields=fields,
         scope=[
             make("eq", total, make("add", x, y)),
@@ -40,6 +41,7 @@ def test_linked_draws_and_signed_crossings(fixed):
 def test_crossings_must_respect_input_bounds():
     x = variable("x")
     case = SimpleNamespace(
+        sampling={},
         fields={"x": {"sample": 1}},
         scope=[make("gte", x, 0)],
         label="bounded",
@@ -82,6 +84,7 @@ def test_signed_partition_and_linked_crossings(guard):
         make("gte", y, -4),
     ]
     case = SimpleNamespace(
+        sampling={},
         fields=fields,
         scope=scope,
         label="signed",

@@ -4,7 +4,7 @@ artifact: policies_income_tax_savers_credit_pipeline
 axiom: federal_savers_credit
 policyengine: savers_credit_potential
 period: "2026"
-scope: All five filing statuses, one filer or a joint couple aged 0 through 120, nonnegative completed amounts in cents. A person claimed elsewhere must be claimable.
+scope: All five filing statuses, one filer or a joint couple aged 0 through 120, nonnegative completed amounts in cents. A person claimed elsewhere must be claimable. No income is excluded under section 911, 931 or 933.
 gap: 1
 integer_inputs: [filing_status, primary_age_at_close_of_taxable_year, spouse_age_at_close_of_taxable_year]
 roles: Give the primary filer the head role and the second joint filer the spouse role, even for minors.

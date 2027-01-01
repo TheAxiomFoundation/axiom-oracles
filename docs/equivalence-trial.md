@@ -1,6 +1,6 @@
 # Equivalence check: a ten-rule trial
 
-A solver looks for a household where Axiom and PolicyEngine give different answers for the same rule. It either finds one, or shows that no such household exists within the stated scope.
+A solver looks for a household where Axiom and PolicyEngine give different answers for the same rule. It finds one, shows that the two translated formulas agree for every household in scope, or runs out of time.
 
 This page fixes the rules, the scoring and the decision before the first run.
 
@@ -9,13 +9,13 @@ This page fixes the rules, the scoring and the decision before the first run.
 | # | Rule | Role |
 |---|---|---|
 | 1 | SALT deduction | Known answers |
-| 2 | Saver's credit | Known answers |
+| 2 | Saver's credit before the tax limit | Known answers |
 | 3 | Arizona SNAP benefit amount | Known answers |
 | 4 | Net investment income tax | New |
 | 5 | Self-employment tax | New |
 | 6 | Additional Medicare tax | New |
 | 7 | Lifetime learning credit | New |
-| 8 | Credit for the elderly and disabled | New |
+| 8 | Credit for the elderly and disabled before the tax limit | New |
 | 9 | Colorado SNAP benefit amount | New |
 | 10 | California SNAP benefit amount | New |
 

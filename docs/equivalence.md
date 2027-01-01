@@ -21,15 +21,35 @@ axiom-oracles equivalence run az-snap -o "$(mktemp -d)/report.json"
 ```
 
 The directory must contain the compiled JSON files with top-level
-`artifact_format_version` 2. The control run used rulespec-us 8150309e and
+`artifact_format_version` 2. Compile each one from a rulespec-us checkout:
+
+```sh
+axiom-rules-engine compile --program <source file> --output <directory>/<output file>
+```
+
+| Rule | Source file in rulespec-us | Output file |
+|---|---|---|
+| `salt` | `us/policies/income_tax/salt_deduction_pipeline.yaml` | `policies_income_tax_salt_deduction_pipeline.json` |
+| `savers` | `us/policies/income_tax/savers_credit_pipeline.yaml` | `policies_income_tax_savers_credit_pipeline.json` |
+| `additional-medicare` | `us/policies/income_tax/additional_medicare_tax_pipeline.yaml` | `policies_income_tax_additional_medicare_tax_pipeline.json` |
+| `self-employment` | `us/policies/income_tax/self_employment_tax_pipeline.yaml` | `policies_income_tax_self_employment_tax_pipeline.json` |
+| `niit` | `us/policies/income_tax/net_investment_income_tax_pipeline.yaml` | `policies_income_tax_net_investment_income_tax_pipeline.json` |
+| `lifetime-learning` | `us/policies/income_tax/lifetime_learning_credit_pipeline.yaml` | `policies_income_tax_lifetime_learning_credit_pipeline.json` |
+| `elderly-disabled` | `us/policies/income_tax/elderly_disabled_credit_pipeline.yaml` | `policies_income_tax_elderly_disabled_credit_pipeline.json` |
+| `az-snap` | `us-az/policies/des/faa5/na-eligibility-and-benefit-determination/fy-2026-benefit-calculation.yaml` | `az_snap.json` |
+| `co-snap` | `us-co/policies/cdhs/snap/fy-2026-benefit-calculation.yaml` | `co_snap.json` |
+| `ca-snap` | `us-ca/policies/cdss/snap/fy-2026-benefit-calculation.yaml` | `ca_snap.json` |
+
+The SNAP rows use each state's benefit calculation alone. They aren't the
+programs in `programs/us-*/snap`, which bring in more eligibility rules.
+
+The control run used rulespec-us 8150309e and
 engine 98af0dce. The report records the commit you pass and the hashes
 of the binary and artifact. It can't check that the artifact was compiled from
 that commit, so compile and run together. A result holds for that commit only.
 Keep SNAP reports outside the repository for the maintainers.
 
-For `elderly-disabled`, compile `us/policies/income_tax/elderly_disabled_credit_pipeline.yaml`
-as `policies_income_tax_elderly_disabled_credit_pipeline.json`. Run it locally.
-The comparison stops at section 22 potential, before the section 26 tax limit.
+For `elderly-disabled`, the comparison stops at section 22 potential, before the section 26 tax limit.
 Only filers enter the member list. Disability facts describe retirement.
 The pipeline and statute use separate names for the same empty service-injury
 payment list. Supply completed AGI and taxable Social Security. Include only
@@ -50,7 +70,8 @@ Each run writes `reports/equivalence-<rule>.json` or the file selected with
 missing known difference, a replay failure, incomplete checks or Unknown
 give a nonzero exit. The `comparison` field records the replay outcome
 separately so an interrupted mutation audit cannot turn it into a passing run.
-The timeout applies per solver query. A timeout never supplies evidence of
+The timeout applies per solver query. The mutation audit asks an undecided
+query once more with four times the limit. A timeout never supplies evidence of
 agreement.
 
 ## Adding a rule
@@ -71,15 +92,30 @@ Use the following conventions.
   absent-spouse values. An `enum` pair maps false and true to category names.
   A bare Axiom input name supplies the same value to every module that
   references it. Use this only when all those inputs mean the same thing.
+* If an input has `person: true`, give `absent_spouse` the value for a return
+  without a spouse, with one reason for the block.
+* `title`, `grid`, `roles` and `related` are notes for the reader. The
+  program doesn't use them. A test checks that `grid` names an existing
+  comparison of the same rule.
+* `audit` names other PolicyEngine results that must equal the compared one
+  in every replay.
+* Use `sampling` if random households almost never meet the constraints.
+  `often_zero` sets an input to zero half the time. `not_both` zeroes the second
+  input of a pair if the first isn't zero. `share` gives the spouse part of a
+  joint pool. `flags` sometimes makes all the facts behind a flag true, and
+  zeroes the amount that the flag allows when it's false. The
+  constraints still decide which households count.
 * Give every fixed value a reason. Use `members` for repeated relation
   rows, or `empty` with a reason for each empty relation. Member facts
   can refer to a shared input, a `{role}_` input or the corresponding
   `{role}_is_tax_unit_head` and `{role}_is_tax_unit_spouse` flags.
 * List intermediate PolicyEngine variable names and parameter files or
-  subtrees, omitting input and output variables from `variables`. The loader
+  subtrees, omitting input and output variables from `variables`. Omit
+  `tax_unit_role_input`, `is_tax_unit_head` and `is_tax_unit_spouse` too,
+  which are always added. Any repeat is refused. The loader
   builds the scoped translation from these files. The independent replay
   uses the entire installed country package.
-* Put each known issue in `known`. Use a prefix expression in `when`
+* Put each known issue in `known` with a `reason`. Use a prefix expression in `when`
   over the named inputs and answers. `region_variables` can name recorded
   PolicyEngine tax-unit results or filer flags for these predicates. An
   absent spouse has false flags. Use `max_gap` for an absolute rounding
@@ -93,9 +129,7 @@ Use the following conventions.
 
 ## Lifetime learning credit
 
-Compile `us/policies/income_tax/lifetime_learning_credit_pipeline.yaml` as
-`policies_income_tax_lifetime_learning_credit_pipeline.json`. The comparison
-uses the allowed credit after phaseout and earlier credits. It keeps the
+The comparison uses the allowed credit after phaseout and earlier credits. It keeps the
 two joint filers' expenses and elections separate. Axiom takes tuition
 before aid and PolicyEngine takes the linked net amount. Both filers must
 meet the ID test in this comparison. That convention leaves the mixed-ID

@@ -156,8 +156,8 @@ def test_filer_facts_and_mixed_elections(joint):
 
 def test_product_relaxation_preserves_order_and_rechecks_candidates():
     z3 = pytest.importorskip("z3")
-    from axiom_oracles.equivalence.solver import Search, check, products
     from axiom_oracles.equivalence.rules import Case
+    from axiom_oracles.equivalence.solver import Search, check, products
 
     x, y, z = z3.Reals("x y z")
     assert check(products(z3.And(x >= 0, y <= z, x * y > z * x)), 2000)[0] is None

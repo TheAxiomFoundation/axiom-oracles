@@ -1,6 +1,7 @@
 """Exercise the mutation audit and CLI with a synthetic comparison."""
 
 import json
+import os
 from contextlib import nullcontext
 from types import SimpleNamespace
 
@@ -14,8 +15,9 @@ from axiom_oracles.equivalence.rules import Case
 
 
 def trial(tmp_path, monkeypatch, status, failures, *, stop_before=None, flags=()):
-    pytest.importorskip("z3")
-    pytest.importorskip("cvc5")
+    if not os.environ.get("AXIOM_REQUIRE_SOLVERS"):
+        pytest.importorskip("z3")
+        pytest.importorskip("cvc5")
     from axiom_oracles.equivalence import solver
 
     x = variable("x")
@@ -196,33 +198,6 @@ def test_failed_final_write_keeps_last_checkpoint(tmp_path, monkeypatch):
     assert isinstance(result.exception, ValueError)
     assert json.loads(path.read_text()) == pending
     assert list(tmp_path.iterdir()) == [path]
-
-
-def test_serial_country_session_starts_lazily_and_closes(monkeypatch):
-    from contextlib import contextmanager
-
-    events = []
-
-    @contextmanager
-    def fresh():
-        events.append("open")
-        try:
-            yield object()
-        finally:
-            events.append("close")
-
-    monkeypatch.setattr(run, "_fresh_country", fresh)
-    with run.country_session():
-        assert not events
-        with run.country_worker() as first:
-            pass
-        with run.country_worker() as second:
-            assert second is first
-        assert events == ["open"]
-    assert events == ["open", "close"]
-    with run.country_worker() as third:
-        assert third is not first
-    assert events == ["open", "close"] * 2
 
 
 def test_country_progress_distinguishes_wait_from_worker_timeout(capsys):

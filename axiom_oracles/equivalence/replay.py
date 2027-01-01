@@ -189,7 +189,8 @@ def _pe_batch(spec, system, rows, simulate):
                     value = list(enum)[int(value)].name
                 elif isinstance(value, Fraction):
                     value = int(value) if v.value_type is int else float(value)
-                    if v.value_type is float and target_period != period:
+                    # Core divides a yearly flow by twelve and keeps a stock.
+                    if v.quantity_type == "flow" and target_period != period:
                         value *= 12
                 record[name] = {target_period: value}
 

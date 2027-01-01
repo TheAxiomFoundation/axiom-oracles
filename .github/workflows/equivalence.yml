@@ -67,6 +67,54 @@ jobs:
           path: programs
           retention-days: 3
 
+  # The ordinary suites install no PolicyEngine, so they skip these tests.
+  readers:
+    needs: compile
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - &checkout
+        uses: actions/checkout@v4
+
+      - &uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - &programs
+        uses: actions/download-artifact@v4
+        with:
+          name: programs
+          path: programs
+
+      # The policyengine extra pins an older release for the other suites.
+      - &install
+        name: Install the solvers and PolicyEngine
+        run: |
+          uv venv --python 3.14
+          uv pip install -e ".[solver]"
+          # Verify the recorded wheels, in case PyPI drops them from its index.
+          pin=$(uv run --no-sync python -m axiom_oracles.pinned_artifacts "policyengine-us==2.276.19")
+          core_pin=$(uv run --no-sync python -m axiom_oracles.pinned_artifacts "policyengine-core==3.63.0")
+          uv pip install --exclude-newer 2026-12-29 "$pin" "$core_pin"
+
+      - name: Test the readers against the installed programs
+        env:
+          AXIOM_REQUIRE_SOLVERS: "1"
+          AXIOM_EQUIVALENCE_ENGINE: programs/axiom-rules-engine
+          AXIOM_EQUIVALENCE_ARTIFACTS: programs
+        run: |
+          set -euo pipefail
+          chmod +x "$AXIOM_EQUIVALENCE_ENGINE"
+          uv pip install pytest
+          for file in tests/test_equivalence*.py; do
+            uv run --no-sync python -m pytest -q -rs "$file" | tee -a "$RUNNER_TEMP/tests.txt"
+          done
+          if grep -q "^SKIPPED" "$RUNNER_TEMP/tests.txt"; then
+            echo "A test was skipped here, where nothing should be missing."
+            exit 1
+          fi
+
   compare:
     needs: compile
     runs-on: ubuntu-latest
@@ -76,26 +124,10 @@ jobs:
       matrix:
         rule: [salt, savers, additional-medicare, self-employment, niit, lifetime-learning, elderly-disabled]
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: astral-sh/setup-uv@v5
-        with:
-          enable-cache: true
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: programs
-          path: programs
-
-      # The policyengine extra pins an older release for the other suites.
-      - name: Install the solvers and PolicyEngine
-        run: |
-          uv venv --python 3.14
-          uv pip install -e ".[solver]"
-          # Verify the recorded wheels, in case PyPI drops them from its index.
-          pin=$(uv run --no-sync python -m axiom_oracles.pinned_artifacts "policyengine-us==2.276.19")
-          core_pin=$(uv run --no-sync python -m axiom_oracles.pinned_artifacts "policyengine-core==3.63.0")
-          uv pip install --exclude-newer 2026-12-29 "$pin" "$core_pin"
+      - *checkout
+      - *uv
+      - *programs
+      - *install
 
       - name: Compare
         env:

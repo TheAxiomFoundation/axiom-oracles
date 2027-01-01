@@ -7,7 +7,8 @@ period: "2026"
 scope: >-
   All five statuses, filer students at eligible institutions, MAGI from
   -$1 million and no duplicate deductions. Both filers can have tuition,
-  tax-free aid and different credit choices. No Form 8978 adjustment.
+  tax-free aid and different credit choices. A nonresident without a joint
+  return election files as single or separately. No Form 8978 adjustment.
   PolicyEngine automatically prefers AOTC when eligible.
 gap: 1
 integer_inputs: [filing_status, aotc_prior_year_election_count]
@@ -198,7 +199,7 @@ constraints:
   - [or, [not, resident_election], nonresident]
   - [or, [not, resident_election], [eq, filing_status, 1], [eq, filing_status, 2]]
   - [eq, alien_bar, [and, nonresident, [not, resident_election]]]
-  - [or, [not, alien_bar], [ne, filing_status, 1]]
+  - [or, [not, alien_bar], [eq, filing_status, 0], [eq, filing_status, 2]]
   - [eq, identified, [and, primary_ssn, [or, [ne, filing_status, 1], spouse_ssn]]]
   - [or, [not, primary_claimed], [and, primary_claimable, [not, primary_filing_exception]]]
   - [or, [not, spouse_claimed], [and, spouse_claimable, [not, spouse_filing_exception]]]
@@ -242,8 +243,10 @@ region_variables:
   credit_limit: lifetime_learning_credit_credit_limit
 known:
   - issue: rulespec-us#4081
+    reason: Axiom gives the credit to a student whom someone else claims as a dependent.
     when: [and, [or, primary_claimed, spouse_claimed], [eq, policyengine, 0], [gt, axiom, 0]]
   - issue: "default: PolicyEngine takes the American opportunity credit unless the user enters otherwise"
+    reason: An eligible student may choose the lifetime learning credit instead. PolicyEngine then gives none for that student.
     when: &election
       - and
       - [gt, axiom, policyengine]
@@ -251,6 +254,7 @@ known:
         - [and, primary_llc, [gt, primary_net_tuition, 0], primary_aotc_eligible]
         - [and, spouse_llc, [gt, spouse_net_tuition, 0], spouse_aotc_eligible]
   - issue: rulespec-us#1476
+    reason: Axiom doesn't take the elderly and disabled credit off the tax limit first, so its credit can be larger by up to that amount.
     when:
       - and
       - [not, [or, primary_claimed, spouse_claimed]]
