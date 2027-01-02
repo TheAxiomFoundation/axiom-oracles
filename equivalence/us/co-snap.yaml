@@ -1,0 +1,111 @@
+title: Colorado SNAP monthly benefit
+artifact: co_snap
+axiom: snap_monthly_allotment
+policyengine: snap
+period: "2026-02"
+scope: February 2026 continuing Colorado cases with 1 to 17 eligible nonstudent adults, with or without an elderly or disabled member, fully countable steady wages, rent and a verified heating bill or no utilities. A household with an elderly or disabled member has received the state's yearly energy payment, and no other household has. PolicyEngine's utility category is an input here, so its category formula isn't compared. Monthly amounts are nonnegative whole cents. Eligibility and take-up are given.
+sizes: [1, 17]
+gap: 1
+integer_inputs: [household_size, average_rental_property_management_hours_per_week, child_support_payment_history_months]
+roles: Each adult heads a separate tax unit in the same SNAP household.
+limits: {axiom: 0, policyengine: 1}
+audit: [snap_allotment_before_eligibility]
+inputs:
+  size:
+    axiom: [household_size]
+    pe: [snap_unit_size, spm_unit_size]
+    meaning: Everyone lives together, qualifies and counts for the utility allowance.
+  wages:
+    axiom: [snap_countable_earned_income]
+    pe: [snap_earned_income]
+    meaning: Monthly wages are all countable with no work-study or self-employment income.
+    sample: 13000
+  rent:
+    axiom: [household_shelter_costs_incurred]
+    pe: [housing_cost]
+    meaning: Rent is the only housing cost and the annual PolicyEngine amount covers twelve equal months.
+    sample: 6000
+  heating:
+    kind: bool
+    axiom: [household_incurred_or_anticipated_heating_or_cooling_costs_separate_from_rent_or_mortgage]
+    meaning: A separate verified heating bill qualifies for the standard utility allowance.
+  qualifying:
+    kind: bool
+    axiom: [household_received_leap_or_e_ebt_payment_within_previous_12_months]
+    pe: [has_snap_elderly_disabled_member]
+    meaning: An elderly or disabled member lives in the household, which has then received Colorado's LEAP or Energy EBT payment. PolicyEngine assumes that payment and Axiom asks for it.
+  allowance:
+    kind: bool
+    pe: [snap_utility_allowance_type]
+    enum: [NONE, SUA]
+    meaning: PolicyEngine's own category formula gives the standard allowance for a heating bill, and to these members without one because it assumes the state's energy payment. The reader can't record that formula, so its result is linked here.
+fixed:
+  - value: true
+    reason: Eligibility and take-up are assumed. Colorado uses snap_monthly_allotment for these continuing cases.
+    pe: [is_snap_eligible, takes_up_snap_if_eligible]
+  - value: 1
+    reason: No expenses are apportioned to ineligible members.
+    pe: [snap_expense_counted_share]
+  - value: 0
+    reason: Wages only, no rental business, gifts, trusts, transfers, windfalls, care, support or medical costs.
+    axiom: [rental_property_business_costs, rental_property_gross_income, average_rental_property_management_hours_per_week, assistance_payments, retirement_disability_payments, direct_support_and_alimony_payments, sponsor_income_deemed_to_household, vacation_sick_or_bonus_pay, nonprofit_gifts_received_in_fiscal_quarter, gifts_from_other_sources, other_gain_or_benefit_payments, trust_fund_withdrawals, available_trust_dividends, household_member_allocated_lottery_or_gambling_winnings, dependent_care_expenses_paid, dependent_care_reimbursed_or_paid_by_other_program, child_support_payment_history_months, average_monthly_child_support_paid, estimated_monthly_child_support_paid, total_medical_expenses]
+    pe: [snap_unearned_income, snap_child_support_gross_income_deduction, snap_dependent_care_deduction, snap_child_support_deduction, snap_excess_medical_expense_deduction]
+  - value: false
+    reason: Continuing housed adults with no other income sources, care or support claims, other energy aid, shared costs, special billing or other utilities.
+    axiom: [sponsored_noncitizen_household, vacation_sick_or_bonus_pay_after_terminated_employment, vacation_sick_or_bonus_pay_received_in_installments, gifts_from_other_sources_can_be_anticipated, substantial_lottery_or_gambling_winnings_received, dependent_care_expense_necessary_for_work_or_training, child_support_payment_verified, all_household_members_experiencing_homelessness, homeless_household_free_shelter_all_month, homeless_household_has_shelter_costs, verified_higher_homeless_shelter_costs, private_rental_housing_landlord_bills_heating_or_cooling_separately, household_shares_residence_and_pays_portion_of_heating_or_cooling_cost, public_housing_responsible_for_excess_heating_or_cooling_costs, irregular_heating_or_cooling_costs_between_billing_periods, household_pays_electricity_utility_cost, household_pays_water_utility_cost, household_pays_sewer_utility_cost, household_pays_trash_utility_cost, household_pays_cooking_fuel_utility_cost, household_pays_telephone_service_cost, initial_application_month]
+    pe: [is_homeless, md_snap_elderly_present]
+  - value: 0
+    reason: No lesser utility category, emergency allotment or District of Columbia supplement applies.
+    pe: [snap_limited_utility_allowance, snap_individual_utility_allowance, snap_emergency_allotment, dc_snap_temporary_local_benefit]
+  - value: CO
+    reason: Colorado is both the state and its utility region.
+    pe: [state_code_str, snap_utility_region_str]
+  - value: CONTIGUOUS_US
+    reason: Colorado belongs to the contiguous states for deductions and allotments.
+    pe: [snap_region_str, state_group_str]
+  - value: false
+    reason: Colorado's standard utility allowance does not vary by household size.
+    pe: [snap_standard_utility_allowance_by_household_size]
+members:
+  relation: us:statutes/7/2012/j#relation.member_of_household
+  facts: {snap_member_is_elderly_or_disabled: qualifying}
+  reason: Every row carries the household's answer because both programs ask only whether any member qualifies.
+constraints:
+  - [eq, allowance, [or, heating, qualifying]]
+parameters:
+  - gov.usda.snap.income.deductions.allowed
+  - gov.usda.snap.income.deductions.earned_income
+  - gov.usda.snap.income.deductions.standard
+  - gov.usda.snap.income.deductions.excess_shelter_expense
+  - gov.usda.snap.income.deductions.utility.standard
+  - gov.usda.snap.expected_contribution
+  - gov.usda.snap.low_allotment_uplift
+  - gov.usda.snap.min_allotment
+  - gov.usda.snap.max_allotment
+  - gov.usda.snap.abolish_snap
+  - gov.usda.snap.emergency_allotment
+  - gov.states.md.usda.snap.min_allotment
+  - gov.states.dc.dhs.snap.min_allotment
+  - gov.states.nj.snap
+variables:
+  - snap_if_takes_up
+  - snap_normal_allotment
+  - snap_allotment_before_eligibility
+  - snap_federal_allotment_before_eligibility
+  - snap_expected_contribution
+  - snap_max_allotment
+  - snap_min_allotment
+  - snap_gross_income
+  - snap_net_income
+  - snap_deductions
+  - snap_earned_income_deduction
+  - snap_standard_deduction
+  - snap_excess_shelter_expense_deduction
+  - snap_net_income_pre_shelter
+  - snap_utility_allowance
+  - snap_standard_utility_allowance
+known:
+  - issue: policyengine-us#11718
+    related: [rulespec-us#1302, rulespec-us#4094, rulespec-us#4476]
+    reason: Rounding can move the monthly benefit by at most one dollar in either direction.
+    max_gap: 1

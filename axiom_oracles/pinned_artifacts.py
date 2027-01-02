@@ -152,6 +152,17 @@ PRUNED_ARTIFACTS: tuple[PinnedArtifact, ...] = (
         found_in="PyPI JSON API, 2026-12-14",
     ),
     PinnedArtifact(
+        name="policyengine-us",
+        version="2.276.19",
+        url=(
+            "https://files.pythonhosted.org/packages/b3/25/"
+            "ea96dbf31a99591182a3b22503eac92a2ca12b552ba55765860bfda9780c/"
+            "policyengine_us-2.276.19-py3-none-any.whl"
+        ),
+        sha256="be12bebf15b9c7d0977f8bbb6f4e5b81ad803d6909e09f438c4386086a49abdd",
+        found_in="PyPI JSON API, 2026-12-29",
+    ),
+    PinnedArtifact(
         name="policyengine-core",
         version="3.49.8",
         url=(
@@ -161,6 +172,17 @@ PRUNED_ARTIFACTS: tuple[PinnedArtifact, ...] = (
         ),
         sha256="aeb6a81866724ec7cb8e23dff0a2a01b657a9924bf955e02a2d24b1f4f179954",
         found_in="PyPI JSON API, 2026-12-14",
+    ),
+    PinnedArtifact(
+        name="policyengine-core",
+        version="3.63.0",
+        url=(
+            "https://files.pythonhosted.org/packages/e1/7d/"
+            "fcec59ea919cc6c644aa45ceaf78047403e8356bf687ef622934520fd373/"
+            "policyengine_core-3.63.0-py3-none-any.whl"
+        ),
+        sha256="1c7f89021ca6ac31fbb2067682a5d136bbf5943d666a80634d184aa1b91a12e2",
+        found_in="PyPI JSON API, 2026-12-29",
     ),
     PinnedArtifact(
         name="spm-calculator",

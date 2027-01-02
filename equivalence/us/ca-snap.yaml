@@ -1,0 +1,117 @@
+title: California SNAP monthly benefit
+artifact: ca_snap
+axiom: snap_monthly_allotment
+policyengine: snap
+period: "2026-02"
+scope: February 2026 continuing California cases with 1 to 17 eligible nonstudent adults, with or without an elderly or disabled member, fully countable steady wages, rent and a verified heating bill or no utilities. PolicyEngine assumes the state's energy payment for a household with an elderly or disabled member, and Axiom has no input for it. PolicyEngine's utility category is an input here, so its category formula isn't compared. Monthly amounts are nonnegative whole cents. Eligibility and take-up are given.
+sizes: [1, 17]
+gap: 1
+integer_inputs: [household_size]
+roles: Each adult heads a separate tax unit in the same SNAP household.
+limits: {axiom: 0, policyengine: 1}
+audit: [snap_allotment_before_eligibility]
+inputs:
+  size:
+    axiom: [household_size]
+    pe: [snap_unit_size, spm_unit_size]
+    meaning: Everyone lives together, qualifies and counts for the utility allowance.
+  wages:
+    axiom: [snap_gross_monthly_earned_income]
+    pe: [snap_earned_income]
+    meaning: Monthly wages are all countable with no work-study or self-employment income.
+    sample: 13000
+  rent:
+    axiom: [household_shelter_costs_incurred]
+    pe: [housing_cost]
+    meaning: Rent is the only housing cost and the annual PolicyEngine amount covers twelve equal months.
+    sample: 6000
+  heating:
+    kind: bool
+    axiom: [household_has_heating_and_cooling_costs_separate_from_rent_or_mortgage]
+    meaning: A separate heating bill is the only possible bill.
+  qualifying:
+    kind: bool
+    pe: [has_snap_elderly_disabled_member]
+    meaning: An elderly or disabled member lives in the household, and California has made its yearly energy payment to it (CDSS ACL 25-68). PolicyEngine assumes that payment and Axiom's rule has no input for it.
+  allowance:
+    kind: bool
+    pe: [snap_utility_allowance_type]
+    enum: [NONE, SUA]
+    meaning: PolicyEngine's own category formula gives the standard allowance for a heating bill, and to these members without one because it assumes the state's energy payment. The reader can't record that formula, so its result is linked here.
+fixed:
+  - value: true
+    reason: Continuing eligible participants. Axiom uses the monthly amount inside the eligibility gate.
+    pe: [is_snap_eligible, takes_up_snap_if_eligible]
+  - value: true
+    reason: California fixtures round the contribution up under 7 CFR 273.10(e)(2)(ii)(A)(1).
+    axiom: [state_agency_rounds_thirty_percent_net_income_up]
+  - value: 1
+    reason: No expenses are apportioned to ineligible members.
+    pe: [snap_expense_counted_share]
+  - value: 0
+    reason: No unearned income, exclusions, care costs, medical bills, child support, homeless deduction, other energy aid or first-month proration.
+    axiom: [snap_allowable_monthly_child_support_payments, snap_allowable_monthly_dependent_care_expenses, snap_claimed_homeless_shelter_deduction, snap_income_exclusions, snap_total_medical_expenses, snap_total_monthly_unearned_income]
+    pe: [snap_unearned_income, snap_child_support_gross_income_deduction, snap_dependent_care_deduction, snap_child_support_deduction, snap_excess_medical_expense_deduction]
+  - value: false
+    reason: No homeless members, other energy aid or utilities other than the possible heating bill.
+    axiom: [household_entitled_to_excess_medical_deduction, household_initial_month]
+    pe: [is_homeless, md_snap_elderly_present]
+  - value: 0
+    reason: No lesser utility category, emergency allotment or District of Columbia supplement applies.
+    pe: [snap_limited_utility_allowance, snap_individual_utility_allowance, snap_emergency_allotment, dc_snap_temporary_local_benefit]
+  - value: CA
+    reason: California is both the state and its utility region.
+    pe: [state_code_str, snap_utility_region_str]
+  - value: CONTIGUOUS_US
+    reason: California belongs to the contiguous states for deductions and allotments.
+    pe: [snap_region_str, state_group_str]
+  - value: false
+    reason: California has one statewide SUA for all sizes.
+    pe: [snap_standard_utility_allowance_by_household_size]
+members:
+  relation: us:statutes/7/2012/j#relation.member_of_household
+  facts: {snap_member_is_elderly_or_disabled: qualifying}
+  reason: Every row carries the household's answer because both programs ask only whether any member qualifies.
+constraints:
+  - [eq, allowance, [or, heating, qualifying]]
+parameters:
+  - gov.usda.snap.income.deductions.allowed
+  - gov.usda.snap.income.deductions.earned_income
+  - gov.usda.snap.income.deductions.standard
+  - gov.usda.snap.income.deductions.excess_shelter_expense
+  - gov.usda.snap.income.deductions.utility.standard
+  - gov.usda.snap.expected_contribution
+  - gov.usda.snap.low_allotment_uplift
+  - gov.usda.snap.min_allotment
+  - gov.usda.snap.max_allotment
+  - gov.usda.snap.abolish_snap
+  - gov.usda.snap.emergency_allotment
+  - gov.states.md.usda.snap.min_allotment
+  - gov.states.dc.dhs.snap.min_allotment
+  - gov.states.nj.snap
+variables:
+  - snap_if_takes_up
+  - snap_normal_allotment
+  - snap_allotment_before_eligibility
+  - snap_federal_allotment_before_eligibility
+  - snap_expected_contribution
+  - snap_max_allotment
+  - snap_min_allotment
+  - snap_gross_income
+  - snap_net_income
+  - snap_deductions
+  - snap_earned_income_deduction
+  - snap_standard_deduction
+  - snap_excess_shelter_expense_deduction
+  - snap_net_income_pre_shelter
+  - snap_utility_allowance
+  - snap_standard_utility_allowance
+known:
+  - issue: policyengine-us#11718
+    reason: Check the one-dollar rounding bound in both directions.
+    max_gap: 1
+  # At most $200. The quick proof treats whole dollars as real numbers, so
+  # the limit reads as less than $201.
+  - issue: rulespec-us#4101
+    reason: Axiom has no route to the allowance through the energy payment. The $663 allowance can raise the benefit by 30 percent of itself, plus rounding.
+    when: [and, qualifying, [not, heating], [gt, policyengine, axiom], [lt, [sub, policyengine, axiom], 201]]

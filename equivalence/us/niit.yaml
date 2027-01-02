@@ -1,0 +1,240 @@
+# Free next: excess business losses, section 911 adjustments and excluded
+# distributions when the guard permits, then trading-business income.
+# Both finals measure individual section 1411 tax after the MAGI and net
+# income limits. Keep a source that only one program
+# counts visible at the input level.
+title: Net investment income tax on individual returns
+grid: us-niit-grid
+artifact: policies_income_tax_net_investment_income_tax_pipeline
+axiom: federal_net_investment_income_tax
+policyengine: net_investment_income_tax
+period: "2026"
+scope: >-
+  All five statuses, a nonresident only as single or separate, completed AGI from -$1 million, separately classified
+  investments and currently allowed expenses. Each signed source can lose
+  $250,000 per person, with no excess business loss. Capital losses can
+  exceed the current deduction limit.
+  Investment interest is fully deductible by itemizers. No foreign adjustments,
+  section 1401(b) income, active business dispositions, trading-business income
+  or separately reported income on working capital. This leaves out Axiom's
+  open faults in rulespec-us#1052. Payouts from retirement plans are zero, and a
+  net capital loss reaches Axiom only as the allowed deduction, never as a
+  negative gain, so the result says nothing about either.
+gap: 1
+integer_inputs: [filing_status]
+roles: Each filer owns separate investments. Only a joint return combines two filers.
+limits: {axiom: 0, policyengine: 0.03}
+inputs:
+  filing_status:
+    axiom: [filing_status]
+    pe: [filing_status]
+    meaning: Give both programs the actual return category including qualifying surviving spouse.
+  agi:
+    axiom: [adjusted_gross_income]
+    pe: [adjusted_gross_income]
+    meaning: Use signed return AGI including investment items once and all other income and adjustments before the NIIT modifications.
+    min: -1000000
+    sample: 900000
+  nonresident:
+    kind: bool
+    axiom: [is_nonresident_alien]
+    meaning: Axiom asks whether the filer is a nonresident alien for section 1411 while PE has no such test on this path.
+  interest:
+    person: true
+    pe: [taxable_interest_income]
+    meaning: Include each filer's taxable investment interest receipts including any interest on working capital.
+    sample: 60000
+  interest_total:
+    axiom: [taxable_interest_income]
+    meaning: Axiom takes the return total of the same taxable interest.
+    sample: 120000
+  dividends:
+    person: true
+    pe: [ordinary_dividend_income]
+    meaning: Use each filer's ordinary dividends including the qualified portion once.
+    sample: 50000
+  dividend_total:
+    axiom: [dividend_income]
+    meaning: Axiom takes the combined dividend amount included in investment income.
+    sample: 100000
+  annuity:
+    person: true
+    pe: [taxable_pension_income]
+    meaning: Restrict PE's broader taxable pension field to taxable nonqualified investment annuities.
+    sample: 30000
+  annuity_total:
+    axiom: [annuity_income]
+    meaning: Axiom includes both filers' taxable investment annuities after recovery of basis.
+    sample: 60000
+  rent:
+    person: true
+    pe: [rental_income]
+    meaning: Enter currently allowed net passive rental income or loss excluding farm rentals.
+    min: -250000
+    sample: 120000
+  farm_rent:
+    person: true
+    pe: [farm_rent_income]
+    meaning: Keep passive farm rent net of allowed expenses separate from other rentals.
+    min: -250000
+    sample: 80000
+  rents_gross:
+    axiom: [rental_income]
+    meaning: Axiom takes gross rent from both rental categories before separately reported allowable expenses.
+    sample: 400000
+  rent_costs:
+    meaning: These are the allowed rental deductions already taken against the two PE rent amounts.
+    sample: 250000
+  passive:
+    person: true
+    pe: [passive_partnership_s_corp_income]
+    meaning: Use net passive partnership and S corporation income or loss excluding rents and self-employment earnings.
+    min: -250000
+    sample: 100000
+  passive_gross:
+    axiom: [passive_activity_business_income]
+    meaning: Axiom takes the return's passive business income before the separately supplied deductions.
+    sample: 200000
+  passive_costs:
+    meaning: These allowed costs reduce the gross passive business amount to the net amounts PE receives.
+    sample: 100000
+  royalties:
+    person: true
+    pe: [estate_income]
+    meaning: Limit each beneficiary's Schedule E estate or trust income to net investment royalties without a code H adjustment.
+    min: -250000
+    sample: 60000
+  royalties_gross:
+    axiom: [royalty_income]
+    meaning: Axiom takes the same pass-through royalties before the separately reported expenses.
+    sample: 120000
+  royalty_costs:
+    meaning: These allowed royalty expenses have already reduced PE's estate income.
+    sample: 100000
+  short_term:
+    person: true
+    pe: [short_term_capital_gains]
+    meaning: Use each filer's signed Schedule D short-term result from included investments.
+    min: -250000
+    sample: 250000
+  long_term:
+    person: true
+    pe: [long_term_capital_gains]
+    meaning: Use each filer's signed long-term result excluding distributions reported separately.
+    min: -250000
+    sample: 250000
+  distributions:
+    person: true
+    pe: [non_sch_d_capital_gains]
+    meaning: Add each filer's capital gain distributions only to the extent omitted from the two Schedule D inputs.
+    sample: 40000
+  gain:
+    axiom: [taxable_net_gain_from_dispositions_after_active_partnership_s_corporation_exception]
+    meaning: Axiom takes nonnegative net gain on the combined investment dispositions.
+    sample: 600000
+  allowed_loss:
+    meaning: An allowable net capital loss goes in Axiom's deductions and is already reflected in PE's signed gains.
+    max: 3000
+    sample: 3000
+  excess_loss:
+    meaning: Any net capital loss above the current section 1211(b) limit stays out of Axiom's allowed deductions but remains in PE's Schedule D inputs.
+    sample: 100000
+  borrowing_cost:
+    person: true
+    pe: [investment_interest_expense]
+    meaning: Include only interest actually deductible on debt used to buy taxable bonds.
+    sample: 20000
+  deductions:
+    axiom: [allocable_investment_deductions]
+    meaning: Axiom takes all properly allocable deductions once including costs already netted against PE income and deductible investment interest.
+    sample: 500000
+fixed:
+  - value: true
+    axiom: [is_individual, niit_income_categories_are_disjoint_post_classification_amounts]
+    reason: Compare individuals with each investment item classified once, as required by the pipeline.
+  - value: false
+    axiom: [trust_all_unexpired_interests_devoted_to_section_170_c_2_B_purposes]
+    reason: Beneficiaries file individual returns, so the charitable trust exception cannot apply.
+  - value: 0
+    axiom: [investment_of_working_capital_income, qualified_plan_distributions, self_employment_income_subject_to_1401_b]
+    reason: Axiom requires working capital in its ordinary category and rejects nonzero plan distributions or section 1401(b) amounts.
+  - value: 0
+    axiom:
+      - elected_foreign_earned_income_exclusion_amount
+      - deduction_under_subtitle_before_section_911_double_benefit_denial
+      - deduction_properly_allocable_or_chargeable_to_amounts_excluded_under_subsection_a
+      - exclusion_from_gross_income_under_subtitle_before_section_911_double_benefit_denial
+      - exclusion_properly_allocable_or_chargeable_to_amounts_excluded_under_subsection_a
+    pe: [niit_magi_section_911_addition]
+    reason: Axiom requires both section 911 adjustments to vanish, so use no foreign exclusion or associated deduction.
+  - value: 0
+    axiom: [financial_trading_business_income]
+    reason: PE has no distinct dealer or trading-business input in this NIIT source list.
+  - value: 0
+    pe: [estate_income_net_investment_income_adjustment]
+    reason: Only investment royalties pass through, with no K-1 code H adjustment to income or MAGI.
+  - value: 0
+    pe: [net_investment_income_excess_business_loss]
+    reason: Use currently allowed amounts without a section 461(l) addback since Axiom takes only allowable deductions.
+absent_spouse:
+  reason: Only the actual filers own the amounts included on this return.
+  interest: 0
+  dividends: 0
+  annuity: 0
+  rent: 0
+  farm_rent: 0
+  passive: 0
+  royalties: 0
+  short_term: 0
+  long_term: 0
+  distributions: 0
+  borrowing_cost: 0
+constraints:
+  - [or, [not, nonresident], [eq, filing_status, 0], [eq, filing_status, 2]]
+  - [eq, interest_total, [add, primary_interest, spouse_interest]]
+  - [eq, dividend_total, [add, primary_dividends, spouse_dividends]]
+  - [eq, annuity_total, [add, primary_annuity, spouse_annuity]]
+  - [eq, rents_gross, [add, primary_rent, spouse_rent, primary_farm_rent, spouse_farm_rent, rent_costs]]
+  - [eq, passive_gross, [add, primary_passive, spouse_passive, passive_costs]]
+  - [eq, royalties_gross, [add, primary_royalties, spouse_royalties, royalty_costs]]
+  # Reconcile signed Schedule D amounts to completed gain and allowed loss
+  # under section 1211(b) and 26 CFR 1.1411-4(d)(2), (d)(3)(ii) Example 1.
+  - [eq, [sub, gain, [add, allowed_loss, excess_loss]], [add, primary_short_term, spouse_short_term, primary_long_term, spouse_long_term, primary_distributions, spouse_distributions]]
+  - [or, [eq, gain, 0], [and, [eq, allowed_loss, 0], [eq, excess_loss, 0]]]
+  - [or, [ne, filing_status, 2], [lte, allowed_loss, 1500]]
+  - [or, [eq, excess_loss, 0], [eq, allowed_loss, 3000], [and, [eq, filing_status, 2], [eq, allowed_loss, 1500]]]
+  - [lte, [add, primary_borrowing_cost, spouse_borrowing_cost], interest_total]
+  - [eq, deductions, [add, rent_costs, passive_costs, royalty_costs, allowed_loss, primary_borrowing_cost, spouse_borrowing_cost]]
+parameters:
+  - gov.irs.investment.income.sources
+  - gov.irs.investment.net_investment_income_tax
+  - gov.irs.ald.loss.capital.max
+variables:
+  - niit_magi
+  - is_tax_unit_dependent
+  - net_investment_income
+  - dividend_income
+  - estate_net_investment_income
+  - estate_income_niit_magi_adjustment
+  - net_capital_gains
+  - filer_loss_limited_net_capital_gains
+known:
+  - issue: policyengine-us#14211
+    reason: PolicyEngine has only a broader pension input and doesn't count it as investment income. The gap is at most 3.8 percent of the annuities, less any investment interest.
+    when:
+      - and
+      - [not, nonresident]
+      - [gt, annuity_total, [add, primary_borrowing_cost, spouse_borrowing_cost]]
+      - [gt, axiom, policyengine]
+      - [lte, [sub, axiom, policyengine], [mul, 0.038, [sub, annuity_total, [add, primary_borrowing_cost, spouse_borrowing_cost]]]]
+  - issue: policyengine-us#14212
+    reason: PolicyEngine doesn't ask whether a filer is a nonresident, who is exempt.
+    when: [and, nonresident, [eq, axiom, 0], [gt, policyengine, 0]]
+  - issue: policyengine-us#10219
+    reason: PolicyEngine doesn't take deductible investment interest off investment income. The gap is at most 3.8 percent of it, less any annuities.
+    when:
+      - and
+      - [not, nonresident]
+      - [gt, [add, primary_borrowing_cost, spouse_borrowing_cost], annuity_total]
+      - [gt, policyengine, axiom]
+      - [lte, [sub, policyengine, axiom], [mul, 0.038, [sub, [add, primary_borrowing_cost, spouse_borrowing_cost], annuity_total]]]

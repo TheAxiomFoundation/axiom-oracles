@@ -1,0 +1,141 @@
+name: Equivalence
+
+# Starts by hand only.
+# Compare each federal rule in equivalence/us between Axiom and PolicyEngine,
+# with every household it finds rerun on the whole PolicyEngine program.
+# The log shows counts and issue names only. New differences go to the rules'
+# maintainers before they are published, so no report is uploaded, and the
+# SNAP rules aren't run here at all (docs/equivalence.md).
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: equivalence-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ENGINE_REF: 98af0dcec5a09e1dca12d1458e08ccb02516c1ef
+  RULESPEC_REF: 8150309e0e65acbfcf3ecf6676238b4026ac443c
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: TheAxiomFoundation/axiom-rules-engine
+          ref: ${{ env.ENGINE_REF }}
+          path: engine
+
+      - uses: actions/checkout@v4
+        with:
+          repository: TheAxiomFoundation/rulespec-us
+          ref: ${{ env.RULESPEC_REF }}
+          path: rulespec-us
+
+      - uses: dtolnay/rust-toolchain@3c5f7ea28cd621ae0bf5283f0e981fb97b8a7af9
+        with:
+          toolchain: "1.94.1"
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            engine/target
+          key: equivalence-engine-${{ runner.os }}-1.94.1-${{ env.ENGINE_REF }}
+
+      - name: Compile the rules
+        run: |
+          set -euo pipefail
+          cargo build --locked --release --manifest-path engine/Cargo.toml --bin axiom-rules-engine
+          mkdir -p programs
+          cp engine/target/release/axiom-rules-engine programs/
+          for rule in salt_deduction savers_credit additional_medicare_tax self_employment_tax net_investment_income_tax lifetime_learning_credit elderly_disabled_credit; do
+            programs/axiom-rules-engine compile \
+              --program "rulespec-us/us/policies/income_tax/${rule}_pipeline.yaml" \
+              --output "programs/policies_income_tax_${rule}_pipeline.json"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: programs
+          path: programs
+          retention-days: 3
+
+  # The ordinary suites install no PolicyEngine, so they skip these tests.
+  readers:
+    needs: compile
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - &checkout
+        uses: actions/checkout@v4
+
+      - &uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - &programs
+        uses: actions/download-artifact@v4
+        with:
+          name: programs
+          path: programs
+
+      # The policyengine extra pins an older release for the other suites.
+      - &install
+        name: Install the solvers and PolicyEngine
+        run: |
+          uv venv --python 3.14
+          uv pip install -e ".[solver]"
+          # Verify the recorded wheels, in case PyPI drops them from its index.
+          pin=$(uv run --no-sync python -m axiom_oracles.pinned_artifacts "policyengine-us==2.276.19")
+          core_pin=$(uv run --no-sync python -m axiom_oracles.pinned_artifacts "policyengine-core==3.63.0")
+          uv pip install --exclude-newer 2026-12-29 "$pin" "$core_pin"
+
+      - name: Test the readers against the installed programs
+        env:
+          AXIOM_REQUIRE_SOLVERS: "1"
+          AXIOM_EQUIVALENCE_ENGINE: programs/axiom-rules-engine
+          AXIOM_EQUIVALENCE_ARTIFACTS: programs
+        run: |
+          set -euo pipefail
+          chmod +x "$AXIOM_EQUIVALENCE_ENGINE"
+          uv pip install pytest
+          # No failure details: they could show a household and its amounts.
+          for file in tests/test_equivalence*.py; do
+            uv run --no-sync python -m pytest -v -rs --tb=no "$file" | tee -a "$RUNNER_TEMP/tests.txt"
+          done
+          if grep -q "^SKIPPED" "$RUNNER_TEMP/tests.txt"; then
+            echo "A test was skipped here, where nothing should be missing."
+            exit 1
+          fi
+
+  compare:
+    needs: compile
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        rule: [salt, savers, additional-medicare, self-employment, niit, lifetime-learning, elderly-disabled]
+    steps:
+      - *checkout
+      - *uv
+      - *programs
+      - *install
+
+      - name: Compare
+        env:
+          AXIOM_EQUIVALENCE_ENGINE: programs/axiom-rules-engine
+          AXIOM_EQUIVALENCE_ARTIFACTS: programs
+          AXIOM_EQUIVALENCE_RULESPEC: ${{ env.RULESPEC_REF }}
+        run: |
+          chmod +x "$AXIOM_EQUIVALENCE_ENGINE"
+          uv run --no-sync axiom-oracles equivalence run "${{ matrix.rule }}" \
+            --counts-only -o "$RUNNER_TEMP/report.json"

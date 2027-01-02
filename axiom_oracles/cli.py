@@ -56,6 +56,7 @@ from .conformance.compositions import (
 from .core.case import Case, Concepts, canonical_concept_id
 from .core.engine import EngineAdapter
 from .core.geography import GeographyScope, scope_contains, scope_intersection
+from .equivalence.cli import equivalence
 from .populations import load_populace_us_cases
 from .populations.taxsim_csv import (
     TAXSIM_CSV_ENV_VAR,
@@ -181,6 +182,9 @@ def _echo_resolved_axiom_composition(
 @click.group()
 def cli() -> None:
     """Axiom program validation and oracle-comparison tools."""
+
+
+cli.add_command(equivalence)
 
 
 def _attach_axiom_outputs(

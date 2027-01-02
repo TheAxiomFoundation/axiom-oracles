@@ -1,0 +1,95 @@
+# Free next: agreement and nonresident coverage, then church earnings
+# and optional methods when the special floors are available on both sides.
+# Both outputs sum ordinary OASDI and hospital insurance tax after each
+# person's wage coordination. Neither includes Additional Medicare tax.
+# PE's SPM-unit total is the grid's sum of self_employment_tax here because
+# replay creates exactly one SPM unit containing just this return's filers.
+title: Ordinary self-employment tax
+grid: us-seca-grid
+artifact: policies_income_tax_self_employment_tax_pipeline
+axiom: federal_self_employment_tax
+policyengine: spm_unit_self_employment_tax
+period: "2026"
+scope: >-
+  All five statuses, domestic workers with ordinary covered wages and regular-method
+  earnings. Each business source may lose up to $250,000 per filer, with no upper
+  bound on earnings. No church employee, optional method or foreign coverage cases.
+gap: 1
+integer_inputs: []
+roles: Only a joint return has a second filer and each keeps their own Social Security wage base.
+limits: {axiom: 0, policyengine: 0.03}
+inputs:
+  filing_status:
+    pe: [filing_status]
+    meaning: Status selects the filers to include because the Axiom pipeline has no return-status input for this per-person tax.
+  wages:
+    person: true
+    pe: [payroll_tax_gross_wages]
+    meaning: Use each filer's covered section 3121(a) wages including tips and elective deferrals before the Social Security ceiling.
+    sample: 300000
+  business:
+    person: true
+    pe: [self_employment_income]
+    meaning: Enter this person's Schedule C net profit or loss outside specified service businesses.
+    min: -250000
+    sample: 400000
+  services:
+    person: true
+    pe: [sstb_self_employment_income]
+    meaning: Enter the separate Schedule C profit or loss from this person's specified service businesses.
+    min: -250000
+    sample: 200000
+  farming:
+    person: true
+    pe: [farm_operations_income]
+    meaning: Enter this person's active Schedule F farm profit or loss under the regular method.
+    min: -250000
+    sample: 200000
+  partnership:
+    person: true
+    pe: [partnership_self_employment_net_earnings]
+    meaning: Include only this person's partnership earnings or losses subject to self-employment tax from Schedule K-1 box 14.
+    min: -250000
+    sample: 200000
+  profit:
+    person: true
+    meaning: Axiom's gross_self_employment_profit is the filer's combined net amount before the section 1402(a)(12) deduction.
+    min: -1000000
+    sample: 1000000
+fixed:
+  - value: true
+    axiom: [no_foreign_system_exclusive_se_income]
+    reason: Axiom requires that no earnings be covered exclusively by a foreign system under section 1401(c).
+absent_spouse:
+  reason: Only joint filers pool amounts on this return.
+  wages: 0
+  business: 0
+  services: 0
+  farming: 0
+  partnership: 0
+  profit: 0
+members:
+  relation: us:policies/income_tax/self_employment_tax_pipeline#relation.self_employed_individual_of_tax_unit
+  reason: Include each filer even with a loss or no business, using domestic workers since PE has no parallel alien or agreement tests here.
+  facts:
+    gross_self_employment_profit: "{role}_profit"
+    wages_paid_to_individual_during_taxable_year_for_section_1401_a: "{role}_wages"
+    individual_is_nonresident_alien: false
+    agreement_under_social_security_act_section_233_provides_for_individual: false
+    individual_is_not_united_states_citizen_and_resident_of_puerto_rico_virgin_islands_guam_or_american_samoa: false
+constraints:
+  - [eq, primary_profit, [add, primary_business, primary_services, primary_farming, primary_partnership]]
+  - [eq, spouse_profit, [add, spouse_business, spouse_services, spouse_farming, spouse_partnership]]
+parameters:
+  - gov.contrib.ubi_center.flat_tax.abolish_self_emp_tax
+  - gov.irs.self_employment
+  - gov.irs.ald.misc.employer_share
+  - gov.irs.payroll.social_security.cap
+variables:
+  - self_employment_tax
+  - self_employment_social_security_tax
+  - self_employment_medicare_tax
+  - social_security_taxable_self_employment_income
+  - taxable_self_employment_income
+  - taxable_earnings_for_social_security
+known: []

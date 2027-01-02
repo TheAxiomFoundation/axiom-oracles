@@ -1,0 +1,204 @@
+title: Credit for the elderly and permanently and totally disabled before the tax limit
+grid: us-elderly-disabled-grid
+artifact: policies_income_tax_elderly_disabled_credit_pipeline
+axiom: federal_elderly_disabled_credit
+policyengine: elderly_disabled_credit_potential
+period: "2026"
+scope: >-
+  All five statuses, filers aged 0 to 120, completed AGI from -$1 million,
+  with or without qualifying people. A nonresident files as single or
+  separately. Disability facts refer to retirement. No section 104(a)(4)
+  payments. Only pension or annuity forms of the non-Social-Security benefits
+  are included.
+gap: 1
+integer_inputs: [filing_status, age, impairment_duration_months]
+roles: Count only the taxpayer and joint spouse, including unqualified filers.
+limits: {axiom: 0, policyengine: 0.01}
+inputs:
+  filing_status:
+    axiom: [filing_status]
+    pe: [filing_status]
+    meaning: Use actual filing status including separate returns by spouses living apart.
+  married:
+    kind: bool
+    axiom: [married_at_close_of_taxable_year]
+    meaning: Use section 7703 marital status treating heads of household as unmarried.
+  apart:
+    kind: bool
+    axiom: [spouses_lived_apart_all_year]
+    meaning: The spouses lived apart for the whole year.
+  together:
+    kind: bool
+    pe: [cohabitating_spouses]
+    meaning: The spouses lived together at any point in the year.
+  nonresident:
+    kind: bool
+    axiom: [is_nonresident_alien]
+    meaning: Section 22(f) bars nonresident aliens. PE has no matching gate here.
+  agi:
+    axiom: [adjusted_gross_income]
+    pe: [adjusted_gross_income]
+    meaning: Completed AGI includes taxable portions of payments and other income or losses.
+    min: -1000000
+    sample: 30000
+  age:
+    person: true
+    kind: int
+    max: 120
+    pe: [age]
+    meaning: Whole years at year end.
+  retired:
+    person: true
+    kind: bool
+    meaning: Retired on disability before year end.
+  unable:
+    person: true
+    kind: bool
+    meaning: Unable to engage in substantial gainful activity.
+  medical:
+    person: true
+    kind: bool
+    meaning: A medically determinable impairment caused the inability.
+  fatal:
+    person: true
+    kind: bool
+    meaning: The impairment was expected to result in death.
+  duration:
+    person: true
+    kind: int
+    max: 1440
+    meaning: Actual or expected continuous impairment duration in months.
+  proof:
+    person: true
+    kind: bool
+    meaning: The filer furnished the required proof.
+  disabled_retiree:
+    person: true
+    kind: bool
+    pe: [retired_on_total_disability]
+    meaning: PE combines retirement with documented permanent and total disability at retirement.
+  disability_income:
+    person: true
+    pe: [total_disability_payments]
+    meaning: Only taxable disability wages or substitutes under sections 72 and 105(a) for a qualified retiree under 65.
+    sample: 12000
+  social_security:
+    person: true
+    pe: [social_security]
+    meaning: Title II after repayments including the section 86(d)(3) offset once and excluding SSI.
+    sample: 20000
+  taxable_ss:
+    pe: [tax_unit_taxable_social_security]
+    meaning: The taxable portion of combined Social Security benefits.
+    sample: 10000
+  excluded_ss:
+    axiom: [social_security_title_ii_benefits_excluded_from_gross_income]
+    meaning: Excluded Title II benefits apart from the workers' compensation offset.
+    sample: 20000
+  compensation:
+    axiom: [workers_compensation_treated_as_social_security_benefit]
+    meaning: Only fully excluded offsets under section 86(d)(3).
+    sample: 4000
+  pension:
+    person: true
+    pe: [pension_income]
+    meaning: Gross pension and annuity income including recovery of investment in the contract.
+    sample: 15000
+  taxable_pension:
+    person: true
+    pe: [taxable_pension_income]
+    meaning: Taxable part of the same person's gross pension income.
+    sample: 10000
+  railroad:
+    axiom: [railroad_retirement_act_benefits_excluded_from_gross_income]
+    meaning: Count excluded railroad annuities once in PE pensions and once in Axiom's railroad category.
+    sample: 3000
+  veterans:
+    axiom: [veterans_affairs_pension_annuity_or_disability_benefits_excluded_from_gross_income]
+    meaning: Only VA pensions subject to the reduction and included in PE pensions.
+    sample: 3000
+  other:
+    axiom: [other_non_title_pension_annuity_or_disability_benefits_excluded_from_gross_income]
+    meaning: Remaining pensions excluded under a law outside Title 26.
+    sample: 3000
+  basis:
+    person: true
+    meaning: Section 72 cost recovery on a private pension enters PE gross pensions only.
+    sample: 3000
+fixed:
+  - value: true
+    axiom: [all_under_65_section_22_qualified_individuals_were_permanently_and_totally_disabled_when_retired]
+    reason: Evaluate impairment at retirement as required by the pipeline attestation.
+absent_spouse:
+  reason: No spouse contributes eligibility, income or benefits on a nonjoint return.
+  age: 0
+  retired: false
+  unable: false
+  medical: false
+  fatal: false
+  duration: 0
+  proof: false
+  disabled_retiree: false
+  disability_income: 0
+  social_security: 0
+  pension: 0
+  taxable_pension: 0
+  basis: 0
+members:
+  relation: us:statutes/26/22#relation.taxpayer_or_spouse_of_tax_unit
+  reason: Represent each filer separately even when only one spouse qualifies.
+  facts:
+    age: "{role}_age"
+    retired_on_disability_before_year_end: "{role}_retired"
+    unable_to_engage_substantial_gainful_activity: "{role}_unable"
+    medically_determinable_impairment: "{role}_medical"
+    impairment_expected_to_result_in_death: "{role}_fatal"
+    impairment_duration_months: "{role}_duration"
+    disability_proof_furnished: "{role}_proof"
+    section_22_disability_income: "{role}_disability_income"
+empty:
+  section_22_payment_of_tax_unit: The pipeline counts service-injury payments under this local name and requires zero.
+  us:statutes/26/22#relation.section_22_payment_of_tax_unit: The statute sums the same empty payment list.
+constraints:
+  - [eq, married, [or, [eq, filing_status, 1], [eq, filing_status, 2]]]
+  - [eq, together, [and, married, [not, apart]]]
+  - [or, married, [not, apart]]
+  - [or, [not, nonresident], [eq, filing_status, 0], [eq, filing_status, 2]]
+  # Sections 22(b)(2) and (e)(3) define PE's retirement fact.
+  - [eq, primary_disabled_retiree, [and, primary_retired, primary_unable, primary_medical, primary_proof, [or, primary_fatal, [gte, primary_duration, 12]]]]
+  - [eq, spouse_disabled_retiree, [and, spouse_retired, spouse_unable, spouse_medical, spouse_proof, [or, spouse_fatal, [gte, spouse_duration, 12]]]]
+  - [or, [eq, primary_disability_income, 0], [and, primary_disabled_retiree, [lt, primary_age, 65]]]
+  - [or, [eq, spouse_disability_income, 0], [and, spouse_disabled_retiree, [lt, spouse_age, 65]]]
+  - [eq, [add, primary_social_security, spouse_social_security], [add, taxable_ss, excluded_ss, compensation]]
+  - [lte, taxable_ss, [mul, 0.85, [add, primary_social_security, spouse_social_security]]]
+  - [or, [eq, compensation, 0], [eq, taxable_ss, 0]]
+  - [lte, [add, primary_taxable_pension, primary_basis], primary_pension]
+  - [lte, [add, spouse_taxable_pension, spouse_basis], spouse_pension]
+  - [eq, [add, primary_pension, spouse_pension], [add, primary_taxable_pension, spouse_taxable_pension, primary_basis, spouse_basis, railroad, veterans, other]]
+# Random households only. The constraints above still decide which ones count.
+sampling:
+  often_zero: [railroad, veterans, other, excluded_ss, compensation, taxable_ss]
+  not_both: [[compensation, taxable_ss]]
+  share:
+    spouse_pension: {own: [spouse_taxable_pension, spouse_basis], pool: [railroad, veterans, other]}
+    spouse_social_security: {pool: [taxable_ss, excluded_ss, compensation]}
+  flags:
+    primary_disabled_retiree:
+      needs: [primary_retired, primary_unable, primary_medical, primary_proof]
+      allows: primary_disability_income
+    spouse_disabled_retiree:
+      needs: [spouse_retired, spouse_unable, spouse_medical, spouse_proof]
+      allows: spouse_disability_income
+parameters: [gov.irs.credits.elderly_or_disabled]
+variables: [section_22_income, qualifies_for_elderly_or_disabled_credit, is_tax_unit_dependent, tax_unit_social_security]
+known:
+  - issue: policyengine-us#11701
+    reason: PolicyEngine counts recovery of the filer's own cost as an excluded pension, which lowers the credit by at most 15 percent of it.
+    when:
+      - and
+      - [not, nonresident]
+      - [gt, axiom, policyengine]
+      - [lte, [sub, axiom, policyengine], [mul, 0.15, [add, primary_basis, spouse_basis]]]
+  - issue: policyengine-us#14212
+    reason: PolicyEngine doesn't bar nonresidents from this credit.
+    when: [and, nonresident, [eq, axiom, 0], [gt, policyengine, 0]]

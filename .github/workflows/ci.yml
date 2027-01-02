@@ -74,7 +74,7 @@ jobs:
 
       - &test-install
         name: Install package
-        run: uv sync --extra dev
+        run: uv sync --extra dev --extra solver
 
       - name: Lint
         run: uv run ruff check .
@@ -289,6 +289,8 @@ jobs:
       - *test-bun
       - *test-install
       - name: Test
+        env:
+          AXIOM_REQUIRE_SOLVERS: "1"
         run: python .github/scripts/ci_tests.py "$GITHUB_JOB"
 
   refresh-2: *refresh

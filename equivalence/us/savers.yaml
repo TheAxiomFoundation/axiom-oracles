@@ -1,0 +1,74 @@
+title: Saver's credit before limitation to tax
+grid: us-savers-grid
+artifact: policies_income_tax_savers_credit_pipeline
+axiom: federal_savers_credit
+policyengine: savers_credit_potential
+period: "2026"
+scope: All five filing statuses, one filer or a joint couple aged 0 through 120, nonnegative completed amounts in cents. A person claimed elsewhere must be claimable. No income is excluded under section 911, 931 or 933.
+gap: 1
+integer_inputs: [filing_status, primary_age_at_close_of_taxable_year, spouse_age_at_close_of_taxable_year]
+roles: Give the primary filer the head role and the second joint filer the spouse role, even for minors.
+limits: {axiom: 0, policyengine: 0.01}
+inputs:
+  filing_status:
+    axiom: [filing_status]
+    pe: [filing_status]
+    meaning: Only a joint return has two contributing filers.
+  agi:
+    axiom: [adjusted_gross_income]
+    pe: [agi_plus_section_911_931_933_exclusions]
+    meaning: No income is excluded so the same AGI determines both rates.
+    sample: 100000
+  age:
+    person: true
+    kind: int
+    max: 120
+    axiom: ["{role}_age_at_close_of_taxable_year"]
+    pe: [age]
+    meaning: Use each filer's age in whole years at year end.
+  student:
+    person: true
+    kind: bool
+    axiom: ["{role}_is_student_under_section_152_f_2"]
+    pe: [is_full_time_student]
+    meaning: Treat the section 152 student answer as full-time student status for that filer.
+  claimable:
+    person: true
+    kind: bool
+    axiom: ["{role}_may_be_claimed_as_dependent_by_another_taxpayer"]
+    meaning: Axiom asks if another taxpayer could claim this person even if they did not.
+  claimed:
+    person: true
+    kind: bool
+    pe: [claimed_as_dependent_on_another_return]
+    meaning: PolicyEngine asks if another taxpayer actually claimed this person.
+  contributions:
+    person: true
+    axiom: ["{role}_qualified_retirement_savings_contributions"]
+    pe: [savers_credit_qualified_contributions]
+    meaning: Each filer supplies completed net qualifying contributions after distributions.
+    sample: 4000
+fixed:
+  - value: 0
+    reason: The return has no excluded foreign or possession income.
+    axiom: [section_911_excluded_income, section_931_excluded_income, section_933_excluded_income]
+absent_spouse:
+  reason: A nonjoint return has no contributing spouse.
+  age: 0
+  contributions: 0
+  student: false
+  claimable: false
+  claimed: false
+parameters: [gov.irs.credits.retirement_saving]
+variables: [savers_credit_person, savers_credit_eligible_person, is_tax_unit_head_or_spouse]
+constraints:
+  - [or, [not, primary_claimed], primary_claimable]
+  - [or, [not, spouse_claimed], spouse_claimable]
+known:
+  - issue: rulespec-us#3991
+    reason: At least one filer could be claimed but was not and PolicyEngine gives more credit.
+    isolate:
+      reason: Check for a remaining gap if both programs use each filer's claimability.
+      person_inputs:
+        claimed_as_dependent_on_another_return: [primary_claimable, spouse_claimable]
+    when: [and, [gt, policyengine, axiom], [or, [ne, primary_claimed, primary_claimable], [ne, spouse_claimed, spouse_claimable]]]
