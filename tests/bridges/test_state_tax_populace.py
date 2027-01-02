@@ -525,6 +525,7 @@ def test_packaged_contract_has_reviewed_ready_states() -> None:
     assert hi_derived[-1].policyengine_variables == (
         "net_capital_gain",
         "long_term_capital_gains",
+        "non_sch_d_capital_gains",
     )
     nm_derived = [
         item
@@ -564,7 +565,11 @@ def test_packaged_contract_has_reviewed_ready_states() -> None:
     ]
     assert [item.policyengine_variables for item in mt_derived] == [
         (),
-        ("long_term_capital_gains", "short_term_capital_gains"),
+        (
+            "long_term_capital_gains",
+            "short_term_capital_gains",
+            "non_sch_d_capital_gains",
+        ),
         (),
         (),
     ]
@@ -774,6 +779,7 @@ def test_contract_rejects_unreviewed_multi_source_derived_boundary() -> None:
     slot["policyengine_variables"] = [
         "short_term_capital_gains",
         "long_term_capital_gains",
+        "non_sch_d_capital_gains",
     ]
 
     with pytest.raises(StateTaxPopulaceContractError, match="transform allowlist"):

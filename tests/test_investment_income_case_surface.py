@@ -539,7 +539,8 @@ def test_axiom_bridge_takes_line_7a_as_an_input_wherever_gains_flow() -> None:
         in formulas["non_sch_d_capital_gains_for_agi"]
     )
     # 199A(a)(2) net capital gain and the 1411 net gain (Form 8960 line 5a).
-    assert "non_sch_d_capital_gains" in formulas["adjusted_net_capital_gain_for_qbid"]
+    # The 1(h) input above already includes line 7a.
+    assert formulas["adjusted_net_capital_gain_for_qbid"] == "net_capital_gain"
     assert (
         "non_sch_d_capital_gains"
         in formulas[

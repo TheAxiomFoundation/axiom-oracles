@@ -111,6 +111,7 @@ def _qbid(projected, taxable_income_less_qbid) -> float:
         values={
             **STATUTORY_SECA_VALUES,
             "taxable_income_less_qbid": taxable_income_less_qbid,
+            "net_capital_gain": 0,  # No gains or dividends in these business cases.
         },
     )
     return reader.value("qualified_business_income_deduction")

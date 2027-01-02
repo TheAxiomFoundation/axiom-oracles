@@ -130,6 +130,19 @@ def sum_schedule_d_gains(
     )
 
 
+def person_capital_gains_for_gross_income(person: Entity | Mapping[str, Any]) -> float:
+    """Gains for the qualifying-relative gross income test, 26 USC 152(d)(1)(B).
+
+    The Case holds net amounts by holding period. Count each positive amount
+    and any distributions still off Schedule D. Losses are deductions.
+    """
+    return (
+        max(0.0, _fact(person, Concepts.SHORT_TERM_CAPITAL_GAINS))
+        + max(0.0, _fact(person, Concepts.LONG_TERM_CAPITAL_GAINS))
+        + person_non_schedule_d_capital_gain_distributions(person)
+    )
+
+
 def person_farm_rent(person: Entity | Mapping[str, Any]) -> float:
     """One person's Schedule E line 40 net farm rent, signed. An amount that is
     not finite raises ``ValueError``."""

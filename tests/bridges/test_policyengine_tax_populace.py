@@ -572,6 +572,34 @@ def test_capital_gain_definition_projection_uses_ecps_leaf_inputs():
     }
 
 
+@pytest.mark.parametrize(
+    ("persons", "long_term", "short_term"),
+    [
+        ([{"non_sch_d_capital_gains": 5_000}], 5_000, 0),
+        (
+            [
+                {
+                    "long_term_capital_gains_before_response": -2_000,
+                    "long_term_capital_gains": -1_000,
+                    "short_term_capital_gains": -500,
+                    "non_sch_d_capital_gains": 3_000,
+                },
+                {"long_term_capital_gains": 400, "non_sch_d_capital_gains": 200},
+            ],
+            1_600,
+            -500,
+        ),
+    ],
+)
+def test_capital_gain_definition_adds_distributions_to_schedule_d_line_15(
+    persons, long_term, short_term
+):
+    projected = project_capital_gain_definition_inputs(row={}, persons=persons)
+    assert projected["long_term_capital_gains"] == long_term
+    assert projected["short_term_capital_gains"] == short_term
+    assert projected["qualified_dividend_income"] == 0
+
+
 def test_eitc_projection_uses_ecps_income_and_demographic_inputs():
     row = {
         "filing_status": "HEAD_OF_HOUSEHOLD",

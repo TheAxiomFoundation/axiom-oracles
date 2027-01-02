@@ -14,6 +14,7 @@ from ...core.filing import (
     separate_filing,
 )
 from ...core.investment_income import (
+    person_capital_gains_for_gross_income,
     person_dividends,
     person_farm_rent,
     person_non_schedule_d_capital_gain_distributions,
@@ -1395,12 +1396,10 @@ US_TAX_ORACLE_PROGRAM_RULES = (
         "adjusted_net_capital_gain_for_qbid",
         dtype="Money",
         unit="USD",
-        source="Oracle comparison bridge approximating 26 USC 199A(a)(2) capital-gain cap from ECPS leaves",
-        formula=(
-            "max(0, capital_gains_tax_long_term_capital_gains "
-            "+ non_sch_d_capital_gains "
-            "+ capital_gains_tax_qualified_dividend_income)"
-        ),
+        source="26 USC 199A(a)(2) and (e)(3), Form 8995 line 12",
+        # Section 1(h) nets Schedule D lines 15 and 16 before adding
+        # qualified dividends. Its long-term input already includes line 7a.
+        formula="net_capital_gain",
     ),
     _generated_tax_unit_rule(
         "net_capital_gains",
@@ -2399,12 +2398,8 @@ US_TAX_ORACLE_PROGRAM_RULES = (
         "taxable_net_gain_from_dispositions_after_active_partnership_s_corporation_exception",
         dtype="Money",
         unit="USD",
-        source="Oracle composition bridge routing ECPS capital-gain leaves, Form 1040 line 7 (Form 8960 line 5a), into 26 USC 1411(c)(1)(A)(iii)",
-        formula=(
-            "capital_gains_tax_short_term_capital_gains "
-            "+ capital_gains_tax_long_term_capital_gains "
-            "+ non_sch_d_capital_gains"
-        ),
+        source="Form 8960 line 5a from Form 1040 line 7a, subject to the 26 USC 1211(b) loss limit",
+        formula="max(-capital_loss_limit, net_capital_gains + non_sch_d_capital_gains)",
     ),
     _generated_tax_unit_rule(
         "adjusted_gross_income_determined_without_regard_to_sections_86_85_c_135_137_221_911_931_933",
@@ -4943,9 +4938,7 @@ def _dependent_gross_income(dependent: Entity) -> float:
         + max(0, _number(dependent.fact(Concepts.SELF_EMPLOYMENT_INCOME, 0)))
         + person_dividends(dependent).ordinary
         + _number(dependent.fact(Concepts.INTEREST_INCOME, 0))
-        + _number(dependent.fact(Concepts.SHORT_TERM_CAPITAL_GAINS, 0))
-        + _number(dependent.fact(Concepts.LONG_TERM_CAPITAL_GAINS, 0))
-        + person_non_schedule_d_capital_gain_distributions(dependent)
+        + person_capital_gains_for_gross_income(dependent)
         + _number(dependent.fact(Concepts.PENSION_INCOME, 0))
         + _number(dependent.fact(Concepts.UNEMPLOYMENT_INSURANCE_INCOME, 0))
         + max(0, _number(dependent.fact(Concepts.RENTAL_INCOME, 0)))

@@ -198,6 +198,19 @@ one "Other", "Parent" or the like. The law lets only "A husband and wife" make
 a joint return (26 USC 6013(a)). So for two adults who aren't married, record
 the roles if one is the other's dependent; otherwise give each a Case.
 
+## Other uses of the gain
+
+For the QBI deduction's income limit, Form 8995 line 12 uses the section
+1(h) `net_capital_gain`. Add qualified dividends to the nonnegative lesser
+of Schedule D lines 15 and 16. A short-term loss reduces the long-term gain
+under 26 USC 1222(11). A capital loss cannot reduce qualified dividends.
+Form 8960 line 5a instead takes the signed, loss-limited Form 1040 line 7a.
+
+For a qualifying relative's gross income under 26 USC 152(d)(1)(B), the
+Axiom and Tax-Calculator projections count each positive holding-period
+amount and any distributions still off Schedule D. The Case stores net
+amounts, so gains offset within a holding period are unavailable.
+
 ## Engine differences to expect
 
 - **One spouse's loss against the other's gain.** PolicyEngine-US before
@@ -212,14 +225,6 @@ the roles if one is the other's dependent; otherwise give each a Case.
   amounts, so it fails when that version has the fix. In the pinned artifact
   every Schedule D and line 7a amount sits on a tax-unit head row, so no Case
   the producer builds reaches this.
-- **The income limit on the QBI deduction.** 26 USC 199A(a)(2) subtracts net
-  capital gain from taxable income. The bridge's
-  `adjusted_net_capital_gain_for_qbid` ignores a short-term loss and lets a
-  long-term loss cancel qualified dividends, for one filer too
-  (axiom-oracles#772). PolicyEngine-US 1.752.2 and 1.764.6 subtract the
-  short-term loss and keep the dividends, as Form 8995 line 12 does. So on a
-  return with business income and a capital loss, the deduction and taxable
-  income can differ for this reason as well.
 - **PolicyEngine-US 1.752.2** predates PolicyEngine/policyengine-us#8839
   (issue #8828): `non_sch_d_capital_gains` enters its capital gains worksheet
   but not gross income or net investment income, so on a unit with line 7a its

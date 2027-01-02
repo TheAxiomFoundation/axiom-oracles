@@ -286,7 +286,7 @@ EXPECTED_JURISDICTION_REGISTRY_SHA256 = (
     "c742343daf35998d934c4288008c47097b2ebe4a249e59838a7c3e635e5bedaf"
 )
 EXPECTED_SOURCE_METADATA_SHA256 = (
-    "37583f05537744f9a4f99abfdb3399fa936ac9c99c5c9ab5c1af7932ef9cda79"
+    "aa64c8bf04f5818a61744bb45df6091095a893ab7311d0652d6827bffeeba5e7"
 )
 _NC_RESIDENT_CORE_INPUT = (
     "us-nc:policies/income_tax/resident_core_liability_pipeline#input."
@@ -558,7 +558,7 @@ ALLOWED_MULTI_SOURCE_DERIVED_PE_BOUNDARIES: frozenset[
             "HI",
             "us-hi:policies/income_tax/pilot_liability_pipeline#input."
             "hi_pit_pilot_capital_gains_worksheet_line_10",
-            ("net_capital_gain", "long_term_capital_gains"),
+            ("net_capital_gain", "long_term_capital_gains", "non_sch_d_capital_gains"),
             "tax_unit_net_and_person_sum_to_capital_gains_worksheet_line_10",
         ),
         (
@@ -577,7 +577,11 @@ ALLOWED_MULTI_SOURCE_DERIVED_PE_BOUNDARIES: frozenset[
             "MT",
             "us-mt:policies/income_tax/pilot_liability_pipeline#input."
             "mt_pit_pilot_section_1222_net_long_term_capital_gain",
-            ("long_term_capital_gains", "short_term_capital_gains"),
+            (
+                "long_term_capital_gains",
+                "short_term_capital_gains",
+                "non_sch_d_capital_gains",
+            ),
             "person_sums_to_net_long_term_capital_gain",
         ),
         (

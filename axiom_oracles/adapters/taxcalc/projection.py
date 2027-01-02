@@ -14,9 +14,9 @@ from ...core.filing import (
     separate_filing,
 )
 from ...core.investment_income import (
+    person_capital_gains_for_gross_income,
     person_dividends,
     person_farm_rent,
-    person_non_schedule_d_capital_gain_distributions,
     sum_dividends,
     sum_farm_rent,
     sum_non_schedule_d_capital_gain_distributions,
@@ -343,9 +343,7 @@ def _dependent_gross_income(dependent: Entity) -> float:
         + max(0, _number(dependent.fact(Concepts.SELF_EMPLOYMENT_INCOME, 0)))
         + person_dividends(dependent).ordinary
         + _number(dependent.fact(Concepts.INTEREST_INCOME, 0))
-        + _number(dependent.fact(Concepts.SHORT_TERM_CAPITAL_GAINS, 0))
-        + _number(dependent.fact(Concepts.LONG_TERM_CAPITAL_GAINS, 0))
-        + person_non_schedule_d_capital_gain_distributions(dependent)
+        + person_capital_gains_for_gross_income(dependent)
         + _number(dependent.fact(Concepts.PENSION_INCOME, 0))
         + _number(dependent.fact(Concepts.UNEMPLOYMENT_INSURANCE_INCOME, 0))
         + max(0, _number(dependent.fact(Concepts.RENTAL_INCOME, 0)))

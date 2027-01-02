@@ -154,6 +154,10 @@ def _assert_follows(case: Case, expected: ScheduleD) -> None:
     assert reader.value(AGI_BEFORE_SOCIAL_SECURITY) == pytest.approx(
         72_000 + expected.line_7a
     )
+    # Form 8960 line 5a takes the same loss-limited Form 1040 amount.
+    assert reader.value(
+        "taxable_net_gain_from_dispositions_after_active_partnership_s_corporation_exception"
+    ) == pytest.approx(expected.line_7a)
     # Schedule D Tax Worksheet line 9 is the gain; lines 10 and 13 add line
     # 3a's 3,000 and go on to the alternative minimum tax.
     line_9, line_10, line_13 = (
@@ -384,6 +388,23 @@ def _engine_values(cases, outputs) -> list[dict]:
     for result in results:
         assert not result.errors, result.errors
     return [result.values for result in results]
+
+
+def test_engine_qbid_nets_a_spouses_short_term_loss() -> None:
+    deduction = "us:tax/oracle-bridge#qualified_business_income_deduction"
+    [result] = _engine_values(
+        [
+            _case(
+                {LONG: 10_000},
+                {SHORT: -8_000},
+                income={WAGES: 37_000, Concepts.SELF_EMPLOYMENT_INCOME: 9_000},
+            )
+        ],
+        {deduction, TAXABLE_INCOME, INCOME_TAX},
+    )
+    assert result[deduction] == pytest.approx(1_672.83, abs=0.01)
+    assert result[TAXABLE_INCOME] == pytest.approx(13_491.34, abs=0.01)
+    assert result[INCOME_TAX] == pytest.approx(1_149.13, abs=0.01)
 
 
 def test_engine_taxes_two_couples_by_the_forms() -> None:

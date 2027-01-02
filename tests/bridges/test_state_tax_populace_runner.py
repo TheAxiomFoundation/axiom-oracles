@@ -2474,12 +2474,23 @@ def test_new_jersey_population_assumption_fails_closed(
         )
 
 
-def test_hawaii_completed_capital_gains_worksheet_projection() -> None:
+@pytest.mark.parametrize(
+    ("distributions", "expected"),
+    [
+        ([0, 0, 0], {1: 25_000.0, 2: 0.0}),
+        ([1_000, 2_000, 5_000], {1: 28_000.0, 2: 3_000.0}),
+        ([20_000, 0, 15_000], {1: 40_000.0, 2: 10_000.0}),
+    ],
+)
+def test_hawaii_completed_capital_gains_worksheet_projection(
+    distributions, expected
+) -> None:
     calls = []
     values = {
         "person_id": [11, 12, 21],
         "tax_unit_id": [1, 1, 2],
         "long_term_capital_gains": [30_000.0, -5_000.0, -2_000.0],
+        "non_sch_d_capital_gains": distributions,
         "net_capital_gain": [40_000.0, 10_000.0],
         "hi_taxable_income": [100_000.0, 50_000.0],
         "filing_status": ["JOINT", "HEAD_OF_HOUSEHOLD"],
@@ -2528,15 +2539,13 @@ def test_hawaii_completed_capital_gains_worksheet_projection() -> None:
             1: False,
             2: True,
         },
-        f"{prefix}hi_pit_pilot_capital_gains_worksheet_line_10": {
-            1: 25_000.0,
-            2: 0.0,
-        },
+        f"{prefix}hi_pit_pilot_capital_gains_worksheet_line_10": expected,
     }
     assert calls == [
         ("person_id", 2026),
         ("tax_unit_id", 2026),
         ("long_term_capital_gains", 2026),
+        ("non_sch_d_capital_gains", 2026),
         ("hi_taxable_income", 2026),
         ("filing_status", 2026),
         ("filing_status", 2026),
@@ -2598,13 +2607,24 @@ def test_kentucky_completed_net_income_projection_follows_filing_method() -> Non
     ]
 
 
-def test_reviewed_montana_person_sums_and_capital_gain_transform() -> None:
+@pytest.mark.parametrize(
+    ("distributions", "expected"),
+    [
+        ([0, 0, 0], {1: 80_000.0, 2: 0.0}),
+        ([1_000, 2_000, 3_000], {1: 83_000.0, 2: 0.0}),
+        ([0, 0, 8_000], {1: 80_000.0, 2: 3_000.0}),
+    ],
+)
+def test_reviewed_montana_person_sums_and_capital_gain_transform(
+    distributions, expected
+) -> None:
     calls = []
     values = {
         "person_id": [11, 12, 21],
         "tax_unit_id": [1, 1, 2],
         "mt_taxable_income_joint": [60_000.0, 40_000.0, 50_000.0],
         "long_term_capital_gains": [80_000.0, 20_000.0, 20_000.0],
+        "non_sch_d_capital_gains": distributions,
         "short_term_capital_gains": [-30_000.0, 10_000.0, -25_000.0],
         "filing_status": ["JOINT", "HEAD_OF_HOUSEHOLD"],
     }
@@ -2641,10 +2661,7 @@ def test_reviewed_montana_person_sums_and_capital_gain_transform() -> None:
     prefix = "us-mt:policies/income_tax/pilot_liability_pipeline#input."
     assert projections["MT"] == {
         f"{prefix}mt_pit_pilot_state_taxable_income": {1: 100_000.0, 2: 50_000.0},
-        f"{prefix}mt_pit_pilot_section_1222_net_long_term_capital_gain": {
-            1: 80_000.0,
-            2: 0.0,
-        },
+        f"{prefix}mt_pit_pilot_section_1222_net_long_term_capital_gain": expected,
         f"{prefix}mt_pit_pilot_filing_status_joint_or_surviving_spouse": {
             1: True,
             2: False,
@@ -2659,10 +2676,25 @@ def test_reviewed_montana_person_sums_and_capital_gain_transform() -> None:
         ("tax_unit_id", 2026),
         ("long_term_capital_gains", 2026),
         ("mt_taxable_income_joint", 2026),
+        ("non_sch_d_capital_gains", 2026),
         ("short_term_capital_gains", 2026),
         ("filing_status", 2026),
         ("filing_status", 2026),
     ]
+
+
+@pytest.mark.parametrize(
+    ("transform", "other_inputs"),
+    [
+        ("person_sums_to_net_long_term_capital_gain", (0, 0)),
+        ("tax_unit_net_and_person_sum_to_capital_gains_worksheet_line_10", (5_000, 0)),
+    ],
+)
+def test_state_gain_with_only_a_distribution(transform, other_inputs) -> None:
+    project = state_tax_runner._apply_projection_transform
+    assert project((*other_inputs, 5_000), transform=transform, label="gain") == 5_000
+    with pytest.raises(StateTaxPopulationRoutingError, match="non_sch_d_capital_gains"):
+        project((*other_inputs, float("nan")), transform=transform, label="gain")
 
 
 def test_montana_person_aggregation_rejects_identity_order_drift() -> None:

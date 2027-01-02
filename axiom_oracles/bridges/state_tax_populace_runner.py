@@ -195,7 +195,7 @@ _REVIEWED_ROUTE_BOOLEAN_INPUTS_BY_STATE = {
 }
 
 _REVIEWED_PERSON_SUM_VARIABLES_BY_STATE = {
-    "HI": frozenset({"long_term_capital_gains"}),
+    "HI": frozenset({"long_term_capital_gains", "non_sch_d_capital_gains"}),
     "KY": frozenset({"ky_taxable_income_indiv", "ky_taxable_income_joint"}),
     "NC": frozenset(
         {
@@ -209,6 +209,7 @@ _REVIEWED_PERSON_SUM_VARIABLES_BY_STATE = {
         {
             "long_term_capital_gains",
             "mt_taxable_income_joint",
+            "non_sch_d_capital_gains",
             "short_term_capital_gains",
         }
     ),
@@ -2396,7 +2397,10 @@ def calculate_policyengine_projection_inputs(
                 )
             if slot.policyengine_transform == "person_sum_to_tax_unit":
                 projected = person_sums[source_variables[0]]
-            elif slot.policyengine_transform == "person_sums_to_combined_amount":
+            elif slot.policyengine_transform in {
+                "person_sums_to_combined_amount",
+                "person_sums_to_net_long_term_capital_gain",
+            }:
                 projected = [
                     _apply_projection_transform(
                         components,
@@ -2445,34 +2449,16 @@ def calculate_policyengine_projection_inputs(
                 ]
             elif (
                 slot.policyengine_transform
-                == "person_sums_to_net_long_term_capital_gain"
-            ):
-                long_term, short_term = (
-                    person_sums[variable] for variable in source_variables
-                )
-                projected = [
-                    _apply_projection_transform(
-                        (long_value, short_value),
-                        transform=slot.policyengine_transform,
-                        label=slot.slot,
-                    )
-                    for long_value, short_value in zip(
-                        long_term, short_term, strict=True
-                    )
-                ]
-            elif (
-                slot.policyengine_transform
                 == "tax_unit_net_and_person_sum_to_capital_gains_worksheet_line_10"
             ):
-                if len(source_variables) != 2:
+                if len(source_variables) != 3:
                     raise StateTaxPopulationRoutingError(
                         f"{state}: completed capital-gains worksheet transform "
-                        "requires TaxUnit net gain and Person long-term gain"
+                        "requires TaxUnit net gain, Person long-term gain and distributions"
                     )
                 net_values = _array_values(
                     sim.calculate(source_variables[0], period=year)
                 )
-                long_term_values = person_sums[source_variables[1]]
                 if len(net_values) != len(tax_unit_ids):
                     raise StateTaxPopulationRoutingError(
                         f"{state}: PolicyEngine boundary {source_variables[0]!r} "
@@ -2481,12 +2467,14 @@ def calculate_policyengine_projection_inputs(
                     )
                 projected = [
                     _apply_projection_transform(
-                        (net_value, long_term_value),
+                        components,
                         transform=slot.policyengine_transform,
                         label=slot.slot,
                     )
-                    for net_value, long_term_value in zip(
-                        net_values, long_term_values, strict=True
+                    for components in zip(
+                        net_values,
+                        *(person_sums[variable] for variable in source_variables[1:]),
+                        strict=True,
                     )
                 ]
             else:
@@ -4263,13 +4251,15 @@ def _apply_projection_transform(
             )
         return bool(value)
     if transform == "person_sums_to_net_long_term_capital_gain":
-        if not isinstance(value, tuple) or len(value) != 2:
+        if not isinstance(value, tuple) or len(value) != 3:
             raise StateTaxPopulationRoutingError(
                 f"{label}: net-long-term-capital-gain transform requires exact "
-                "(long-term, short-term) person sums"
+                "(long-term, short-term, distributions) person sums"
             )
         long_term = _finite_number(value[0], label=f"{label}:long_term")
         short_term = _finite_number(value[1], label=f"{label}:short_term")
+        # Schedule D line 13 enters both line 15 and line 16.
+        long_term += _finite_number(value[2], label=f"{label}:non_sch_d_capital_gains")
         return max(0.0, min(long_term, long_term + short_term))
     if transform == "filing_method_selected_person_summed_taxable_income":
         if not isinstance(value, tuple) or len(value) != 3:
@@ -4294,15 +4284,18 @@ def _apply_projection_transform(
         transform
         == "tax_unit_net_and_person_sum_to_capital_gains_worksheet_line_10"
     ):
-        if not isinstance(value, tuple) or len(value) != 2:
+        if not isinstance(value, tuple) or len(value) != 3:
             raise StateTaxPopulationRoutingError(
                 f"{label}: completed capital-gains worksheet transform requires "
-                "exact (TaxUnit net gain, Person-summed long-term gain) values"
+                "exact (TaxUnit net gain, Person-summed long-term gain, distributions) values"
             )
         net_gain = _finite_number(value[0], label=f"{label}:net_capital_gain")
         long_term = _finite_number(
             value[1], label=f"{label}:long_term_capital_gains"
         )
+        # The upstream net gain already includes distributions. Add them
+        # only to the independently summed long-term side of the lesser-of.
+        long_term += _finite_number(value[2], label=f"{label}:non_sch_d_capital_gains")
         # PolicyEngine does not model the intervening Hawaii adjustments or
         # Form N-158 subtraction.  Clamp its modeled line-8 proxy to the
         # completed-return line-10 boundary's fail-closed nonnegative domain.

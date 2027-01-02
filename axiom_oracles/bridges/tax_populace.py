@@ -2185,9 +2185,10 @@ def project_standard_deduction_inputs(row: Any, persons: list[Any]) -> dict[str,
 def project_capital_gain_definition_inputs(
     row: Any, persons: list[Any]
 ) -> dict[str, Any]:
-    long_term_capital_gains = person_money_sum(
-        persons,
-        LONG_TERM_CAPITAL_GAINS_COLUMNS,
+    # Schedule D line 13 joins the long-term amounts before netting.
+    long_term_capital_gains = (
+        person_money_sum(persons, LONG_TERM_CAPITAL_GAINS_COLUMNS)
+        + person_money_sum(persons, "non_sch_d_capital_gains")
     )
     short_term_capital_gains = person_money_sum(persons, "short_term_capital_gains")
     qualified_dividend_income = person_money_sum(
