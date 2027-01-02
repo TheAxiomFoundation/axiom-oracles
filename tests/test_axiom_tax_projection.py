@@ -6,10 +6,14 @@ from bridge_formula import STATUTORY_SECA_VALUES, reader_for_case
 
 from axiom_oracles.adapters.axiom.tax_projection import (
     US_TAX_ORACLE_PROGRAM_RULES,
+    _dependent_gross_income as axiom_dependent_gross_income,
     attach_axiom_tax_inputs_to_case,
     attach_axiom_tax_itemization_choice_to_case,
 )
-from axiom_oracles.adapters.taxcalc.projection import taxcalc_input_for_case
+from axiom_oracles.adapters.taxcalc.projection import (
+    _dependent_gross_income as taxcalc_dependent_gross_income,
+    taxcalc_input_for_case,
+)
 from axiom_oracles.core.case import Case, Concepts, Entity
 
 
@@ -2074,17 +2078,21 @@ def test_form_8960_line_5a_uses_form_1040_line_7a(gain, separate, line_5a) -> No
 
 
 @pytest.mark.parametrize(
-    ("wages", "short", "long", "qualifies"),
+    ("wages", "short", "long", "distributions", "gross", "qualifies"),
     [
-        (12_000, 0, -9_000, False),
-        (12_000, -9_000, 0, False),
-        (3_000, -4_000, 2_300, False),
-        (3_000, 2_299, 0, True),
-        (3_000, 0, 2_300, False),
+        (12_000, 0, -9_000, 0, 12_000, False),
+        (12_000, -9_000, 0, 0, 12_000, False),
+        (3_000, -4_000, 2_300, 0, 5_300, False),
+        (3_000, 2_299, 0, 0, 5_299, True),
+        (3_000, 0, 2_300, 0, 5_300, False),
+        (4_000, 0, -3_000, 2_000, 6_000, False),
+        (4_000, -3_000, 0, 2_000, 6_000, False),
+        (3_299, 0, -3_000, 2_000, 5_299, True),
+        (3_300, 0, -1_000, 2_000, 5_300, False),
     ],
 )
 def test_dependent_capital_losses_cannot_reduce_gross_income(
-    wages, short, long, qualifies
+    wages, short, long, distributions, gross, qualifies
 ) -> None:
     case = Case(
         case_id="dependent-gross-income",
@@ -2101,13 +2109,29 @@ def test_dependent_capital_losses_cannot_reduce_gross_income(
                     Concepts.YEARLY_EARNED_INCOME: wages,
                     Concepts.SHORT_TERM_CAPITAL_GAINS: short,
                     Concepts.LONG_TERM_CAPITAL_GAINS: long,
+                    Concepts.NON_SCHEDULE_D_CAPITAL_GAIN_DISTRIBUTIONS: distributions,
                 },
             ),
         ),
     )
-    status = _projected(case)["tax_unit", f"{_FIS}filing_status"]
-    assert status == (3 if qualifies else 0)
-    assert taxcalc_input_for_case(case)["MARS"] == (4 if qualifies else 1)
+    child = case.entities[1]
+    assert axiom_dependent_gross_income(child) == gross
+    assert taxcalc_dependent_gross_income(child) == gross
+    records = _projected(case)
+    assert records["tax_unit", f"{_FIS}filing_status"] == (3 if qualifies else 0)
+    child_test = (
+        "us:statutes/26/7703#input.person_is_child_within_federal_tax_child_definition"
+    )
+    assert records["child", child_test] is qualifies
+    # The child's own Schedule D still nets the distribution on line 15.
+    bridge = "us:tax/oracle-bridge#input."
+    assert records["child", f"{bridge}person_long_term_capital_gains"] == (
+        long + distributions
+    )
+    assert records["child", f"{bridge}person_non_sch_d_capital_gains"] == 0
+    row = taxcalc_input_for_case(case)
+    assert row["MARS"] == (4 if qualifies else 1)
+    assert (row["p22250"], row["p23250"], row["e01100"]) == (0, 0, 0)
 
 
 @pytest.mark.parametrize("age", [5, 16, 17])

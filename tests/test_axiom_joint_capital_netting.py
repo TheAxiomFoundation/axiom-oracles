@@ -390,6 +390,24 @@ def _engine_values(cases, outputs) -> list[dict]:
     return [result.values for result in results]
 
 
+def test_engine_counts_a_dependents_distributions_before_long_term_losses() -> None:
+    case = Case(
+        case_id="dependent-distributions",
+        period="2026",
+        entities=(
+            _person("parent", "HeadOfHousehold", 45, **{WAGES: 60_000}),
+            _person(
+                "child", "Child", 20, **{WAGES: 4_000, DISTRIBUTIONS: 2_000, LONG: -3_000}
+            ),
+        ),
+        metadata={"state": "TX"},
+    )
+    [result] = _engine_values([case], {TAXABLE_INCOME, INCOME_TAX})
+    # Single. The bridge still supplies the $500 other-dependent credit.
+    assert result[TAXABLE_INCOME] == pytest.approx(60_000 - 16_100)
+    assert result[INCOME_TAX] == pytest.approx(4_520)  # 1,240 + 12% of 31,500 - 500
+
+
 def test_engine_qbid_nets_a_spouses_short_term_loss() -> None:
     deduction = "us:tax/oracle-bridge#qualified_business_income_deduction"
     [result] = _engine_values(

@@ -2475,25 +2475,30 @@ def test_new_jersey_population_assumption_fails_closed(
 
 
 @pytest.mark.parametrize(
-    ("distributions", "expected"),
+    ("long_term", "short_term", "distributions", "dividends", "expected"),
     [
-        ([0, 0, 0], {1: 25_000.0, 2: 0.0}),
-        ([1_000, 2_000, 5_000], {1: 28_000.0, 2: 3_000.0}),
-        ([20_000, 0, 15_000], {1: 40_000.0, 2: 10_000.0}),
+        (0, -8_000, 5_000, 0, 0),
+        (-2_000, -1_000, 5_000, 0, 2_000),
+        (2_000, -4_000, 5_000, 0, 3_000),
+        (10_000, -8_000, 0, 5_000, 2_000),
+        (0, 0, 5_000, 0, 5_000),
     ],
 )
 def test_hawaii_completed_capital_gains_worksheet_projection(
-    distributions, expected
+    long_term, short_term, distributions, dividends, expected
 ) -> None:
     calls = []
+    # The joint return nets both people's amounts. The second return
+    # stops at line 15. The single filer exercises the N-11 examples above.
     values = {
-        "person_id": [11, 12, 21],
-        "tax_unit_id": [1, 1, 2],
-        "long_term_capital_gains": [30_000.0, -5_000.0, -2_000.0],
-        "non_sch_d_capital_gains": distributions,
-        "net_capital_gain": [40_000.0, 10_000.0],
-        "hi_taxable_income": [100_000.0, 50_000.0],
-        "filing_status": ["JOINT", "HEAD_OF_HOUSEHOLD"],
+        "person_id": [11, 12, 21, 31],
+        "tax_unit_id": [1, 1, 2, 3],
+        "long_term_capital_gains": [30_000, -5_000, -2_000, long_term],
+        "short_term_capital_gains": [-6_000, 1_000, 1_000, short_term],
+        "non_sch_d_capital_gains": [1_000, 2_000, 5_000, distributions],
+        "qualified_dividend_income": [0, 0, 0, dividends],
+        "hi_taxable_income": [100_000, 50_000, 150_000],
+        "filing_status": ["JOINT", "HEAD_OF_HOUSEHOLD", "SINGLE"],
     }
 
     class FakeSimulation:
@@ -2510,16 +2515,17 @@ def test_hawaii_completed_capital_gains_worksheet_projection(
 
     projections = calculate_policyengine_projection_inputs(
         dataset="dataset",
-        raw_tax_units=pd.DataFrame({"tax_unit_id": [1, 2]}),
+        raw_tax_units=pd.DataFrame({"tax_unit_id": [1, 2, 3]}),
         raw_persons=pd.DataFrame(
             {
-                "person_id": [11, 12, 21],
-                "person_tax_unit_id": [1, 1, 2],
+                "person_id": values["person_id"],
+                "person_tax_unit_id": values["tax_unit_id"],
             }
         ),
         routes=(
             TaxUnitRoute(1, 1, "HI", "15", 1, DISPOSITION_READY),
             TaxUnitRoute(2, 2, "HI", "15", 1, DISPOSITION_READY),
+            TaxUnitRoute(3, 3, "HI", "15", 1, DISPOSITION_READY),
         ),
         year=2026,
         microsimulation_factory=FakeSimulation,
@@ -2530,26 +2536,33 @@ def test_hawaii_completed_capital_gains_worksheet_projection(
         f"{prefix}hi_pit_pilot_state_taxable_income": {
             1: 100_000.0,
             2: 50_000.0,
+            3: 150_000.0,
         },
         f"{prefix}hi_pit_pilot_filing_status_joint_or_surviving_spouse": {
             1: True,
             2: False,
+            3: False,
         },
         f"{prefix}hi_pit_pilot_filing_status_head_of_household": {
             1: False,
             2: True,
+            3: False,
         },
-        f"{prefix}hi_pit_pilot_capital_gains_worksheet_line_10": expected,
+        f"{prefix}hi_pit_pilot_capital_gains_worksheet_line_10": {
+            1: 23_000.0,
+            2: 3_000.0,
+            3: expected,
+        },
     }
     assert calls == [
         ("person_id", 2026),
         ("tax_unit_id", 2026),
         ("long_term_capital_gains", 2026),
         ("non_sch_d_capital_gains", 2026),
+        ("short_term_capital_gains", 2026),
         ("hi_taxable_income", 2026),
         ("filing_status", 2026),
         ("filing_status", 2026),
-        ("net_capital_gain", 2026),
     ]
 
 
@@ -2683,18 +2696,12 @@ def test_reviewed_montana_person_sums_and_capital_gain_transform(
     ]
 
 
-@pytest.mark.parametrize(
-    ("transform", "other_inputs"),
-    [
-        ("person_sums_to_net_long_term_capital_gain", (0, 0)),
-        ("tax_unit_net_and_person_sum_to_capital_gains_worksheet_line_10", (5_000, 0)),
-    ],
-)
-def test_state_gain_with_only_a_distribution(transform, other_inputs) -> None:
+def test_state_gain_with_only_a_distribution() -> None:
+    transform = "person_sums_to_net_long_term_capital_gain"
     project = state_tax_runner._apply_projection_transform
-    assert project((*other_inputs, 5_000), transform=transform, label="gain") == 5_000
+    assert project((0, 0, 5_000), transform=transform, label="gain") == 5_000
     with pytest.raises(StateTaxPopulationRoutingError, match="non_sch_d_capital_gains"):
-        project((*other_inputs, float("nan")), transform=transform, label="gain")
+        project((0, 0, float("nan")), transform=transform, label="gain")
 
 
 def test_montana_person_aggregation_rejects_identity_order_drift() -> None:

@@ -520,11 +520,11 @@ def test_packaged_contract_has_reviewed_ready_states() -> None:
     assert [item.policyengine_transform for item in hi_derived] == [
         "filing_status_joint_or_surviving_spouse",
         "filing_status_is_head_of_household",
-        "tax_unit_net_and_person_sum_to_capital_gains_worksheet_line_10",
+        "person_sums_to_net_long_term_capital_gain",
     ]
     assert hi_derived[-1].policyengine_variables == (
-        "net_capital_gain",
         "long_term_capital_gains",
+        "short_term_capital_gains",
         "non_sch_d_capital_gains",
     )
     nm_derived = [

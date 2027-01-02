@@ -282,6 +282,25 @@ def test_each_dependent_files_alone() -> None:
     assert children == [{CGD: 300}, {LTCG: 400}]
 
 
+@pytest.mark.parametrize("loss", [1_000, 2_000, 3_000])
+def test_producer_preserves_distributions_for_dependent_gross_income(loss) -> None:
+    child = {CGD: 2_000, LTCG: -loss, Concepts.YEARLY_EARNED_INCOME: 4_000}
+    assert fold_tax_unit_returns([{}], [child]) == 1
+    assert CGD not in child
+    assert child[LTCG] == 2_000 - loss
+    assert child[Concepts.SCHEDULE_D_CAPITAL_GAIN_DISTRIBUTIONS] == 2_000
+    assert investment_income.person_capital_gains_for_gross_income(child) == 2_000
+    case = _case(
+        _person(
+            "parent", "HeadOfHousehold", 45, **{Concepts.YEARLY_EARNED_INCOME: 60_000}
+        ),
+        _person("child", "Child", 20, **child),
+    )
+    records = _axiom_records(case)
+    assert records["tax_unit", "us:statutes/26/1401#input.filing_status"] == 0
+    assert taxcalc_input_for_case(case)["MARS"] == 1
+
+
 def test_with_schedule_d_fold_keeps_entities_it_does_not_change() -> None:
     head = _person("person-1", "HeadOfHousehold", 40, **{CGD: 2_000})
     child = _person("person-2", "Child", 9, **{CGD: 300})

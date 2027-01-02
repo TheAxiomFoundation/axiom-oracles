@@ -195,7 +195,13 @@ _REVIEWED_ROUTE_BOOLEAN_INPUTS_BY_STATE = {
 }
 
 _REVIEWED_PERSON_SUM_VARIABLES_BY_STATE = {
-    "HI": frozenset({"long_term_capital_gains", "non_sch_d_capital_gains"}),
+    "HI": frozenset(
+        {
+            "long_term_capital_gains",
+            "non_sch_d_capital_gains",
+            "short_term_capital_gains",
+        }
+    ),
     "KY": frozenset({"ky_taxable_income_indiv", "ky_taxable_income_joint"}),
     "NC": frozenset(
         {
@@ -2276,13 +2282,6 @@ def calculate_policyengine_projection_inputs(
             == "filing_method_selected_person_summed_taxable_income"
             for variable in slot.policyengine_variables[:2]
         )
-        person_variables.update(
-            variable
-            for slot in jurisdiction.inputs
-            if slot.policyengine_transform
-            == "tax_unit_net_and_person_sum_to_capital_gains_worksheet_line_10"
-            for variable in slot.policyengine_variables[1:]
-        )
         person_sums: dict[str, list[float]] = {}
         if person_variables:
             person_sums = _reviewed_person_sums(
@@ -2444,36 +2443,6 @@ def calculate_policyengine_projection_inputs(
                         separate_values,
                         joint_values,
                         filing_separately_values,
-                        strict=True,
-                    )
-                ]
-            elif (
-                slot.policyengine_transform
-                == "tax_unit_net_and_person_sum_to_capital_gains_worksheet_line_10"
-            ):
-                if len(source_variables) != 3:
-                    raise StateTaxPopulationRoutingError(
-                        f"{state}: completed capital-gains worksheet transform "
-                        "requires TaxUnit net gain, Person long-term gain and distributions"
-                    )
-                net_values = _array_values(
-                    sim.calculate(source_variables[0], period=year)
-                )
-                if len(net_values) != len(tax_unit_ids):
-                    raise StateTaxPopulationRoutingError(
-                        f"{state}: PolicyEngine boundary {source_variables[0]!r} "
-                        f"returned {len(net_values)} rows for {len(tax_unit_ids)} "
-                        "tax units"
-                    )
-                projected = [
-                    _apply_projection_transform(
-                        components,
-                        transform=slot.policyengine_transform,
-                        label=slot.slot,
-                    )
-                    for components in zip(
-                        net_values,
-                        *(person_sums[variable] for variable in source_variables[1:]),
                         strict=True,
                     )
                 ]
@@ -4280,26 +4249,6 @@ def _apply_projection_transform(
                 )
             filing_separately = bool(filing_separately)
         return max(0.0, separate if filing_separately else joint)
-    if (
-        transform
-        == "tax_unit_net_and_person_sum_to_capital_gains_worksheet_line_10"
-    ):
-        if not isinstance(value, tuple) or len(value) != 3:
-            raise StateTaxPopulationRoutingError(
-                f"{label}: completed capital-gains worksheet transform requires "
-                "exact (TaxUnit net gain, Person-summed long-term gain, distributions) values"
-            )
-        net_gain = _finite_number(value[0], label=f"{label}:net_capital_gain")
-        long_term = _finite_number(
-            value[1], label=f"{label}:long_term_capital_gains"
-        )
-        # The upstream net gain already includes distributions. Add them
-        # only to the independently summed long-term side of the lesser-of.
-        long_term += _finite_number(value[2], label=f"{label}:non_sch_d_capital_gains")
-        # PolicyEngine does not model the intervening Hawaii adjustments or
-        # Form N-158 subtraction.  Clamp its modeled line-8 proxy to the
-        # completed-return line-10 boundary's fail-closed nonnegative domain.
-        return max(0.0, min(net_gain, long_term))
     if transform in {
         "filing_status_is_single",
         "filing_status_is_separate",

@@ -129,14 +129,13 @@ applies section 27-7-5's zero band and rate to every Person and sums both Axiom
 and PolicyEngine Person results to TaxUnit only for comparison and population
 accounting. It does not reconstruct or consume `ms_files_separately`, choose
 between joint and separate filing methods, or claim final-return liability.
-Hawaii uses the same Person identity and membership checks to sum the two
-sources of long-term gain on line 15. Taxable income, net
-capital gain, and filing status remain TaxUnit-grain upstream boundaries. The
-RuleSpec accepts completed Form N-11 capital-gains worksheet line 10 after
-Hawaii adjustments and any Form N-158 subtraction. PolicyEngine does not model
-those intervening amounts, so the reviewed oracle proxy supplies
-`max(0, min(net_capital_gain, line_15))`. The upstream net capital gain
-already includes the distributions in PolicyEngine-US 1.764.6.
+Hawaii uses the same identity checks and Schedule D sums as Montana. Form
+N-11's Tax on Capital Gains Worksheet starts from lines 15 and 16 of Schedule
+D and takes the smaller amount on worksheet line 8, floored at zero.
+Distributions enter both lines and qualified dividends enter neither.
+The RuleSpec accepts completed worksheet line 10. PolicyEngine omits the
+Hawaii adjustments and Form N-158 subtraction, so the projection supplies
+line 8 for line 10. Taxable income and filing status come from the tax unit.
 
 Colorado validates the narrow C.R.S. section 39-22-104(1.7)(c) base tax. Its
 sole input is completed-return Colorado taxable income, projected from the

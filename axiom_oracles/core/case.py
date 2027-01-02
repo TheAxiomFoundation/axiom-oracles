@@ -94,6 +94,11 @@ class Concepts:
     # Schedule D net short- and long-term capital gain or loss.
     SHORT_TERM_CAPITAL_GAINS = "axiom:income/person#short_term_capital_gains"
     LONG_TERM_CAPITAL_GAINS = "axiom:income/person#long_term_capital_gains"
+    # Schedule D line 13 is included in line 15. Retain it when a producer
+    # nets distributions against a loss before the §152 gross income test.
+    SCHEDULE_D_CAPITAL_GAIN_DISTRIBUTIONS = (
+        "axiom:income/person#schedule_d_capital_gain_distributions"
+    )
     # Form 1040 line 7a when the return needs no Schedule D (the line 7b box):
     # capital gain distributions from Form 1099-DIV box 2a, long-term under
     # 26 USC 852(b)(3)(B). Disjoint from the Schedule D concepts above; see
