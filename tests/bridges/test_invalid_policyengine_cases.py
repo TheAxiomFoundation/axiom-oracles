@@ -193,6 +193,106 @@ def test_uk_already_returned_results_stay_aligned(bad):
     assert error["case_id"] == "benunit_1" and error["variable"] == "uc_carer_element"
 
 
+@pytest.mark.parametrize("full_batch", [False, True])
+@pytest.mark.parametrize(
+    ("element", "variable", "applies", "monthly"),
+    [
+        ("carer", "uc_carer_element", "positive_pe_output", 200),
+        ("child", "uc_individual_child_element", "uc_first_child_element", 351.88),
+        ("child", "uc_individual_child_element", "uc_subsequent_child_element", 300),
+        ("child", "uc_individual_disabled_child_element", "positive_pe_output", 160),
+        (
+            "child",
+            "uc_individual_severely_disabled_child_element",
+            "positive_pe_output",
+            500,
+        ),
+        ("lcwra", "uc_LCWRA_element", "uc_lcwra_standard_amount", 217.26),
+        ("lcwra", "uc_LCWRA_element", "uc_lcwra_higher_amount", 429.80),
+    ],
+)
+def test_uk_positive_elements_distinguish_errors_from_nonpositive_answers(
+    element, variable, applies, monthly, full_batch
+):
+    surface = f"universal-credit-{element}-element"
+    spec = uk.SURFACE_SPECS[surface]
+    [output] = [
+        out
+        for out in spec.outputs.values()
+        if out["pe"] == variable and out["applies"] == applies
+    ]
+    base = dict.fromkeys(spec.pe_variables, 0)
+    if element == "child":
+        base["uc_child_index"] = 1 if applies == "uc_first_child_element" else 2
+        base["uc_is_child_born_before_child_limit"] = True
+    amounts = [None, 0, math.nan, monthly * 12, -12, math.inf, -math.inf]
+    rows = [
+        {**base, f"{spec.entity}_id": i, variable: value}
+        for i, value in enumerate(amounts, start=1)
+    ]
+    data = {"person_ids": [], f"{spec.entity}s": rows}
+    data[f"{spec.entity}_ids"] = list(range(1, len(rows) + 1))
+    queries = uk.build_axiom_request(pe_data=data, year=2026, surface=surface)["queries"]
+    assert [q["entity_id"] for q in queries] == [f"{spec.entity}_4"]
+
+    # Some callers have already run Axiom for every source row. Only the
+    # fourth result should survive, just as for the single requested result.
+    match = {"outputs": {output["axiom"]: {"value": {"value": monthly}}}}
+    results = [match]
+    if full_batch:
+        results = [match if i == 4 else {"outputs": {}} for i, _ in enumerate(rows, 1)]
+    report = uk.compare_outputs(
+        pe_data=data,
+        axiom_outputs_by_surface={surface: results},
+        tolerance=0.01,
+        relative_tolerance=0,
+    )
+    assert report.compared_values == 1
+    assert not report.mismatches and not report.oracle_divergences
+    assert report.errors == [
+        {
+            "engine": "policyengine",
+            "case_id": f"{spec.entity}_{i}",
+            "surface": surface,
+            "variable": variable,
+            "error": "missing_or_nonfinite_value",
+        }
+        for i in (1, 3, 6, 7)
+    ]
+
+
+def test_uk_carer_results_skip_nonpositive_answers_and_keep_real_mismatches():
+    surface = "universal-credit-carer-element"
+    output = uk.UNIVERSAL_CREDIT_CARER_OUTPUTS["carer_element"]["axiom"]
+    data = {
+        "person_ids": [],
+        "benunit_ids": [1, 2, 3, 4],
+        "benunits": [
+            {"benunit_id": i, "uc_carer_element": amount}
+            for i, amount in enumerate([0, 2400, -12, 1200], 1)
+        ],
+    }
+
+    def compare(count):
+        result = {"outputs": {output: {"value": {"value": 200}}}}
+        return uk.compare_outputs(
+            pe_data=data,
+            axiom_outputs_by_surface={surface: [result] * count},
+            tolerance=0.01,
+            relative_tolerance=0,
+        )
+
+    for count in (2, 4):
+        report = compare(count)
+        assert report.compared_values == 2
+        assert not report.errors
+        [mismatch] = report.mismatches
+        assert mismatch.entity_id == "benunit_4"
+        assert mismatch.policyengine == 100 and mismatch.axiom == 200
+    with pytest.raises(ValueError, match="produced 3 Axiom result rows"):
+        compare(3)
+
+
 @pytest.mark.parametrize("bad", INVALID)
 def test_uk_invalid_age_flag_does_not_abort_aggregation(bad):
     members = pd.DataFrame({"person_benunit_id": [2, 3], "is_SP_age": [bad, True]})

@@ -6782,19 +6782,28 @@ def compare_outputs(
         surface_errors = []
         persons = rows_for_surface(pe_data, surface, surface_errors)
         errors.extend(surface_errors)
-        # A caller may already have one result per source row. Only align
-        # that complete batch when invalid cases explain the entire gap.
+        # A caller may already have one result per source row. For these UC
+        # elements, valid nonpositive answers also drop out before comparison.
+        # Use the exact rows selected for the request. Never guess which rows
+        # are missing from a partial batch.
         source_rows = pe_data.get(f"{SURFACE_SPECS[surface].entity}s", [])
         if (
-            surface_errors
-            and len(axiom_outputs) == len(source_rows)
-            and len(source_rows) == len(persons) + len(surface_errors)
+            len(axiom_outputs) == len(source_rows)
+            and len(persons) < len(source_rows)
+            and (
+                len(source_rows) == len(persons) + len(surface_errors)
+                or surface in {
+                    "universal-credit-carer-element",
+                    "universal-credit-child-element",
+                    "universal-credit-lcwra-element",
+                }
+            )
         ):
-            invalid_ids = {error["case_id"] for error in surface_errors}
+            selected = {id(row) for row in persons}
             axiom_outputs = [
                 result
                 for row, result in zip(source_rows, axiom_outputs, strict=True)
-                if entity_id_for_surface(surface, row) not in invalid_ids
+                if id(row) in selected
             ]
         if len(axiom_outputs) != len(persons):
             raise ValueError(
