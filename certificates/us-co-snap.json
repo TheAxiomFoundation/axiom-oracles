@@ -13,7 +13,7 @@
       "artifact": "conformance/exercise-census.json",
       "claim": "exercise census",
       "mode": "computed",
-      "sha256": "882971503c4bc25274074917f6b0840625b9dec220d26c255d4ee651b2df64dc"
+      "sha256": "475c2a9be706a3a5c38e4d350ccb8f81fe07bdcc23178f34f59ac8279aa94f7c"
     },
     {
       "artifact": "dashboard/public/data/axiom-policyengine-co-snap-ecps.json",
@@ -37,13 +37,13 @@
       "artifact": "dashboard/public/data/axiom-snapqc-co-snap.json",
       "claim": "suite:co-snap-qc",
       "mode": "computed",
-      "sha256": "65b5fbd09f7cb38e330248a760063b8ef93dcd5c3a7f89cbc420b0f654a8404d"
+      "sha256": "551a9ee9abb61007464393a5e3dd33a828604611ff8761bc729df4afba8e82ad"
     },
     {
       "artifact": "dashboard/public/data/cases/co-snap-qc/index.json",
       "claim": "case-evidence-index:co-snap-qc",
       "mode": "computed",
-      "sha256": "a0708c23081c896f50237b6432c8137586715323eceb88e7af0078351c9dab8b"
+      "sha256": "584a69b002156147c7c0c61501b6f72c191302374a4b3f67db371e536130bc62"
     }
   ],
   "period": "2026-01",
@@ -151,10 +151,10 @@
           "per_case_evidence_committed": false,
           "reconciliation": "cardinality",
           "registry_report": "dashboard/public/data/axiom-snapqc-co-snap.json",
-          "registry_report_sha256": "65b5fbd09f7cb38e330248a760063b8ef93dcd5c3a7f89cbc420b0f654a8404d",
+          "registry_report_sha256": "551a9ee9abb61007464393a5e3dd33a828604611ff8761bc729df4afba8e82ad",
           "report": "dashboard/public/data/axiom-snapqc-co-snap.json",
           "report_identity_matches_registry": true,
-          "report_sha256": "65b5fbd09f7cb38e330248a760063b8ef93dcd5c3a7f89cbc420b0f654a8404d",
+          "report_sha256": "551a9ee9abb61007464393a5e3dd33a828604611ff8761bc729df4afba8e82ad",
           "varied_fields": 0
         }
       },
