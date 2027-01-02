@@ -130,6 +130,27 @@ def sum_schedule_d_gains(
     )
 
 
+def person_capital_gains_for_gross_income(person: Entity | Mapping[str, Any]) -> float:
+    """Gains for the qualifying-relative gross income test, 26 USC 152(d)(1)(B).
+
+    Read the original Case facts before the Schedule D fold. Count each
+    positive holding-period amount and distributions separately. A long-term
+    loss is a deduction and cannot cancel a distribution for this test.
+
+    If the producer already folded the return, line 15 includes line 13.
+    Count at least line 13, even when the net long-term amount is a loss.
+    """
+    return (
+        max(0.0, _fact(person, Concepts.SHORT_TERM_CAPITAL_GAINS))
+        + max(
+            0.0,
+            _fact(person, Concepts.LONG_TERM_CAPITAL_GAINS),
+            _fact(person, Concepts.SCHEDULE_D_CAPITAL_GAIN_DISTRIBUTIONS),
+        )
+        + person_non_schedule_d_capital_gain_distributions(person)
+    )
+
+
 def person_farm_rent(person: Entity | Mapping[str, Any]) -> float:
     """One person's Schedule E line 40 net farm rent, signed. An amount that is
     not finite raises ``ValueError``."""
@@ -194,9 +215,12 @@ def fold_capital_gain_distributions_into_schedule_d(
         member.pop(Concepts.NON_SCHEDULE_D_CAPITAL_GAIN_DISTRIBUTIONS, None)
         if not distributions:
             continue
-        member[Concepts.LONG_TERM_CAPITAL_GAINS] = (
-            _fact(member, Concepts.LONG_TERM_CAPITAL_GAINS) + distributions
-        )
+        long_term = _fact(member, Concepts.LONG_TERM_CAPITAL_GAINS)
+        if long_term < 0:
+            # A producer may fold the Case before any projection sees it.
+            # Preserve line 13 when line 15 would hide part of it from §152.
+            member[Concepts.SCHEDULE_D_CAPITAL_GAIN_DISTRIBUTIONS] = distributions
+        member[Concepts.LONG_TERM_CAPITAL_GAINS] = long_term + distributions
         folded += 1
     return folded
 
@@ -248,6 +272,15 @@ def with_schedule_d_fold(
         replace(person, facts=person_facts)
         for person, person_facts in zip(people, facts, strict=True)
     ]
+
+
+def schedule_d_by_person(
+    people: list[Entity], filers: Iterable[Entity | None]
+) -> dict[str, Entity]:
+    """Fold each return for tax inputs, keeping the original people for §152."""
+    return {
+        person.entity_id: person for person in with_schedule_d_fold(people, filers)
+    }
 
 
 def _fact(person: Entity | Mapping[str, Any], concept: str) -> float:

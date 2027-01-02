@@ -14,6 +14,7 @@ worked returns.
 | `Concepts.DIVIDEND_INCOME` | Line 3b, ordinary dividends (Form 1099-DIV box 1a) | Includes the qualified dividends |
 | `Concepts.QUALIFIED_DIVIDEND_INCOME` | Line 3a, qualified dividends (box 1b) | Part of line 3b; adding the two counts it twice |
 | `Concepts.NON_SCHEDULE_D_CAPITAL_GAIN_DISTRIBUTIONS` | Line 7a with the line 7b box "Schedule D not required" checked (box 2a) | Long-term gain; disjoint from the Schedule D concepts |
+| `Concepts.SCHEDULE_D_CAPITAL_GAIN_DISTRIBUTIONS` | Schedule D line 13 (box 2a) | Already included in line 15. The fold retains this amount when a long-term loss offsets distributions. |
 | `Concepts.SHORT_TERM_CAPITAL_GAINS`, `Concepts.LONG_TERM_CAPITAL_GAINS` | Schedule D net short- and long-term gain or loss | |
 
 The quotes come from the 2025 instructions (i1040gi.pdf, which the IRS
@@ -59,7 +60,7 @@ dividends above ordinary dividends.
 | Projection | Line 3b | Line 3a | Line 7a |
 |---|---|---|---|
 | PolicyEngine (`adapters/policyengine/runner.py`) | `dividend_income`, with `non_qualified_dividend_income` = 3b - 3a | `qualified_dividend_income` | `non_sch_d_capital_gains` |
-| Axiom tax bridge (`adapters/axiom/tax_projection.py`) | `person_dividend_income` (AGI leaf), `dividend_income` | `capital_gains_tax_qualified_dividend_income`, 1(h) `qualified_dividend_income` | `person_non_sch_d_capital_gains` (AGI leaf), `non_sch_d_capital_gains` (worksheet rules, the 199A net capital gain, the 1411 net-gain rule), 1(h) `long_term_capital_gains`, Worksheet 1 capital basket |
+| Axiom tax bridge (`adapters/axiom/tax_projection.py`) | `person_dividend_income` (AGI leaf), `dividend_income` | `capital_gains_tax_qualified_dividend_income`, 1(h) `qualified_dividend_income` | `person_non_sch_d_capital_gains` (AGI leaf), `non_sch_d_capital_gains` (worksheet rules and the 1411 net-gain rule), 1(h) `long_term_capital_gains` (199A reads the resulting `net_capital_gain`), Worksheet 1 capital basket |
 | TAXSIM (`adapters/taxsim/projection.py`) | `dividends` + the non-qualified part in `otherprop` | `dividends` | added to `ltcg` |
 | Tax-Calculator (`adapters/taxcalc/projection.py`) | `e00600` | `e00650` | `e01100` |
 | Axiom benefit mapping (`adapters/axiom/generic_inputs.py`) | `DIVIDEND_INCOME`, once | not in the lists | none (see below) |
@@ -198,8 +199,39 @@ one "Other", "Parent" or the like. The law lets only "A husband and wife" make
 a joint return (26 USC 6013(a)). So for two adults who aren't married, record
 the roles if one is the other's dependent; otherwise give each a Case.
 
+## Other uses of the gain
+
+For the QBI deduction's income limit under 26 USC 199A(a)(2)(B), Form 8995
+line 12 uses section 1(h)'s `net_capital_gain`. Add qualified dividends to
+the smaller of Schedule D lines 15 and 16, treating a negative result on
+either line as zero. A short-term loss reduces the long-term gain under
+26 USC 1222(11). A capital loss cannot reduce qualified dividends.
+Form 8960 line 5a instead takes the signed, loss-limited Form 1040 line 7a.
+
+For a qualifying relative's gross income under 26 USC 152(d)(1)(B), Axiom
+and Tax-Calculator count each positive holding-period amount and the
+distributions before folding them into long-term gain. If the producer has
+already folded the return, line 13 sets a floor on the long-term amount for
+this test. A child with $4,000 of wages, $2,000 of distributions and a $3,000
+long-term loss has $6,000 of gross income even though line 15 is −$1,000.
+Gains and losses already netted within a holding period in the original
+data cannot be separated.
+
 ## Engine differences to expect
 
+- **Federal population.** `fiit-ecps` pins PolicyEngine-US 1.729.0, which
+  omits distributions from taxable income. The `tax-before-credits` request
+  includes them in the preferential gain starting with 1.756.2, the first
+  release to include them in taxable income. The separate
+  `capital-gain-definitions` request always includes them, so
+  `net_capital_gain` and `adjusted_net_capital_gain` can differ from the pin.
+- **Montana.** PolicyEngine-US 1.764.6 leaves distributions out of Montana's
+  gain. For a single filer with $65,000 of taxable income and $5,000 of
+  distributions, Axiom gives $3,143.75 and PolicyEngine gives $3,221.25.
+- **Hawaii.** PolicyEngine-US 1.764.6 counts qualified dividends toward the
+  gain when a short-term loss reduces Schedule D line 16. With $10,000 of
+  long-term gain, an $8,000 short-term loss and $5,000 of qualified dividends,
+  PolicyEngine uses $7,000. The N-11 worksheet and Axiom use $2,000.
 - **One spouse's loss against the other's gain.** PolicyEngine-US before
   PolicyEngine/policyengine-us#9788 (2026-10-06), 1.752.2 and 1.764.6
   included, adds each person's net gain to gross income and caps the sum of
@@ -212,14 +244,6 @@ the roles if one is the other's dependent; otherwise give each a Case.
   amounts, so it fails when that version has the fix. In the pinned artifact
   every Schedule D and line 7a amount sits on a tax-unit head row, so no Case
   the producer builds reaches this.
-- **The income limit on the QBI deduction.** 26 USC 199A(a)(2) subtracts net
-  capital gain from taxable income. The bridge's
-  `adjusted_net_capital_gain_for_qbid` ignores a short-term loss and lets a
-  long-term loss cancel qualified dividends, for one filer too
-  (axiom-oracles#772). PolicyEngine-US 1.752.2 and 1.764.6 subtract the
-  short-term loss and keep the dividends, as Form 8995 line 12 does. So on a
-  return with business income and a capital loss, the deduction and taxable
-  income can differ for this reason as well.
 - **PolicyEngine-US 1.752.2** predates PolicyEngine/policyengine-us#8839
   (issue #8828): `non_sch_d_capital_gains` enters its capital gains worksheet
   but not gross income or net investment income, so on a unit with line 7a its

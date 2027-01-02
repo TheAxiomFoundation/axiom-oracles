@@ -14,13 +14,14 @@ from ...core.filing import (
     separate_filing,
 )
 from ...core.investment_income import (
+    person_capital_gains_for_gross_income,
     person_dividends,
     person_farm_rent,
     person_non_schedule_d_capital_gain_distributions,
+    schedule_d_by_person,
     sum_dividends,
     sum_farm_rent,
     sum_non_schedule_d_capital_gain_distributions,
-    with_schedule_d_fold,
 )
 from ...core.us_tax_parameters import (
     EXCESS_BUSINESS_LOSS_THRESHOLD_2026,
@@ -1395,12 +1396,10 @@ US_TAX_ORACLE_PROGRAM_RULES = (
         "adjusted_net_capital_gain_for_qbid",
         dtype="Money",
         unit="USD",
-        source="Oracle comparison bridge approximating 26 USC 199A(a)(2) capital-gain cap from ECPS leaves",
-        formula=(
-            "max(0, capital_gains_tax_long_term_capital_gains "
-            "+ non_sch_d_capital_gains "
-            "+ capital_gains_tax_qualified_dividend_income)"
-        ),
+        source="26 USC 199A(a)(2)(B), Form 8995 line 12",
+        # Section 1(h) nets Schedule D lines 15 and 16 before adding
+        # qualified dividends. Its long-term input already includes line 7a.
+        formula="net_capital_gain",
     ),
     _generated_tax_unit_rule(
         "net_capital_gains",
@@ -2399,12 +2398,8 @@ US_TAX_ORACLE_PROGRAM_RULES = (
         "taxable_net_gain_from_dispositions_after_active_partnership_s_corporation_exception",
         dtype="Money",
         unit="USD",
-        source="Oracle composition bridge routing ECPS capital-gain leaves, Form 1040 line 7 (Form 8960 line 5a), into 26 USC 1411(c)(1)(A)(iii)",
-        formula=(
-            "capital_gains_tax_short_term_capital_gains "
-            "+ capital_gains_tax_long_term_capital_gains "
-            "+ non_sch_d_capital_gains"
-        ),
+        source="Form 8960 line 5a from Form 1040 line 7a, subject to the 26 USC 1211(b) loss limit",
+        formula="max(-capital_loss_limit, net_capital_gains + non_sch_d_capital_gains)",
     ),
     _generated_tax_unit_rule(
         "adjusted_gross_income_determined_without_regard_to_sections_86_85_c_135_137_221_911_931_933",
@@ -3764,20 +3759,20 @@ def attach_axiom_tax_inputs_to_case(case: Case) -> Case:
             f"Axiom federal tax projection reserves entity id {_TAX_UNIT_ID!r} "
             "for the tax unit; rename the person."
         )
-    # Line 7a joins Schedule D on a return that files one
-    # (core/investment_income). A return is the head and the spouse the Case
-    # records or names (_relation reads the recorded role first), as in the
-    # producer and every other projection, not the pair _tax_filers falls back
-    # to when the Case does neither. The fold leaves roles, relations, ages and
-    # earnings alone, so _tax_filers picks the same people afterwards.
-    head = _head(people)
-    people = with_schedule_d_fold(people, (head, _spouse(people, head)))
-
+    # Filing status and the §7703 child inputs need the dependent's gross
+    # income before Schedule D nets distributions against long-term losses.
     filing = _tax_unit_filing(case, people)
+    # Only the head and spouse recorded or named by the Case share a
+    # Schedule D, even when _tax_filers falls back to two other adults.
+    head = _head(people)
+    schedule_d = schedule_d_by_person(people, (head, _spouse(people, head)))
+
     supplied = _case_axiom_tax_unit_inputs(case)
     coverage = _self_employment_coverage(filing, supplied)
-    records = _tax_unit_input_records(case, people, filing, supplied, coverage)
-    records.extend(_person_input_records(people, filing, coverage))
+    records = _tax_unit_input_records(
+        case, people, filing, supplied, coverage, schedule_d
+    )
+    records.extend(_person_input_records(people, filing, coverage, schedule_d))
     relations = _relation_records(people)
     filers = [p for p in (filing.head, filing.spouse) if p is not None]
     filer_ids = [p.entity_id for p in filers]
@@ -3901,11 +3896,12 @@ def _tax_unit_input_records(
     filing: _TaxUnitFiling,
     supplied: dict[str, Any],
     coverage: dict[str, dict[str, bool]],
+    schedule_d: dict[str, Entity],
 ) -> list[dict[str, Any]]:
     head, spouse, dependents = filing.head, filing.spouse, filing.dependents
     wages = _earned_income(head) + (_earned_income(spouse) if spouse else 0)
 
-    earners = [person for person in (head, spouse) if person is not None]
+    earners = [schedule_d[p.entity_id] for p in (head, spouse) if p is not None]
     # Use the same §1402(b) exclusion as the person-level tax when
     # adjusting signed earnings for §§32 and 21.
     adjusted_profit = {}
@@ -4270,11 +4266,13 @@ def _person_input_records(
     people: list[Entity],
     filing: _TaxUnitFiling,
     coverage: dict[str, dict[str, bool]],
+    schedule_d: dict[str, Entity],
 ) -> list[dict[str, Any]]:
     head, spouse = filing.head, filing.spouse
     filing_status = filing.filing_status
     records = []
     for person in people:
+        folded = schedule_d[person.entity_id]
         age = _age(person)
         is_dependent = _is_tax_dependent(person, head, spouse)
         qualifying_child = is_dependent and _section_152_c_qualifying_child(
@@ -4302,10 +4300,10 @@ def _person_input_records(
             "person_dividend_income": person_dividends(person).ordinary,
             "person_farm_rent_income": person_farm_rent(person),
             "person_long_term_capital_gains": _number(
-                person.fact(Concepts.LONG_TERM_CAPITAL_GAINS, 0)
+                folded.fact(Concepts.LONG_TERM_CAPITAL_GAINS, 0)
             ),
             "person_non_sch_d_capital_gains": (
-                person_non_schedule_d_capital_gain_distributions(person)
+                person_non_schedule_d_capital_gain_distributions(folded)
             ),
             "person_payroll_earnings": _earned_income(person),
             "person_pension_income": _number(person.fact(Concepts.PENSION_INCOME, 0)),
@@ -4943,9 +4941,7 @@ def _dependent_gross_income(dependent: Entity) -> float:
         + max(0, _number(dependent.fact(Concepts.SELF_EMPLOYMENT_INCOME, 0)))
         + person_dividends(dependent).ordinary
         + _number(dependent.fact(Concepts.INTEREST_INCOME, 0))
-        + _number(dependent.fact(Concepts.SHORT_TERM_CAPITAL_GAINS, 0))
-        + _number(dependent.fact(Concepts.LONG_TERM_CAPITAL_GAINS, 0))
-        + person_non_schedule_d_capital_gain_distributions(dependent)
+        + person_capital_gains_for_gross_income(dependent)
         + _number(dependent.fact(Concepts.PENSION_INCOME, 0))
         + _number(dependent.fact(Concepts.UNEMPLOYMENT_INSURANCE_INCOME, 0))
         + max(0, _number(dependent.fact(Concepts.RENTAL_INCOME, 0)))

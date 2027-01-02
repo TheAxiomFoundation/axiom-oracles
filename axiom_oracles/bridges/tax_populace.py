@@ -56,6 +56,7 @@ except ImportError:  # pragma: no cover - exercised only without optional oracle
 
 
 MIN_POLICYENGINE_US_VERSION = "1.723"
+POLICYENGINE_US_DISTRIBUTIONS_IN_TAXABLE_INCOME = "1.756.2"
 
 CTC_PROGRAM_PATH = Path("statutes/26/24.yaml")
 CTC_TEST_PATH = Path("statutes/26/24.test.yaml")
@@ -1670,8 +1671,16 @@ def build_capital_gain_definitions_request(
 
 
 def build_tax_before_credits_request(
-    *, pe_data: dict[str, Any], year: int
+    *, pe_data: dict[str, Any], year: int, policyengine_us_version: str | None = None
 ) -> dict[str, Any]:
+    # This request starts from PolicyEngine's taxable income. Before
+    # policyengine-us#8839 it excluded line 7a, so there is no distribution
+    # in that base to tax at preferential rates. The definitions stand alone.
+    if policyengine_us_version is None:
+        policyengine_us_version = version("policyengine-us")
+    include_distributions = _version_tuple(policyengine_us_version) >= _version_tuple(
+        POLICYENGINE_US_DISTRIBUTIONS_IN_TAXABLE_INCOME
+    )
     interval = {
         "period_kind": "tax_year",
         "start": f"{year:04d}-01-01",
@@ -1706,6 +1715,7 @@ def build_tax_before_credits_request(
         for name, value in project_capital_gain_definition_inputs(
             row=row,
             persons=tax_unit_persons,
+            include_distributions=include_distributions,
         ).items():
             inputs.append(
                 input_record(
@@ -2183,12 +2193,12 @@ def project_standard_deduction_inputs(row: Any, persons: list[Any]) -> dict[str,
 
 
 def project_capital_gain_definition_inputs(
-    row: Any, persons: list[Any]
+    row: Any, persons: list[Any], *, include_distributions: bool = True
 ) -> dict[str, Any]:
-    long_term_capital_gains = person_money_sum(
-        persons,
-        LONG_TERM_CAPITAL_GAINS_COLUMNS,
-    )
+    # Schedule D line 13 joins the long-term amounts before netting.
+    long_term_capital_gains = person_money_sum(persons, LONG_TERM_CAPITAL_GAINS_COLUMNS)
+    if include_distributions:
+        long_term_capital_gains += person_money_sum(persons, "non_sch_d_capital_gains")
     short_term_capital_gains = person_money_sum(persons, "short_term_capital_gains")
     qualified_dividend_income = person_money_sum(
         persons,

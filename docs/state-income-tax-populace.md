@@ -119,23 +119,23 @@ or claim filing-method selection, credits, payments, or final TaxUnit
 liability. Montana's projector is likewise state- and variable-specific:
 it verifies the certified Person IDs and order, rejects duplicate or missing
 members and unknown tax-unit links, and only then sums the allowlisted Montana
-taxable-income, long-term-gain, and short-term-gain arrays to TaxUnit. The net
-long-term amount is reconstructed as `max(0, min(sum(LTCG), sum(LTCG) +
-sum(STCG)))`; no generic Person-to-TaxUnit transform is exposed.
+taxable income, long-term and short-term gains, and capital gain distributions
+to TaxUnit. Schedule D line 15 includes both `long_term_capital_gains` and
+`non_sch_d_capital_gains`. Line 16 adds the short-term sum. Montana uses
+`max(0, min(line_15, line_16))`.
 Mississippi projects the completed-return joint/default taxable-income boundary
 at Person grain after the same fail-closed identity and membership checks. It
 applies section 27-7-5's zero band and rate to every Person and sums both Axiom
 and PolicyEngine Person results to TaxUnit only for comparison and population
 accounting. It does not reconstruct or consume `ms_files_separately`, choose
 between joint and separate filing methods, or claim final-return liability.
-Hawaii uses the same fail-closed Person identity and membership projector only
-for the source-required sum of `long_term_capital_gains`; taxable income, net
-capital gain, and filing status remain TaxUnit-grain upstream boundaries. The
-RuleSpec accepts completed Form N-11 capital-gains worksheet line 10 after
-Hawaii adjustments and any Form N-158 subtraction. PolicyEngine does not model
-those intervening amounts, so the reviewed oracle proxy supplies
-`max(0, min(net_capital_gain, sum(long_term_capital_gains)))` and fails closed
-on identity, membership, or nonfinite-value drift.
+Hawaii uses the same identity checks and Schedule D sums as Montana. Form
+N-11's Tax on Capital Gains Worksheet starts from lines 15 and 16 of Schedule
+D and takes the smaller amount on worksheet line 8, floored at zero.
+Distributions enter both lines and qualified dividends enter neither.
+The RuleSpec accepts completed worksheet line 10. PolicyEngine omits the
+Hawaii adjustments and Form N-158 subtraction, so the projection supplies
+line 8 for line 10. Taxable income and filing status come from the tax unit.
 
 Colorado validates the narrow C.R.S. section 39-22-104(1.7)(c) base tax. Its
 sole input is completed-return Colorado taxable income, projected from the

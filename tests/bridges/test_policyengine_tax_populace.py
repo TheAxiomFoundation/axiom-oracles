@@ -572,6 +572,34 @@ def test_capital_gain_definition_projection_uses_ecps_leaf_inputs():
     }
 
 
+@pytest.mark.parametrize(
+    ("persons", "long_term", "short_term"),
+    [
+        ([{"non_sch_d_capital_gains": 5_000}], 5_000, 0),
+        (
+            [
+                {
+                    "long_term_capital_gains_before_response": -2_000,
+                    "long_term_capital_gains": -1_000,
+                    "short_term_capital_gains": -500,
+                    "non_sch_d_capital_gains": 3_000,
+                },
+                {"long_term_capital_gains": 400, "non_sch_d_capital_gains": 200},
+            ],
+            1_600,
+            -500,
+        ),
+    ],
+)
+def test_capital_gain_definition_adds_distributions_to_schedule_d_line_15(
+    persons, long_term, short_term
+):
+    projected = project_capital_gain_definition_inputs(row={}, persons=persons)
+    assert projected["long_term_capital_gains"] == long_term
+    assert projected["short_term_capital_gains"] == short_term
+    assert projected["qualified_dividend_income"] == 0
+
+
 def test_eitc_projection_uses_ecps_income_and_demographic_inputs():
     row = {
         "filing_status": "HEAD_OF_HOUSEHOLD",
@@ -1272,7 +1300,9 @@ def test_build_tax_before_credits_request_projects_section_1j_and_1h_inputs():
         "tax_unit_ids": [3],
     }
 
-    request = build_tax_before_credits_request(pe_data=pe_data, year=2026)
+    request = build_tax_before_credits_request(
+        pe_data=pe_data, year=2026, policyengine_us_version="1.729.0"
+    )
 
     input_values = {
         item["name"]: item["value"]["value"] for item in request["dataset"]["inputs"]
@@ -1289,6 +1319,64 @@ def test_build_tax_before_credits_request_projects_section_1j_and_1h_inputs():
     assert request["queries"][0]["outputs"] == [
         spec["axiom"] for spec in TAX_BEFORE_CREDITS_OUTPUTS.values()
     ]
+
+
+@pytest.mark.parametrize(
+    ("installed", "taxable_income", "preferential_gain"),
+    [
+        ("1.729.0", 50_000, 0),
+        ("1.756.1", 50_000, 0),
+        ("1.756.2", 55_000, 5_000),
+        ("1.764.6", 55_000, 5_000),
+    ],
+)
+def test_tax_before_credits_matches_distributions_in_policyengine_taxable_income(
+    monkeypatch, installed, taxable_income, preferential_gain
+):
+    pd = pytest.importorskip("pandas")
+
+    def fake_version(package):
+        assert package == "policyengine-us"
+        return installed
+
+    monkeypatch.setattr(tax_microcosm, "version", fake_version)
+    pe_data = {
+        "tax_units": pd.DataFrame(
+            [
+                {
+                    "tax_unit_id": 1,
+                    "filing_status": "SINGLE",
+                    "taxable_income": taxable_income,
+                }
+            ]
+        ),
+        "persons": pd.DataFrame(
+            [
+                {
+                    "person_tax_unit_id": 1,
+                    "employment_income": 66_100,
+                    "non_sch_d_capital_gains": 5_000,
+                }
+            ]
+        ),
+        "tax_unit_ids": [1],
+    }
+
+    def inputs(build):
+        request = build(pe_data=pe_data, year=2026)
+        return {
+            item["name"]: float(item["value"]["value"])
+            for item in request["dataset"]["inputs"]
+        }
+
+    tax = inputs(build_tax_before_credits_request)
+    for base in (TAX_BEFORE_CREDITS_BASE, CAPITAL_GAINS_BASE):
+        assert tax[f"{base}#input.taxable_income"] == taxable_income
+    gain = f"{CAPITAL_GAINS_BASE}#input.long_term_capital_gains"
+    assert tax[gain] == preferential_gain
+    # Section 1(j) main rates on $50,000 give $1,240 + 12% of $37,600 = $5,752.
+    assert taxable_income - tax[gain] == 50_000
+    assert inputs(build_capital_gain_definitions_request)[gain] == 5_000
 
 
 def test_project_cdcc_tax_unit_inputs_declares_upstream_boundaries():

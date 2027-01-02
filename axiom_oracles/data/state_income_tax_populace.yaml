@@ -1397,7 +1397,11 @@ jurisdictions:
     tolerance: 1.0
     relative_tolerance: 0.0
   status: ready
-  evidence: HRS section 235-51 supplies the complete 2026 individual schedules and capital-gain alternative, while the official Form N-11 instructions define the completed worksheet line-10 boundary after Hawaii gain adjustments and any Form N-158 subtraction. Independent statutory reconstruction and full certified-Populace review covered all 1,519 positive-weight routed Hawaii TaxUnits, all five filing statuses, every regular schedule band, and every subsection (f) min/max/final-selector branch. PolicyEngine does not model the intervening Hawaii adjustments or Form N-158, so its reviewed proxy clamps the lesser of net capital gain and the strict Person-summed long-term gain to zero. No unit exceeded the source-faithful $1 tolerance; maximum absolute difference was $0.7903125007.
+  evidence: >-
+    HRS section 235-51 supplies the 2026 individual schedules and capital-gain
+    alternative. The Form N-11 instructions define worksheet line 10 after
+    Hawaii gain adjustments and any Form N-158 subtraction. PolicyEngine
+    models neither adjustment, so the projection uses worksheet line 8.
   inputs:
   - slot: us-hi:policies/income_tax/pilot_liability_pipeline#input.hi_pit_pilot_state_taxable_income
     source_kind: pe_upstream_boundary
@@ -1422,12 +1426,18 @@ jurisdictions:
   - slot: us-hi:policies/income_tax/pilot_liability_pipeline#input.hi_pit_pilot_capital_gains_worksheet_line_10
     source_kind: derived
     status: ready
-    evidence: Official Form N-11 worksheet line 10 is the completed-return boundary after the line-8 lesser-of, line-9 Form N-158 subtraction, and nonpositive stop rule. PolicyEngine does not model the Hawaii adjustments or Form N-158, so the reviewed oracle proxy uses max(0, min(TaxUnit net_capital_gain, strict Person-summed long_term_capital_gains)). The state-specific projector validates certified Person identity, order, cardinality, and every Person-to-TaxUnit link before aggregation; both sources are upstream of the distinct tax target and no tax result is fed back.
+    evidence: >-
+      Form N-11 worksheet lines 2 and 5 start from Schedule D lines 15 and
+      16. After verifying Person identity, order, cardinality and TaxUnit
+      links, the projector includes distributions in long-term gain on line
+      15 and adds short-term gain or loss for line 16. Worksheet line 8 takes
+      the smaller amount, floored at zero. Neither line includes dividends.
     policyengine_variables:
-    - net_capital_gain
     - long_term_capital_gains
+    - short_term_capital_gains
+    - non_sch_d_capital_gains
     policyengine_relationship: upstream
-    policyengine_transform: tax_unit_net_and_person_sum_to_capital_gains_worksheet_line_10
+    policyengine_transform: person_sums_to_net_long_term_capital_gain
   relations: []
 - state: IA
   fips: '19'
@@ -1541,10 +1551,11 @@ jurisdictions:
   - slot: us-mt:policies/income_tax/pilot_liability_pipeline#input.mt_pit_pilot_section_1222_net_long_term_capital_gain
     source_kind: derived
     status: ready
-    evidence: MCA 15-30-2103(a) incorporates IRC section 1222 net long-term capital gain. PolicyEngine's reviewed Montana path sums Person long_term_capital_gains and short_term_capital_gains to the TaxUnit, then computes max(0, min(LTCG, LTCG + STCG)); the projector implements only that exact two-source transform after verifying Person identity, ordering, cardinality, and TaxUnit links.
+    evidence: MCA 15-30-2103(a) incorporates IRC section 1222 net long-term capital gain. Schedule D line 13 includes capital gain distributions in line 15. After verifying Person identity, ordering, cardinality and TaxUnit links, the projector sums both long-term sources and takes the nonnegative lesser of that total and line 16 including short-term gains or losses.
     policyengine_variables:
     - long_term_capital_gains
     - short_term_capital_gains
+    - non_sch_d_capital_gains
     policyengine_relationship: upstream
     policyengine_transform: person_sums_to_net_long_term_capital_gain
   - slot: us-mt:policies/income_tax/pilot_liability_pipeline#input.mt_pit_pilot_filing_status_joint_or_surviving_spouse

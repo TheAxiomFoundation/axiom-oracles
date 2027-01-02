@@ -14,13 +14,13 @@ from ...core.filing import (
     separate_filing,
 )
 from ...core.investment_income import (
+    person_capital_gains_for_gross_income,
     person_dividends,
     person_farm_rent,
-    person_non_schedule_d_capital_gain_distributions,
+    schedule_d_by_person,
     sum_dividends,
     sum_farm_rent,
     sum_non_schedule_d_capital_gain_distributions,
-    with_schedule_d_fold,
 )
 from ...core.us_tax_parameters import QUALIFYING_RELATIVE_GROSS_INCOME_LIMIT_2026
 
@@ -101,10 +101,6 @@ def taxcalc_input_for_case(
         )
 
     filing = separate_filing(case)
-    # Line 7a joins Schedule D on a return that files one
-    # (core/investment_income); the fold leaves roles, relations and ages
-    # alone, so the filers are the same people before and after.
-    people = with_schedule_d_fold(people, _filers(people, case_id=case.case_id))
     head, spouse = _filers(people, case_id=case.case_id)
     if filing.married_filing_separately and spouse is not None:
         raise RuntimeError(
@@ -116,7 +112,10 @@ def taxcalc_input_for_case(
         person for person in people if person is not head and person is not spouse
     ]
     dependent_ages = [_age(dependent) for dependent in dependents]
-    earners = [head] + ([spouse] if spouse is not None else [])
+    # MARS tests the dependents' original gross income. Only the filers'
+    # income columns use the amounts after the Schedule D fold.
+    schedule_d = schedule_d_by_person(people, (head, spouse))
+    earners = [schedule_d[p.entity_id] for p in (head, spouse) if p is not None]
 
     head_wages = _number(head.fact(Concepts.YEARLY_EARNED_INCOME, 0))
     spouse_wages = (
@@ -343,9 +342,7 @@ def _dependent_gross_income(dependent: Entity) -> float:
         + max(0, _number(dependent.fact(Concepts.SELF_EMPLOYMENT_INCOME, 0)))
         + person_dividends(dependent).ordinary
         + _number(dependent.fact(Concepts.INTEREST_INCOME, 0))
-        + _number(dependent.fact(Concepts.SHORT_TERM_CAPITAL_GAINS, 0))
-        + _number(dependent.fact(Concepts.LONG_TERM_CAPITAL_GAINS, 0))
-        + person_non_schedule_d_capital_gain_distributions(dependent)
+        + person_capital_gains_for_gross_income(dependent)
         + _number(dependent.fact(Concepts.PENSION_INCOME, 0))
         + _number(dependent.fact(Concepts.UNEMPLOYMENT_INSURANCE_INCOME, 0))
         + max(0, _number(dependent.fact(Concepts.RENTAL_INCOME, 0)))
